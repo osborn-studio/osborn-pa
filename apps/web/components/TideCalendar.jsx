@@ -1,0 +1,409 @@
+'use client';
+// TideCalendar.jsx — humaner.me Alpha 0.9 主应用入口
+// 变更：
+//   - 移除 GCal 依赖（gcal state / DEF_GCAL / SK.GCAL / Settings GCal 字段）
+//   - 新增时段判断（morning 6-12 / evening 20+ / default 4-tab）
+//   - MorningView / EveningView 进入对应仪式界面
+//   - ScheduleView → DailyScheduleView（Notion 后端）
+
+import { useState, useEffect, useCallback } from "react";
+import { SK, ld, sv, todayStr, todayLabel, I, S, COLS, TIMEZONES, setTZ, getTZ } from "./lib";
+import GoalBoard from "./GoalBoard";
+import WeekScheduleView from "./WeekScheduleView";
+import WeekGridView from "./WeekGridView";
+import GanttView from "./GanttView";
+import MilestoneView from "./MilestoneView";
+import HumanerDiary from "./HumanerDiary";
+import MorningView from "./MorningView";
+import EveningView from "./EveningView";
+
+// --- 演示数据 ---
+const DEMO_G = [
+  { id: "g1", text: "今天要完成的最重要一件事", column: "today",    done: false, status: "todo", color: null, createdAt: todayStr(), doneAt: null },
+  { id: "g2", text: "读书/学习 30 分钟",         column: "tomorrow", done: false, status: "todo", color: null, createdAt: todayStr(), doneAt: null },
+  { id: "g3", text: "本周工作计划",               column: "this_week",done: false, status: "in_progress", color: "#5dafb8", createdAt: todayStr(), doneAt: null },
+  { id: "g4", text: "长期健康目标",               column: "lifetime", done: false, status: "todo", color: "#d4a96a", createdAt: todayStr(), doneAt: null },
+];
+
+// --- 时段判断 ---
+function getTimeMode(tz) {
+  const now = new Date().toLocaleString("en-US", { timeZone: tz || "Asia/Shanghai" });
+  const hour = new Date(now).getHours();
+  if (hour >= 6 && hour < 12) return "morning";
+  if (hour >= 20) return "evening";
+  return "default";
+}
+
+// --- 面板组件 ---
+function SearchPanel({ goals, archived, onRestore, onClose }) {
+  const [q, setQ] = useState("");
+  const kw = q.toLowerCase().trim();
+  const all = [...goals.map(g => ({ ...g, src: "active" })), ...archived.map(g => ({ ...g, src: "archived" }))];
+  const res = kw ? all.filter(g => g.text.toLowerCase().includes(kw)) : [];
+  return (
+    <div style={S.panel}>
+      <div style={S.panelHead}><h3 style={S.panelTitle}><I.Search /> 搜索</h3><button style={S.xBtn} onClick={onClose}><I.X /></button></div>
+      <input style={S.inp} placeholder="搜索所有目标（含已归档）…" value={q} onChange={e => setQ(e.target.value)} autoFocus />
+      <div style={{ marginTop: 8, maxHeight: 200, overflowY: "auto" }}>
+        {kw && res.length === 0 && <p style={{ fontSize: 11, color: "rgba(232,230,225,.3)", margin: "12px 0" }}>无结果</p>}
+        {res.map(g => (
+          <div key={g.id} style={{ display: "flex", gap: 8, padding: "6px 0", borderBottom: "1px solid rgba(255,255,255,.03)", alignItems: "center", opacity: g.src === "archived" ? .6 : 1 }}>
+            <div style={{ flex: 1 }}>
+              <p style={{ margin: 0, fontSize: 12, color: "#e8e6e1" }}>{g.text}</p>
+              <span style={{ fontSize: 10, color: "rgba(232,230,225,.3)" }}>{g.src === "archived" ? "📦 已归档" : COLS.find(c => c.id === g.column)?.label}</span>
+            </div>
+            {g.src === "archived" && <button style={{ padding: "3px 8px", background: "rgba(93,175,184,.12)", border: "1px solid rgba(93,175,184,.2)", borderRadius: 5, color: "#5dafb8", fontSize: 10, cursor: "pointer" }} onClick={() => onRestore(g.id)}>恢复</button>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SummaryPanel({ goals, onClose }) {
+  const tp = goals.filter(g => g.column === "today" && !g.done);
+  const td = goals.filter(g => g.column === "today" && g.done);
+  const tm = goals.filter(g => g.column === "tomorrow" && !g.done);
+  const wk = goals.filter(g => g.column === "this_week" && !g.done);
+  return (
+    <div style={S.panel}>
+      <div style={S.panelHead}><h3 style={S.panelTitle}><I.Summary /> 每日摘要</h3><button style={S.xBtn} onClick={onClose}><I.X /></button></div>
+      <div style={{ fontSize: 12, color: "rgba(232,230,225,.6)", lineHeight: 1.7 }}>
+        <p style={{ margin: "0 0 6px", fontWeight: 600, color: "#5dafb8" }}>今日 — {tp.length} 未完成 / {td.length} 已完成</p>
+        {tp.map(g => <div key={g.id} style={{ paddingLeft: 10 }}>• {g.text}</div>)}
+        <p style={{ margin: "10px 0 6px", fontWeight: 600, color: "#7c6fe0" }}>明日 — {tm.length} 项</p>
+        {tm.map(g => <div key={g.id} style={{ paddingLeft: 10 }}>• {g.text}</div>)}
+        <p style={{ margin: "10px 0 6px", fontWeight: 600, color: "#e8a93e" }}>本周 — {wk.length} 项</p>
+        {wk.slice(0, 5).map(g => <div key={g.id} style={{ paddingLeft: 10 }}>• {g.text}</div>)}
+        {wk.length > 5 && <div style={{ paddingLeft: 10, color: "rgba(232,230,225,.3)" }}>...还有 {wk.length - 5} 项</div>}
+      </div>
+    </div>
+  );
+}
+
+function SettingsPanel({ tz, onTzChange, onClose }) {
+  const [tzVal, setTzVal] = useState(tz);
+  return (
+    <div style={S.panel}>
+      <div style={S.panelHead}><h3 style={S.panelTitle}><I.Gear /> 设置</h3><button style={S.xBtn} onClick={onClose}><I.X /></button></div>
+      <div style={{ marginBottom: 14, padding: "10px", background: "rgba(255,255,255,.02)", border: "1px solid rgba(255,255,255,.04)", borderRadius: 7 }}>
+        <label style={{ ...S.lbl, marginBottom: 6, fontSize: 11, color: "rgba(232,230,225,.6)" }}>🌐 时区</label>
+        <select style={{ ...S.inp, cursor: "pointer" }} value={tzVal} onChange={e => setTzVal(e.target.value)}>
+          {TIMEZONES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+        </select>
+      </div>
+      {/* iCal 订阅说明 */}
+      <div style={{ padding: "10px", background: "rgba(93,175,184,.06)", border: "1px solid rgba(93,175,184,.12)", borderRadius: 7, marginBottom: 10 }}>
+        <p style={{ margin: "0 0 4px", fontSize: 11, fontWeight: 600, color: "rgba(93,175,184,.7)" }}>📅 日历订阅</p>
+        <p style={{ margin: 0, fontSize: 11, color: "rgba(232,230,225,.45)", lineHeight: 1.5 }}>
+          GCal / Apple Calendar / 钉钉可订阅 humaner.me 日程：<br />
+          <code style={{ fontSize: 10, color: "#5dafb8" }}>/api/calendar.ics?token=YOUR_TOKEN</code>
+        </p>
+      </div>
+      <button style={S.saveBtn} onClick={() => { onTzChange(tzVal); onClose(); }}>保存</button>
+    </div>
+  );
+}
+
+// --- Notion Goals 缓存 ---
+const CACHE_KEY = "humaner_notion_goals_cache";
+const CACHE_TTL = 5 * 60 * 1000;
+
+function readCache() {
+  try {
+    const raw = localStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    const { data, ts } = JSON.parse(raw);
+    if (Date.now() - ts > CACHE_TTL) return null;
+    return data;
+  } catch { return null; }
+}
+
+function writeCache(data) {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ data, ts: Date.now() })); } catch {}
+}
+
+function splitGoals(all) {
+  return {
+    active:   all.filter(g => !g.archived),
+    archived: all.filter(g => g.archived),
+  };
+}
+
+// --- 主应用 ---
+export default function TideCalendar() {
+  const initMode = getTimeMode("Asia/Shanghai");
+  const [view, setView] = useState(initMode === "morning" ? "_morning" : initMode === "evening" ? "_evening" : "board");
+  const [goals, setGoals] = useState([]);
+  const [archived, setArchived] = useState([]);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showSearch, setShowSearch] = useState(false);
+  const [showSummary, setShowSummary] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const [animIn, setAnimIn] = useState(false);
+  const [tz, setTzState] = useState("Asia/Shanghai");
+  const [timeMode, setTimeMode] = useState(initMode); // morning / evening / default
+  const [notionToast, setNotionToast] = useState(null);
+  const [scheduleView, setScheduleView] = useState("grid"); // "strip" | "grid" — default to weekly grid
+
+  const inboxToken = process.env.NEXT_PUBLIC_INBOX_TOKEN;
+  const notionHeaders = inboxToken ? { "Content-Type": "application/json", Authorization: `Bearer ${inboxToken}` } : {};
+
+  // ── Notion 全量拉取 ───────────────────────────────────────────────────────
+  const fetchNotionGoals = useCallback(async (silent = false) => {
+    if (!inboxToken) return null;
+    try {
+      const res = await fetch("/api/notion-goals", { headers: notionHeaders });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        if (!silent) setNotionToast({ type: "error", msg: err.message || "Notion 加载失败" });
+        return null;
+      }
+      const all = await res.json();
+      writeCache(all);
+      return splitGoals(all);
+    } catch {
+      if (!silent) setNotionToast({ type: "error", msg: "Notion 连接失败，显示缓存" });
+      return null;
+    }
+  }, [inboxToken]);
+
+  // ── PATCH 单个目标 ────────────────────────────────────────────────────────
+  const patchGoal = useCallback(async (id, fields) => {
+    if (!inboxToken) return;
+    try {
+      await fetch(`/api/notion-goals?id=${encodeURIComponent(id)}`, {
+        method: "PATCH", headers: notionHeaders, body: JSON.stringify(fields),
+      });
+    } catch (err) {
+      console.error("[TideCalendar] patchGoal error:", err.message);
+    }
+    const result = await fetchNotionGoals(true);
+    if (result) { setGoals(result.active); setArchived(result.archived); }
+  }, [inboxToken, fetchNotionGoals]);
+
+  // ── 初始加载：stale-while-revalidate ─────────────────────────────────────
+  useEffect(() => {
+    (async () => {
+      const savedTz = await ld(SK.TZ, "Asia/Shanghai");
+      setTZ(savedTz);
+      setTzState(savedTz);
+      setTimeMode(getTimeMode(savedTz));
+
+      // 立即显示缓存（零延迟）
+      const cached = readCache();
+      if (cached) {
+        const { active, archived: arch } = splitGoals(cached);
+        setGoals(active);
+        setArchived(arch);
+      } else {
+        setGoals(DEMO_G);
+      }
+      setLoaded(true);
+      setTimeout(() => setAnimIn(true), 30);
+
+      // 后台拉取 Notion，静默更新
+      const result = await fetchNotionGoals(!!cached);
+      if (result) { setGoals(result.active); setArchived(result.archived); }
+    })();
+  }, []);
+
+  const handleTzChange = useCallback((newTz) => {
+    setTZ(newTz);
+    setTzState(newTz);
+    sv(SK.TZ, newTz);
+    setTimeMode(getTimeMode(newTz));
+  }, []);
+
+  // ── Goal 操作 ──────────────────────────────────────────────────────────────
+  const moveGoal = useCallback((id, to) => patchGoal(id, { column: to }), [patchGoal]);
+  const toggleGoal = useCallback((id) => {
+    const g = goals.find(x => x.id === id) || archived.find(x => x.id === id);
+    if (!g) return;
+    patchGoal(id, { done: !g.done });
+  }, [goals, archived, patchGoal]);
+  const deleteGoal = useCallback((id) => patchGoal(id, { archived: true, archivedAt: todayStr() }), [patchGoal]);
+  const archiveGoal = useCallback((id) => patchGoal(id, { archived: true, archivedAt: todayStr() }), [patchGoal]);
+  const restoreGoal = useCallback((id) => patchGoal(id, { archived: false, archivedAt: null }), [patchGoal]);
+  const addGoal = useCallback(async (text, col) => {
+    if (!inboxToken) return;
+    try {
+      await fetch("/api/notion-goals", { method: "POST", headers: notionHeaders, body: JSON.stringify({ text, column: col, source: "manual" }) });
+      const result = await fetchNotionGoals(true);
+      if (result) { setGoals(result.active); setArchived(result.archived); }
+    } catch (err) { console.error("[TideCalendar] addGoal error:", err.message); }
+  }, [inboxToken, fetchNotionGoals]);
+  const setGoalStatus = useCallback((id, status) => patchGoal(id, { status }), [patchGoal]);
+
+  // ── 目标→日程：创建日程 + 归档原目标 + 可选新增目的目标 ───────────────────
+  const goalToSchedule = useCallback(async (goal, opts) => {
+    if (!inboxToken) return;
+    try {
+      // 1. 创建日程
+      const res = await fetch("/api/notion-schedule", {
+        method: "POST", headers: notionHeaders,
+        body: JSON.stringify({ title: goal.text, date: opts.date, timeStart: opts.timeStart, timeEnd: opts.timeEnd, category: opts.category }),
+      });
+      if (!res.ok) { setNotionToast({ type: "error", msg: "日程创建失败" }); return; }
+
+      // 2. 归档原目标
+      await patchGoal(goal.id, { archived: true, archivedAt: todayStr() });
+
+      // 3. 如果用户填写了目的，新增一条今日目标
+      if (opts.purpose) {
+        await fetch("/api/notion-goals", {
+          method: "POST", headers: notionHeaders,
+          body: JSON.stringify({ text: opts.purpose, column: "today", source: "goal-to-schedule" }),
+        });
+        const result = await fetchNotionGoals(true);
+        if (result) { setGoals(result.active); setArchived(result.archived); }
+        setNotionToast({ type: "ok", msg: `📅 已移到日程 + 🎯 新增目标` });
+      } else {
+        setNotionToast({ type: "ok", msg: `📅 已移到日程：${goal.text.slice(0,20)}` });
+      }
+      setTimeout(() => setNotionToast(null), 3000);
+    } catch (err) {
+      console.error("[TideCalendar] goalToSchedule error:", err.message);
+      setNotionToast({ type: "error", msg: "日程创建失败" });
+    }
+  }, [inboxToken, patchGoal, fetchNotionGoals]);
+
+  if (!loaded) return (
+    <div style={S.loadWrap}><div style={{ color: "#5dafb8" }}><I.Wave /></div><p style={S.loadText}>OSBORN 加载中…</p></div>
+  );
+
+  // ── 当前显示内容 ──────────────────────────────────────────────────────────
+  const isMorning = timeMode === "morning";
+  const isEvening = timeMode === "evening";
+
+  return (
+    <div style={{ ...S.root, opacity: animIn ? 1 : 0, transform: animIn ? "none" : "translateY(10px)", transition: "all .4s cubic-bezier(.23,1,.32,1)" }}>
+      <div style={S.bgTex} />
+      <header style={S.header} className="humaner-header">
+        <div style={S.hLeft}>
+          <a href="/portal" style={{ textDecoration: 'none', position: 'relative' }} title="OSBORN Portal">
+            <img src="/avatars/osborn.png" alt="OSBORN" style={{ width: 34, height: 34, borderRadius: 9, objectFit: 'cover', display: 'block', border: '1.5px solid rgba(78,205,196,0.35)', boxShadow: '0 0 12px rgba(78,205,196,0.15)' }} />
+            <span style={{ position: 'absolute', bottom: -1, right: -1, width: 8, height: 8, borderRadius: '50%', background: 'var(--green)', border: '2px solid var(--bg-0)', boxShadow: '0 0 6px rgba(74,222,128,0.4)', animation: 'jarvis-pulse 2s ease-in-out infinite' }} />
+          </a>
+          <div>
+            <h1 style={S.title}>OSBORN <span style={{ color: 'var(--primary)', fontWeight: 500, fontSize: 12, fontFamily: 'var(--font-mono)', marginLeft: 4 }}>PA</span></h1>
+            <p style={S.dateLabel}>{todayLabel()}</p>
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 5 }}>
+          <button style={S.hBtn} onClick={() => setShowSummary(!showSummary)} title="每日摘要"><I.Summary /></button>
+          <a href="/knowledge" style={{ ...S.hBtn, textDecoration: "none" }} title="知识库"><I.Book /></a>
+          <button style={S.hBtn} onClick={() => setShowSearch(!showSearch)} title="搜索"><I.Search /></button>
+          <button style={S.hBtn} onClick={() => setShowSettings(!showSettings)}><I.Gear /></button>
+        </div>
+      </header>
+
+      {/* Toast */}
+      {notionToast && (
+        <div style={{ padding: "8px 16px", background: notionToast.type === "error" ? "rgba(248,113,113,.1)" : "rgba(78,205,196,.1)", borderBottom: "1px solid var(--border)", fontSize: 12, color: notionToast.type === "error" ? "var(--red)" : "var(--primary)", display: "flex", alignItems: "center", justifyContent: "space-between", fontFamily: "var(--font-body)" }}>
+          <span>{notionToast.msg}</span>
+          <button style={{ background: "none", border: "none", color: "inherit", cursor: "pointer", fontSize: 14 }} onClick={() => setNotionToast(null)}>✕</button>
+        </div>
+      )}
+
+      {/* 面板 */}
+      {showSearch && <SearchPanel goals={goals} archived={archived} onRestore={restoreGoal} onClose={() => setShowSearch(false)} />}
+      {showSummary && <SummaryPanel goals={goals} onClose={() => setShowSummary(false)} />}
+      {showSettings && <SettingsPanel tz={tz} onTzChange={handleTzChange} onClose={() => setShowSettings(false)} />}
+
+      {/* 仪式时段：早晨 / 晚间 */}
+      {(isMorning || isEvening) && (
+        <>
+          {/* 仪式视图下方保留 tab 切换入口 */}
+          <nav style={{ ...S.nav, marginBottom: 0 }} className="humaner-nav">
+            {[
+              { k: "ritual",   icon: isMorning ? "🌅" : "🌙", label: isMorning ? "早晨" : "晚间" },
+              { k: "board",    icon: <I.Board />,   label: "目标" },
+              { k: "schedule", icon: <I.Cal />,     label: "日程" },
+              { k: "gantt",    icon: <I.Gantt />,   label: "项目" },
+              { k: "diary",    icon: <I.Archive />, label: "日记" },
+            ].map(t => (
+              <button key={t.k}
+                style={{ ...S.navBtn, ...((view === t.k || (t.k === "ritual" && ["_morning","_evening"].includes(view))) ? S.navAct : {}) }}
+                onClick={() => setView(t.k === "ritual" ? (isMorning ? "_morning" : "_evening") : t.k)}>
+                {t.icon}<span>{t.label}</span>
+              </button>
+            ))}
+          </nav>
+          <main style={S.main} className="humaner-main">
+            {view === "_morning" && isMorning && (
+              <MorningView goals={goals} inboxToken={inboxToken} onSwitchToBoard={() => setView("board")} onPatchGoal={patchGoal} />
+            )}
+            {view === "_evening" && isEvening && (
+              <EveningView goals={goals} onSwitchToDiary={() => setView("diary")} onSwitchToBoard={() => setView("board")} inboxToken={inboxToken} />
+            )}
+            {view === "board" && <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} />}
+            {view === "schedule" && (
+              <>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 4, padding: "4px 12px 0" }}>
+                  <button
+                    onClick={() => setScheduleView("strip")}
+                    title="列表模式 — 每天日程按时间线性排列"
+                    style={{ background: scheduleView === "strip" ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.15)", borderRadius: 6, color: scheduleView === "strip" ? "#5dafb8" : "rgba(232,230,225,.4)", fontSize: 13, padding: "3px 8px", cursor: "pointer" }}>
+                    ☰
+                  </button>
+                  <button
+                    onClick={() => setScheduleView("grid")}
+                    title="日历模式 — 类似 Google Calendar 可拖拽调整"
+                    style={{ background: scheduleView === "grid" ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.15)", borderRadius: 6, color: scheduleView === "grid" ? "#5dafb8" : "rgba(232,230,225,.4)", fontSize: 13, padding: "3px 8px", cursor: "pointer" }}>
+                    ⊞
+                  </button>
+                </div>
+                {scheduleView === "strip" ? <WeekScheduleView inboxToken={inboxToken} /> : <WeekGridView inboxToken={inboxToken} />}
+              </>
+            )}
+            {view === "gantt" && <><GanttView /><MilestoneView /></>}
+            {view === "diary" && <HumanerDiary goals={goals} archived={archived} schedules={[]} />}
+          </main>
+        </>
+      )}
+
+      {/* 默认时段：4-tab 导航 */}
+      {!isMorning && !isEvening && (
+        <>
+          <nav style={S.nav} className="humaner-nav">
+            {[
+              { k: "board",    icon: <I.Board />,   label: "目标看板" },
+              { k: "schedule", icon: <I.Cal />,     label: "日程安排" },
+              { k: "gantt",    icon: <I.Gantt />,   label: "项目跟踪" },
+              { k: "diary",    icon: <I.Archive />, label: "日记" },
+            ].map(t => (
+              <button key={t.k} style={{ ...S.navBtn, ...(view === t.k ? S.navAct : {}) }} onClick={() => setView(t.k)}>
+                {t.icon}<span>{t.label}</span>
+              </button>
+            ))}
+          </nav>
+          <main style={S.main} className="humaner-main">
+            {view === "board"    && <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} />}
+            {view === "schedule" && (
+              <>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 4, padding: "4px 12px 0" }}>
+                  <button
+                    onClick={() => setScheduleView("strip")}
+                    title="列表模式 — 每天日程按时间线性排列"
+                    style={{ background: scheduleView === "strip" ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.15)", borderRadius: 6, color: scheduleView === "strip" ? "#5dafb8" : "rgba(232,230,225,.4)", fontSize: 13, padding: "3px 8px", cursor: "pointer" }}>
+                    ☰
+                  </button>
+                  <button
+                    onClick={() => setScheduleView("grid")}
+                    title="日历模式 — 类似 Google Calendar 可拖拽调整"
+                    style={{ background: scheduleView === "grid" ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.15)", borderRadius: 6, color: scheduleView === "grid" ? "#5dafb8" : "rgba(232,230,225,.4)", fontSize: 13, padding: "3px 8px", cursor: "pointer" }}>
+                    ⊞
+                  </button>
+                </div>
+                {scheduleView === "strip" ? <WeekScheduleView inboxToken={inboxToken} /> : <WeekGridView inboxToken={inboxToken} />}
+              </>
+            )}
+            {view === "gantt"    && <><GanttView /><MilestoneView /></>}
+            {view === "diary"    && <HumanerDiary goals={goals} archived={archived} schedules={[]} />}
+          </main>
+        </>
+      )}
+    </div>
+  );
+}

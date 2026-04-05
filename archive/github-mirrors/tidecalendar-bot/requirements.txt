@@ -1,0 +1,7 @@
+functions-framework==3.*
+google-api-python-client==2.*
+google-auth-httplib2==0.*
+google-auth==2.*
+requests
+anthropic>=0.40
+openai>=1.0

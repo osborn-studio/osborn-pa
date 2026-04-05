@@ -1,0 +1,170 @@
+import {
+  GOAL_HORIZONS,
+  INBOX_CHANNELS,
+  SCHEDULE_CATEGORIES,
+  UNDERSTAND_ACTION_TYPES,
+  UNDERSTAND_INTENT_TYPES,
+  asNonEmptyString,
+  asOptionalString,
+  assertOneOf,
+} from "../../domain/src/index.js";
+
+export const KNOWLEDGE_INPUT_TYPES = ["url", "text"];
+export const KNOWLEDGE_CHANNELS = INBOX_CHANNELS;
+const LEGACY_CHANNEL_ALIASES = {
+  "chrome-clipper": "chrome_clipper",
+  "safari-clipper": "safari_clipper",
+  "mobile-clip": "mobile_clip",
+};
+
+function normalizeChannel(channel, fieldName = "channel") {
+  const normalized = LEGACY_CHANNEL_ALIASES[channel] || channel;
+  return assertOneOf(normalized, KNOWLEDGE_CHANNELS, fieldName);
+}
+
+export function createKnowledgeSavePayload(input) {
+  const type = assertOneOf(input?.type, KNOWLEDGE_INPUT_TYPES, "type");
+  const content = asNonEmptyString(input?.content, "content");
+  const channel = input?.channel ? normalizeChannel(input.channel) : "telegram";
+
+  const extractedContent = asOptionalString(input?.extracted?.content);
+  const extractedTitle = asOptionalString(input?.extracted?.title);
+
+  return {
+    type,
+    content,
+    channel,
+    extracted: extractedContent || extractedTitle
+      ? {
+          ...(extractedTitle ? { title: extractedTitle } : {}),
+          ...(extractedContent ? { content: extractedContent } : {}),
+        }
+      : undefined,
+  };
+}
+
+export function createInboxGoalPayload(input) {
+  const text = asNonEmptyString(input?.text, "text");
+  const column = input?.column ? assertOneOf(input.column, GOAL_HORIZONS, "column") : "today";
+  const source = asOptionalString(input?.source) || "telegram";
+  const senderDate = asOptionalString(input?.senderDate);
+  const senderTz = asOptionalString(input?.senderTz);
+
+  return {
+    text,
+    column,
+    source,
+    ...(senderDate ? { senderDate } : {}),
+    ...(senderTz ? { senderTz } : {}),
+  };
+}
+
+export function createGoalPayload(input) {
+  const text = asNonEmptyString(input?.text, "text");
+  const column = input?.column ? assertOneOf(input.column, GOAL_HORIZONS, "column") : "today";
+  const source = asOptionalString(input?.source) || "manual";
+  const note = asOptionalString(input?.note) || "";
+  const status = asOptionalString(input?.status) || "todo";
+  const color = asOptionalString(input?.color);
+
+  return {
+    text,
+    column,
+    source,
+    note,
+    status,
+    ...(color ? { color } : {}),
+  };
+}
+
+export function createGoalPatchPayload(input) {
+  const payload = {};
+  if (input?.text !== undefined) payload.text = asNonEmptyString(input.text, "text");
+  if (input?.column !== undefined) payload.column = assertOneOf(input.column, GOAL_HORIZONS, "column");
+  if (input?.source !== undefined) payload.source = asOptionalString(input.source) || "manual";
+  if (input?.note !== undefined) payload.note = asOptionalString(input.note) || "";
+  if (input?.status !== undefined) payload.status = asOptionalString(input.status);
+  if (input?.color !== undefined) payload.color = asOptionalString(input.color);
+  if (input?.done !== undefined) payload.done = Boolean(input.done);
+  if (input?.doneAt !== undefined) payload.doneAt = input.doneAt;
+  if (input?.archived !== undefined) payload.archived = Boolean(input.archived);
+  if (input?.archivedAt !== undefined) payload.archivedAt = input.archivedAt;
+  return payload;
+}
+
+export function createSchedulePayload(input) {
+  const title = asNonEmptyString(input?.title, "title");
+  const date = asNonEmptyString(input?.date, "date");
+  const timeStart = asOptionalString(input?.timeStart);
+  const timeEnd = asOptionalString(input?.timeEnd);
+  const rawCategory = asOptionalString(input?.category);
+  const category = rawCategory
+    ? assertOneOf(rawCategory.toLowerCase(), SCHEDULE_CATEGORIES, "category")
+    : "work";
+  const notes = asOptionalString(input?.notes) || "";
+
+  return {
+    title,
+    date,
+    ...(timeStart ? { timeStart } : {}),
+    ...(timeEnd ? { timeEnd } : {}),
+    category,
+    ...(notes ? { notes } : {}),
+  };
+}
+
+export function createSchedulePatchPayload(input) {
+  const payload = {};
+  if (input?.title !== undefined) payload.title = asNonEmptyString(input.title, "title");
+  if (input?.date !== undefined) payload.date = asNonEmptyString(input.date, "date");
+  if (input?.timeStart !== undefined) payload.timeStart = asOptionalString(input.timeStart);
+  if (input?.timeEnd !== undefined) payload.timeEnd = asOptionalString(input.timeEnd);
+  if (input?.category !== undefined) payload.category = assertOneOf(String(input.category).toLowerCase(), SCHEDULE_CATEGORIES, "category");
+  if (input?.notes !== undefined) payload.notes = asOptionalString(input.notes) || "";
+  if (input?.done !== undefined) payload.done = Boolean(input.done);
+  return payload;
+}
+
+export function createUnderstandRequestPayload(input) {
+  const requestInput = asNonEmptyString(input?.input, "input");
+  const inputType = asOptionalString(input?.input_type) || "text";
+  const dryRun = input?.dry_run === true;
+  const context = input?.context && typeof input.context === "object" && !Array.isArray(input.context)
+    ? input.context
+    : undefined;
+
+  return {
+    input: requestInput,
+    input_type: inputType,
+    ...(dryRun ? { dry_run: true } : {}),
+    ...(context ? { context } : {}),
+  };
+}
+
+export function createUnderstandResponsePayload(input) {
+  const status = assertOneOf(input?.status, ["success", "error"], "status");
+  const actionTaken = assertOneOf(input?.action_taken, UNDERSTAND_ACTION_TYPES, "action_taken");
+  const summary = asNonEmptyString(input?.summary, "summary");
+  const replyText = asNonEmptyString(input?.reply_text, "reply_text");
+
+  if (!input?.details || typeof input.details !== "object" || Array.isArray(input.details)) {
+    throw new Error("details must be an object");
+  }
+
+  const detailsType = assertOneOf(input.details.type, UNDERSTAND_INTENT_TYPES, "details.type");
+
+  return {
+    status,
+    action_taken: actionTaken,
+    summary,
+    reply_text: replyText,
+    details: {
+      ...input.details,
+      type: detailsType,
+    },
+    ...(asOptionalString(input?.page_id) ? { page_id: asOptionalString(input.page_id) } : {}),
+    ...(Array.isArray(input?.schedules) ? { schedules: input.schedules } : {}),
+    ...(Array.isArray(input?.goals) ? { goals: input.goals } : {}),
+    ...(asOptionalString(input?.error) ? { error: asOptionalString(input.error) } : {}),
+  };
+}

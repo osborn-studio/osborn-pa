@@ -1,0 +1,253 @@
+'use client';
+// MilestoneView.jsx — 项目里程碑卡片 + 倒计时 (P2)
+// 替换 GanttView，数据存于 localStorage key: humaner_milestones
+import { useState, useEffect } from "react";
+import { I, S } from "./lib";
+
+const STORAGE_KEY = "humaner_milestones";
+
+const STATUS_CFG = {
+  upcoming: { label: "待完成", color: "#4285f4", icon: "⏳" },
+  active:   { label: "进行中", color: "#e8a93e", icon: "🔥" },
+  done:     { label: "已完成", color: "#34a853", icon: "✅" },
+};
+
+function daysUntil(dateStr) {
+  const target = new Date(dateStr + "T00:00:00");
+  const now = new Date();
+  now.setHours(0, 0, 0, 0);
+  return Math.round((target - now) / 86400000);
+}
+
+function CountdownBadge({ dateStr, status }) {
+  if (status === "done") return null;
+  const days = daysUntil(dateStr);
+  let text, color;
+  if (days < 0) {
+    text = `逾期 ${Math.abs(days)} 天`;
+    color = "#e85d5d";
+  } else if (days === 0) {
+    text = "今天到期";
+    color = "#e8a93e";
+  } else if (days <= 7) {
+    text = `${days} 天后`;
+    color = "#e8a93e";
+  } else {
+    text = `${days} 天`;
+    color = "rgba(232,230,225,.5)";
+  }
+  return (
+    <span style={{ fontSize: 11, color, fontWeight: 600, flexShrink: 0 }}>
+      {text}
+    </span>
+  );
+}
+
+// 编辑弹窗
+function EditModal({ milestone, onSave, onClose }) {
+  const [f, setF] = useState(
+    milestone || { name: "", date: "", status: "upcoming", note: "" }
+  );
+  return (
+    <div style={{
+      position: "fixed", inset: 0, background: "rgba(0,0,0,.55)",
+      backdropFilter: "blur(3px)", display: "flex",
+      alignItems: "flex-end", justifyContent: "center", zIndex: 100
+    }} onClick={onClose}>
+      <div style={{
+        width: "100%", maxWidth: 480, background: "#1a2a3a",
+        borderTop: "1px solid rgba(255,255,255,.08)",
+        borderRadius: "14px 14px 0 0", padding: "20px 16px 28px"
+      }} onClick={e => e.stopPropagation()}>
+        <h3 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 14px", color: "#e8e6e1" }}>
+          {milestone ? "编辑里程碑" : "新建里程碑"}
+        </h3>
+        <div style={{ marginBottom: 10 }}>
+          <label style={S.lbl}>名称</label>
+          <input style={S.inp} placeholder="里程碑名称" value={f.name} autoFocus
+            onChange={e => setF({ ...f, name: e.target.value })} />
+        </div>
+        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <div style={{ flex: 1 }}>
+            <label style={S.lbl}>目标日期</label>
+            <input style={S.inp} type="date" value={f.date}
+              onChange={e => setF({ ...f, date: e.target.value })} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <label style={S.lbl}>状态</label>
+            <select style={{ ...S.inp, cursor: "pointer" }} value={f.status}
+              onChange={e => setF({ ...f, status: e.target.value })}>
+              <option value="upcoming">⏳ 待完成</option>
+              <option value="active">🔥 进行中</option>
+              <option value="done">✅ 已完成</option>
+            </select>
+          </div>
+        </div>
+        <div style={{ marginBottom: 14 }}>
+          <label style={S.lbl}>备注</label>
+          <input style={S.inp} placeholder="可选备注" value={f.note}
+            onChange={e => setF({ ...f, note: e.target.value })} />
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button style={{
+            flex: 1, padding: "8px", background: "rgba(255,255,255,.05)",
+            border: "1px solid rgba(255,255,255,.08)", borderRadius: 7,
+            color: "rgba(232,230,225,.55)", fontSize: 12, cursor: "pointer"
+          }} onClick={onClose}>取消</button>
+          <button style={S.saveBtn} onClick={() => {
+            if (f.name.trim() && f.date) onSave({ ...f, name: f.name.trim() });
+          }}>保存</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function MilestoneView() {
+  const [milestones, setMilestones] = useState([]);
+  const [editing, setEditing] = useState(null); // null | "new" | milestone object
+  const [filter, setFilter] = useState("all"); // "all" | "upcoming" | "active" | "done"
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      setMilestones(Array.isArray(saved) ? saved : []);
+    } catch {
+      setMilestones([]);
+    }
+  }, []);
+
+  const save = (list) => {
+    setMilestones(list);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+  };
+
+  const handleSave = (data) => {
+    if (editing === "new") {
+      save([...milestones, { ...data, id: "m" + Date.now() }]);
+    } else {
+      save(milestones.map(m => m.id === editing.id ? { ...m, ...data } : m));
+    }
+    setEditing(null);
+  };
+
+  const handleDelete = (id) => {
+    save(milestones.filter(m => m.id !== id));
+  };
+
+  const toggleStatus = (id) => {
+    const order = ["upcoming", "active", "done"];
+    save(milestones.map(m => {
+      if (m.id !== id) return m;
+      const next = order[(order.indexOf(m.status) + 1) % order.length];
+      return { ...m, status: next };
+    }));
+  };
+
+  const visible = milestones.filter(m => filter === "all" || m.status === filter)
+    .sort((a, b) => {
+      // done 排最后，其余按日期升序
+      if (a.status === "done" && b.status !== "done") return 1;
+      if (b.status === "done" && a.status !== "done") return -1;
+      return (a.date || "").localeCompare(b.date || "");
+    });
+
+  const filterBtnStyle = (k) => ({
+    padding: "4px 10px", borderRadius: 6, fontSize: 11, cursor: "pointer",
+    background: filter === k ? "rgba(93,175,184,.2)" : "rgba(255,255,255,.04)",
+    border: `1px solid ${filter === k ? "rgba(93,175,184,.4)" : "rgba(255,255,255,.06)"}`,
+    color: filter === k ? "#5dafb8" : "rgba(232,230,225,.5)",
+    fontWeight: filter === k ? 600 : 400,
+  });
+
+  return (
+    <div style={{ padding: "0 4px" }}>
+      <div style={S.secHead}>
+        <h2 style={S.secTitle}>项目里程碑 · {milestones.length} 个</h2>
+        <button style={S.addBtn2} onClick={() => setEditing("new")}>
+          <I.Plus /> 新建
+        </button>
+      </div>
+
+      {/* 状态过滤 */}
+      <div style={{ display: "flex", gap: 6, padding: "0 12px 12px" }}>
+        <button style={filterBtnStyle("all")} onClick={() => setFilter("all")}>全部</button>
+        <button style={filterBtnStyle("upcoming")} onClick={() => setFilter("upcoming")}>⏳ 待完成</button>
+        <button style={filterBtnStyle("active")} onClick={() => setFilter("active")}>🔥 进行中</button>
+        <button style={filterBtnStyle("done")} onClick={() => setFilter("done")}>✅ 已完成</button>
+      </div>
+
+      {visible.length === 0 && (
+        <div style={S.empty}>
+          <p style={{ fontSize: 32, margin: "0 0 8px" }}>🚩</p>
+          <p style={S.emptyT}>
+            {filter === "all" ? "还没有里程碑，点击新建" : `没有${STATUS_CFG[filter]?.label}的里程碑`}
+          </p>
+        </div>
+      )}
+
+      {visible.map(m => {
+        const cfg = STATUS_CFG[m.status] || STATUS_CFG.upcoming;
+        const days = daysUntil(m.date);
+        const overdue = m.status !== "done" && days < 0;
+        return (
+          <div key={m.id} style={{
+            margin: "0 12px 8px",
+            background: "rgba(255,255,255,.03)",
+            border: `1px solid ${overdue ? "rgba(232,93,93,.3)" : "rgba(255,255,255,.07)"}`,
+            borderLeft: `3px solid ${cfg.color}`,
+            borderRadius: 8, padding: "10px 12px",
+            opacity: m.status === "done" ? 0.6 : 1,
+          }}>
+            <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
+                  <span style={{ fontSize: 14 }}>{cfg.icon}</span>
+                  <span style={{
+                    fontSize: 13, fontWeight: 600, color: "#e8e6e1",
+                    whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis"
+                  }}>{m.name}</span>
+                </div>
+                <div style={{ display: "flex", align: "center", gap: 10, fontSize: 11, color: "rgba(232,230,225,.45)" }}>
+                  <span>📅 {m.date}</span>
+                  {m.note && <span>· {m.note}</span>}
+                </div>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6, flexShrink: 0 }}>
+                <CountdownBadge dateStr={m.date} status={m.status} />
+                <div style={{ display: "flex", gap: 4 }}>
+                  {/* 切换状态 */}
+                  <button onClick={() => toggleStatus(m.id)} title="切换状态" style={{
+                    padding: "2px 6px", fontSize: 10, cursor: "pointer",
+                    background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,.08)",
+                    borderRadius: 4, color: "rgba(232,230,225,.5)"
+                  }}>{cfg.label}</button>
+                  {/* 编辑 */}
+                  <button onClick={() => setEditing(m)} title="编辑" style={{
+                    padding: "2px 6px", fontSize: 10, cursor: "pointer",
+                    background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,.08)",
+                    borderRadius: 4, color: "rgba(232,230,225,.5)"
+                  }}>✏️</button>
+                  {/* 删除 */}
+                  <button onClick={() => handleDelete(m.id)} title="删除" style={{
+                    padding: "2px 6px", fontSize: 10, cursor: "pointer",
+                    background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,.08)",
+                    borderRadius: 4, color: "rgba(232,93,93,.6)"
+                  }}>🗑</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })}
+
+      {editing && (
+        <EditModal
+          milestone={editing === "new" ? null : editing}
+          onSave={handleSave}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </div>
+  );
+}

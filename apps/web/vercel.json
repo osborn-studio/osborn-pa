@@ -1,0 +1,12 @@
+{
+  "buildCommand": "npm run build",
+  "outputDirectory": ".next",
+  "framework": "nextjs",
+  "crons": [
+    { "path": "/api/auto-shift", "schedule": "0 16 * * *" },
+    { "path": "/api/notify?type=morning",        "schedule": "0 0 * * *"       },
+    { "path": "/api/notify?type=evening",        "schedule": "0 13 * * *"      },
+    { "path": "/api/auto-gantt",                 "schedule": "0 23 * * *"      },
+    { "path": "/api/knowledge-digest",           "schedule": "0 12 * * 0"      }
+  ]
+}
