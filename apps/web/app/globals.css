@@ -1,0 +1,145 @@
+/* OSBORN PA — JARVIS Design System */
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  margin: 0; padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: var(--bg-0);
+  color: var(--text);
+  font-family: var(--font-body);
+}
+
+:root {
+  --bg-0: #080c12;
+  --bg-1: #0d1420;
+  --bg-2: #111a2b;
+  --bg-3: #162236;
+  --bg-4: #1c2b42;
+  --glass: rgba(13,20,32,0.85);
+  --border: rgba(100,210,255,0.08);
+  --border-glow: rgba(100,210,255,0.20);
+  --primary: #4ecdc4;
+  --primary-glow: rgba(78,205,196,0.15);
+  --primary-bright: #7eeee5;
+  --accent: #e8a87c;
+  --accent-dim: rgba(232,168,124,0.15);
+  --text: #e0e6ed;
+  --text-muted: #7a8899;
+  --text-dim: #4a5568;
+  --green: #4ade80;
+  --yellow: #fbbf24;
+  --red: #f87171;
+  --blue: #60a5fa;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --font-display: 'Satoshi', 'Noto Sans SC', sans-serif;
+  --font-body: 'Plus Jakarta Sans', 'Noto Sans SC', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+}
+
+/* ─── JARVIS Animations ──────────────────────────────── */
+@keyframes jarvis-pulse {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+@keyframes jarvis-breathe {
+  0%, 100% { box-shadow: 0 0 0 rgba(78,205,196,0); }
+  50% { box-shadow: 0 0 8px rgba(78,205,196,0.15); }
+}
+@keyframes jarvis-scan {
+  0% { background-position: 0% 0%; }
+  100% { background-position: 0% 100%; }
+}
+
+/* ─── Scrollbar ──────────────────────────────────────── */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: rgba(78,205,196,0.12); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(78,205,196,0.25); }
+
+/* ─── Selection ──────────────────────────────────────── */
+::selection { background: rgba(78,205,196,0.25); color: var(--text); }
+
+/* ─── Focus ──────────────────────────────────────────── */
+:focus-visible { outline: 1.5px solid var(--primary); outline-offset: 2px; border-radius: var(--radius-sm); }
+
+/* ─── Glass panel utility ────────────────────────────── */
+.glass {
+  background: var(--glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+}
+.glass:hover { border-color: var(--border-glow); }
+
+/* ─── HUD corner accents ─────────────────────────────── */
+.hud-corners {
+  position: relative;
+}
+.hud-corners::before {
+  content: ''; position: absolute; top: -1px; left: -1px;
+  width: 14px; height: 14px; pointer-events: none;
+  border-top: 1px solid rgba(78,205,196,0.25);
+  border-left: 1px solid rgba(78,205,196,0.25);
+  border-radius: var(--radius-lg) 0 0 0;
+}
+.hud-corners::after {
+  content: ''; position: absolute; bottom: -1px; right: -1px;
+  width: 14px; height: 14px; pointer-events: none;
+  border-bottom: 1px solid rgba(78,205,196,0.25);
+  border-right: 1px solid rgba(78,205,196,0.25);
+  border-radius: 0 0 var(--radius-lg) 0;
+}
+
+/* ─── Status alive dot ───────────────────────────────── */
+.alive-dot {
+  width: 6px; height: 6px; border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 6px rgba(74,222,128,0.4);
+  animation: jarvis-pulse 2s ease-in-out infinite;
+}
+
+/* ─── Responsive: Desktop ────────────────────────────── */
+.humaner-nav {
+  position: sticky; top: 0; z-index: 10;
+  background: rgba(8,12,18,.92);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+}
+.humaner-main { padding-bottom: 40px; }
+.humaner-header-title-sub { display: inline; }
+
+/* ─── Responsive: Mobile (≤600px) ────────────────────── */
+@media (max-width: 600px) {
+  .humaner-nav {
+    position: fixed; bottom: 0; top: auto; left: 0; right: 0;
+    border-top: 1px solid var(--border); border-bottom: none;
+    padding-bottom: env(safe-area-inset-bottom, 0px); z-index: 50;
+    background: rgba(8,12,18,.96);
+  }
+  .humaner-main {
+    padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+  .humaner-nav button {
+    padding: 10px 2px 8px !important;
+    font-size: 10px !important;
+    font-family: var(--font-body) !important;
+  }
+  .humaner-header {
+    padding: 14px 12px 8px !important;
+  }
+  .humaner-header-title-sub { display: none; }
+
+  /* Tighter spacing on mobile */
+  :root {
+    --radius-lg: 10px;
+  }
+}
+
+/* ─── Safe area for notch phones ─────────────────────── */
+@supports (padding-top: env(safe-area-inset-top)) {
+  body { padding-top: env(safe-area-inset-top); }
+}

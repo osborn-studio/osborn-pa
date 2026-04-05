@@ -1,0 +1,369 @@
+#!/usr/bin/env node
+// Standalone queue sync — runs every 5 minutes on Mac mini
+// 1. Sync pending articles from Supabase queue → Obsidian vault
+// 2. Extract content for wechat-pending articles
+// 3. Download images for articles missing them → upload to Supabase Storage
+//
+// Usage: node scripts/sync-queue.mjs
+// Env: SUPABASE_URL, SUPABASE_ANON_KEY (reads from .env.local)
+
+import { createClient } from "@supabase/supabase-js";
+import { writeFile, mkdir } from "node:fs/promises";
+import { resolve, dirname } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import dns from "node:dns";
+
+dns.setDefaultResultOrder("ipv4first");
+
+// Load .env.local
+const envPath = new URL("../.env.local", import.meta.url).pathname;
+if (existsSync(envPath)) {
+  for (const line of readFileSync(envPath, "utf-8").split("\n")) {
+    const m = line.match(/^([A-Z_]+)=(.+)$/);
+    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
+  }
+}
+
+const VAULT = process.env.OBSIDIAN_VAULT_PATH || resolve(process.env.HOME, "obsidian-vault");
+const ATTACH_DIR = resolve(VAULT, "_attachments");
+const SB_URL = process.env.SUPABASE_URL;
+const SB_KEY = process.env.SUPABASE_ANON_KEY;
+const sb = createClient(SB_URL, SB_KEY);
+
+const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
+// ── 1. Sync queue → vault ──
+async function syncQueue() {
+  const { data: items, error } = await sb
+    .from("articles_queue")
+    .select("*")
+    .eq("status", "pending")
+    .order("created_at", { ascending: true })
+    .limit(20);
+
+  if (error) { console.error("Fetch error:", error.message); return; }
+  if (!items?.length) return;
+
+  console.log(`Found ${items.length} pending article(s)`);
+  await sb.from("articles_queue").update({ status: "processing" }).in("id", items.map(i => i.id));
+
+  let synced = 0;
+  for (const item of items) {
+    try {
+      const filePath = resolve(VAULT, item.folder, item.filename);
+      if (!filePath.startsWith(VAULT)) continue;
+      const dir = dirname(filePath);
+      if (!existsSync(dir)) await mkdir(dir, { recursive: true });
+      await writeFile(filePath, item.content, "utf-8");
+      await sb.from("articles_queue").update({ status: "synced", synced_at: new Date().toISOString() }).eq("id", item.id);
+      synced++;
+      console.log(`  ✓ ${item.folder}/${item.filename}`);
+    } catch (err) {
+      console.error(`  ✗ ${item.filename}: ${err.message}`);
+      await sb.from("articles_queue").update({ status: "failed" }).eq("id", item.id);
+    }
+  }
+  if (synced) console.log(`Synced ${synced}/${items.length}`);
+}
+
+// ── 2. Extract wechat-pending articles ──
+async function extractPending() {
+  const { data: pending } = await sb
+    .from("saved_urls")
+    .select("id, url, title, source_type")
+    .eq("source_type", "wechat-pending")
+    .limit(5);
+
+  if (!pending?.length) return;
+  console.log(`Found ${pending.length} wechat-pending article(s)`);
+
+  for (const article of pending) {
+    if (!article.url) continue;
+    console.log(`  Extracting: ${article.url.slice(0, 60)}...`);
+    try {
+      const result = await fetchAndExtract(article.url);
+      if (result) {
+        // Download + upload images
+        const articleId = createHash("md5").update(article.url).digest("hex").slice(0, 12);
+        const contentWithImages = await processImages(result.content, articleId);
+
+        await sb.from("saved_urls").update({
+          title: result.title,
+          content: contentWithImages,
+          source_type: "wechat",
+        }).eq("id", article.id);
+
+        // Update Obsidian vault file
+        const { data: record } = await sb.from("saved_urls").select("obsidian_path, tags, channel, summary").eq("id", article.id).single();
+        if (record?.obsidian_path) {
+          const md = buildVaultMarkdown(article.url, result.title, record.summary || "", contentWithImages, record.tags, record.channel);
+          const filePath = resolve(VAULT, record.obsidian_path);
+          if (!existsSync(dirname(filePath))) await mkdir(dirname(filePath), { recursive: true });
+          await writeFile(filePath, md, "utf-8");
+        }
+        console.log(`  ✓ ${result.title.slice(0, 50)}`);
+      } else {
+        await sb.from("saved_urls").update({ source_type: "bookmark" }).eq("id", article.id);
+        console.log(`  ✗ Extraction failed → bookmark`);
+      }
+    } catch (err) {
+      console.error(`  ✗ ${err.message}`);
+      await sb.from("saved_urls").update({ source_type: "bookmark" }).eq("id", article.id);
+    }
+  }
+}
+
+// ── 3. Auto-fix articles with broken images (mmbiz URLs not replaced) ──
+async function fixBrokenImages() {
+  // Find articles with WeChat image URLs still in content
+  const { data: articles } = await sb
+    .from("saved_urls")
+    .select("id, url, content, source_type")
+    .like("content", "%mmbiz.qpic.cn%")
+    .limit(3);
+
+  if (!articles?.length) return;
+  console.log(`Found ${articles.length} article(s) with unprocessed images`);
+
+  for (const article of articles) {
+    const articleId = createHash("md5").update(article.url || article.id).digest("hex").slice(0, 12);
+    console.log(`  Fixing images: ${(article.url || article.id).slice(0, 50)}...`);
+
+    const fixed = await processImages(article.content, articleId);
+    if (fixed !== article.content) {
+      await sb.from("saved_urls").update({ content: fixed }).eq("id", article.id);
+      console.log(`  ✓ Images fixed`);
+    }
+  }
+}
+
+// ── Helpers ──
+
+async function fetchAndExtract(url) {
+  try {
+    // Use Playwright headless browser for full JS rendering
+    const { chromium } = await import("playwright");
+    const browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage();
+    await page.setExtraHTTPHeaders({ "Accept-Language": "zh-CN,zh;q=0.9", "Referer": "https://mp.weixin.qq.com/" });
+    await page.goto(url, { waitUntil: "networkidle", timeout: 30000 });
+    await page.waitForTimeout(2000);
+    // Slow scroll — load ALL lazy images (supports 20+ images, long articles)
+    await page.evaluate(() => {
+      return new Promise((resolve) => {
+        let h = 0; const d = 300;
+        const t = setInterval(() => { window.scrollBy(0, d); h += d; if (h >= document.body.scrollHeight) { clearInterval(t); setTimeout(() => { window.scrollTo(0,0); resolve(); }, 1000); } }, 150);
+        setTimeout(() => { clearInterval(t); window.scrollTo(0,0); resolve(); }, 20000);
+      });
+    });
+    await page.waitForTimeout(2000);
+    // Fix ALL lazy-loaded images
+    await page.evaluate(() => {
+      document.querySelectorAll("img[data-src]").forEach(i => { if (!i.src || i.src.startsWith("data:")) i.src = i.getAttribute("data-src"); });
+      document.querySelectorAll("[data-src]").forEach(el => {
+        const s = el.getAttribute("data-src");
+        if (s && s.includes("mmbiz") && el.tagName !== "IMG") { const img = document.createElement("img"); img.src = s; el.appendChild(img); }
+      });
+    });
+    const html = await page.content();
+    await browser.close();
+
+    if (html.includes("环境异常")) return null;
+    if (html.length < 500) return null;
+
+    const { JSDOM } = await import("jsdom");
+    const { Readability } = await import("@mozilla/readability");
+
+    // Step 1: Extract code blocks from original HTML
+    const origDom = new JSDOM(html);
+    const codeBlocks = [];
+    origDom.window.document.querySelectorAll("code[data-raw-code]").forEach((code) => {
+      const raw = code.getAttribute("data-raw-code")
+        .replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+      if (raw.length > 20) codeBlocks.push(raw);
+    });
+    origDom.window.document.querySelectorAll("code").forEach((code) => {
+      if (code.getAttribute("data-raw-code")) return;
+      if (code.querySelector("br") || code.textContent.length > 60) {
+        const text = innerTextWithBr(code);
+        if (text.trim().length > 20) codeBlocks.push(text);
+      }
+    });
+
+    // Step 2: Readability on a fresh copy
+    const dom2 = new JSDOM(html, { url });
+    dom2.window.document.querySelectorAll("img[data-src]").forEach((img) => {
+      if (!img.getAttribute("src") || img.src.startsWith("data:")) {
+        img.setAttribute("src", img.getAttribute("data-src"));
+      }
+    });
+    const article = new Readability(dom2.window.document).parse();
+    if (!article?.content) return null;
+
+    // Step 3: Convert to Markdown
+    const contentDom = new JSDOM(article.content);
+    let md = domToMd(contentDom.window.document.body);
+
+    // Step 4: Fix broken code blocks using extracted originals
+    let cbIdx = 0;
+    md = md.replace(/```\n?([\s\S]*?)```/g, (match, block) => {
+      if (block.split('\n').length > 3) return match;
+      const blockFlat = block.replace(/\u00a0/g, ' ').replace(/\n/g, '').replace(/ /g, '').trim();
+      if (blockFlat.length < 30) return match;
+      let bestIdx = -1, bestScore = 0;
+      for (let i = 0; i < codeBlocks.length; i++) {
+        const origFlat = codeBlocks[i].replace(/\n/g, '').replace(/ /g, '').trim();
+        const minLen = Math.min(origFlat.length, blockFlat.length, 40);
+        let score = 0;
+        for (let j = 0; j < minLen; j++) { if (origFlat[j] === blockFlat[j]) score++; }
+        if (score > bestScore && score > 8) { bestScore = score; bestIdx = i; }
+      }
+      if (bestIdx >= 0) {
+        const fixed = codeBlocks.splice(bestIdx, 1)[0];
+        return '```\n' + fixed.trim() + '\n```';
+      }
+      return match;
+    });
+
+    // Step 5: Smart line-break insertion for remaining broken blocks
+    md = md.replace(/```\n?([\s\S]*?)```/g, (match, block) => {
+      if (block.split('\n').length > 3 || block.length < 80) return match;
+      let c = block.replace(/\u00a0/g, ' ');
+      c = c.replace(/(#{1,4} )/g, '\n$1');
+      c = c.replace(/(?<=[^\n])(- )/g, '\n$1');
+      c = c.replace(/(?<=[^\n])(\d+\. )/g, '\n$1');
+      c = c.replace(/([\u2502\u2514\u251c])/g, '\n$1');
+      c = c.replace(/((?:openclaw|clawhub|cd |git |npm |curl ) )/g, '\n$1');
+      c = c.replace(/(\{)/g, '\n$1');
+      c = c.replace(/(\})/g, '\n$1');
+      c = c.replace(/("[\w]+":)/g, '\n  $1');
+      c = c.replace(/^\n+/, '').replace(/\n{3,}/g, '\n\n');
+      return '```\n' + c + '\n```';
+    });
+
+    return { title: article.title, content: md };
+  } catch {
+    return null;
+  }
+}
+
+// Helper: extract text with <br> → \n
+function innerTextWithBr(node) {
+  let r = "";
+  for (const c of node.childNodes) {
+    if (c.nodeType === 3) r += c.textContent;
+    else if (c.nodeType === 1) {
+      if (c.tagName === "BR") r += "\n";
+      else r += innerTextWithBr(c);
+    }
+  }
+  return r;
+}
+
+function domToMd(node) {
+  if (node.nodeType === 3) return node.textContent;
+  if (node.nodeType !== 1) return "";
+  const tag = node.tagName?.toLowerCase();
+  const kids = () => Array.from(node.childNodes).map(domToMd).join("");
+  switch (tag) {
+    case "h1": return `\n# ${kids().trim()}\n\n`;
+    case "h2": return `\n## ${kids().trim()}\n\n`;
+    case "h3": return `\n### ${kids().trim()}\n\n`;
+    case "h4": return `\n#### ${kids().trim()}\n\n`;
+    case "p": return `${kids().trim()}\n\n`;
+    case "br": return "\n";
+    case "strong": case "b": return `**${kids().trim()}**`;
+    case "em": case "i": return `*${kids().trim()}*`;
+    case "a": { const h = node.getAttribute("href") || ""; const t = kids().trim(); return h && !h.startsWith("javascript:") ? `[${t}](${h})` : t; }
+    case "img": { const s = node.getAttribute("data-src") || node.getAttribute("src") || ""; return s && !s.startsWith("data:") ? `![](${s})\n\n` : ""; }
+    case "ul": return "\n" + Array.from(node.children).map(li => `- ${domToMd(li).trim()}`).join("\n") + "\n\n";
+    case "ol": return "\n" + Array.from(node.children).map((li, i) => `${i + 1}. ${domToMd(li).trim()}`).join("\n") + "\n\n";
+    case "li": return kids();
+    case "blockquote": return `\n> ${kids().trim()}\n\n`;
+    case "pre": return `\n\`\`\`\n${node.textContent.trim()}\n\`\`\`\n\n`;
+    case "hr": return "\n---\n\n";
+    case "script": case "style": case "noscript": return "";
+    default: return kids();
+  }
+}
+
+async function processImages(markdown, articleId) {
+  const imgRegex = /!\[([^\]]*)\]\((https?:\/\/[^)]+)\)/g;
+  const images = [...markdown.matchAll(imgRegex)];
+  if (!images.length) return markdown;
+
+  const imgDir = resolve(ATTACH_DIR, articleId);
+  if (!existsSync(imgDir)) await mkdir(imgDir, { recursive: true });
+
+  let result = markdown;
+  let count = 0;
+
+  for (const [, , url] of images) {
+    // Skip already-processed Supabase URLs
+    if (url.includes("supabase.co/storage")) continue;
+
+    try {
+      const hash = createHash("md5").update(url).digest("hex").slice(0, 8);
+      const urlExt = url.match(/wx_fmt=(\w+)/)?.[1] || url.match(/\.(\w{3,4})(?:\?|$)/)?.[1] || "jpg";
+      const ext = { png: ".png", gif: ".gif", webp: ".webp", jpeg: ".jpg", jpg: ".jpg" }[urlExt] || ".jpg";
+      const filename = `img-${hash}${ext}`;
+      const filePath = resolve(imgDir, filename);
+
+      // Download
+      execFileSync("curl", [
+        "-sL", "--max-time", "10", "-o", filePath,
+        "-H", "Referer: https://mp.weixin.qq.com/",
+        "-H", `User-Agent: ${UA}`,
+        url,
+      ], { maxBuffer: 5 * 1024 * 1024 });
+
+      // Check file is valid (not empty or error page)
+      const stat = readFileSync(filePath);
+      if (stat.length < 100) continue;
+
+      // Upload to Supabase Storage
+      const storagePath = `${articleId}/${filename}`;
+      const mimeType = ext === ".png" ? "image/png" : ext === ".gif" ? "image/gif" : ext === ".webp" ? "image/webp" : "image/jpeg";
+      await fetch(`${SB_URL}/storage/v1/object/article-images/${storagePath}`, {
+        method: "POST",
+        headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, "Content-Type": mimeType },
+        body: stat,
+      });
+
+      const publicUrl = `${SB_URL}/storage/v1/object/public/article-images/${storagePath}`;
+      result = result.replaceAll(url, publicUrl);
+      count++;
+    } catch {}
+  }
+
+  if (count) console.log(`  📷 ${count}/${images.length} images uploaded`);
+  return result;
+}
+
+function buildVaultMarkdown(url, title, summary, content, tags, channel) {
+  const date = new Date().toISOString().slice(0, 10);
+  return [
+    "---", `source: ${url}`, `saved: ${date}`,
+    `tags: [${(tags || []).join(", ")}]`, "status: unread",
+    "category: knowledge", `channel: ${channel || "telegram"}`,
+    "---", "", `# ${title}`, "",
+    summary ? `## AI 摘要\n${summary}\n` : "",
+    "## 原文内容", content, "",
+  ].filter(Boolean).join("\n");
+}
+
+// ── Main ──
+async function main() {
+  await syncQueue();
+  await extractPending();
+  await fixBrokenImages();
+
+  // Silent if nothing to do
+  const { count: qC } = await sb.from("articles_queue").select("*", { count: "exact", head: true }).eq("status", "pending");
+  const { count: pC } = await sb.from("saved_urls").select("*", { count: "exact", head: true }).eq("source_type", "wechat-pending");
+  if (!qC && !pC) console.log("No pending articles.");
+}
+
+main().catch(console.error);

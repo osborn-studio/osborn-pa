@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  DOMAIN_SCHEMAS,
+  GOAL_HORIZONS,
+  GOAL_SCHEMA,
+  INBOX_CHANNELS,
+  KNOWLEDGE_CHANNEL_ALIASES,
+  INBOX_ITEM_SCHEMA,
+  SCHEDULE_CATEGORY_ALIASES,
+  SCHEDULE_CATEGORIES,
+  SCHEDULE_ITEM_SCHEMA,
+  UNDERSTAND_ACTION_RESULT_SCHEMA,
+  UNDERSTAND_ACTION_TYPES,
+  UNDERSTAND_CLASSIFICATION_SCHEMA,
+  UNDERSTAND_INTENT_TYPES,
+  UNDERSTAND_RESPONSE_STATUSES,
+  getRequiredFields,
+} from "./src/index.js";
+
+assert.deepEqual(Object.keys(DOMAIN_SCHEMAS), [
+  "inbox_item",
+  "goal",
+  "schedule_item",
+  "knowledge_item",
+  "agent",
+  "agent_document",
+  "understand_request",
+  "understand_classification",
+  "understand_action_result",
+  "understand_response",
+]);
+
+assert.deepEqual(GOAL_SCHEMA.properties.horizon.enum, GOAL_HORIZONS);
+assert.ok(getRequiredFields(GOAL_SCHEMA).includes("title"));
+assert.deepEqual(INBOX_ITEM_SCHEMA.properties.channel.enum, INBOX_CHANNELS);
+assert.ok(getRequiredFields(INBOX_ITEM_SCHEMA).includes("raw_input"));
+assert.deepEqual(SCHEDULE_ITEM_SCHEMA.properties.category.enum, SCHEDULE_CATEGORIES);
+assert.deepEqual(UNDERSTAND_CLASSIFICATION_SCHEMA.properties.type.enum, UNDERSTAND_INTENT_TYPES);
+assert.deepEqual(UNDERSTAND_ACTION_RESULT_SCHEMA.properties.action_taken.enum, UNDERSTAND_ACTION_TYPES);
+
+const generatedContracts = JSON.parse(
+  readFileSync(new URL("./generated/contracts.json", import.meta.url), "utf8")
+);
+
+assert.deepEqual(generatedContracts.inbox_channels, INBOX_CHANNELS);
+assert.deepEqual(generatedContracts.knowledge_channel_aliases, KNOWLEDGE_CHANNEL_ALIASES);
+assert.deepEqual(generatedContracts.schedule_categories, SCHEDULE_CATEGORIES);
+assert.deepEqual(generatedContracts.schedule_category_aliases, SCHEDULE_CATEGORY_ALIASES);
+assert.deepEqual(generatedContracts.goal_horizons, GOAL_HORIZONS);
+assert.deepEqual(generatedContracts.understand_intent_types, UNDERSTAND_INTENT_TYPES);
+assert.deepEqual(generatedContracts.understand_action_types, UNDERSTAND_ACTION_TYPES);
+assert.deepEqual(generatedContracts.understand_response_statuses, UNDERSTAND_RESPONSE_STATUSES);
+
+console.log("domain package ok");

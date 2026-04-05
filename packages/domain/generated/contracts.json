@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "inbox_channels": [
+    "telegram",
+    "wechat",
+    "discord",
+    "chrome_clipper",
+    "safari_clipper",
+    "mobile_clip",
+    "webhook",
+    "manual"
+  ],
+  "knowledge_channel_aliases": {
+    "telegram": "telegram",
+    "wechat": "wechat",
+    "discord": "discord",
+    "chrome-clipper": "chrome_clipper",
+    "chrome_clipper": "chrome_clipper",
+    "safari-clipper": "safari_clipper",
+    "safari_clipper": "safari_clipper",
+    "mobile-clip": "mobile_clip",
+    "mobile_clip": "mobile_clip",
+    "webhook": "webhook",
+    "manual": "manual"
+  },
+  "goal_horizons": [
+    "today",
+    "tomorrow",
+    "this_week",
+    "next_week",
+    "this_month",
+    "next_month",
+    "this_year",
+    "lifetime"
+  ],
+  "schedule_categories": [
+    "work",
+    "family",
+    "event",
+    "health",
+    "travel",
+    "other"
+  ],
+  "schedule_category_aliases": {
+    "Work": "work",
+    "work": "work",
+    "Family": "family",
+    "family": "family",
+    "Event": "event",
+    "event": "event",
+    "Health": "health",
+    "health": "health",
+    "Travel": "travel",
+    "travel": "travel",
+    "Other": "other",
+    "other": "other"
+  },
+  "understand_intent_types": [
+    "schedule",
+    "goal",
+    "update",
+    "delete",
+    "query",
+    "correction",
+    "unknown"
+  ],
+  "understand_action_types": [
+    "创建日程",
+    "创建目标",
+    "查询日程",
+    "查询目标",
+    "更新",
+    "更新-待选择",
+    "删除",
+    "删除-待选择",
+    "纠正",
+    "无法识别"
+  ],
+  "understand_response_statuses": [
+    "success",
+    "error"
+  ]
+}

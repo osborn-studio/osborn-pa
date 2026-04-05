@@ -1,0 +1,295 @@
+'use client';
+// DailyScheduleView.jsx — Alpha 0.9 原生日程色块时间线
+// 替代原 ScheduleView 的 GCal 依赖，数据来自 /api/notion-schedule
+//
+// Category 颜色：
+//   Work   → #4285F4（蓝色，GCal 风格）
+//   Event  → #d4a96a（琥珀色，与现有主题一致）
+//   Family → #5dafb8（青色，陈正阳专色）
+
+import { useState, useEffect, useRef, useCallback } from "react";
+import { S, I, todayStr, enrichTitle } from "./lib";
+import MicButton from "./MicButton";
+
+const CATEGORY_COLORS = {
+  Work:   "#4285F4",
+  Event:  "#d4a96a",
+  Family: "#5dafb8",
+};
+
+const CATEGORIES = ["Work", "Event", "Family"];
+const CATEGORY_LABELS = { Work: "工作", Event: "事件", Family: "家庭" };
+
+// ── 新增日程弹窗 ──────────────────────────────────────────────────────────────
+function AddSchModal({ onSave, onClose }) {
+  const [f, setF] = useState({ title: "", date: todayStr(), timeStart: "", timeEnd: "", category: "Work", notes: "" });
+
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.55)", backdropFilter: "blur(3px)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 100 }}
+      onClick={onClose}>
+      <div style={{ width: "100%", maxWidth: 480, background: "#1a2a3a", borderTop: "1px solid rgba(255,255,255,.08)", borderRadius: "14px 14px 0 0", padding: "20px 16px 28px" }}
+        onClick={e => e.stopPropagation()}>
+        <h3 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 14px", color: "#e8e6e1" }}>新增日程</h3>
+
+        {/* 标题 */}
+        <div style={{ marginBottom: 10 }}>
+          <label style={S.lbl}>名称</label>
+          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <input style={{ ...S.inp, flex: 1 }} placeholder="和谁做什么，或点麦克风说话…"
+              value={f.title} onChange={e => setF({ ...f, title: e.target.value })} autoFocus />
+            <MicButton onTranscript={t => setF(p => ({ ...p, title: t }))} style={{ height: 32 }} />
+          </div>
+        </div>
+
+        {/* 日期 + 时间 */}
+        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <div style={{ flex: 1 }}><label style={S.lbl}>日期</label>
+            <input style={S.inp} type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></div>
+          <div style={{ flex: 1 }}><label style={S.lbl}>开始</label>
+            <input style={S.inp} type="time" value={f.timeStart} onChange={e => setF({ ...f, timeStart: e.target.value })} /></div>
+          <div style={{ flex: 1 }}><label style={S.lbl}>结束</label>
+            <input style={S.inp} type="time" value={f.timeEnd} onChange={e => setF({ ...f, timeEnd: e.target.value })} /></div>
+        </div>
+
+        {/* 分类 */}
+        <div style={{ marginBottom: 10 }}>
+          <label style={S.lbl}>分类</label>
+          <div style={{ display: "flex", gap: 6 }}>
+            {CATEGORIES.map(cat => (
+              <button key={cat}
+                style={{ flex: 1, padding: "6px 0", borderRadius: 6, border: `1px solid ${f.category === cat ? CATEGORY_COLORS[cat] : "rgba(255,255,255,.08)"}`, background: f.category === cat ? `${CATEGORY_COLORS[cat]}22` : "transparent", color: f.category === cat ? CATEGORY_COLORS[cat] : "rgba(232,230,225,.5)", fontSize: 12, cursor: "pointer" }}
+                onClick={() => setF({ ...f, category: cat })}>
+                {CATEGORY_LABELS[cat]}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* 备注 */}
+        <div style={{ marginBottom: 14 }}>
+          <label style={S.lbl}>备注</label>
+          <input style={S.inp} placeholder="可选" value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} />
+        </div>
+
+        <div style={{ display: "flex", gap: 8 }}>
+          <button style={{ flex: 1, padding: "8px", background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.55)", fontSize: 12, cursor: "pointer" }}
+            onClick={onClose}>取消</button>
+          <button style={S.saveBtn}
+            onClick={() => { if (f.title.trim()) onSave({ title: enrichTitle(f.title.trim()), date: f.date, timeStart: f.timeStart || null, timeEnd: f.timeEnd || null, category: f.category, notes: f.notes }); }}>
+            添加
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── 日程色块 ──────────────────────────────────────────────────────────────────
+function EventBlock({ event, onToggleDone, onReschedule }) {
+  const color = CATEGORY_COLORS[event.category] || CATEGORY_COLORS.Work;
+  const timeLabel = event.timeStart ? `${event.timeStart}${event.timeEnd ? " – " + event.timeEnd : ""}` : "全天";
+  const [rescheduling, setRescheduling] = useState(false);
+  const [hint, setHint] = useState("");
+
+  const handleVoice = (transcript) => {
+    if (!transcript?.trim()) return;
+    setRescheduling(true);
+    setHint(`"${transcript.trim()}"…`);
+    onReschedule(event, transcript.trim()).finally(() => {
+      setRescheduling(false);
+      setHint("");
+    });
+  };
+
+  return (
+    <div style={{ marginBottom: 6 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 12px", borderRadius: 10, background: `${color}14`, border: `1px solid ${color}30`, opacity: event.done ? 0.5 : 1 }}>
+        {/* 左侧色条 */}
+        <div style={{ width: 3, alignSelf: "stretch", borderRadius: 2, background: color, flexShrink: 0 }} />
+
+        {/* 内容 */}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "#e8e6e1", textDecoration: event.done ? "line-through" : "none", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {event.title}
+          </p>
+          <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 3 }}>
+            <span style={{ fontSize: 11, color: "rgba(232,230,225,.45)" }}>{timeLabel}</span>
+            <span style={{ fontSize: 10, padding: "1px 6px", borderRadius: 4, background: `${color}22`, color }}>
+              {CATEGORY_LABELS[event.category] || event.category}
+            </span>
+          </div>
+        </div>
+
+        {/* 语音改期按钮 */}
+        <MicButton
+          onTranscript={handleVoice}
+          style={{ height: 26, padding: "0 6px", opacity: rescheduling ? 0.5 : 1 }}
+          title="语音改期"
+        />
+
+        {/* ✓ 按钮 */}
+        <button
+          onClick={() => onToggleDone(event)}
+          title={event.done ? "标记未完成" : "标记完成"}
+          style={{ width: 26, height: 26, borderRadius: "50%", border: `1.5px solid ${event.done ? color : "rgba(255,255,255,.15)"}`, background: event.done ? color : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0, color: event.done ? "#fff" : "rgba(255,255,255,.3)", transition: "all .15s" }}>
+          <I.Check />
+        </button>
+      </div>
+
+      {/* 改期状态提示 */}
+      {hint && (
+        <div style={{ fontSize: 10, color: "rgba(232,230,225,.4)", padding: "3px 14px", fontStyle: "italic" }}>
+          {rescheduling ? `🎤 解析中：${hint}` : hint}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── 主组件 ────────────────────────────────────────────────────────────────────
+// initialEvents: 周视图已拉取时直接传入，避免重复请求
+export default function DailyScheduleView({ date = null, inboxToken, compact = false, initialEvents = null }) {
+  const targetDate = date || todayStr();
+  const [events, setEvents] = useState(initialEvents || []);
+  const [loading, setLoading] = useState(initialEvents === null);
+  const [showAdd, setShowAdd] = useState(false);
+  const debounceTimers = useRef({});
+
+  const headers = inboxToken
+    ? { "Content-Type": "application/json", Authorization: `Bearer ${inboxToken}` }
+    : {};
+
+  // ── 拉取日程（仅在没有 initialEvents 时拉取）──────────────────────────────
+  const fetchEvents = useCallback(async () => {
+    if (!inboxToken) { setLoading(false); return; }
+    try {
+      const res = await fetch(`/api/notion-schedule?date=${targetDate}`, { headers });
+      if (res.ok) {
+        const data = await res.json();
+        data.sort((a, b) => {
+          if (!a.timeStart && !b.timeStart) return 0;
+          if (!a.timeStart) return 1;
+          if (!b.timeStart) return -1;
+          return a.timeStart.localeCompare(b.timeStart);
+        });
+        setEvents(data);
+      }
+    } catch (err) {
+      console.error("[DailyScheduleView] fetch error:", err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [targetDate, inboxToken]);
+
+  useEffect(() => {
+    if (initialEvents !== null) { setEvents(initialEvents); setLoading(false); return; }
+    fetchEvents();
+  }, [fetchEvents, initialEvents]);
+
+  // ── ✓ 防抖 PATCH（2 秒内多次点击合并为 1 次请求）──────────────────────────
+  const toggleDone = useCallback((event) => {
+    // 乐观更新 UI
+    setEvents(prev => prev.map(e => e.id === event.id ? { ...e, done: !e.done } : e));
+
+    // 取消上一个待发送的请求
+    if (debounceTimers.current[event.id]) {
+      clearTimeout(debounceTimers.current[event.id]);
+    }
+
+    const newDone = !event.done;
+    debounceTimers.current[event.id] = setTimeout(async () => {
+      try {
+        await fetch(`/api/notion-schedule?id=${encodeURIComponent(event.id)}`, {
+          method: "PATCH", headers, body: JSON.stringify({ done: newDone }),
+        });
+      } catch (err) {
+        console.error("[DailyScheduleView] toggle done error:", err.message);
+        // 回滚乐观更新
+        setEvents(prev => prev.map(e => e.id === event.id ? { ...e, done: event.done } : e));
+      }
+    }, 2000);
+  }, [headers]);
+
+  // ── 语音改期 ─────────────────────────────────────────────────────────────────
+  const rescheduleEvent = useCallback(async (event, transcript) => {
+    if (!inboxToken) return;
+    try {
+      const res = await fetch("/api/reschedule", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          transcript,
+          currentDate:      event.date,
+          currentTimeStart: event.timeStart,
+          currentTitle:     event.title,
+          today:            targetDate,
+        }),
+      });
+      if (!res.ok) return;
+      const parsed = await res.json();
+
+      if (parsed.action === "delete") {
+        // 删除：直接从列表移除（乐观），不调 API（暂不支持删除）
+        return;
+      }
+
+      // 构建更新字段（只传有效字段）
+      const patch = {};
+      if (parsed.date      && parsed.date      !== event.date)      patch.date      = parsed.date;
+      if (parsed.timeStart !== undefined && parsed.timeStart !== event.timeStart) patch.timeStart = parsed.timeStart;
+      if (parsed.timeEnd   !== undefined && parsed.timeEnd   !== event.timeEnd)   patch.timeEnd   = parsed.timeEnd;
+      if (parsed.title     && parsed.title     !== event.title)      patch.title     = parsed.title;
+      if (Object.keys(patch).length === 0) return;
+
+      // 乐观更新 UI
+      setEvents(prev => prev.map(e => e.id === event.id ? { ...e, ...patch } : e));
+
+      await fetch(`/api/notion-schedule?id=${encodeURIComponent(event.id)}`, {
+        method: "PATCH", headers, body: JSON.stringify(patch),
+      });
+    } catch (err) {
+      console.error("[DailyScheduleView] reschedule error:", err.message);
+    }
+  }, [inboxToken, headers, targetDate]);
+
+  // ── 新增日程 ────────────────────────────────────────────────────────────────
+  const addEvent = useCallback(async (fields) => {
+    setShowAdd(false);
+    if (!inboxToken) return;
+    try {
+      const res = await fetch("/api/notion-schedule", {
+        method: "POST", headers, body: JSON.stringify(fields),
+      });
+      if (res.ok) fetchEvents();
+    } catch (err) {
+      console.error("[DailyScheduleView] add error:", err.message);
+    }
+  }, [inboxToken, fetchEvents]);
+
+  if (loading) {
+    return <div style={{ padding: "20px 0", textAlign: "center", color: "rgba(232,230,225,.3)", fontSize: 12 }}>加载日程…</div>;
+  }
+
+  return (
+    <div>
+      {events.length === 0 ? (
+        <div style={{ padding: compact ? "8px 0" : "20px 0", textAlign: "center", color: "rgba(232,230,225,.25)", fontSize: 12 }}>
+          暂无日程
+        </div>
+      ) : (
+        events.map(ev => <EventBlock key={ev.id} event={ev} onToggleDone={toggleDone} onReschedule={rescheduleEvent} />)
+      )}
+
+      {/* 添加按钮 */}
+      {!compact && (
+        <button
+          onClick={() => setShowAdd(true)}
+          style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 12px", marginTop: 4, background: "rgba(255,255,255,.03)", border: "1px dashed rgba(255,255,255,.1)", borderRadius: 8, color: "rgba(232,230,225,.4)", fontSize: 12, cursor: "pointer", width: "100%" }}>
+          <I.Plus /> 添加日程
+        </button>
+      )}
+
+      {showAdd && <AddSchModal onSave={addEvent} onClose={() => setShowAdd(false)} />}
+    </div>
+  );
+}

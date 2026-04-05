@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  width: 320px;
+  font-family: -apple-system, 'Noto Sans SC', sans-serif;
+  background: #0f1923;
+  color: #e8e6e1;
+  padding: 16px;
+}
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.header h1 {
+  font-size: 15px;
+  font-weight: 700;
+}
+.header .icon {
+  width: 24px; height: 24px;
+  background: linear-gradient(135deg, #5dafb8, #7c6fe0);
+  border-radius: 6px;
+  display: flex; align-items: center; justify-content: center;
+}
+.preview {
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+.preview .title {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  margin-bottom: 4px;
+  max-height: 40px;
+  overflow: hidden;
+}
+.preview .url {
+  font-size: 10px;
+  color: rgba(232,230,225,0.3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.preview .content-info {
+  font-size: 10px;
+  color: rgba(93,175,184,0.7);
+  margin-top: 4px;
+}
+.btn {
+  width: 100%;
+  padding: 10px;
+  border: none;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all .2s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.btn-save {
+  background: linear-gradient(135deg, #5dafb8, #7c6fe0);
+  color: #fff;
+}
+.btn-save:hover { opacity: 0.9; }
+.btn-save:disabled {
+  background: rgba(93,175,184,0.3);
+  cursor: not-allowed;
+}
+.status {
+  margin-top: 10px;
+  font-size: 11px;
+  text-align: center;
+  min-height: 16px;
+}
+.status.success { color: #5dafb8; }
+.status.error { color: #e85d5d; }
+.status.saving { color: rgba(232,230,225,0.4); }
+.settings {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255,255,255,0.06);
+}
+.settings summary {
+  font-size: 11px;
+  color: rgba(232,230,225,0.3);
+  cursor: pointer;
+  user-select: none;
+}
+.settings input {
+  width: 100%;
+  margin-top: 6px;
+  padding: 6px 8px;
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 6px;
+  color: #e8e6e1;
+  font-size: 11px;
+  outline: none;
+}
+.settings .save-settings {
+  margin-top: 6px;
+  padding: 4px 10px;
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 5px;
+  color: rgba(232,230,225,0.5);
+  font-size: 10px;
+  cursor: pointer;
+}
+</style>
+</head>
+<body>
+  <div class="header">
+    <div class="icon">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2" stroke-linecap="round">
+        <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/>
+        <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>
+      </svg>
+    </div>
+    <h1>OSBORN Clipper</h1>
+  </div>
+
+  <div class="preview">
+    <div class="title" id="page-title">加载中...</div>
+    <div class="url" id="page-url"></div>
+    <div class="content-info" id="content-info"></div>
+  </div>
+
+  <button class="btn btn-save" id="save-btn" disabled>
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
+      <polyline points="17 21 17 13 7 13 7 21"/>
+      <polyline points="7 3 7 8 15 8"/>
+    </svg>
+    剪藏到知识库
+  </button>
+
+  <div class="status" id="status"></div>
+
+  <details class="settings">
+    <summary>设置</summary>
+    <input type="text" id="api-url" placeholder="API URL (默认 https://humaner.me)">
+    <input type="password" id="api-token" placeholder="INBOX_TOKEN">
+    <button class="save-settings" id="save-settings">保存</button>
+  </details>
+
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

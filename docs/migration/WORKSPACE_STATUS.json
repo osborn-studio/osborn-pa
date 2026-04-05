@@ -1,0 +1,68 @@
+{
+  "workspace": "osborn-pa",
+  "ok": true,
+  "sections": {
+    "apps": {
+      "present": 4,
+      "total": 4,
+      "missing": []
+    },
+    "packages": {
+      "present": 3,
+      "total": 3,
+      "missing": []
+    },
+    "generated": {
+      "present": 3,
+      "total": 3,
+      "missing": []
+    },
+    "docs": {
+      "present": 4,
+      "total": 4,
+      "missing": []
+    },
+    "automation": {
+      "present": 1,
+      "total": 1,
+      "missing": []
+    }
+  },
+  "checks": {
+    "bootstrap": {
+      "ok": true,
+      "status": 0,
+      "stdout": "osborn-pa bootstrap ready",
+      "stderr": "",
+      "details": {
+        "paths": [],
+        "automation": [],
+        "generated": []
+      }
+    },
+    "contracts": {
+      "ok": true,
+      "status": 0,
+      "stdout": "domain contract artifacts are up to date",
+      "stderr": ""
+    },
+    "sync-policy": {
+      "ok": true,
+      "status": 0,
+      "stdout": "sync policy ok",
+      "stderr": ""
+    },
+    "workflow": {
+      "ok": true,
+      "status": 0,
+      "stdout": "workflow integrity ok",
+      "stderr": ""
+    }
+  },
+  "recommended": [
+    "npm run ci:governance",
+    "npm run refresh:workspace",
+    "npm run verify:workspace",
+    "npm run test:all"
+  ]
+}

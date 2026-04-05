@@ -1,0 +1,550 @@
+'use client';
+// WeekGridView.jsx — GCal 风格周视图，支持跨天/跨时段拖拽
+// 数据来自 /api/notion-schedule?from=&to=
+// 拖拽落地 → PATCH /api/notion-schedule?id=
+
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { enrichTitle } from "./lib";
+import MicButton from "./MicButton";
+
+// ── 常量 ──────────────────────────────────────────────────────────────────────
+const HOUR_START  = 6;      // 显示起始小时（06:00）
+const HOUR_END    = 23;     // 显示结束小时（23:00）
+const TOTAL_HOURS = HOUR_END - HOUR_START;
+const SLOT_H      = 52;     // px / hour
+const HEADER_H    = 44;     // 顶部日期头高度
+const TIME_W      = 36;     // 时间轴宽度
+const MIN_EV_H    = 20;     // 最小事件块高度
+
+const CATEGORY_COLORS = { Work: "#4285F4", Event: "#d4a96a", Family: "#5dafb8" };
+const CATEGORY_LABELS = { Work: "工作", Event: "事件", Family: "家庭" };
+const DAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"];
+
+// ── 时间工具 ──────────────────────────────────────────────────────────────────
+function timeToY(t) {
+  if (!t) return null;
+  const [h, m] = t.split(":").map(Number);
+  return (h + m / 60 - HOUR_START) * SLOT_H;
+}
+
+function yToTime(y, snap = 30) {
+  const totalMin = Math.round((y / SLOT_H + HOUR_START) * 60 / snap) * snap;
+  const clamped = Math.max(HOUR_START * 60, Math.min(HOUR_END * 60 - snap, totalMin));
+  const h = Math.floor(clamped / 60);
+  const m = clamped % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+}
+
+function durationH(ts, te) {
+  if (!ts || !te) return 1;
+  const [sh, sm] = ts.split(":").map(Number);
+  const [eh, em] = te.split(":").map(Number);
+  return Math.max(0.5, (eh * 60 + em - sh * 60 - sm) / 60);
+}
+
+function addHours(t, h) {
+  if (!t) return null;
+  const [hh, mm] = t.split(":").map(Number);
+  const total = hh * 60 + mm + h * 60;
+  const nh = Math.floor(total / 60) % 24;
+  const nm = total % 60;
+  return `${String(nh).padStart(2, "0")}:${String(nm).padStart(2, "0")}`;
+}
+
+function getWeekDays() {
+  const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
+  const dow = now.getDay();
+  const mon = new Date(now);
+  mon.setDate(now.getDate() - ((dow + 6) % 7));
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(mon);
+    d.setDate(mon.getDate() + i);
+    return d.toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
+  });
+}
+
+function todaySh() {
+  return new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
+}
+
+// ── AddSchModal (内联新增) ────────────────────────────────────────────────────
+const CATS = ["Work", "Event", "Family"];
+function AddModal({ defaultDate, defaultTime, onSave, onClose }) {
+  const [f, setF] = useState({
+    title: "", date: defaultDate, timeStart: defaultTime || "", timeEnd: "", category: "Work",
+  });
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", backdropFilter: "blur(4px)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 200 }}
+      onClick={onClose}>
+      <div style={{ width: "100%", maxWidth: 480, background: "#1a2a3a", borderTop: "1px solid rgba(255,255,255,.08)", borderRadius: "14px 14px 0 0", padding: "20px 16px 32px" }}
+        onClick={e => e.stopPropagation()}>
+        <h3 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 14px", color: "#e8e6e1" }}>新增日程</h3>
+        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+          <input style={INP} placeholder="事件名称…" value={f.title}
+            onChange={e => setF({ ...f, title: e.target.value })} autoFocus style={{ ...INP, flex: 1 }} />
+          <MicButton onTranscript={t => setF(p => ({ ...p, title: t }))} style={{ height: 32 }} />
+        </div>
+        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <div style={{ flex: 1 }}><LBL>日期</LBL><input style={INP} type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></div>
+          <div style={{ flex: 1 }}><LBL>开始</LBL><input style={INP} type="time" value={f.timeStart} onChange={e => setF({ ...f, timeStart: e.target.value })} /></div>
+          <div style={{ flex: 1 }}><LBL>结束</LBL><input style={INP} type="time" value={f.timeEnd} onChange={e => setF({ ...f, timeEnd: e.target.value })} /></div>
+        </div>
+        <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
+          {CATS.map(cat => (
+            <button key={cat} onClick={() => setF({ ...f, category: cat })}
+              style={{ flex: 1, padding: "6px 0", borderRadius: 6, fontSize: 12, cursor: "pointer",
+                border: `1px solid ${f.category === cat ? CATEGORY_COLORS[cat] : "rgba(255,255,255,.08)"}`,
+                background: f.category === cat ? `${CATEGORY_COLORS[cat]}22` : "transparent",
+                color: f.category === cat ? CATEGORY_COLORS[cat] : "rgba(232,230,225,.5)" }}>
+              {CATEGORY_LABELS[cat]}
+            </button>
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button style={{ flex: 1, padding: 8, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.5)", fontSize: 12, cursor: "pointer" }}
+            onClick={onClose}>取消</button>
+          <button style={{ flex: 2, padding: 8, background: "#5dafb8", border: "none", borderRadius: 7, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+            onClick={() => { if (f.title.trim()) onSave({ ...f, title: enrichTitle(f.title.trim()), timeStart: f.timeStart || null, timeEnd: f.timeEnd || null }); }}>
+            添加
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+const INP = { background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, color: "#e8e6e1", fontSize: 12, padding: "6px 8px", width: "100%", outline: "none", boxSizing: "border-box" };
+const LBL = ({ children }) => <div style={{ fontSize: 10, color: "rgba(232,230,225,.4)", marginBottom: 4 }}>{children}</div>;
+
+// ── 主组件 ────────────────────────────────────────────────────────────────────
+export default function WeekGridView({ inboxToken }) {
+  const weekDays = useMemo(getWeekDays, []);
+  const todayISO = useMemo(todaySh, []);
+
+  const [events,   setEvents]   = useState([]);
+  const [loading,  setLoading]  = useState(true);
+  const [addModal, setAddModal] = useState(null); // { date, time }
+
+  // Drag state (mode: "move" | "resize-top" | "resize-bottom")
+  const [drag, setDrag] = useState(null);
+  // drag = { id, mode, origDate, origTs, origTe, curDate, curTs, curTe, startClientX, startClientY }
+
+  const gridRef   = useRef(null);
+  const colRefs   = useRef({});   // date → DOM element
+  const headers   = useRef({});   // date → { left, width }
+  const dragJustEnded = useRef(false); // 防止拖拽结束后触发新增弹窗
+
+  const authHdr = inboxToken
+    ? { "Content-Type": "application/json", Authorization: `Bearer ${inboxToken}` }
+    : {};
+
+  // ── 拉取数据 ────────────────────────────────────────────────────────────────
+  const fetchWeek = useCallback(async () => {
+    if (!inboxToken) { setLoading(false); return; }
+    setLoading(true);
+    try {
+      const res = await fetch(`/api/notion-schedule?from=${weekDays[0]}&to=${weekDays[6]}`, { headers: authHdr });
+      if (res.ok) setEvents(await res.json());
+    } catch { /* silent */ }
+    finally { setLoading(false); }
+  }, [inboxToken, weekDays.join(",")]);
+
+  useEffect(() => { fetchWeek(); }, [fetchWeek]);
+
+  // ── 测量列宽（用于拖拽定位）────────────────────────────────────────────────
+  const measureCols = useCallback(() => {
+    weekDays.forEach(date => {
+      const el = colRefs.current[date];
+      if (el) {
+        const rect = el.getBoundingClientRect();
+        headers.current[date] = { left: rect.left, width: rect.width };
+      }
+    });
+  }, [weekDays]);
+
+  // ── PATCH 日程 ──────────────────────────────────────────────────────────────
+  const patchEvent = useCallback(async (id, fields) => {
+    try {
+      await fetch(`/api/notion-schedule?id=${encodeURIComponent(id)}`, {
+        method: "PATCH", headers: authHdr, body: JSON.stringify(fields),
+      });
+    } catch (e) { console.error("[WeekGridView] patch error:", e.message); }
+  }, [authHdr]);
+
+  // ── 新增日程 ────────────────────────────────────────────────────────────────
+  const addEvent = useCallback(async (fields) => {
+    setAddModal(null);
+    if (!inboxToken) return;
+    try {
+      const res = await fetch("/api/notion-schedule", {
+        method: "POST", headers: authHdr, body: JSON.stringify(fields),
+      });
+      if (res.ok) fetchWeek();
+    } catch { /* silent */ }
+  }, [inboxToken, fetchWeek]);
+
+  // ── 完成切换 ────────────────────────────────────────────────────────────────
+  const toggleDone = useCallback(async (ev) => {
+    setEvents(prev => prev.map(e => e.id === ev.id ? { ...e, done: !e.done } : e));
+    await patchEvent(ev.id, { done: !ev.done });
+  }, [patchEvent]);
+
+  // ── 拖拽逻辑 ────────────────────────────────────────────────────────────────
+  const onPointerDown = useCallback((e, ev, mode = "move") => {
+    if (e.button !== undefined && e.button !== 0) return; // left only
+    e.preventDefault();
+    e.stopPropagation();
+    measureCols();
+    setDrag({
+      id: ev.id, mode,
+      origDate: ev.date, origTs: ev.timeStart, origTe: ev.timeEnd,
+      curDate: ev.date,  curTs:  ev.timeStart,  curTe:  ev.timeEnd,
+      startClientY: e.clientY, startClientX: e.clientX,
+    });
+    e.target.setPointerCapture?.(e.pointerId);
+  }, [measureCols]);
+
+  const onPointerMove = useCallback((e) => {
+    if (!drag) return;
+    const gridEl = gridRef.current;
+    if (!gridEl) return;
+    const gridRect = gridEl.getBoundingClientRect();
+    const scrollTop = gridEl.scrollTop;
+    const relY = e.clientY - gridRect.top + scrollTop - HEADER_H;
+
+    if (drag.mode === "resize-top") {
+      // Resize top: change start time, keep end time fixed
+      const newTs = yToTime(relY, 15);
+      // Prevent start from going past end (minimum 15 min)
+      const endMin = drag.origTe ? (parseInt(drag.origTe.split(":")[0]) * 60 + parseInt(drag.origTe.split(":")[1])) : null;
+      const startMin = parseInt(newTs.split(":")[0]) * 60 + parseInt(newTs.split(":")[1]);
+      if (endMin !== null && startMin >= endMin - 14) return;
+      setDrag(d => d ? { ...d, curTs: newTs, curTe: drag.origTe, curDate: drag.origDate } : null);
+    } else if (drag.mode === "resize-bottom") {
+      // Resize bottom: change end time, keep start time fixed
+      const newTe = yToTime(relY, 15);
+      const startMin = drag.origTs ? (parseInt(drag.origTs.split(":")[0]) * 60 + parseInt(drag.origTs.split(":")[1])) : null;
+      const endMin = parseInt(newTe.split(":")[0]) * 60 + parseInt(newTe.split(":")[1]);
+      if (startMin !== null && endMin <= startMin + 14) return;
+      setDrag(d => d ? { ...d, curTs: drag.origTs, curTe: newTe, curDate: drag.origDate } : null);
+    } else {
+      // Move mode: original logic — Y → new timeStart, duration preserved
+      const newTs = yToTime(relY, 30);
+      let newTe = drag.origTs && drag.origTe
+        ? addHours(newTs, durationH(drag.origTs, drag.origTe))
+        : null;
+
+      // X → new date column
+      let newDate = drag.origDate;
+      for (const [date, pos] of Object.entries(headers.current)) {
+        if (e.clientX >= pos.left && e.clientX < pos.left + pos.width) {
+          newDate = date;
+          break;
+        }
+      }
+      setDrag(d => d ? { ...d, curDate: newDate, curTs: newTs, curTe: newTe } : null);
+    }
+  }, [drag]);
+
+  const onPointerUp = useCallback(async () => {
+    if (!drag) return;
+    const { id, origDate, origTs, origTe, curDate, curTs, curTe } = drag;
+    setDrag(null);
+
+    // 标记拖拽刚结束，防止 click 事件触发新增弹窗
+    dragJustEnded.current = true;
+    setTimeout(() => { dragJustEnded.current = false; }, 200);
+
+    const changed = curDate !== origDate || curTs !== origTs || curTe !== origTe;
+    if (!changed) return;
+
+    // Optimistic update
+    setEvents(prev => prev.map(e =>
+      e.id === id ? { ...e, date: curDate, timeStart: curTs, timeEnd: curTe } : e
+    ));
+
+    const patch = { date: curDate, timeStart: curTs };
+    if (curTe) patch.timeEnd = curTe;
+    await patchEvent(id, patch);
+  }, [drag, patchEvent]);
+
+  // ── 点击空白区域新增 ────────────────────────────────────────────────────────
+  const onGridClick = useCallback((e, date) => {
+    // 拖拽中或拖拽刚结束时不弹新增窗口
+    if (drag || dragJustEnded.current) return;
+    // 点击事件块时不触发（只在空白区域触发）
+    if (e.target.closest("[data-event-card]")) return;
+    const gridEl = gridRef.current;
+    if (!gridEl) return;
+    const gridRect = gridEl.getBoundingClientRect();
+    const relY = e.clientY - gridRect.top + gridEl.scrollTop - HEADER_H;
+    const time = yToTime(relY, 60);
+    setAddModal({ date, time });
+  }, [drag]);
+
+  // ── 重叠检测（Google Calendar 风格横向排列，上限 MAX_OVERLAP）──────────────
+  const MAX_OVERLAP = 3; // 同一时段最多显示 3 个事件
+
+  function layoutOverlaps(dayEvs) {
+    // 按开始时间排序
+    const sorted = [...dayEvs].sort((a, b) => (a.timeStart || "").localeCompare(b.timeStart || ""));
+    const columns = []; // 每个 column 是一个数组，存放不重叠的事件
+    const layout = new Map(); // ev.id → { col, totalCols }
+
+    for (const ev of sorted) {
+      const evStart = timeToY(ev.timeStart) ?? 0;
+      const evEnd = evStart + Math.max(MIN_EV_H, durationH(ev.timeStart, ev.timeEnd) * SLOT_H);
+
+      // 找到第一个不冲突的列（最多 MAX_OVERLAP 列）
+      let placed = false;
+      for (let c = 0; c < Math.min(columns.length, MAX_OVERLAP); c++) {
+        const lastInCol = columns[c][columns[c].length - 1];
+        const lastEnd = (timeToY(lastInCol.timeStart) ?? 0) +
+          Math.max(MIN_EV_H, durationH(lastInCol.timeStart, lastInCol.timeEnd) * SLOT_H);
+        if (evStart >= lastEnd - 1) { // -1 容差
+          columns[c].push(ev);
+          placed = true;
+          break;
+        }
+      }
+      if (!placed && columns.length < MAX_OVERLAP) {
+        columns.push([ev]);
+      } else if (!placed) {
+        // 超过 MAX_OVERLAP，放入最后一列（堆叠）
+        columns[MAX_OVERLAP - 1].push(ev);
+      }
+    }
+
+    // 计算每个事件所属的列和总列数
+    const totalCols = columns.length || 1;
+    columns.forEach((col, colIdx) => {
+      col.forEach(ev => layout.set(ev.id, { col: colIdx, totalCols }));
+    });
+
+    return layout;
+  }
+
+  // ── 渲染每天的事件 ──────────────────────────────────────────────────────────
+  const renderEvents = (date) => {
+    const dayEvs = events.filter(ev => ev.date === date && ev.timeStart);
+    const layout = layoutOverlaps(dayEvs);
+
+    return dayEvs.map(ev => {
+      const isDragging = drag?.id === ev.id;
+      const showDate   = isDragging ? drag.curDate : ev.date;
+      if (showDate !== date && isDragging) return null;
+
+      const ts    = isDragging ? drag.curTs : ev.timeStart;
+      const te    = isDragging ? drag.curTe : ev.timeEnd;
+      const top   = timeToY(ts) ?? 0;
+      const durH  = te ? durationH(ts, te) : 1;
+      const height = Math.max(MIN_EV_H, durH * SLOT_H - 2);
+      const color  = CATEGORY_COLORS[ev.category] || CATEGORY_COLORS.Work;
+
+      // 重叠布局：按列横向排列
+      const pos = layout.get(ev.id) || { col: 0, totalCols: 1 };
+      const colWidth = 100 / pos.totalCols;
+      const leftPct = pos.col * colWidth;
+      const widthPct = colWidth;
+
+      const isResizing = isDragging && (drag.mode === "resize-top" || drag.mode === "resize-bottom");
+
+      return (
+        <div
+          key={ev.id}
+          data-event-card="true"
+          onPointerDown={e => onPointerDown(e, ev, "move")}
+          style={{
+            position: "absolute",
+            top,
+            left: `calc(${leftPct}% + 1px)`,
+            width: `calc(${widthPct}% - 3px)`,
+            height,
+            background: `${color}22`,
+            border: `1px solid ${color}55`,
+            borderLeft: `3px solid ${color}`,
+            borderRadius: 5,
+            padding: "2px 4px",
+            cursor: isDragging ? (isResizing ? "ns-resize" : "grabbing") : "grab",
+            userSelect: "none",
+            touchAction: "none",
+            opacity: isDragging ? 0.75 : ev.done ? 0.4 : 1,
+            boxShadow: isDragging ? `0 4px 12px ${color}44` : "none",
+            zIndex: isDragging ? 10 : 1,
+            transition: isDragging ? "none" : "opacity .15s",
+            overflow: "hidden",
+          }}
+        >
+          {/* Top resize handle */}
+          <div
+            onPointerDown={e => onPointerDown(e, ev, "resize-top")}
+            style={{
+              position: "absolute", top: 0, left: 0, right: 0, height: 6,
+              cursor: "n-resize", zIndex: 2,
+            }}
+          />
+          <p style={{ margin: 0, fontSize: 10, fontWeight: 600, color, lineHeight: 1.3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {ev.title}
+          </p>
+          {height > 30 && (
+            <p style={{ margin: 0, fontSize: 9, color: `${color}cc`, lineHeight: 1.2 }}>
+              {ts}{te ? `–${te}` : ""}
+            </p>
+          )}
+          {height > 50 && (
+            <button
+              onPointerDown={e => e.stopPropagation()}
+              onClick={e => { e.stopPropagation(); toggleDone(ev); }}
+              style={{ position: "absolute", bottom: 8, right: 3, width: 16, height: 16, borderRadius: "50%", border: `1px solid ${color}88`, background: ev.done ? color : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 }}>
+              {ev.done && <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>}
+            </button>
+          )}
+          {/* Bottom resize handle */}
+          <div
+            onPointerDown={e => onPointerDown(e, ev, "resize-bottom")}
+            style={{
+              position: "absolute", bottom: 0, left: 0, right: 0, height: 6,
+              cursor: "s-resize", zIndex: 2,
+            }}
+          />
+        </div>
+      );
+    });
+  };
+
+  // All-day events (no timeStart)
+  const allDayFor = (date) =>
+    events.filter(ev => ev.date === date && !ev.timeStart);
+
+  // ── 渲染 ──────────────────────────────────────────────────────────────────
+  const gridH = TOTAL_HOURS * SLOT_H;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", height: "100%", userSelect: "none" }}>
+
+      {/* ─── 顶部工具栏 ───────────────────────────────────────────────────── */}
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0 0 8px" }}>
+        <span style={{ fontSize: 11, color: "rgba(232,230,225,.4)" }}>
+          {weekDays[0]?.slice(5).replace("-", "/")} – {weekDays[6]?.slice(5).replace("-", "/")}
+        </span>
+        {loading && <span style={{ fontSize: 10, color: "rgba(232,230,225,.3)" }}>加载中…</span>}
+      </div>
+
+      {/* ─── 可滚动主体 ───────────────────────────────────────────────────── */}
+      <div
+        ref={gridRef}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        style={{ flex: 1, overflowY: "auto", overflowX: "auto", position: "relative", touchAction: drag ? "none" : "pan-y" }}
+      >
+        <div style={{ display: "flex", minWidth: 320, position: "relative" }}>
+
+          {/* 时间轴 */}
+          <div style={{ width: TIME_W, flexShrink: 0, paddingTop: HEADER_H }}>
+            {Array.from({ length: TOTAL_HOURS }, (_, i) => (
+              <div key={i} style={{ height: SLOT_H, display: "flex", alignItems: "flex-start", justifyContent: "flex-end", paddingRight: 6, boxSizing: "border-box" }}>
+                <span style={{ fontSize: 9, color: "rgba(232,230,225,.25)", lineHeight: 1, marginTop: -5 }}>
+                  {String(HOUR_START + i).padStart(2, "0")}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {/* 7列 */}
+          {weekDays.map((date, idx) => {
+            const isToday = date === todayISO;
+            const dayNum  = parseInt(date.slice(8), 10);
+            const allDay  = allDayFor(date);
+
+            // Today vertical line position
+            const now = new Date();
+            const shNow = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
+            const nowY = isToday ? (shNow.getHours() + shNow.getMinutes() / 60 - HOUR_START) * SLOT_H : null;
+
+            return (
+              <div
+                key={date}
+                ref={el => { colRefs.current[date] = el; }}
+                style={{ flex: 1, minWidth: 40, position: "relative", borderLeft: "1px solid rgba(255,255,255,.05)" }}
+              >
+                {/* 日期头 */}
+                <div style={{
+                  height: HEADER_H, display: "flex", flexDirection: "column",
+                  alignItems: "center", justifyContent: "center", gap: 1,
+                  position: "sticky", top: 0, zIndex: 5,
+                  background: "#111c28", borderBottom: "1px solid rgba(255,255,255,.06)",
+                }}>
+                  <span style={{ fontSize: 9, color: isToday ? "#5dafb8" : "rgba(232,230,225,.35)", fontWeight: 500 }}>
+                    {DAY_LABELS[idx]}
+                  </span>
+                  <span style={{
+                    fontSize: 14, fontWeight: isToday ? 700 : 500, lineHeight: 1,
+                    color: isToday ? "#fff" : "rgba(232,230,225,.7)",
+                    background: isToday ? "#5dafb8" : "transparent",
+                    borderRadius: "50%", width: 22, height: 22,
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                  }}>
+                    {dayNum}
+                  </span>
+                </div>
+
+                {/* 全天事件 */}
+                {allDay.length > 0 && (
+                  <div style={{ padding: "2px 2px 3px", background: "rgba(255,255,255,.02)", borderBottom: "1px solid rgba(255,255,255,.04)" }}>
+                    {allDay.map(ev => (
+                      <div key={ev.id} style={{ fontSize: 9, padding: "1px 3px", borderRadius: 3, marginBottom: 1, background: `${CATEGORY_COLORS[ev.category] || "#5dafb8"}22`, color: CATEGORY_COLORS[ev.category] || "#5dafb8", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                        {ev.title}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* 时间网格 + 事件 */}
+                <div
+                  style={{ position: "relative", height: gridH, cursor: "crosshair" }}
+                  onClick={e => onGridClick(e, date)}
+                >
+                  {/* 小时分割线 */}
+                  {Array.from({ length: TOTAL_HOURS }, (_, i) => (
+                    <div key={i} style={{
+                      position: "absolute", top: i * SLOT_H, left: 0, right: 0,
+                      borderTop: i === 0 ? "none" : "1px solid rgba(255,255,255,.04)",
+                    }} />
+                  ))}
+
+                  {/* 半小时虚线 */}
+                  {Array.from({ length: TOTAL_HOURS }, (_, i) => (
+                    <div key={`h${i}`} style={{
+                      position: "absolute", top: i * SLOT_H + SLOT_H / 2, left: 0, right: 0,
+                      borderTop: "1px dashed rgba(255,255,255,.02)",
+                    }} />
+                  ))}
+
+                  {/* 当前时间线 */}
+                  {nowY !== null && nowY >= 0 && nowY <= gridH && (
+                    <div style={{ position: "absolute", top: nowY, left: -1, right: 0, borderTop: "1.5px solid #5dafb8", zIndex: 3 }}>
+                      <div style={{ width: 7, height: 7, borderRadius: "50%", background: "#5dafb8", position: "absolute", left: -3, top: -4 }} />
+                    </div>
+                  )}
+
+                  {/* 事件块 */}
+                  {renderEvents(date)}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 新增弹窗 */}
+      {addModal && (
+        <AddModal
+          defaultDate={addModal.date}
+          defaultTime={addModal.time}
+          onSave={addEvent}
+          onClose={() => setAddModal(null)}
+        />
+      )}
+    </div>
+  );
+}

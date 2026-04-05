@@ -1,0 +1,164 @@
+// __tests__/webhook.test.js — Telegram webhook 测试
+import { describe, it, expect, vi, beforeEach } from "vitest";
+
+// Mock fetch（用于 callUnderstand 和 sendTelegram）
+const mockFetch = vi.fn();
+vi.stubGlobal("fetch", mockFetch);
+
+// Mock stt module
+vi.mock("../app/api/lib/stt", () => ({
+  transcribeVoice: vi.fn(),
+  recognizeImage: vi.fn(),
+}));
+
+// Mock 环境变量
+vi.stubEnv("TELEGRAM_WEBHOOK_SECRET", "test-webhook-secret");
+vi.stubEnv("TELEGRAM_BOT_TOKEN", "123456:ABC");
+vi.stubEnv("TELEGRAM_CHAT_ID", "99999");
+vi.stubEnv("INBOX_TOKEN", "test-token");
+
+import { POST } from "../app/api/webhook/route";
+import { transcribeVoice, recognizeImage } from "../app/api/lib/stt";
+
+function makeWebhookRequest(body, secret = "test-webhook-secret") {
+  return new Request("http://localhost:3000/api/webhook", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-telegram-bot-api-secret-token": secret,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+describe("POST /api/webhook", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockFetch.mockReset();
+  });
+
+  it("401 无效 secret", async () => {
+    const res = await POST(makeWebhookRequest({ message: {} }, "wrong-secret"));
+    expect(res.status).toBe(401);
+  });
+
+  it("忽略非消息 update", async () => {
+    const res = await POST(makeWebhookRequest({ update_id: 123 }));
+    const json = await res.json();
+    expect(json.ok).toBe(true);
+  });
+
+  it("文字消息调用 understand 并回复", async () => {
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ reply_text: "遵命，已安排" }),
+    });
+    mockFetch.mockResolvedValueOnce({ ok: true, text: async () => "ok" });
+
+    const res = await POST(makeWebhookRequest({
+      message: { chat: { id: 12345 }, text: "明天下午三点开会" },
+    }));
+
+    const json = await res.json();
+    expect(json.ok).toBe(true);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+    const understandCall = mockFetch.mock.calls[0];
+    expect(understandCall[0]).toContain("/api/understand");
+  });
+
+  it("语音消息 → Whisper 转文字 → 处理", async () => {
+    transcribeVoice.mockResolvedValueOnce({ ok: true, text: "明天下午三点开会" });
+    // sendTelegram (echo)
+    mockFetch.mockResolvedValueOnce({ ok: true, text: async () => "ok" });
+    // callUnderstand
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ reply_text: "遵命，已安排" }),
+    });
+    // sendTelegram (reply)
+    mockFetch.mockResolvedValueOnce({ ok: true, text: async () => "ok" });
+
+    const res = await POST(makeWebhookRequest({
+      message: {
+        chat: { id: 12345 },
+        voice: { file_id: "voice123", duration: 5 },
+      },
+    }));
+
+    expect((await res.json()).ok).toBe(true);
+    expect(transcribeVoice).toHaveBeenCalledWith("voice123");
+    // 第一个 sendTelegram 回显识别文字
+    expect(mockFetch.mock.calls[0][1].body).toContain("明天下午三点开会");
+  });
+
+  it("语音识别失败返回错误消息", async () => {
+    transcribeVoice.mockResolvedValueOnce({ ok: false, error: "语音识别超时" });
+    mockFetch.mockResolvedValueOnce({ ok: true, text: async () => "ok" });
+
+    const res = await POST(makeWebhookRequest({
+      message: {
+        chat: { id: 12345 },
+        voice: { file_id: "voice123", duration: 5 },
+      },
+    }));
+
+    expect((await res.json()).ok).toBe(true);
+    expect(mockFetch.mock.calls[0][1].body).toContain("语音识别失败");
+  });
+
+  it("图片消息 → Vision OCR → 处理", async () => {
+    recognizeImage.mockResolvedValueOnce({ ok: true, text: "明天晚上7点去万达影城看哪吒2" });
+    // sendTelegram (echo)
+    mockFetch.mockResolvedValueOnce({ ok: true, text: async () => "ok" });
+    // callUnderstand
+    mockFetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ reply_text: "遵命，已安排" }),
+    });
+    // sendTelegram (reply)
+    mockFetch.mockResolvedValueOnce({ ok: true, text: async () => "ok" });
+
+    const res = await POST(makeWebhookRequest({
+      message: {
+        chat: { id: 12345 },
+        photo: [
+          { file_id: "small", width: 90, height: 90 },
+          { file_id: "large", width: 800, height: 600 },
+        ],
+        caption: "电影票",
+      },
+    }));
+
+    expect((await res.json()).ok).toBe(true);
+    expect(recognizeImage).toHaveBeenCalledWith("large", "电影票");
+    expect(mockFetch.mock.calls[0][1].body).toContain("万达影城");
+  });
+
+  it("图片识别失败返回错误消息", async () => {
+    recognizeImage.mockResolvedValueOnce({ ok: false, error: "图片识别超时" });
+    mockFetch.mockResolvedValueOnce({ ok: true, text: async () => "ok" });
+
+    const res = await POST(makeWebhookRequest({
+      message: {
+        chat: { id: 12345 },
+        photo: [{ file_id: "photo123", width: 800, height: 600 }],
+      },
+    }));
+
+    expect((await res.json()).ok).toBe(true);
+    expect(mockFetch.mock.calls[0][1].body).toContain("图片识别失败");
+  });
+
+  it("处理失败时发送错误消息", async () => {
+    mockFetch.mockRejectedValueOnce(new Error("network error"));
+    mockFetch.mockResolvedValueOnce({ ok: true, text: async () => "ok" });
+
+    const res = await POST(makeWebhookRequest({
+      message: { chat: { id: 12345 }, text: "测试" },
+    }));
+
+    expect((await res.json()).ok).toBe(true);
+    const errorSend = mockFetch.mock.calls[1];
+    expect(errorSend[1].body).toContain("出了点问题");
+  });
+});
