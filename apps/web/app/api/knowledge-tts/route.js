@@ -3,8 +3,8 @@
 // Returns audio/mpeg
 
 const ALLOWED_VOICES = new Set([
-  "female-tianmei-jingpin", "female-shaonv-jingpin", "female-yujie-jingpin", "female-chengshu-jingpin",
-  "male-qn-jingying-jingpin", "male-qn-qingse-jingpin", "male-qn-daxuesheng-jingpin",
+  "female-tianmei", "female-shaonv", "female-yujie", "female-chengshu",
+  "male-qn-jingying", "male-qn-qingse", "male-qn-daxuesheng",
   "presenter_male", "presenter_female",
 ]);
 
@@ -39,7 +39,7 @@ export async function POST(request) {
 
   // Voice: use provided voice if allowed, otherwise default by language
   const voiceId = (voice && ALLOWED_VOICES.has(voice)) ? voice
-    : isChinese ? "female-tianmei-jingpin" : "presenter_female";
+    : isChinese ? "female-tianmei" : "presenter_female";
 
   // Speed: clamp to 0.5-2.0
   const ttsSpeed = Math.max(0.5, Math.min(2.0, Number(speed) || 1.0));
@@ -54,7 +54,7 @@ export async function POST(request) {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "speech-02-hd",
+          model: "speech-02",
           text: chunk,
           voice_setting: {
             voice_id: voiceId,
