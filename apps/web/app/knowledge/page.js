@@ -98,7 +98,7 @@ const I = {
   Digest: () => <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>,
 };
 
-// ── TTS: sentence-level chunked playback with progress, seek, skip, speed ──
+// ── TTS: MiniMax API + Audio element playback with voice selection ──
 function cleanTextForSpeech(text) {
   if (!text) return '';
   return text
@@ -117,137 +117,230 @@ function cleanTextForSpeech(text) {
     .trim();
 }
 
-// Split into sentences (~50-200 chars each) for fine-grained progress
-function splitSentences(text) {
-  // Split on sentence-ending punctuation, keep delimiters
-  const raw = text.split(/(?<=[。！？.!?\n])\s*/g).filter(s => s.trim().length > 0);
-  // Merge very short fragments with the previous sentence
-  const merged = [];
-  for (const s of raw) {
-    if (merged.length > 0 && merged[merged.length - 1].length < 30) {
-      merged[merged.length - 1] += ' ' + s;
-    } else {
-      merged.push(s);
-    }
+// Split text into chunks of ~2500 chars at sentence boundaries for API calls
+function splitChunks(text, maxLen = 2500) {
+  const chunks = [];
+  let remaining = text;
+  while (remaining.length > 0) {
+    if (remaining.length <= maxLen) { chunks.push(remaining); break; }
+    // Find last sentence break before maxLen
+    let cut = remaining.lastIndexOf('。', maxLen);
+    if (cut < maxLen * 0.3) cut = remaining.lastIndexOf('. ', maxLen);
+    if (cut < maxLen * 0.3) cut = remaining.lastIndexOf('！', maxLen);
+    if (cut < maxLen * 0.3) cut = remaining.lastIndexOf('？', maxLen);
+    if (cut < maxLen * 0.3) cut = maxLen; // fallback
+    else cut += 1; // include the punctuation
+    chunks.push(remaining.slice(0, cut));
+    remaining = remaining.slice(cut).trim();
   }
-  return merged.length > 0 ? merged : [text];
+  return chunks;
 }
 
 const SPEED_OPTIONS = [1, 1.5, 2];
 
+const TTS_VOICES = [
+  { id: 'female-tianmei-jingpin', name: '温柔女声', lang: 'zh' },
+  { id: 'female-shaonv-jingpin', name: '少女音', lang: 'zh' },
+  { id: 'female-yujie-jingpin', name: '御姐音', lang: 'zh' },
+  { id: 'female-chengshu-jingpin', name: '成熟女声', lang: 'zh' },
+  { id: 'male-qn-jingying-jingpin', name: '精英男声', lang: 'zh' },
+  { id: 'male-qn-qingse-jingpin', name: '清澈男声', lang: 'zh' },
+  { id: 'male-qn-daxuesheng-jingpin', name: '青年男声', lang: 'zh' },
+  { id: 'presenter_male', name: '播音男声', lang: 'zh' },
+  { id: 'presenter_female', name: '播音女声', lang: 'zh' },
+];
+
+function getSavedVoice() {
+  if (typeof window === 'undefined') return TTS_VOICES[0].id;
+  return localStorage.getItem('tts-voice') || TTS_VOICES[0].id;
+}
+
 function useTts() {
-  const [ttsState, setTtsState] = useState('idle'); // idle | playing | paused
-  const [currentIdx, setCurrentIdx] = useState(0);
-  const [totalSentences, setTotalSentences] = useState(0);
+  const [ttsState, setTtsState] = useState('idle'); // idle | loading | playing | paused
+  const [progress, setProgress] = useState(0); // 0-1
+  const [duration, setDuration] = useState(0); // total seconds
+  const [currentTime, setCurrentTime] = useState(0);
   const [speed, setSpeed] = useState(1);
-  const sentencesRef = useRef([]);
-  const langRef = useRef('zh-CN');
+  const [voice, setVoice] = useState(() => getSavedVoice());
+  const audioRef = useRef(null);
+  const chunksRef = useRef([]);
+  const chunkIdxRef = useRef(0);
+  const abortRef = useRef(null);
   const speedRef = useRef(1);
-  const playingRef = useRef(false);
+  const voiceRef = useRef(voice);
 
-  const speakSentence = useCallback((idx) => {
-    if (typeof window === 'undefined') return;
-    const sentences = sentencesRef.current;
-    if (idx >= sentences.length) {
-      setTtsState('idle');
-      setCurrentIdx(0);
-      playingRef.current = false;
-      return;
-    }
-    window.speechSynthesis.cancel();
-    setCurrentIdx(idx);
-
-    const utter = new SpeechSynthesisUtterance(sentences[idx]);
-    utter.lang = langRef.current;
-    utter.rate = speedRef.current;
-    utter.onend = () => {
-      if (playingRef.current) speakSentence(idx + 1);
-    };
-    utter.onerror = (e) => {
-      if (e.error !== 'canceled' && playingRef.current) speakSentence(idx + 1);
-    };
-    window.speechSynthesis.speak(utter);
-    setTtsState('playing');
+  // Fetch audio for a chunk from MiniMax API
+  const fetchAudio = useCallback(async (text, voiceId, spd, signal) => {
+    const res = await fetch('/api/knowledge-tts', {
+      method: 'POST',
+      headers: { ...hdrs, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, voice: voiceId, speed: spd }),
+      signal,
+    });
+    if (!res.ok) throw new Error('TTS API error');
+    return await res.blob();
   }, []);
 
+  const playChunk = useCallback(async (idx) => {
+    const chunks = chunksRef.current;
+    if (idx >= chunks.length) {
+      setTtsState('idle');
+      setProgress(0);
+      setCurrentTime(0);
+      setDuration(0);
+      return;
+    }
+
+    chunkIdxRef.current = idx;
+    setTtsState('loading');
+
+    try {
+      const ac = new AbortController();
+      abortRef.current = ac;
+      const blob = await fetchAudio(chunks[idx], voiceRef.current, speedRef.current, ac.signal);
+      const url = URL.createObjectURL(blob);
+
+      // Clean up previous
+      if (audioRef.current) {
+        audioRef.current.pause();
+        if (audioRef.current._blobUrl) URL.revokeObjectURL(audioRef.current._blobUrl);
+      }
+
+      const audio = new Audio(url);
+      audio._blobUrl = url;
+      audio.playbackRate = 1; // speed is already baked into the API response
+      audioRef.current = audio;
+
+      audio.onloadedmetadata = () => {
+        // Calculate total duration across all chunks (estimate)
+        const chunkDur = audio.duration;
+        const totalEstimate = chunkDur * chunks.length; // rough estimate
+        setDuration(totalEstimate);
+      };
+
+      audio.ontimeupdate = () => {
+        const ci = chunkIdxRef.current;
+        const chunkProgress = chunks.length > 0 ? (ci + (audio.currentTime / (audio.duration || 1))) / chunks.length : 0;
+        setProgress(Math.min(1, chunkProgress));
+        setCurrentTime(audio.currentTime + ci * (audio.duration || 0));
+      };
+
+      audio.onended = () => {
+        URL.revokeObjectURL(url);
+        playChunk(idx + 1);
+      };
+
+      audio.onerror = () => {
+        URL.revokeObjectURL(url);
+        setTtsState('idle');
+      };
+
+      await audio.play();
+      setTtsState('playing');
+    } catch (e) {
+      if (e.name !== 'AbortError') {
+        console.error('[TTS] playChunk error:', e);
+        setTtsState('idle');
+      }
+    }
+  }, [fetchAudio]);
+
   const startTts = useCallback((textContent) => {
-    if (typeof window === 'undefined' || !window.speechSynthesis) return;
-    window.speechSynthesis.cancel();
     const clean = cleanTextForSpeech(textContent);
     if (!clean) return;
-
-    const sentences = splitSentences(clean);
-    sentencesRef.current = sentences;
-    setTotalSentences(sentences.length);
-
-    // Auto-detect language
-    const cjk = (clean.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g) || []).length;
-    langRef.current = cjk / clean.length > 0.15 ? 'zh-CN' : 'en-US';
-
-    playingRef.current = true;
-    speakSentence(0);
-  }, [speakSentence]);
+    const chunks = splitChunks(clean);
+    chunksRef.current = chunks;
+    chunkIdxRef.current = 0;
+    playChunk(0);
+  }, [playChunk]);
 
   const pauseTts = useCallback(() => {
-    playingRef.current = false;
-    if (typeof window !== 'undefined') window.speechSynthesis.pause();
+    if (audioRef.current) audioRef.current.pause();
     setTtsState('paused');
   }, []);
 
   const resumeTts = useCallback(() => {
-    playingRef.current = true;
-    if (typeof window !== 'undefined') window.speechSynthesis.resume();
-    setTtsState('playing');
+    if (audioRef.current) {
+      audioRef.current.play();
+      setTtsState('playing');
+    }
   }, []);
 
   const stopTts = useCallback(() => {
-    playingRef.current = false;
-    if (typeof window !== 'undefined') window.speechSynthesis.cancel();
+    if (abortRef.current) abortRef.current.abort();
+    if (audioRef.current) {
+      audioRef.current.pause();
+      if (audioRef.current._blobUrl) URL.revokeObjectURL(audioRef.current._blobUrl);
+      audioRef.current = null;
+    }
+    chunksRef.current = [];
     setTtsState('idle');
-    setCurrentIdx(0);
+    setProgress(0);
+    setCurrentTime(0);
+    setDuration(0);
   }, []);
 
-  const seekTo = useCallback((idx) => {
-    const clamped = Math.max(0, Math.min(idx, sentencesRef.current.length - 1));
-    playingRef.current = true;
-    speakSentence(clamped);
-  }, [speakSentence]);
+  const seekTo = useCallback((pct) => {
+    // pct is 0-1, map to chunk index
+    const chunks = chunksRef.current;
+    if (!chunks.length) return;
+    const targetChunk = Math.floor(pct * chunks.length);
+    const clamped = Math.max(0, Math.min(targetChunk, chunks.length - 1));
+    if (clamped === chunkIdxRef.current && audioRef.current) {
+      // Seek within current chunk
+      const withinPct = (pct * chunks.length) - clamped;
+      audioRef.current.currentTime = withinPct * (audioRef.current.duration || 0);
+    } else {
+      playChunk(clamped);
+    }
+  }, [playChunk]);
 
   const skipForward = useCallback(() => {
-    // Skip ~5 sentences forward
-    const next = Math.min(currentIdx + 5, sentencesRef.current.length - 1);
-    playingRef.current = true;
-    speakSentence(next);
-  }, [currentIdx, speakSentence]);
+    // Skip to next chunk
+    const next = Math.min(chunkIdxRef.current + 1, chunksRef.current.length - 1);
+    playChunk(next);
+  }, [playChunk]);
 
   const cycleSpeed = useCallback(() => {
     setSpeed(prev => {
       const nextIdx = (SPEED_OPTIONS.indexOf(prev) + 1) % SPEED_OPTIONS.length;
       const next = SPEED_OPTIONS[nextIdx];
       speedRef.current = next;
-      // Re-speak current sentence at new speed if playing
-      if (playingRef.current) {
-        speakSentence(currentIdx);
+      // Re-fetch current chunk at new speed
+      if (audioRef.current && chunksRef.current.length > 0) {
+        playChunk(chunkIdxRef.current);
       }
       return next;
     });
-  }, [currentIdx, speakSentence]);
+  }, [playChunk]);
+
+  const changeVoice = useCallback((newVoice) => {
+    setVoice(newVoice);
+    voiceRef.current = newVoice;
+    if (typeof window !== 'undefined') localStorage.setItem('tts-voice', newVoice);
+    // If currently playing, re-fetch current chunk with new voice
+    if (chunksRef.current.length > 0 && (audioRef.current || ttsState !== 'idle')) {
+      playChunk(chunkIdxRef.current);
+    }
+  }, [playChunk, ttsState]);
 
   useEffect(() => () => stopTts(), [stopTts]);
 
-  return { ttsState, currentIdx, totalSentences, speed, startTts, pauseTts, resumeTts, stopTts, seekTo, skipForward, cycleSpeed };
+  return { ttsState, progress, duration, currentTime, speed, voice, startTts, pauseTts, resumeTts, stopTts, seekTo, skipForward, cycleSpeed, changeVoice };
 }
 
-// ── TTS Player Bar (floating, shows when playing/paused) ──
-function TtsPlayerBar({ ttsState, currentIdx, totalSentences, speed, onToggle, onStop, onSeek, onSkip, onCycleSpeed }) {
-  const progress = totalSentences > 0 ? currentIdx / totalSentences : 0;
+// ── TTS Player Bar (floating, shows when playing/paused/loading) ──
+function TtsPlayerBar({ ttsState, progress, speed, voice, onToggle, onStop, onSeek, onSkip, onCycleSpeed, onChangeVoice }) {
   const barRef = useRef(null);
+  const [voiceOpen, setVoiceOpen] = useState(false);
 
   const handleBarClick = (e) => {
     const rect = barRef.current.getBoundingClientRect();
     const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-    onSeek(Math.round(pct * totalSentences));
+    onSeek(pct);
   };
+
+  const currentVoiceName = TTS_VOICES.find(v => v.id === voice)?.name || '默认';
 
   return (
     <div style={S.ttsPlayer}>
@@ -259,10 +352,28 @@ function TtsPlayerBar({ ttsState, currentIdx, totalSentences, speed, onToggle, o
       </div>
       {/* Controls row */}
       <div style={S.ttsControls}>
-        <span style={S.ttsTime}>{currentIdx + 1}/{totalSentences}</span>
+        {/* Voice picker */}
+        <div style={{ position: 'relative' }}>
+          <button style={S.ttsVoiceBtn} onClick={() => setVoiceOpen(!voiceOpen)} title="切换音色">
+            <I.Speaker /> <span style={{ maxWidth: 56, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{currentVoiceName}</span>
+          </button>
+          {voiceOpen && (
+            <div style={S.voiceDropdown}>
+              {TTS_VOICES.map(v => (
+                <button
+                  key={v.id}
+                  style={{ ...S.voiceOption, ...(v.id === voice ? { background: 'rgba(78,205,196,0.15)', color: 'var(--primary)' } : {}) }}
+                  onClick={() => { onChangeVoice(v.id); setVoiceOpen(false); }}
+                >
+                  {v.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <div style={S.ttsControlBtns}>
-          <button style={S.ttsCtrl} onClick={onToggle} title={ttsState === 'playing' ? '暂停' : '继续'}>
-            {ttsState === 'playing' ? <I.Pause /> : <I.PlayFill />}
+          <button style={S.ttsCtrl} onClick={onToggle} title={ttsState === 'playing' ? '暂停' : '继续'} disabled={ttsState === 'loading'}>
+            {ttsState === 'loading' ? <span style={{ fontSize: 11, opacity: 0.5 }}>...</span> : ttsState === 'playing' ? <I.Pause /> : <I.PlayFill />}
           </button>
           <button style={S.ttsCtrl} onClick={onSkip} title="快进">
             <I.Forward />
@@ -549,14 +660,15 @@ function ReadingPanel({ article, content, loading, onClose, onToggleRead, onArch
       {ttsState !== 'idle' && ttsProps && (
         <TtsPlayerBar
           ttsState={ttsState}
-          currentIdx={ttsProps.currentIdx}
-          totalSentences={ttsProps.totalSentences}
+          progress={ttsProps.progress}
           speed={ttsProps.speed}
+          voice={ttsProps.voice}
           onToggle={onTtsToggle}
           onStop={onTtsStop}
           onSeek={ttsProps.seekTo}
           onSkip={ttsProps.skipForward}
           onCycleSpeed={ttsProps.cycleSpeed}
+          onChangeVoice={ttsProps.changeVoice}
         />
       )}
     </div>
@@ -711,12 +823,13 @@ export default function KnowledgePage() {
 
   const [translating, setTranslating] = useState(false);
   const [digest, setDigest] = useState(null);
-  const { ttsState, currentIdx, totalSentences, speed, startTts, pauseTts, resumeTts, stopTts, seekTo, skipForward, cycleSpeed } = useTts();
+  const { ttsState, progress: ttsProgress, speed, voice: ttsVoice, startTts, pauseTts, resumeTts, stopTts, seekTo, skipForward, cycleSpeed, changeVoice } = useTts();
 
   // Stop TTS and clear digest when switching articles
   useEffect(() => { stopTts(); setDigest(null); }, [selectedId, stopTts]);
 
   const handleTtsToggle = useCallback(() => {
+    if (ttsState === 'loading') return;
     if (ttsState === 'playing') { pauseTts(); return; }
     if (ttsState === 'paused') { resumeTts(); return; }
     if (content) startTts(content);
@@ -775,7 +888,7 @@ export default function KnowledgePage() {
         onTtsToggle={handleTtsToggle}
         onTtsStop={stopTts}
         ttsState={ttsState}
-        ttsProps={{ currentIdx, totalSentences, speed, seekTo, skipForward, cycleSpeed }}
+        ttsProps={{ progress: ttsProgress, speed, voice: ttsVoice, seekTo, skipForward, cycleSpeed, changeVoice }}
         isMobile
       />
     );
@@ -865,7 +978,7 @@ export default function KnowledgePage() {
             onTtsToggle={handleTtsToggle}
             onTtsStop={stopTts}
             ttsState={ttsState}
-            ttsProps={{ currentIdx, totalSentences, speed, seekTo, skipForward, cycleSpeed }}
+            ttsProps={{ progress: ttsProgress, speed, voice: ttsVoice, seekTo, skipForward, cycleSpeed, changeVoice }}
             isMobile={false}
           />
         ) : (
@@ -993,6 +1106,9 @@ const S = {
   ttsControlBtns: { display: 'flex', gap: 12, alignItems: 'center' },
   ttsCtrl: { background: 'none', border: 'none', color: 'rgba(232,230,225,0.7)', cursor: 'pointer', padding: 4, display: 'flex', alignItems: 'center' },
   ttsSpeedBtn: { background: 'rgba(78,205,196,0.12)', border: '1px solid rgba(78,205,196,0.2)', borderRadius: 4, padding: '2px 8px', fontSize: 11, fontWeight: 600, color: 'var(--primary)', cursor: 'pointer', minWidth: 36, textAlign: 'center' },
+  ttsVoiceBtn: { background: 'rgba(124,111,224,0.12)', border: '1px solid rgba(124,111,224,0.2)', borderRadius: 4, padding: '2px 8px', fontSize: 11, fontWeight: 500, color: 'rgba(124,111,224,0.9)', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4, whiteSpace: 'nowrap' },
+  voiceDropdown: { position: 'absolute', bottom: '100%', left: 0, marginBottom: 6, background: 'rgba(18,22,30,0.96)', border: '1px solid rgba(124,111,224,0.2)', borderRadius: 8, padding: 4, minWidth: 120, zIndex: 100, backdropFilter: 'blur(12px)', boxShadow: '0 -4px 20px rgba(0,0,0,0.5)' },
+  voiceOption: { display: 'block', width: '100%', background: 'none', border: 'none', color: 'rgba(232,230,225,0.7)', fontSize: 12, padding: '7px 12px', cursor: 'pointer', textAlign: 'left', borderRadius: 4 },
   openOriginal: { display: 'flex', alignItems: 'center', gap: 4, color: 'rgba(232,230,225,0.3)', fontSize: 11, textDecoration: 'none' },
 
   // Pager
