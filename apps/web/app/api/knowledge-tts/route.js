@@ -54,7 +54,7 @@ export async function POST(request) {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: "speech-02",
+          model: "speech-02-turbo",
           text: chunk,
           voice_setting: {
             voice_id: voiceId,
