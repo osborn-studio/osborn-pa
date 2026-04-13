@@ -1,8 +1,8 @@
 # Engineering Design: OSBORN Knowledge Pipeline
 
-**Version:** 2.0
-**Date:** 2026-03-29
-**Status:** FULLY IMPLEMENTED (Steps 1-9 complete)
+**Version:** 2.1
+**Date:** 2026-04-12
+**Status:** FULLY IMPLEMENTED (Steps 1-10 complete)
 **Approved by:** CEO Review (8/10) + Eng Review (CLEARED)
 
 ## 1. Architecture
@@ -50,6 +50,12 @@ Queue Consumer — 两种方式:
 Stats & Digest:
   GET /api/knowledge-stats → { count, recent: [...] }
   GET /api/knowledge-digest → weekly summary → Telegram push
+
+TTS (Article Reader):
+  POST /api/knowledge-tts → { text, voice?, speed? } → audio/mpeg
+    → MiniMax T2A v2 (speech-02-turbo)
+    → 9 voices (female-tianmei, male-qn-jingying, presenter_male, etc.)
+    → Frontend: Audio element + chunk playback + voice localStorage memory
 ```
 
 ## 2. File Structure
@@ -61,6 +67,7 @@ tidecalendar-web/                          (gilosbornhello/tidecalendar-web)
 │   ├── knowledge-sync/route.js            ← 队列消化 POST
 │   ├── knowledge-stats/route.js           ← 未读统计 GET
 │   ├── knowledge-digest/route.js          ← 每周摘要 GET (Vercel cron)
+│   ├── knowledge-tts/route.js             ← 文章朗读 POST (MiniMax TTS)
 │   ├── obsidian-write/
 │   │   ├── route.js                       ← 写入 Obsidian POST
 │   │   └── health/route.js                ← 健康检查 GET (独立子路由)
@@ -121,6 +128,10 @@ SUPABASE_ANON_KEY=eyJ...
 JINA_API_KEY=jina_...              # Improves JINA rate limit
 OBSIDIAN_WRITE_URL=http://...      # Mac mini base URL (default: http://localhost:3000)
 OBSIDIAN_VAULT_PATH=~/obsidian-vault  # For sync script (default: ~/obsidian-vault)
+
+# MiniMax TTS
+MINIMAX_API_KEY=sk-api-...         # MiniMax T2A v2 API key
+MINIMAX_GROUP_ID=...               # MiniMax group ID
 
 # Weekly digest
 CRON_SECRET=...                    # Vercel cron auth
@@ -250,6 +261,39 @@ Response 200:
 
 Side effect: sends Telegram message via TELEGRAM_BOT_TOKEN/TELEGRAM_CHAT_ID
 ```
+
+### POST /api/knowledge-tts
+
+```
+Headers:
+  Authorization: Bearer <INBOX_TOKEN>
+  Content-Type: application/json
+
+Body:
+  {
+    "text": "string",              // required: text to synthesize (max 3000 chars)
+    "lang": "zh",                  // optional: force language (auto-detect if omitted)
+    "voice": "female-tianmei",     // optional: voice ID (default: female-tianmei for zh)
+    "speed": 1.0                   // optional: 0.5-2.0 (default: 1.0)
+  }
+
+Response 200:
+  Content-Type: audio/mpeg
+  (binary MP3 audio, 32kHz, 128kbps)
+
+Response 401: "Unauthorized"
+Response 400: { "error": "text required" }
+Response 502: { "error": "TTS generation failed" }
+```
+
+**Backend:** MiniMax T2A v2 API (`speech-02-turbo` model), no additional npm dependencies (uses native `fetch`).
+
+**Frontend (knowledge/page.js):**
+- `useTts()` hook manages playback lifecycle: idle → loading → playing → paused
+- Long text split into ~2500 char chunks at sentence boundaries
+- Each chunk fetched from `/api/knowledge-tts` and played via `Audio` element
+- Voice selection persisted to `localStorage('tts-voice')`
+- Progress bar tracks chunk index + audio currentTime within chunk
 
 ### GET /api/obsidian-write/health
 
@@ -429,6 +473,14 @@ Step 9: 每周知识摘要                      ✅ DONE
   → /api/knowledge-digest (Vercel cron: Sunday 12:00 UTC / 20:00 CST)
   → Auth: CRON_SECRET or INBOX_TOKEN
   → Telegram push with tag distribution + recent titles
+
+Step 10: 文章朗读 TTS                     ✅ DONE (2026-04-12)
+  → /api/knowledge-tts (MiniMax T2A v2, speech-02-turbo)
+  → 9 种音色 (4 女声 + 3 男声 + 2 播音)
+  → 3 档倍速 (1x / 1.5x / 2x)
+  → 音色记忆 (localStorage 持久化)
+  → 长文分段播放 (~2500 字/段)
+  → 从 Edge TTS (免费) 升级为 MiniMax (0.01 元/千字)
 ```
 
 ## 11. Vercel Cron Configuration

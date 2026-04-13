@@ -1,9 +1,9 @@
 # PRD: OSBORN Knowledge Pipeline
 
-**Version:** 2.0
-**Date:** 2026-03-29
+**Version:** 2.1
+**Date:** 2026-04-12
 **Author:** OSBORN + Claude Code
-**Status:** IMPLEMENTED (Steps 1-9 complete, all 100 tests passing)
+**Status:** IMPLEMENTED (Steps 1-10 complete, all 100 tests passing)
 
 ## 1. Problem Statement
 
@@ -22,6 +22,7 @@ OSBORN 日常通过微信和 Telegram 看到值得保存的文章链接或文字
 | US7 | 用户 | 输入 /unread | 看到未读文章数量和最近 5 篇标题 | DONE |
 | US8 | 用户 | 每周日晚上 | 收到本周知识摘要推送 | DONE |
 | US9 | 用户 | Mac mini 关机时发链接 | 链接不会丢失，暂存云端，上线后自动同步 | DONE |
+| US10 | 用户 | 在阅读器中点击朗读 | 用高质量 AI 语音朗读文章，支持音色切换和倍速 | DONE |
 
 ## 3. Functional Requirements
 
@@ -129,7 +130,43 @@ channel: telegram
 - **内容：** 本周新增文章数 + tags 分布 (top 5) + 最近 5 篇标题
 - **推送：** Telegram Bot (via `TELEGRAM_BOT_TOKEN` + `TELEGRAM_CHAT_ID`)
 
-### 3.6 未读统计 — `/api/knowledge-stats`
+### 3.6 文章朗读 TTS (Step 10 — IMPLEMENTED)
+
+- **Endpoint:** `POST /api/knowledge-tts`
+- **Auth:** `Bearer INBOX_TOKEN`
+- **TTS 引擎:** MiniMax T2A v2 (`speech-02-turbo` 标准版)
+- **输入:** `{ text, lang?, voice?, speed? }`
+  - `text`: 朗读文本（最大 3000 字符）
+  - `lang`: 可选，`"zh"` 强制中文，否则自动检测（CJK >15%）
+  - `voice`: 音色 ID（9 种可选，见下方列表）
+  - `speed`: 朗读速度 0.5-2.0（默认 1.0）
+- **输出:** `audio/mpeg` 二进制 MP3（32kHz, 128kbps）
+- **音色列表:**
+
+| voice ID | 名称 | 类型 |
+|----------|------|------|
+| `female-tianmei` | 温柔女声 | 默认 |
+| `female-shaonv` | 少女音 | 女声 |
+| `female-yujie` | 御姐音 | 女声 |
+| `female-chengshu` | 成熟女声 | 女声 |
+| `male-qn-jingying` | 精英男声 | 男声 |
+| `male-qn-qingse` | 清澈男声 | 男声 |
+| `male-qn-daxuesheng` | 青年男声 | 男声 |
+| `presenter_male` | 播音男声 | 男声 |
+| `presenter_female` | 播音女声 | 女声 |
+
+- **前端播放器功能:**
+  - 播放/暂停/停止
+  - 进度条拖动
+  - 快进（跳到下一段）
+  - 倍速切换（1x / 1.5x / 2x）
+  - 音色切换（下拉选择器）
+  - 音色记忆（`localStorage` 持久化，下次自动使用上次选择）
+  - 长文自动分段（~2500 字/段），无缝衔接播放
+
+- **费用:** MiniMax speech-02-turbo 约 0.01 元/千字
+
+### 3.7 未读统计 — `/api/knowledge-stats`
 
 - **Endpoint:** `GET /api/knowledge-stats`（Bearer INBOX_TOKEN）
 - **返回：** `{ count, recent: [{ title, url, created_at }, ...] }`
@@ -147,7 +184,6 @@ channel: telegram
 ## 5. Out of Scope
 
 - WhatsApp Bot（Phase 5）
-- humaner.me 阅读 UI（Phase 2）
 - 知识图谱/语义搜索
 - NotebookLM 集成
 - 播客/音频提取
@@ -160,6 +196,7 @@ channel: telegram
 - [x] Mac mini 离线时不丢数据
 - [x] 每周摘要按时推送
 - [x] 所有 100 个单元测试通过（92 web + 8 bot）
+- [x] 文章朗读 TTS 正常工作，支持 9 种音色和 3 档倍速
 
 ## 7. Reference
 
