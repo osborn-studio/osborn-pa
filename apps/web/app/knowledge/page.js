@@ -139,13 +139,13 @@ function splitChunks(text, maxLen = 2500) {
 const SPEED_OPTIONS = [1, 1.5, 2];
 
 const TTS_VOICES = [
-  { id: 'female-tianmei-jingpin', name: '温柔女声', lang: 'zh' },
-  { id: 'female-shaonv-jingpin', name: '少女音', lang: 'zh' },
-  { id: 'female-yujie-jingpin', name: '御姐音', lang: 'zh' },
-  { id: 'female-chengshu-jingpin', name: '成熟女声', lang: 'zh' },
-  { id: 'male-qn-jingying-jingpin', name: '精英男声', lang: 'zh' },
-  { id: 'male-qn-qingse-jingpin', name: '清澈男声', lang: 'zh' },
-  { id: 'male-qn-daxuesheng-jingpin', name: '青年男声', lang: 'zh' },
+  { id: 'female-tianmei', name: '温柔女声', lang: 'zh' },
+  { id: 'female-shaonv', name: '少女音', lang: 'zh' },
+  { id: 'female-yujie', name: '御姐音', lang: 'zh' },
+  { id: 'female-chengshu', name: '成熟女声', lang: 'zh' },
+  { id: 'male-qn-jingying', name: '精英男声', lang: 'zh' },
+  { id: 'male-qn-qingse', name: '清澈男声', lang: 'zh' },
+  { id: 'male-qn-daxuesheng', name: '青年男声', lang: 'zh' },
   { id: 'presenter_male', name: '播音男声', lang: 'zh' },
   { id: 'presenter_female', name: '播音女声', lang: 'zh' },
 ];
