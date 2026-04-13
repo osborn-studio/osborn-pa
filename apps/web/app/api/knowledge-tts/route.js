@@ -1,6 +1,12 @@
 // app/api/knowledge-tts/route.js — TTS via MiniMax T2A v2
-// POST /api/knowledge-tts { text, lang? }
+// POST /api/knowledge-tts { text, lang?, voice?, speed? }
 // Returns audio/mpeg
+
+const ALLOWED_VOICES = new Set([
+  "female-tianmei-jingpin", "female-shaonv-jingpin", "female-yujie-jingpin", "female-chengshu-jingpin",
+  "male-qn-jingying-jingpin", "male-qn-qingse-jingpin", "male-qn-daxuesheng-jingpin",
+  "presenter_male", "presenter_female",
+]);
 
 function auth(request) {
   const token = process.env.INBOX_TOKEN;
@@ -14,7 +20,7 @@ export async function POST(request) {
   let body;
   try { body = await request.json(); } catch { return new Response("Bad JSON", { status: 400 }); }
 
-  const { text, lang } = body;
+  const { text, lang, voice, speed } = body;
   if (!text || typeof text !== "string") {
     return new Response(JSON.stringify({ error: "text required" }), { status: 400 });
   }
@@ -31,8 +37,12 @@ export async function POST(request) {
     return new Response(JSON.stringify({ error: "MiniMax not configured" }), { status: 500 });
   }
 
-  // MiniMax voice IDs: Chinese female = "female-tianmei-jingpin", English female = "English_Female_1"
-  const voiceId = isChinese ? "female-tianmei-jingpin" : "English_Female_1";
+  // Voice: use provided voice if allowed, otherwise default by language
+  const voiceId = (voice && ALLOWED_VOICES.has(voice)) ? voice
+    : isChinese ? "female-tianmei-jingpin" : "presenter_female";
+
+  // Speed: clamp to 0.5-2.0
+  const ttsSpeed = Math.max(0.5, Math.min(2.0, Number(speed) || 1.0));
 
   try {
     const res = await fetch(
@@ -48,7 +58,7 @@ export async function POST(request) {
           text: chunk,
           voice_setting: {
             voice_id: voiceId,
-            speed: 1.0,
+            speed: ttsSpeed,
             vol: 1.0,
             pitch: 0,
           },
@@ -74,7 +84,6 @@ export async function POST(request) {
       return new Response(JSON.stringify({ error: data.base_resp?.status_msg || "TTS failed" }), { status: 502 });
     }
 
-    // data.data.audio is base64 encoded mp3
     const audioBuffer = Buffer.from(data.data.audio, "hex");
 
     return new Response(audioBuffer, {
