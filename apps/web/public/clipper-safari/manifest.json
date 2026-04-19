@@ -1,0 +1,9 @@
+{
+  "version": "1.1.0",
+  "bundle_url": "/clipper-safari/content-bundle.js",
+  "bundle_sha256": "216e69dcd9f93493cce216c313a5cefa60d7700be8bd38fe2f693ace4fceb087",
+  "bundle_bytes": 99747,
+  "built_at": "2026-04-19T17:27:02Z",
+  "source_sha": "78a73c2",
+  "min_shell_version": "1.1.0"
+}
