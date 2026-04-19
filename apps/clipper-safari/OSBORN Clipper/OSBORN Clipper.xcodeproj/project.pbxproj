@@ -107,12 +107,12 @@
 		44BE2B7F2F7ABC6D00AC2B4F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		44BE2B842F7ABC6D00AC2B4F /* OSBORN Clipper Extension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = "OSBORN Clipper Extension.appex"; sourceTree = BUILT_PRODUCTS_DIR; };
 		44BE2B892F7ABC6D00AC2B4F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		44BE2BA92F7ABC6D00AC2B4F /* popup.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = popup.js; path = "../../../osborn-clipper/popup.js"; sourceTree = "<group>"; };
-		44BE2BAA2F7ABC6D00AC2B4F /* popup.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = popup.html; path = "../../../osborn-clipper/popup.html"; sourceTree = "<group>"; };
-		44BE2BAB2F7ABC6D00AC2B4F /* readability.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = readability.js; path = "../../../osborn-clipper/readability.js"; sourceTree = "<group>"; };
-		44BE2BAC2F7ABC6D00AC2B4F /* icons */ = {isa = PBXFileReference; lastKnownFileType = folder; name = icons; path = "../../../osborn-clipper/icons"; sourceTree = "<group>"; };
-		44BE2BAD2F7ABC6D00AC2B4F /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = manifest.json; path = "../../../osborn-clipper/manifest.json"; sourceTree = "<group>"; };
-		44BE2BAE2F7ABC6D00AC2B4F /* content.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = content.js; path = "../../../osborn-clipper/content.js"; sourceTree = "<group>"; };
+		44BE2BA92F7ABC6D00AC2B4F /* popup.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = popup.js; path = "Shared (Extension)/Resources/popup.js"; sourceTree = SOURCE_ROOT; };
+		44BE2BAA2F7ABC6D00AC2B4F /* popup.html */ = {isa = PBXFileReference; lastKnownFileType = text.html; name = popup.html; path = "Shared (Extension)/Resources/popup.html"; sourceTree = SOURCE_ROOT; };
+		44BE2BAB2F7ABC6D00AC2B4F /* readability.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = readability.js; path = "Shared (Extension)/Resources/readability.js"; sourceTree = SOURCE_ROOT; };
+		44BE2BAC2F7ABC6D00AC2B4F /* icons */ = {isa = PBXFileReference; lastKnownFileType = folder; name = icons; path = "Shared (Extension)/Resources/icons"; sourceTree = SOURCE_ROOT; };
+		44BE2BAD2F7ABC6D00AC2B4F /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; name = manifest.json; path = "Shared (Extension)/Resources/manifest.json"; sourceTree = SOURCE_ROOT; };
+		44BE2BAE2F7ABC6D00AC2B4F /* content.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = content.js; path = "Shared (Extension)/Resources/content.js"; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -643,6 +643,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 9BRC39JC3R;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "iOS (Extension)/Info.plist";
@@ -676,6 +677,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 9BRC39JC3R;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "iOS (Extension)/Info.plist";
@@ -712,6 +714,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 9BRC39JC3R;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "iOS (App)/Info.plist";
@@ -752,6 +755,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 9BRC39JC3R;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = "iOS (App)/Info.plist";
@@ -791,6 +795,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 9BRC39JC3R;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -826,6 +831,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 9BRC39JC3R;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -863,6 +869,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 9BRC39JC3R;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
@@ -904,6 +911,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = 9BRC39JC3R;
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_APP_SANDBOX = YES;
 				ENABLE_HARDENED_RUNTIME = YES;
