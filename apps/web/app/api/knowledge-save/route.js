@@ -7,6 +7,18 @@ import { NextResponse } from "next/server";
 import { createKnowledgeSavePayload } from "@osborn-pa/sdk";
 import { createKnowledgeService } from "../lib/runtime/composition.js";
 
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Max-Age": "86400",
+};
+
+function withCors(response) {
+  for (const [k, v] of Object.entries(CORS_HEADERS)) response.headers.set(k, v);
+  return response;
+}
+
 function auth(request) {
   const token = process.env.INBOX_TOKEN;
   if (!token) return false;
@@ -14,10 +26,14 @@ function auth(request) {
   return header === `Bearer ${token}`;
 }
 
+export async function OPTIONS() {
+  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+}
+
 export async function POST(request) {
   // Auth
   if (!auth(request)) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return withCors(NextResponse.json({ error: "Unauthorized" }, { status: 401 }));
   }
 
   // Parse body
@@ -25,14 +41,14 @@ export async function POST(request) {
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+    return withCors(NextResponse.json({ error: "Invalid JSON" }, { status: 400 }));
   }
 
   let payload;
   try {
     payload = createKnowledgeSavePayload(body);
   } catch (err) {
-    return NextResponse.json({ error: err.message }, { status: 400 });
+    return withCors(NextResponse.json({ error: err.message }, { status: 400 }));
   }
 
   const service = createKnowledgeService();
@@ -40,11 +56,11 @@ export async function POST(request) {
   try {
     const { result, error, statusCode = 500 } = await service.save(payload);
     if (error) {
-      return NextResponse.json({ error }, { status: statusCode });
+      return withCors(NextResponse.json({ error }, { status: statusCode }));
     }
-    return NextResponse.json(result);
+    return withCors(NextResponse.json(result));
   } catch (err) {
     console.error("[knowledge-save]", err);
-    return NextResponse.json({ error: err.message || "Internal error" }, { status: 500 });
+    return withCors(NextResponse.json({ error: err.message || "Internal error" }, { status: 500 }));
   }
 }
