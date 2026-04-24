@@ -737,6 +737,7 @@ export default function KnowledgePage() {
   const [activeStatus, setActiveStatus] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchInput, setSearchInput] = useState('');
+  const [requestedOpenId, setRequestedOpenId] = useState(null);
 
   // Responsive
   const [isMobile, setIsMobile] = useState(false);
@@ -745,6 +746,11 @@ export default function KnowledgePage() {
     check();
     window.addEventListener('resize', check);
     return () => window.removeEventListener('resize', check);
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    setRequestedOpenId(params.get('open'));
   }, []);
 
   const fetchArticles = useCallback(async () => {
@@ -763,11 +769,22 @@ export default function KnowledgePage() {
       setTotal(data.total || 0);
       setPages(data.pages || 1);
       setFilters(data.filters || { tags: [], folders: [] });
+      if (requestedOpenId && !selectedId) {
+        const found = (data.articles || []).find((article) => article.id === requestedOpenId);
+        if (found) setSelectedId(requestedOpenId);
+      }
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
-  }, [page, activeFolder, activeTag, activeStatus, searchQuery]);
+  }, [page, activeFolder, activeTag, activeStatus, searchQuery, requestedOpenId, selectedId]);
 
   useEffect(() => { fetchArticles(); }, [fetchArticles]);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (selectedId) url.searchParams.set('open', selectedId);
+    else url.searchParams.delete('open');
+    window.history.replaceState({}, '', url);
+  }, [selectedId]);
 
   // Load content when selecting
   useEffect(() => {

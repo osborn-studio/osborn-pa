@@ -46,22 +46,37 @@ export async function recordSavedUrl({ url, title, tags, obsidianPath, summary, 
   // For text notes without a URL, generate a unique pseudo-URL
   // (saved_urls.url has NOT NULL constraint)
   const effectiveUrl = url || `note://${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  const { error } = await sb
+  const payload = {
+    url: effectiveUrl,
+    title,
+    tags: tags || [],
+    obsidian_path: obsidianPath,
+    summary: summary || null,
+    channel: channel || null,
+    content: content || null,
+    source_type: sourceType || null,
+  };
+
+  const { data, error } = await sb
     .from("saved_urls")
-    .insert({
-      url: effectiveUrl,
-      title,
-      tags: tags || [],
-      obsidian_path: obsidianPath,
-      summary: summary || null,
-      channel: channel || null,
-      content: content || null,
-      source_type: sourceType || null,
-    });
+    .insert(payload)
+    .select("id, url, title, tags, obsidian_path, created_at, channel, source_type")
+    .single();
   // Ignore unique constraint violation (race condition safe)
   if (error && !error.message?.includes("duplicate")) {
     throw error;
   }
+  if (data) return data;
+  if (error?.message?.includes("duplicate")) {
+    const { data: existing, error: fetchError } = await sb
+      .from("saved_urls")
+      .select("id, url, title, tags, obsidian_path, created_at, channel, source_type")
+      .eq("url", effectiveUrl)
+      .maybeSingle();
+    if (fetchError) throw fetchError;
+    return existing || null;
+  }
+  return null;
 }
 
 /**

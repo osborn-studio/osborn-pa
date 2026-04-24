@@ -13,8 +13,7 @@ export function createKnowledgeRepository() {
       return result.isDuplicate ? result.existingRecord : null;
     },
     create: async (input) => {
-      await recordSavedUrl(input);
-      return { ok: true };
+      return recordSavedUrl(input);
     },
     update: async (url, patch) => {
       const sb = getSupabase();

@@ -14,28 +14,50 @@ import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import dns from "node:dns";
+import { fileURLToPath } from "node:url";
+import { buildKnowledgeMarkdown } from "../app/api/lib/knowledge/markdown.js";
 
 dns.setDefaultResultOrder("ipv4first");
 
-// Load .env.local
-const envPath = new URL("../.env.local", import.meta.url).pathname;
-if (existsSync(envPath)) {
-  for (const line of readFileSync(envPath, "utf-8").split("\n")) {
-    const m = line.match(/^([A-Z_]+)=(.+)$/);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
+let _envLoaded = false;
+let _ctx = null;
+
+function loadScriptEnv() {
+  if (_envLoaded) return;
+  const envPath = new URL("../.env.local", import.meta.url).pathname;
+  if (existsSync(envPath)) {
+    for (const line of readFileSync(envPath, "utf-8").split("\n")) {
+      const m = line.match(/^([A-Z_]+)=(.+)$/);
+      if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
+    }
   }
+  _envLoaded = true;
 }
 
-const VAULT = process.env.OBSIDIAN_VAULT_PATH || resolve(process.env.HOME, "obsidian-vault");
-const ATTACH_DIR = resolve(VAULT, "_attachments");
-const SB_URL = process.env.SUPABASE_URL;
-const SB_KEY = process.env.SUPABASE_ANON_KEY;
-const sb = createClient(SB_URL, SB_KEY);
+function getContext() {
+  if (_ctx) return _ctx;
+  loadScriptEnv();
+  const VAULT = process.env.OBSIDIAN_VAULT_PATH || resolve(process.env.HOME, "obsidian-vault");
+  const SB_URL = process.env.SUPABASE_URL;
+  const SB_KEY = process.env.SUPABASE_ANON_KEY;
+  if (!SB_URL || !SB_KEY) {
+    throw new Error("SUPABASE_URL and SUPABASE_ANON_KEY are required");
+  }
+  _ctx = {
+    VAULT,
+    ATTACH_DIR: resolve(VAULT, "_attachments"),
+    SB_URL,
+    SB_KEY,
+    sb: createClient(SB_URL, SB_KEY),
+  };
+  return _ctx;
+}
 
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
 // ── 1. Sync queue → vault ──
 async function syncQueue() {
+  const { sb, VAULT } = getContext();
   const { data: items, error } = await sb
     .from("articles_queue")
     .select("*")
@@ -70,6 +92,7 @@ async function syncQueue() {
 
 // ── 2. Extract wechat-pending articles ──
 async function extractPending() {
+  const { sb, VAULT } = getContext();
   const { data: pending } = await sb
     .from("saved_urls")
     .select("id, url, title, source_type")
@@ -96,9 +119,20 @@ async function extractPending() {
         }).eq("id", article.id);
 
         // Update Obsidian vault file
-        const { data: record } = await sb.from("saved_urls").select("obsidian_path, tags, channel, summary").eq("id", article.id).single();
+        const { data: record } = await sb.from("saved_urls").select("id, obsidian_path, tags, channel, summary, source_type, created_at").eq("id", article.id).single();
         if (record?.obsidian_path) {
-          const md = buildVaultMarkdown(article.url, result.title, record.summary || "", contentWithImages, record.tags, record.channel);
+          const md = buildVaultMarkdown({
+            id: record.id,
+            url: article.url,
+            title: result.title,
+            summary: record.summary || "",
+            content: contentWithImages,
+            tags: record.tags,
+            channel: record.channel,
+            sourceType: record.source_type,
+            obsidianPath: record.obsidian_path,
+            createdAt: record.created_at,
+          });
           const filePath = resolve(VAULT, record.obsidian_path);
           if (!existsSync(dirname(filePath))) await mkdir(dirname(filePath), { recursive: true });
           await writeFile(filePath, md, "utf-8");
@@ -117,6 +151,7 @@ async function extractPending() {
 
 // ── 3. Auto-fix articles with broken images (mmbiz URLs not replaced) ──
 async function fixBrokenImages() {
+  const { sb } = getContext();
   // Find articles with WeChat image URLs still in content
   const { data: articles } = await sb
     .from("saved_urls")
@@ -290,6 +325,7 @@ function domToMd(node) {
 }
 
 async function processImages(markdown, articleId) {
+  const { ATTACH_DIR, SB_URL, SB_KEY } = getContext();
   const imgRegex = /!\[([^\]]*)\]\((https?:\/\/[^)]+)\)/g;
   const images = [...markdown.matchAll(imgRegex)];
   if (!images.length) return markdown;
@@ -342,20 +378,25 @@ async function processImages(markdown, articleId) {
   return result;
 }
 
-function buildVaultMarkdown(url, title, summary, content, tags, channel) {
-  const date = new Date().toISOString().slice(0, 10);
-  return [
-    "---", `source: ${url}`, `saved: ${date}`,
-    `tags: [${(tags || []).join(", ")}]`, "status: unread",
-    "category: knowledge", `channel: ${channel || "telegram"}`,
-    "---", "", `# ${title}`, "",
-    summary ? `## AI 摘要\n${summary}\n` : "",
-    "## 原文内容", content, "",
-  ].filter(Boolean).join("\n");
+function buildVaultMarkdown({ id, url, title, summary, content, tags, channel, sourceType, obsidianPath, createdAt }) {
+  return buildKnowledgeMarkdown({
+    id,
+    type: "knowledge-item",
+    title,
+    summary,
+    content,
+    tags: tags || [],
+    source: url,
+    saved: createdAt ? new Date(createdAt).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10),
+    channel: channel || "telegram",
+    sourceType: sourceType || "webpage",
+    canonicalPath: obsidianPath,
+  });
 }
 
 // ── Main ──
 async function main() {
+  const { sb } = getContext();
   await syncQueue();
   await extractPending();
   await fixBrokenImages();
@@ -366,4 +407,8 @@ async function main() {
   if (!qC && !pC) console.log("No pending articles.");
 }
 
-main().catch(console.error);
+const isDirectRun = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  main().catch(console.error);
+}

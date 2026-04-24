@@ -1,5 +1,6 @@
 import { extractContent, isInternalUrl } from "../knowledge/extract.js";
 import { classifyContent, generateTitle } from "../knowledge/classify.js";
+import { buildKnowledgeMarkdown } from "../knowledge/markdown.js";
 import { createKnowledgeRepository } from "../repositories/knowledge-supabase.js";
 
 function sanitizeFilename(title) {
@@ -9,25 +10,36 @@ function sanitizeFilename(title) {
     .slice(0, 80);
 }
 
-function buildMarkdown({ title, summary, content, tags, sourceUrl, channel }) {
-  const date = new Date().toISOString().slice(0, 10);
-  const frontmatter = [
-    "---",
-    sourceUrl ? `source: ${sourceUrl}` : null,
-    `saved: ${date}`,
-    `tags: [${tags.join(", ")}]`,
-    "status: unread",
-    "category: knowledge",
-    `channel: ${channel}`,
-    "---",
-  ].filter(Boolean).join("\n");
+function buildDeepLinkCandidates({ id, sourceUrl, obsidianPath }) {
+  return {
+    web_reader: id ? `/knowledge?open=${id}` : null,
+    source_url: sourceUrl || null,
+    obsidian_path: obsidianPath || null,
+  };
+}
 
-  return [
-    frontmatter,
-    `# ${title}`,
-    summary ? `## AI 摘要\n${summary}` : null,
-    content ? `## 原文内容\n${content}` : null,
-  ].filter(Boolean).join("\n\n") + "\n";
+function buildCanonicalMetadata({ id, sourceUrl, obsidianPath, createdAt }) {
+  return {
+    id: id || null,
+    source_url: sourceUrl || null,
+    obsidian_path: obsidianPath || null,
+    canonical_path: obsidianPath || null,
+    saved_at: createdAt || null,
+    deep_link_candidates: buildDeepLinkCandidates({ id, sourceUrl, obsidianPath }),
+  };
+}
+
+function buildMaterializationMetadata({ status, queueId = null }) {
+  const syncStatus = status === "saved"
+    ? "materialized"
+    : status === "queued"
+      ? "pending_sync"
+      : "already_exists";
+  return {
+    status,
+    sync_status: syncStatus,
+    queue_id: queueId,
+  };
 }
 
 async function checkObsidianHealth() {
@@ -58,22 +70,7 @@ async function writeToObsidian(path, content) {
 }
 
 async function persistKnowledge({ repo, sourceUrl, title, summary, content, folder, filename, tags, channel, inputType, sourceType, obsidianPath }) {
-  const markdown = buildMarkdown({ title, summary, content, tags, sourceUrl, channel });
-  let status = "saved";
-  const isOnline = await checkObsidianHealth();
-
-  if (isOnline) {
-    const written = await writeToObsidian(obsidianPath, markdown);
-    if (!written) {
-      await repo.enqueue({ sourceUrl, title, summary, content: markdown, folder, filename, tags, inputType, channel });
-      status = "queued";
-    }
-  } else {
-    await repo.enqueue({ sourceUrl, title, summary, content: markdown, folder, filename, tags, inputType, channel });
-    status = "queued";
-  }
-
-  await repo.create({
+  const savedRecord = await repo.create({
     url: sourceUrl,
     title,
     tags,
@@ -84,7 +81,35 @@ async function persistKnowledge({ repo, sourceUrl, title, summary, content, fold
     sourceType,
   });
 
-  return { status };
+  const markdown = buildKnowledgeMarkdown({
+    id: savedRecord?.id || null,
+    type: inputType === "note_clip" ? "note-clip" : "knowledge-item",
+    title,
+    summary,
+    content,
+    tags,
+    source: sourceUrl,
+    saved: new Date().toISOString().slice(0, 10),
+    channel,
+    sourceType,
+    canonicalPath: obsidianPath,
+  });
+  let status = "saved";
+  let queueRecord = null;
+  const isOnline = await checkObsidianHealth();
+
+  if (isOnline) {
+    const written = await writeToObsidian(obsidianPath, markdown);
+    if (!written) {
+      queueRecord = await repo.enqueue({ sourceUrl, title, summary, content: markdown, folder, filename, tags, inputType, channel });
+      status = "queued";
+    }
+  } else {
+    queueRecord = await repo.enqueue({ sourceUrl, title, summary, content: markdown, folder, filename, tags, inputType, channel });
+    status = "queued";
+  }
+
+  return { status, queueRecord, savedRecord };
 }
 
 export async function saveKnowledge(payload, deps = {}) {
@@ -106,6 +131,20 @@ export async function saveKnowledge(payload, deps = {}) {
           folder: "",
           tags: existingRecord?.tags || [],
           status: "duplicate",
+          obsidian_path: existingRecord?.obsidian_path || null,
+          canonical: buildCanonicalMetadata({
+            id: existingRecord?.id,
+            sourceUrl: existingRecord?.url || content,
+            obsidianPath: existingRecord?.obsidian_path,
+            createdAt: existingRecord?.created_at,
+          }),
+          materialization: buildMaterializationMetadata({ status: "duplicate" }),
+          duplicate: {
+            behavior: "reuse_existing",
+            existing_id: existingRecord?.id || null,
+            existing_obsidian_path: existingRecord?.obsidian_path || null,
+            saved_at: existingRecord?.created_at || null,
+          },
         },
       };
     }
@@ -133,7 +172,7 @@ export async function saveKnowledge(payload, deps = {}) {
     const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
     const filename = `${sanitizeFilename(extracted.title)}-${date}.md`;
     const obsidianPath = `${folder}/${filename}`;
-    const { status } = await persistKnowledge({
+    const { status, queueRecord, savedRecord } = await persistKnowledge({
       repo,
       sourceUrl: content,
       title: extracted.title,
@@ -159,6 +198,17 @@ export async function saveKnowledge(payload, deps = {}) {
         tags,
         status,
         obsidian_path: obsidianPath,
+        canonical: buildCanonicalMetadata({
+          id: savedRecord?.id,
+          sourceUrl: savedRecord?.url || content,
+          obsidianPath: savedRecord?.obsidian_path || obsidianPath,
+          createdAt: savedRecord?.created_at || null,
+        }),
+        materialization: buildMaterializationMetadata({
+          status,
+          queueId: queueRecord?.id || null,
+        }),
+        duplicate: null,
       },
     };
   }
@@ -171,7 +221,7 @@ export async function saveKnowledge(payload, deps = {}) {
   const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
   const filename = `${sanitizeFilename(title)}-${date}.md`;
   const obsidianPath = `${folder}/${filename}`;
-  const { status } = await persistKnowledge({
+  const { status, queueRecord, savedRecord } = await persistKnowledge({
     repo,
     sourceUrl: null,
     title,
@@ -197,6 +247,17 @@ export async function saveKnowledge(payload, deps = {}) {
       tags,
       status,
       obsidian_path: obsidianPath,
+      canonical: buildCanonicalMetadata({
+        id: savedRecord?.id,
+        sourceUrl: savedRecord?.url || null,
+        obsidianPath: savedRecord?.obsidian_path || obsidianPath,
+        createdAt: savedRecord?.created_at || null,
+      }),
+      materialization: buildMaterializationMetadata({
+        status,
+        queueId: queueRecord?.id || null,
+      }),
+      duplicate: null,
     },
   };
 }
