@@ -14,21 +14,42 @@ import { createClient } from "@supabase/supabase-js";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve, basename, extname } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { buildKnowledgeMarkdown } from "../app/api/lib/knowledge/markdown.js";
 
-// Load env
-for (const envFile of [".env.local", ".env.prod"]) {
-  const p = new URL(`../${envFile}`, import.meta.url).pathname;
-  if (existsSync(p)) {
-    for (const line of readFileSync(p, "utf-8").split("\n")) {
-      const m = line.match(/^([A-Z_]+)="?([^"]*)"?/);
-      if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/\\n$/, "");
+let _envLoaded = false;
+
+function loadScriptEnv() {
+  if (_envLoaded) return;
+  for (const envFile of [".env.local", ".env.prod"]) {
+    const p = new URL(`../${envFile}`, import.meta.url).pathname;
+    if (existsSync(p)) {
+      for (const line of readFileSync(p, "utf-8").split("\n")) {
+        const m = line.match(/^([A-Z_]+)="?([^"]*)"?/);
+        if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/\\n$/, "");
+      }
     }
   }
+  _envLoaded = true;
 }
 
-const VAULT = process.env.OBSIDIAN_VAULT_PATH || resolve(process.env.HOME, "obsidian-vault");
-const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
-const OPENAI_KEY = process.env.OPENAI_API_KEY;
+function getVaultRoot() {
+  loadScriptEnv();
+  return process.env.OBSIDIAN_VAULT_PATH || resolve(process.env.HOME, "obsidian-vault");
+}
+
+function getSupabaseClient() {
+  loadScriptEnv();
+  if (!process.env.SUPABASE_URL || !process.env.SUPABASE_ANON_KEY) {
+    throw new Error("SUPABASE_URL and SUPABASE_ANON_KEY are required");
+  }
+  return createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
+}
+
+function getOpenAiKey() {
+  loadScriptEnv();
+  return process.env.OPENAI_API_KEY;
+}
 
 const MIME_MAP = {
   ".pdf": "application/pdf",
@@ -87,6 +108,7 @@ async function parseDocument(buffer, ext) {
 // ── LLM Classification ──
 
 async function classify(title, content) {
+  const OPENAI_KEY = getOpenAiKey();
   if (!OPENAI_KEY) return { folder: "00-inbox", tags: [], summary: "" };
   const truncated = content.slice(0, 4000);
   try {
@@ -114,6 +136,10 @@ async function classify(title, content) {
 // ── Main ──
 
 async function main() {
+  loadScriptEnv();
+  const VAULT = getVaultRoot();
+  const sb = getSupabaseClient();
+  const OPENAI_KEY = getOpenAiKey();
   const filePath = process.argv[2];
   if (!filePath) {
     console.error("Usage: node scripts/import-document.mjs <file-path>");
@@ -164,32 +190,9 @@ async function main() {
   const mdFilename = `${safeName}-${date.replace(/-/g, "")}.md`;
   const obsidianPath = `${folder}/${mdFilename}`;
 
-  const markdown = [
-    "---",
-    `source: file://${filename}`,
-    `saved: ${date}`,
-    `tags: [${tags.join(", ")}]`,
-    "status: unread",
-    "category: knowledge",
-    "channel: wechat",
-    `source_type: ${ext.slice(1)}`,
-    "---",
-    "",
-    `# ${title}`,
-    "",
-    summary ? `## AI 摘要\n${summary}\n` : "",
-    `## 原文内容\n${content.slice(0, 50000)}`,
-  ].filter(Boolean).join("\n");
-
-  // 4. Save to Obsidian
-  const vaultPath = resolve(VAULT, obsidianPath);
-  await mkdir(resolve(VAULT, folder), { recursive: true });
-  await writeFile(vaultPath, markdown, "utf-8");
-  console.log(`   Obsidian: ${obsidianPath}`);
-
-  // 5. Save to Supabase
   const pseudoUrl = `file://${safeName}-${Date.now()}`;
-  const { error } = await sb.from("saved_urls").insert({
+
+  const { data: savedRecord, error } = await sb.from("saved_urls").insert({
     url: pseudoUrl,
     title,
     tags: tags || [],
@@ -198,12 +201,34 @@ async function main() {
     channel: "wechat",
     content: content.slice(0, 50000),
     source_type: ext.slice(1),
-  });
+  }).select("id, created_at").single();
   if (error && !error.message?.includes("duplicate")) {
     console.error("   Supabase error:", error.message);
   } else {
     console.log("   Supabase: ✓");
   }
+
+  const markdown = buildKnowledgeMarkdown({
+    id: savedRecord?.id || null,
+    type: "document-import",
+    title,
+    summary,
+    content: content.slice(0, 50000),
+    tags,
+    source: `file://${filename}`,
+    sourcePath: absPath,
+    sourceName: filename,
+    saved: date,
+    channel: "wechat",
+    sourceType: ext.slice(1),
+    canonicalPath: obsidianPath,
+  });
+
+  // 4. Save to Obsidian
+  const vaultPath = resolve(VAULT, obsidianPath);
+  await mkdir(resolve(VAULT, folder), { recursive: true });
+  await writeFile(vaultPath, markdown, "utf-8");
+  console.log(`   Obsidian: ${obsidianPath}`);
 
   // 6. Generate digest (background)
   if (OPENAI_KEY) {
@@ -244,4 +269,8 @@ async function main() {
   console.log(`   📂 ${folder} | 🏷️ ${tags.join(", ")}`);
 }
 
-main().catch(e => { console.error("❌ Error:", e.message); process.exit(1); });
+const isDirectRun = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  main().catch(e => { console.error("❌ Error:", e.message); process.exit(1); });
+}

@@ -53,5 +53,7 @@
     "refresh:workspace": "npm run sync:safe && npm run verify:workspace",
     "doctor:workspace": "npm run status:workspace && npm run report:workspace && npm run verify:workspace",
     "test:all": "npm run test:shared && npm run test:web && npm run test:bot && npm run test:clipper && npm run test:safari-clipper && npm run test:governance"
+    ,"build:safari-bundle": "bash scripts/build-safari-bundle.sh"
+    ,"verify:safari-bundle": "node scripts/verify-safari-bundle.mjs"
   }
 }

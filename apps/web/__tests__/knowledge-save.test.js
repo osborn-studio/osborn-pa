@@ -113,7 +113,12 @@ describe("URL Dedup", () => {
     mockFetch.mockResolvedValueOnce({ ok: true });
     // Write to obsidian
     mockFetch.mockResolvedValueOnce({ ok: true });
-    recordSavedUrl.mockResolvedValueOnce();
+    recordSavedUrl.mockResolvedValueOnce({
+      id: "saved-1",
+      url: "https://example.com/new",
+      obsidian_path: "05-knowledge/Test-Article-20260420.md",
+      created_at: "2026-04-20T12:00:00.000Z",
+    });
 
     const res = await POST(
       makeRequest({ type: "url", content: "https://example.com/new", channel: "telegram" })
@@ -124,12 +129,21 @@ describe("URL Dedup", () => {
     expect(json.title).toBe("Test Article");
     expect(json.folder).toBe("05-knowledge");
     expect(json.status).toBe("saved");
+    expect(json.canonical.id).toBe("saved-1");
+    expect(json.materialization.sync_status).toBe("materialized");
   });
 
   it("KS-07: duplicate URL → returns duplicate → 200", async () => {
     checkDuplicate.mockResolvedValueOnce({
       isDuplicate: true,
-      existingRecord: { title: "Already Saved", tags: ["AI"] },
+      existingRecord: {
+        id: "existing-1",
+        url: "https://example.com/existing",
+        title: "Already Saved",
+        tags: ["AI"],
+        obsidian_path: "05-knowledge/Already-Saved-20260419.md",
+        created_at: "2026-04-19T12:00:00.000Z",
+      },
     });
 
     const res = await POST(
@@ -140,6 +154,8 @@ describe("URL Dedup", () => {
     expect(json.ok).toBe(true);
     expect(json.status).toBe("duplicate");
     expect(json.title).toBe("Already Saved");
+    expect(json.canonical.id).toBe("existing-1");
+    expect(json.duplicate.existing_obsidian_path).toContain("Already-Saved");
   });
 });
 
@@ -152,7 +168,12 @@ describe("URL Processing", () => {
     classifyContent.mockResolvedValueOnce(classified);
     mockFetch.mockResolvedValueOnce({ ok: true }); // health
     mockFetch.mockResolvedValueOnce({ ok: true }); // write
-    recordSavedUrl.mockResolvedValueOnce();
+    recordSavedUrl.mockResolvedValueOnce({
+      id: "saved-yt-1",
+      url: "https://www.youtube.com/watch?v=abc123",
+      obsidian_path: "05-knowledge/YouTube-abc123-20260420.md",
+      created_at: "2026-04-20T12:10:00.000Z",
+    });
   }
 
   it("KS-08: normal webpage → Readability → classify → saved", async () => {
@@ -211,7 +232,12 @@ describe("URL Processing", () => {
     });
     mockFetch.mockResolvedValueOnce({ ok: true }); // health
     mockFetch.mockResolvedValueOnce({ ok: true }); // write
-    recordSavedUrl.mockResolvedValueOnce();
+    recordSavedUrl.mockResolvedValueOnce({
+      id: "saved-wx-1",
+      url: "https://mp.weixin.qq.com/s/abc",
+      obsidian_path: "05-knowledge/WeChat-20260420.md",
+      created_at: "2026-04-20T12:11:00.000Z",
+    });
 
     const res = await POST(
       makeRequest({ type: "url", content: "https://broken.com/page", channel: "telegram" })
@@ -330,7 +356,12 @@ describe("LLM Failure", () => {
     });
     mockFetch.mockResolvedValueOnce({ ok: true }); // health
     mockFetch.mockResolvedValueOnce({ ok: true }); // write
-    recordSavedUrl.mockResolvedValueOnce();
+    recordSavedUrl.mockResolvedValueOnce({
+      id: "saved-bm-1",
+      url: "https://broken.com/page",
+      obsidian_path: "00-inbox/broken-20260420.md",
+      created_at: "2026-04-20T12:12:00.000Z",
+    });
 
     const res = await POST(
       makeRequest({ type: "url", content: "https://example.com/llm-fail", channel: "telegram" })

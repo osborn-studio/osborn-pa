@@ -46,7 +46,14 @@ describe("saveKnowledge service", () => {
   it("returns duplicate when URL already exists", async () => {
     const repo = makeRepo();
     isInternalUrl.mockReturnValueOnce(false);
-    repo.getByUrl.mockResolvedValueOnce({ title: "Saved", tags: ["AI"] });
+    repo.getByUrl.mockResolvedValueOnce({
+      id: "existing-1",
+      url: "https://example.com",
+      title: "Saved",
+      tags: ["AI"],
+      obsidian_path: "05-knowledge/saved.md",
+      created_at: "2026-04-20T10:00:00.000Z",
+    });
 
     const result = await saveKnowledge({
       type: "url",
@@ -56,6 +63,9 @@ describe("saveKnowledge service", () => {
 
     expect(result.result.status).toBe("duplicate");
     expect(result.result.title).toBe("Saved");
+    expect(result.result.canonical.id).toBe("existing-1");
+    expect(result.result.materialization.sync_status).toBe("already_exists");
+    expect(result.result.duplicate.existing_obsidian_path).toBe("05-knowledge/saved.md");
   });
 
   it("saves extracted URL content directly to obsidian when online", async () => {
@@ -71,6 +81,12 @@ describe("saveKnowledge service", () => {
     mockFetch
       .mockResolvedValueOnce({ ok: true })
       .mockResolvedValueOnce({ ok: true });
+    repo.create.mockResolvedValueOnce({
+      id: "saved-1",
+      url: "https://example.com",
+      obsidian_path: "05-knowledge/Example-Article-20260420.md",
+      created_at: "2026-04-20T12:00:00.000Z",
+    });
 
     const result = await saveKnowledge({
       type: "url",
@@ -84,6 +100,8 @@ describe("saveKnowledge service", () => {
 
     expect(result.result.ok).toBe(true);
     expect(result.result.status).toBe("saved");
+    expect(result.result.canonical.id).toBe("saved-1");
+    expect(result.result.materialization.sync_status).toBe("materialized");
     expect(repo.create).toHaveBeenCalledOnce();
     expect(repo.enqueue).not.toHaveBeenCalled();
     expect(digestGenerator).toHaveBeenCalledOnce();
@@ -99,6 +117,13 @@ describe("saveKnowledge service", () => {
       one_line_summary: "quick note",
     });
     mockFetch.mockResolvedValueOnce({ ok: false });
+    repo.enqueue.mockResolvedValueOnce({ id: "queue-123" });
+    repo.create.mockResolvedValueOnce({
+      id: "saved-note-1",
+      url: "note://stable-id",
+      obsidian_path: "00-inbox/Generated-Title-20260420.md",
+      created_at: "2026-04-20T12:05:00.000Z",
+    });
 
     const result = await saveKnowledge({
       type: "text",
@@ -108,6 +133,8 @@ describe("saveKnowledge service", () => {
 
     expect(result.result.ok).toBe(true);
     expect(result.result.status).toBe("queued");
+    expect(result.result.materialization.queue_id).toBe("queue-123");
+    expect(result.result.materialization.sync_status).toBe("pending_sync");
     expect(repo.enqueue).toHaveBeenCalledOnce();
     expect(repo.create).toHaveBeenCalledOnce();
     expect(digestGenerator).toHaveBeenCalledOnce();
@@ -130,6 +157,12 @@ describe("saveKnowledge service", () => {
     mockFetch
       .mockResolvedValueOnce({ ok: true })
       .mockResolvedValueOnce({ ok: true });
+    repo.create.mockResolvedValueOnce({
+      id: "saved-2",
+      url: "https://example.com/refetch",
+      obsidian_path: "00-inbox/Clipper-Title-20260420.md",
+      created_at: "2026-04-20T12:10:00.000Z",
+    });
 
     const result = await saveKnowledge({
       type: "url",
@@ -143,5 +176,6 @@ describe("saveKnowledge service", () => {
     expect(extractContent).toHaveBeenCalledWith("https://example.com/refetch");
     expect(result.result.title).toBe("Clipper Title");
     expect(result.result.folder).toBe("00-inbox");
+    expect(result.result.canonical.id).toBe("saved-2");
   });
 });

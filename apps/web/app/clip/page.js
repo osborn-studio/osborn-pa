@@ -125,9 +125,19 @@ export default function ClipPage() {
               <>
                 <p style={S.resultTitle}>{result.title}</p>
                 <p style={S.resultMeta}>{result.folder} · {(result.tags || []).join(', ')}</p>
+                {result.canonical?.deep_link_candidates?.web_reader && (
+                  <a href={result.canonical.deep_link_candidates.web_reader} style={S.resultLink}>打开已保存条目 →</a>
+                )}
               </>
             )}
-            {status === 'duplicate' && <p style={S.resultTitle}>📎 {result.title}</p>}
+            {status === 'duplicate' && (
+              <>
+                <p style={S.resultTitle}>📎 {result.title}</p>
+                {result.canonical?.deep_link_candidates?.web_reader && (
+                  <a href={result.canonical.deep_link_candidates.web_reader} style={S.resultLink}>打开现有条目 →</a>
+                )}
+              </>
+            )}
             {status === 'error' && <p style={{ ...S.resultTitle, color: 'var(--red)' }}>❌ {result.error || '保存失败'}</p>}
           </div>
         )}
@@ -167,6 +177,7 @@ const S = {
   result: { marginTop: 14, padding: '12px 14px', borderRadius: 10, border: '1px solid rgba(255,255,255,0.06)' },
   resultTitle: { margin: 0, fontSize: 13, fontWeight: 600, color: 'var(--text)', lineHeight: 1.4 },
   resultMeta: { margin: '4px 0 0', fontSize: 11, color: 'rgba(232,230,225,0.4)' },
+  resultLink: { display: 'inline-block', marginTop: 8, fontSize: 12, color: 'rgba(93,175,184,0.9)', textDecoration: 'none' },
   footer: { display: 'flex', justifyContent: 'space-between', marginTop: 16, paddingTop: 12, borderTop: '1px solid rgba(255,255,255,0.06)' },
   footerLink: { color: 'rgba(93,175,184,0.7)', fontSize: 12, textDecoration: 'none' },
   help: { marginTop: 16 },
