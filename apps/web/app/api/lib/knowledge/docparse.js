@@ -3,7 +3,7 @@
 
 import { extractText as pdfExtractText } from "unpdf";
 import mammoth from "mammoth";
-import XLSX from "xlsx";
+import * as XLSX from "xlsx";
 
 const MIME_MAP = {
   "application/pdf": "pdf",
