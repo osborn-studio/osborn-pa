@@ -1,6 +1,6 @@
 # Workspace Status
 
-生成时间：2026-04-05T00:53:38.879Z
+生成时间：2026-04-25T22:36:24.738Z
 总体状态：ok
 
 ## Section Summary
@@ -20,7 +20,7 @@
 
 ## CI Entry
 
-- workflow: `/Users/osborn/Developer/ClaudeCode/01_active/osborn-pa/.github/workflows/monorepo-health.yml`
+- workflow: `/Users/gilbertchen/Documents/CODE/osborn-pa/.github/workflows/monorepo-health.yml`
 - local guard: `npm run test:workflow-integrity`
 
 ## Recommended

@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const workspace = "/Users/osborn/Developer/ClaudeCode/01_active/osborn-pa";
+const workspace = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const script = `${workspace}/scripts/sync-legacy-into-monorepo.sh`;
 const protectedModes = ["packages", "web", "bot", "clipper", "all"];
 
