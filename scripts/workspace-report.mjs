@@ -49,7 +49,7 @@ function renderMarkdown(currentStatus, generatedAt) {
   lines.push("");
   lines.push("## CI Entry");
   lines.push("");
-  lines.push(`- workflow: \`${workspace}/.github/workflows/monorepo-health.yml\``);
+  lines.push("- workflow: `.github/workflows/monorepo-health.yml`");
   lines.push("- local guard: `npm run test:workflow-integrity`");
 
   lines.push("");
