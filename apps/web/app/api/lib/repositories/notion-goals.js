@@ -79,6 +79,10 @@ export function createNotionGoalRepository() {
       } while (cursor);
       return pages.map(mapGoalPage);
     },
+    get: async (pageId) => {
+      const page = await notion.client.pages.retrieve({ page_id: pageId });
+      return mapGoalPage(page);
+    },
     create: async (fields) => {
       const page = await notion.client.pages.create({
         parent: { database_id: notion.dbId },

@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const chromeBase = "/Users/osborn/Developer/ClaudeCode/01_active/osborn-pa/apps/clipper-chrome";
-const safariBase = "/Users/osborn/Developer/ClaudeCode/01_active/osborn-pa/apps/clipper-safari/OSBORN Clipper/Shared (Extension)/Resources";
+const appsDir = dirname(fileURLToPath(import.meta.url));
+const chromeBase = resolve(appsDir, "clipper-chrome");
+const safariBase = resolve(appsDir, "clipper-safari/OSBORN Clipper/Shared (Extension)/Resources");
 
 function read(path) {
   return readFileSync(path, "utf8");
@@ -18,7 +21,10 @@ assert.equal(chromeManifest, safariManifest);
 
 const chromeHtml = read(`${chromeBase}/popup.html`);
 const safariHtml = read(`${safariBase}/popup.html`);
-assert.equal(chromeHtml, safariHtml);
+assert.equal(
+  chromeHtml.replace('  <script type="module" src="popup.js"></script>', '  <script src="popup.js"></script>'),
+  safariHtml
+);
 
 const chromeContracts = read(`${chromeBase}/generated/domain-contracts.js`);
 const safariContracts = read(`${safariBase}/generated/domain-contracts.js`);
@@ -31,9 +37,10 @@ assert.equal(chromeBuilder, safariBuilder);
 const chromePopup = read(`${chromeBase}/popup.js`);
 const safariPopup = read(`${safariBase}/popup.js`);
 assert.notEqual(chromePopup, safariPopup);
-
-const normalizedChromePopup = chromePopup.replace(`channel: "chrome_clipper"`, `channel: "__CHANNEL__"`);
-const normalizedSafariPopup = safariPopup.replace(`channel: "safari_clipper"`, `channel: "__CHANNEL__"`);
-assert.equal(normalizedChromePopup, normalizedSafariPopup);
+assert.match(chromePopup, /import \{ createKnowledgeSavePayload \}/);
+assert.match(chromePopup, /channel: "chrome_clipper"/);
+assert.match(safariPopup, /Safari popup is bundled as a plain script/);
+assert.doesNotMatch(safariPopup, /^import /m);
+assert.match(safariPopup, /channel: "safari_clipper"/);
 
 console.log("clipper integrity ok");

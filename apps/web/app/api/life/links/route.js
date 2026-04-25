@@ -1,0 +1,86 @@
+// app/api/life/links/route.js
+// Life OS link API: goal <-> schedule event contracts.
+//
+// POST /api/life/links
+//   operation=link_goal_to_event creates a schedule event from a canonical goal.
+//
+// Authentication: Authorization: Bearer <INBOX_TOKEN>
+
+import { NextResponse } from "next/server";
+import { createLifeLinkPayload } from "@osborn-pa/sdk";
+import { auth, getNotion, validateSchema, unauthorized, notionUnavailable } from "../../lib/notion";
+import { GOALS_REQUIRED_SCHEMA } from "../../lib/repositories/notion-goals.js";
+import { SCHEDULE_REQUIRED_SCHEMA } from "../../lib/repositories/notion-schedule.js";
+import { createLifeLinkService } from "../../lib/runtime/composition.js";
+
+async function validateLifeOsDatabases() {
+  const goals = getNotion("NOTION_GOALS_DATABASE_ID");
+  const schedule = getNotion("NOTION_SCHEDULE_DATABASE_ID");
+
+  if (!goals || !schedule) {
+    return {
+      ok: false,
+      response: notionUnavailable("Life OS Notion 数据库未配置，请检查 Goals 与 Schedule 环境变量"),
+    };
+  }
+
+  const [missingGoals, missingSchedule] = await Promise.all([
+    validateSchema(goals.client, goals.dbId, GOALS_REQUIRED_SCHEMA),
+    validateSchema(schedule.client, schedule.dbId, SCHEDULE_REQUIRED_SCHEMA),
+  ]);
+
+  const missing = [
+    ...missingGoals.map((item) => `Goals.${item}`),
+    ...missingSchedule.map((item) => `Schedule.${item}`),
+  ];
+
+  if (missing.length > 0) {
+    console.error("[life-links] schema invalid:", missing);
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "notion_schema_invalid", message: `Life OS 数据库字段不匹配: ${missing.join(", ")}` },
+        { status: 503 }
+      ),
+    };
+  }
+
+  return { ok: true };
+}
+
+export async function POST(request) {
+  if (!auth(request)) return unauthorized();
+
+  const databaseCheck = await validateLifeOsDatabases();
+  if (!databaseCheck.ok) return databaseCheck.response;
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "invalid_json", message: "请求体不是合法 JSON" }, { status: 400 });
+  }
+
+  let payload;
+  try {
+    payload = createLifeLinkPayload(body);
+  } catch (err) {
+    return NextResponse.json({ error: "validation_error", message: err.message }, { status: 400 });
+  }
+
+  const service = createLifeLinkService();
+
+  try {
+    const result = await service.linkGoalToEvent(payload);
+    if (result?.statusCode) {
+      return NextResponse.json({ error: "validation_error", message: result.error }, { status: result.statusCode });
+    }
+    return NextResponse.json(result, { status: 201 });
+  } catch (err) {
+    console.error("[life-links] POST error:", err.message);
+    if (err.status === 404) {
+      return NextResponse.json({ error: "not_found", message: "目标不存在" }, { status: 404 });
+    }
+    return notionUnavailable("目标与日程关联失败，请重试");
+  }
+}

@@ -1,4 +1,5 @@
 import {
+  createLifeLinkPayload,
   createGoalPatchPayload,
   createGoalPayload,
   createInboxGoalPayload,
@@ -126,6 +127,49 @@ describe("shared sdk contracts", () => {
       category: "family",
       done: true,
     });
+  });
+
+  it("normalizes life goal schedule link payload defaults", () => {
+    const payload = createLifeLinkPayload({
+      operation: " link_goal_to_event ",
+      goal_id: " goal_uuid ",
+      event: {
+        date: " 2026-04-27 ",
+        time_start: " 14:00 ",
+        time_end: " 15:00 ",
+      },
+    });
+
+    expect(payload).toEqual({
+      source: "web",
+      operation: "link_goal_to_event",
+      goal_id: "goal_uuid",
+      event: {
+        date: "2026-04-27",
+        time_start: "14:00",
+        time_end: "15:00",
+        timezone: "Asia/Shanghai",
+      },
+      sync_completion: true,
+    });
+  });
+
+  it("rejects missing required life link fields", () => {
+    expect(() => createLifeLinkPayload({
+      goal_id: "goal_uuid",
+      event: { date: "2026-04-27" },
+    })).toThrow(/operation must be a non-empty string/);
+
+    expect(() => createLifeLinkPayload({
+      operation: "link_goal_to_event",
+      event: { date: "2026-04-27" },
+    })).toThrow(/goal_id must be a non-empty string/);
+
+    expect(() => createLifeLinkPayload({
+      operation: "link_goal_to_event",
+      goal_id: "goal_uuid",
+      event: {},
+    })).toThrow(/event.date must be a non-empty string/);
   });
 
   it("builds canonical understand request payload", () => {

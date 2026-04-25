@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   GOAL_HORIZONS,
   INBOX_CHANNELS,
@@ -13,11 +15,9 @@ import {
 import * as chromeContracts from "./clipper-chrome/generated/domain-contracts.js";
 import * as safariContracts from "./clipper-safari/OSBORN Clipper/Shared (Extension)/Resources/generated/domain-contracts.js";
 
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const generatedJson = JSON.parse(
-  readFileSync(
-    "/Users/osborn/Developer/ClaudeCode/01_active/osborn-pa/packages/domain/generated/contracts.json",
-    "utf8"
-  )
+  readFileSync(resolve(repoRoot, "packages/domain/generated/contracts.json"), "utf8")
 );
 
 assert.equal(generatedJson.schema_version, 1);

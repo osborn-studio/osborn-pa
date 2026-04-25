@@ -1,0 +1,136 @@
+# 05 Data Model and Knowledge Schema
+
+## Canonical Tables
+
+### `saved_urls`
+
+Current canonical knowledge table.
+
+Important fields:
+
+- `id`: stable canonical ID.
+- `url`: canonical source URL or generated note URL.
+- `title`: display title.
+- `summary`: one-line or generated summary.
+- `content`: extracted Markdown/text content.
+- `tags`: tag array.
+- `obsidian_path`: canonical local path.
+- `channel`: capture channel.
+- `source_type`: webpage, youtube, twitter, wechat, wechat-pending, bookmark, note_clip.
+- `digest`: cached structured reader digest.
+- `read_at`, `starred_at`, `archived_at`: reader state.
+- `created_at`: save timestamp.
+
+### `articles_queue`
+
+Pending local materialization tasks.
+
+Important fields:
+
+- `id`
+- `status`: pending, processing, synced, failed.
+- `source_url`
+- `title`
+- `summary`
+- `content`: full Markdown to write.
+- `folder`
+- `filename`
+- `tags`
+- `input_type`
+- `channel`
+- `synced_at`
+- `retry_count`
+
+### Life OS Tables
+
+The architecture diagram reserves:
+
+- `goals`
+- `tasks`
+- `calendar_events`
+- `reviews`
+- `action_items`
+- `goal_task_links`
+- `goal_event_links`
+
+These should use explicit relations instead of being inferred from Markdown.
+
+## Life OS Goal Fields
+
+The long-term goal system should support both static identity and dynamic time
+projection.
+
+Recommended fields:
+
+- `id`: stable goal ID.
+- `title`: goal name.
+- `description`: optional context.
+- `horizon`: lifetime, this_year, next_month, this_month, next_week,
+  this_week, tomorrow, today.
+- `status`: todo, in_progress, done, achieved, archived, deferred, blocked.
+- `due_at`: optional precise due datetime.
+- `target_date`: optional date-only target.
+- `timezone`: default `Asia/Shanghai`.
+- `rollover_policy`: automatic, manual, pinned.
+- `completed_at`: set when marked done.
+- `achieved_at`: set when archived as achieved.
+- `archived_at`: set when removed from active planning.
+- `parent_goal_id`: optional long-term goal parent.
+- `source_channel`: web, mobile, telegram, feishu, voice, manual.
+- `created_at`, `updated_at`.
+
+## Life OS Relationship Tables
+
+Goal-schedule interaction depends on explicit relationships.
+
+### `goal_event_links`
+
+Recommended fields:
+
+- `id`
+- `goal_id`
+- `event_id`
+- `link_type`: scheduled_for, evidence, follow_up, blocked_by.
+- `sync_completion`: boolean.
+- `created_at`, `updated_at`.
+
+### `goal_task_links`
+
+Recommended fields:
+
+- `id`
+- `goal_id`
+- `task_id`
+- `link_type`: decomposes_to, supports, milestone, follow_up.
+- `sync_completion`: boolean.
+- `created_at`, `updated_at`.
+
+## Completion Sync Rules
+
+- Completing a goal may complete linked schedule/action cards when
+  `sync_completion` is true.
+- Completing a linked schedule item may complete its action item or prompt the
+  user to complete the parent goal.
+- Archiving or achieving a goal must preserve links for review/history.
+
+## Dynamic Horizon Semantics
+
+Horizon labels should be treated as projections over time. For example,
+`tomorrow` at 2026-04-26 Asia/Shanghai becomes `today` on 2026-04-27
+Asia/Shanghai unless pinned or explicitly deferred.
+
+Long-term goals should be decomposable into shorter-horizon action items without
+losing the parent goal.
+
+## Knowledge Item Contract
+
+The shared package `@osborn-pa/domain` already defines a `KNOWLEDGE_ITEM_SCHEMA`.
+The implementation should converge on that schema while preserving existing
+database fields.
+
+## Schema Direction
+
+- Prefer additive fields over destructive migrations.
+- Preserve `saved_urls.id` as the durable ID across renames.
+- Treat `obsidian_path` as canonical path policy output, not as the identity.
+- Add materialization state explicitly before building richer local sync.

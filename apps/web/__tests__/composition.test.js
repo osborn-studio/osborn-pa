@@ -28,6 +28,7 @@ import {
   createGoalService,
   createInboxService,
   createKnowledgeService,
+  createLifeLinkService,
   createScheduleService,
 } from "../app/api/lib/runtime/composition.js";
 
@@ -66,6 +67,39 @@ describe("runtime composition", () => {
 
     expect(result).toEqual([{ id: "s1" }]);
     expect(repo.listByDate).toHaveBeenCalledWith({ date: "2026-04-04" });
+  });
+
+  it("wires goal and schedule repositories into the life link service", async () => {
+    const goalRepo = {
+      list: vi.fn(),
+      get: vi.fn().mockResolvedValue({ id: "g1", text: "Write launch notes" }),
+      create: vi.fn(),
+      update: vi.fn(),
+      archive: vi.fn(),
+    };
+    const scheduleRepo = {
+      listByDate: vi.fn(),
+      create: vi.fn().mockResolvedValue({ id: "s1", title: "Write launch notes" }),
+      update: vi.fn(),
+      remove: vi.fn(),
+    };
+    createNotionGoalRepository.mockReturnValueOnce(goalRepo);
+    createNotionScheduleRepository.mockReturnValueOnce(scheduleRepo);
+
+    const service = createLifeLinkService();
+    const result = await service.linkGoalToEvent({
+      operation: "link_goal_to_event",
+      goal_id: "g1",
+      event: { date: "2026-04-27" },
+      sync_completion: true,
+    });
+
+    expect(result.event_id).toBe("s1");
+    expect(goalRepo.get).toHaveBeenCalledWith("g1");
+    expect(scheduleRepo.create).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Write launch notes",
+      date: "2026-04-27",
+    }));
   });
 
   it("wires repository and digest generator into the knowledge service", async () => {
