@@ -1,9 +1,11 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const workspace = "/Users/osborn/Developer/ClaudeCode/01_active/osborn-pa";
-const outputPath = `${workspace}/docs/migration/WORKSPACE_STATUS.md`;
-const outputJsonPath = `${workspace}/docs/migration/WORKSPACE_STATUS.json`;
+const workspace = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const outputPath = resolve(workspace, "docs/migration/WORKSPACE_STATUS.md");
+const outputJsonPath = resolve(workspace, "docs/migration/WORKSPACE_STATUS.json");
 const checkMode = process.argv.includes("--check");
 
 const result = spawnSync("node", ["scripts/workspace-status.mjs", "--json"], {
@@ -11,7 +13,7 @@ const result = spawnSync("node", ["scripts/workspace-status.mjs", "--json"], {
   encoding: "utf8",
 });
 
-if (result.status !== 0 && !result.stdout.trim()) {
+if (result.status !== 0 && !(result.stdout || "").trim()) {
   console.error(result.stderr || "failed to build workspace status report");
   process.exit(result.status ?? 1);
 }

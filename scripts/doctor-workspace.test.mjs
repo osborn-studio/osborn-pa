@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const workspace = "/Users/osborn/Developer/ClaudeCode/01_active/osborn-pa";
+const workspace = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 const result = spawnSync("npm", ["run", "doctor:workspace"], {
   cwd: workspace,

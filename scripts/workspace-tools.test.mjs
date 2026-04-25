@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const workspace = "/Users/osborn/Developer/ClaudeCode/01_active/osborn-pa";
+const workspace = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const statusScript = `${workspace}/scripts/workspace-status.mjs`;
 const reportScript = `${workspace}/scripts/workspace-report.mjs`;
 const reportFile = `${workspace}/docs/migration/WORKSPACE_STATUS.md`;
