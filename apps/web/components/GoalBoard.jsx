@@ -136,6 +136,7 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
   useEffect(()=>{if(!menu)return;const h=e=>{if(!e.target.closest('[data-cm]'))setMenu(null);};document.addEventListener("click",h);return()=>document.removeEventListener("click",h);},[menu]);
   const sub=()=>{if(addTxt.trim()&&addCol){onAdd(enrichTitle(addTxt.trim()),addCol);setAddTxt("");setAddCol(null);}};
   return(<>
+    <GoalBoardMicroStyles />
     {schGoal && <ToScheduleModal goal={schGoal} onCancel={()=>setSchGoal(null)} onConfirm={opts=>{if(onToSchedule)onToSchedule(schGoal,opts);setSchGoal(null);}} />}
     <div style={S.boardScroll}><div style={S.boardTrack}>
       {COLS.map(col=>{const items=goals.filter(g=>g.column===col.id);const pend=items.filter(g=>!g.done);const done=items.filter(g=>g.done);
@@ -144,8 +145,7 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
           <div style={S.colHdr}><div style={{display:"flex",alignItems:"center",gap:8}}><div style={{...S.colDot,background:col.color}}/><span style={S.colTitle}>{col.label}</span><span style={S.colCount}>{pend.length}</span></div></div>
           <div style={S.colBody}>
             {pend.map(g=><GCard key={g.id} g={g} col={col} onToggle={onToggle} onDelete={onDelete} onArchive={onArchive} onMove={onMove} onStatus={onStatus} onSchedule={setSchGoal} menu={menu} setMenu={setMenu} setDragId={setDragId} dragId={dragId}/>)}
-            {done.length>0&&<div style={{padding:"4px 0",fontSize:10,color:"rgba(232,230,225,.25)",fontWeight:600}}>已完成 ({done.length})</div>}
-            {done.map(g=><GCard key={g.id} g={g} col={col} onToggle={onToggle} onDelete={onDelete} onArchive={onArchive} onMove={onMove} onStatus={onStatus} onSchedule={setSchGoal} menu={menu} setMenu={setMenu} setDragId={setDragId} dragId={dragId}/>)}
+            {done.length>0&&<div style={{padding:"4px 0",fontSize:10,color:"rgba(232,230,225,.25)",fontWeight:600}}>已完成 {done.length} 项，已移出当前看板</div>}
             {addCol===col.id
               ?(<div style={{display:"flex",flexDirection:"column",gap:6}}>
                   <textarea style={S.addInp} placeholder="输入目标，或点麦克风说话…" value={addTxt} onChange={e=>setAddTxt(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sub();}}} autoFocus rows={2}/>
@@ -164,17 +164,97 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
   </>);
 }
 
+function GoalBoardMicroStyles(){
+  return (
+    <style>{`
+      .goal-card-shell {
+        position: relative;
+      }
+
+      .goal-card-hover-complete,
+      .goal-card-achieve {
+        display: none;
+      }
+
+      @media (hover: hover) and (pointer: fine) {
+        .goal-card-shell.goal-card-actionable {
+          padding-top: 22px;
+        }
+
+        .goal-card-shell.goal-card-actionable .goal-card-hover-complete,
+        .goal-card-shell.goal-card-actionable .goal-card-achieve {
+          display: flex;
+          position: absolute;
+          top: 5px;
+          opacity: 0;
+          transform: translateY(-2px);
+          transition: opacity .14s ease, transform .14s ease, background .14s ease, border-color .14s ease, color .14s ease;
+          pointer-events: none;
+        }
+
+        .goal-card-shell.goal-card-actionable:hover .goal-card-hover-complete,
+        .goal-card-shell.goal-card-actionable:hover .goal-card-achieve,
+        .goal-card-shell.goal-card-actionable:focus-within .goal-card-hover-complete,
+        .goal-card-shell.goal-card-actionable:focus-within .goal-card-achieve {
+          opacity: 1;
+          transform: translateY(0);
+          pointer-events: auto;
+        }
+
+        .goal-card-shell.goal-card-actionable .goal-card-inline-check {
+          opacity: 0;
+          pointer-events: none;
+        }
+      }
+    `}</style>
+  );
+}
+
 // 单张目标卡片（含拖拽、菜单、完成/归档/删除/状态标记）
 function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,menu,setMenu,setDragId,dragId}){
   const open=menu===g.id;const ci=COL_IDS.indexOf(g.column);
   const st=g.status||"todo";const sc=STATUS_CFG[st]||STATUS_CFG.todo;
   const isMobile=typeof window!=="undefined"&&window.innerWidth<768;
+  const canComplete=!g.done&&st!=="cancelled"&&typeof onToggle==="function";
+  const canAchieve=!g.done&&st!=="cancelled"&&(typeof onArchive==="function"||typeof onToggle==="function");
+  const completeGoal=e=>{e.stopPropagation();if(canComplete)onToggle(g.id);};
+  const achieveGoal=e=>{
+    e.stopPropagation();
+    if(typeof onArchive==="function") onArchive(g.id);
+    else if(canComplete) onToggle(g.id);
+    setMenu(null);
+  };
   return(
     <div draggable onDragStart={()=>setDragId(g.id)} onDragEnd={()=>setDragId(null)}
+      className={`goal-card-shell${canComplete||canAchieve?" goal-card-actionable":""}`}
       style={{...S.card,borderLeftColor:g.color||col.color,opacity:dragId===g.id?0.4:g.done||st==="cancelled"?0.5:1,cursor:"grab"}}>
+      {canComplete&&(
+        <button
+          className="goal-card-hover-complete"
+          aria-label="完成目标"
+          title="完成"
+          onMouseDown={e=>e.stopPropagation()}
+          onClick={completeGoal}
+          style={{...S.ckBox,left:5,width:18,height:18,minWidth:18,borderRadius:9,background:"rgba(93,175,184,.12)",borderColor:"rgba(93,175,184,.55)",color:"#5dafb8",boxShadow:"0 0 0 1px rgba(13,20,32,.6)"}}
+        >
+          <I.Check/>
+        </button>
+      )}
+      {canAchieve&&(
+        <button
+          className="goal-card-achieve"
+          aria-label={typeof onArchive==="function"?"Achieve 并归档":"Achieve"}
+          title={typeof onArchive==="function"?"Achieve / 归档":"Achieve"}
+          onMouseDown={e=>e.stopPropagation()}
+          onClick={achieveGoal}
+          style={{right:5,alignItems:"center",gap:4,padding:"2px 6px",borderRadius:6,border:"1px solid rgba(93,175,184,.28)",background:"rgba(93,175,184,.1)",color:"#5dafb8",fontSize:10,fontWeight:600,cursor:"pointer",fontFamily:"var(--font-body)"}}
+        >
+          <I.Archive/> Achieve
+        </button>
+      )}
       <div style={S.cardTop}>
         <div style={{marginTop:2,flexShrink:0}}><I.Grip/></div>
-        <button style={{...S.ckBox,background:g.done?"#5dafb8":"transparent",borderColor:g.done?"#5dafb8":"rgba(255,255,255,.2)"}} onClick={()=>onToggle(g.id)}>{g.done&&<I.Check/>}</button>
+        <button className="goal-card-inline-check" style={{...S.ckBox,background:g.done?"#5dafb8":"transparent",borderColor:g.done?"#5dafb8":"rgba(255,255,255,.2)"}} onClick={()=>{if(typeof onToggle==="function")onToggle(g.id);}} aria-label={g.done?"标记为未完成":"完成目标"}>{g.done&&<I.Check/>}</button>
         <div style={{flex:1}}>
           <p style={{...S.cardText,textDecoration:g.done||st==="cancelled"?"line-through":"none"}}>{g.text}</p>
           {!g.done&&st!=="todo"&&<span style={{fontSize:9,color:sc.color,fontWeight:600}}>{sc.emoji} {sc.label}</span>}
@@ -198,7 +278,7 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,men
             </>}
             {/* 4. 归档/删除 */}
             <div style={S.mdiv}/>
-            {g.done&&<button style={{...S.mi,color:"#34A853"}} onClick={()=>{onArchive(g.id);setMenu(null);}}><I.Archive/> 归档</button>}
+            {typeof onArchive==="function"&&<button style={{...S.mi,color:"#34A853"}} onClick={()=>{onArchive(g.id);setMenu(null);}}><I.Archive/> 归档</button>}
             <button style={{...S.mi,color:"#e85d5d"}} onClick={()=>{onDelete(g.id);setMenu(null);}}><I.Trash/> 删除</button>
           </div>)}
         </div>

@@ -1,0 +1,166 @@
+# 06 API and MCP Contracts
+
+## Authentication
+
+- Private pages: `humaner_session=ok` cookie set by `/api/auth`.
+- Knowledge and command APIs: `Authorization: Bearer <INBOX_TOKEN>`.
+- Cron endpoints may also accept `CRON_SECRET` where implemented.
+
+## Life OS APIs
+
+- `/api/life/goals` future canonical path for goals.
+- `/api/life/tasks` future canonical path for tasks.
+- `/api/life/events` future canonical path for calendar events.
+- `/api/life/reviews` future canonical path for daily/weekly reviews.
+- `/api/life/action-items` future canonical path for action items.
+- `/api/life/rollover` future canonical path for Beijing-time horizon rollover.
+- `/api/life/commands` future canonical path for normalized web, mobile, bot,
+  and voice commands.
+- `/api/life/links` initial canonical path for goal-event relationships.
+  `POST operation=link_goal_to_event` is implemented as the first contract.
+
+Current code still uses older endpoints such as `/api/notion-goals`,
+`/api/notion-schedule`, `/api/auto-gantt`, and `/api/auto-shift` for most
+Life OS operations. New Life OS contracts should be introduced behind
+`/api/life/*` without breaking the existing endpoints.
+
+## Life OS Command Contract Draft
+
+```json
+{
+  "source": "telegram",
+  "input_type": "text",
+  "text": "今天完成写 PRD",
+  "timezone": "Asia/Shanghai",
+  "context": {
+    "surface": "bot",
+    "device": "mobile"
+  }
+}
+```
+
+Expected normalized action:
+
+```json
+{
+  "ok": true,
+  "action": "complete_goal",
+  "entity_type": "goal",
+  "entity_id": "goal_uuid",
+  "reply": "已完成：写 PRD"
+}
+```
+
+Telegram, Feishu, mobile voice, and web keyboard actions should converge on this
+kind of canonical command contract.
+
+## Goal-Schedule Link Contract
+
+Create a link by dragging a goal into schedule:
+
+```json
+{
+  "source": "web",
+  "operation": "link_goal_to_event",
+  "goal_id": "goal_uuid",
+  "event": {
+    "date": "2026-04-27",
+    "time_start": "14:00",
+    "time_end": "15:00",
+    "timezone": "Asia/Shanghai"
+  },
+  "sync_completion": true
+}
+```
+
+Response:
+
+```json
+{
+  "ok": true,
+  "operation": "link_goal_to_event",
+  "goal_id": "goal_uuid",
+  "event_id": "event_uuid",
+  "link_id": "goal_uuid:event_uuid",
+  "sync_completion": true,
+  "event": {
+    "id": "event_uuid",
+    "title": "Write PRD",
+    "date": "2026-04-27"
+  }
+}
+```
+
+Implementation status:
+
+- Shared SDK validator: `createLifeLinkPayload`.
+- API route: `POST /api/life/links`.
+- Service: `linkGoalToEvent` creates the schedule item and stores link metadata
+  in event notes.
+- Completion sync service exists as a backend primitive; UI wiring is a later
+  phase.
+
+## Agent APIs
+
+- `/api/portal`
+- `/api/agents`
+- `/api/skills`
+- `/api/providers`
+- `/api/voice`
+
+Current code includes `portal-agents`, `portal-history`, `portal-save`,
+`portal-translate`, and voice command routes.
+
+## Knowledge / Brain APIs
+
+Current PA Cloud knowledge API surface:
+
+- `POST /api/knowledge-save`
+- `GET /api/knowledge-list`
+- `GET /api/knowledge-content`
+- `PATCH /api/knowledge-read`
+- `POST /api/knowledge-digest-article`
+- `POST /api/knowledge-translate`
+- `POST /api/knowledge-tts`
+- `POST /api/knowledge-sync`
+- `GET /api/knowledge-digest`
+- `GET /api/knowledge-stats`
+- `POST /api/knowledge-extract`
+- `POST /api/obsidian-write`
+- `GET /api/obsidian-write/health`
+- `GET /api/clipper-safari-health`
+
+## Future MCP / Brain Boundary
+
+The future OSBORN Brain module should receive stable contracts for:
+
+- Brain API
+- Reader
+- Knowledge Store
+- Memory / llm-wiki / LightRAG
+- Review Queue
+
+Do not expose raw `saved_urls` or vault file paths as the only integration API.
+
+## Skill Interface Principle
+
+Skills should wrap capability domains, not replace them.
+
+Preferred layering:
+
+```text
+Product Capability
+  -> Stable Contract
+  -> Skill / Agent Interface
+```
+
+Examples:
+
+- Life OS capability: `/api/life/*` contracts, with planner/review/schedule
+  skills operating on those contracts.
+- Knowledge Reader capability: `/api/knowledge-*` contracts, with reader,
+  digest, translation, and review skills operating on those contracts.
+- Capture Edge capability: `/api/knowledge-save` contract, with clipper
+  diagnostics and capture-router skills operating on that contract.
+- Local Materializer capability: `articles_queue` and materialization state,
+  with materializer-debug and recovery skills operating on that contract.

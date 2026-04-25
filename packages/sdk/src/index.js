@@ -11,6 +11,7 @@ import {
 
 export const KNOWLEDGE_INPUT_TYPES = ["url", "text"];
 export const KNOWLEDGE_CHANNELS = INBOX_CHANNELS;
+const LIFE_LINK_OPERATIONS = ["link_goal_to_event"];
 const LEGACY_CHANNEL_ALIASES = {
   "chrome-clipper": "chrome_clipper",
   "safari-clipper": "safari_clipper",
@@ -123,6 +124,36 @@ export function createSchedulePatchPayload(input) {
   if (input?.notes !== undefined) payload.notes = asOptionalString(input.notes) || "";
   if (input?.done !== undefined) payload.done = Boolean(input.done);
   return payload;
+}
+
+export function createLifeLinkPayload(input) {
+  const operation = assertOneOf(
+    asNonEmptyString(input?.operation, "operation"),
+    LIFE_LINK_OPERATIONS,
+    "operation"
+  );
+  const goalId = asNonEmptyString(input?.goal_id, "goal_id");
+  const date = asNonEmptyString(input?.event?.date, "event.date");
+  const timeStart = asOptionalString(input?.event?.time_start);
+  const timeEnd = asOptionalString(input?.event?.time_end);
+  const timezone = asOptionalString(input?.event?.timezone) || "Asia/Shanghai";
+  const source = asOptionalString(input?.source) || "web";
+  const syncCompletion = input?.sync_completion === undefined
+    ? true
+    : Boolean(input.sync_completion);
+
+  return {
+    source,
+    operation,
+    goal_id: goalId,
+    event: {
+      date,
+      ...(timeStart ? { time_start: timeStart } : {}),
+      ...(timeEnd ? { time_end: timeEnd } : {}),
+      timezone,
+    },
+    sync_completion: syncCompletion,
+  };
 }
 
 export function createUnderstandRequestPayload(input) {
