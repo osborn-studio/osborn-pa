@@ -49,6 +49,33 @@ function isChinese(text) {
 
 export const maxDuration = 300; // 5 min — streaming keeps it alive
 
+export function createTranslationBatches(blocks, batchSize = 25) {
+  const batches = [];
+  for (let start = 0; start < blocks.length; start += batchSize) {
+    const batch = blocks.slice(start, start + batchSize);
+    batches.push({
+      batch,
+      numbered: batch.map((b, i) => `[${i}] ${b.text}`).join("\n\n"),
+    });
+  }
+  return batches;
+}
+
+export function parseNumberedTranslations(rawTranslation, expectedCount) {
+  const translations = new Array(expectedCount).fill("");
+  const regex = /\[(\d+)\]\s*([\s\S]*?)(?=\n\s*\[\d+\]|$)/g;
+  let match;
+
+  while ((match = regex.exec(rawTranslation || "")) !== null) {
+    const idx = parseInt(match[1], 10);
+    if (idx >= 0 && idx < expectedCount) {
+      translations[idx] = match[2].trim();
+    }
+  }
+
+  return translations;
+}
+
 export async function POST(request) {
   if (!auth(request)) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -81,13 +108,7 @@ export async function POST(request) {
     return Response.json({ ok: true, direction: `${fromLang}→${toLang}`, content });
   }
 
-  // Cap at 25 paragraphs to keep LLM response under 2 minutes.
-  // Most articles are under 25 paragraphs. Very long essays get partial translation.
   const MAX_PARAGRAPHS = 25;
-  const wasTruncated = translatableBlocks.length > MAX_PARAGRAPHS;
-  const toTranslate = translatableBlocks.slice(0, MAX_PARAGRAPHS);
-
-  const numbered = toTranslate.map((b, i) => `[${i}] ${b.text}`).join("\n\n");
   const systemPrompt = [
     `You are a professional translator. Translate from ${fromLabel} to ${toLabel}.`,
     `The input contains numbered paragraphs like [0], [1], etc.`,
@@ -107,68 +128,61 @@ export async function POST(request) {
   const stream = new ReadableStream({
     async start(controller) {
       try {
-        const openaiRes = await fetch("https://api.openai.com/v1/chat/completions", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-          body: JSON.stringify({
-            model: "gpt-4o-mini",
-            max_tokens: 16384,
-            temperature: 0.3,
-            stream: true,
-            messages: [
-              { role: "system", content: systemPrompt },
-              { role: "user", content: numbered },
-            ],
-          }),
-        });
-
-        if (!openaiRes.ok) {
-          const err = await openaiRes.text();
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: `OpenAI ${openaiRes.status}` })}\n\n`));
-          controller.close();
-          return;
-        }
-
-        // Pipe OpenAI SSE through, collecting full text
-        const reader = openaiRes.body.getReader();
-        const decoder = new TextDecoder();
-        let rawTranslation = "";
-        let chunkCount = 0;
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          const chunk = decoder.decode(value, { stream: true });
-
-          for (const line of chunk.split("\n")) {
-            if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
-            try {
-              const j = JSON.parse(line.slice(6));
-              const delta = j.choices?.[0]?.delta?.content;
-              if (delta) rawTranslation += delta;
-            } catch { /* skip */ }
-          }
-
-          // Send keepalive/progress every few chunks
-          chunkCount++;
-          if (chunkCount % 5 === 0) {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ progress: rawTranslation.length })}\n\n`));
-          }
-        }
-
-        // Parse translations
-        const translations = new Array(toTranslate.length).fill("");
-        const regex = /\[(\d+)\]\s*([\s\S]*?)(?=\n\[(\d+)\]|$)/g;
-        let match;
-        while ((match = regex.exec(rawTranslation)) !== null) {
-          const idx = parseInt(match[1], 10);
-          if (idx >= 0 && idx < toTranslate.length) {
-            translations[idx] = match[2].trim();
-          }
-        }
-
+        const batches = createTranslationBatches(translatableBlocks, MAX_PARAGRAPHS);
         const allTranslations = new Map();
-        toTranslate.forEach((b, j) => { allTranslations.set(b.idx, translations[j]); });
+        let translatedChars = 0;
+
+        for (const { batch, numbered } of batches) {
+          const openaiRes = await fetch("https://api.openai.com/v1/chat/completions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+            body: JSON.stringify({
+              model: "gpt-4o-mini",
+              max_tokens: 16384,
+              temperature: 0.3,
+              stream: true,
+              messages: [
+                { role: "system", content: systemPrompt },
+                { role: "user", content: numbered },
+              ],
+            }),
+          });
+
+          if (!openaiRes.ok) {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: `OpenAI ${openaiRes.status}` })}\n\n`));
+            controller.close();
+            return;
+          }
+
+          const reader = openaiRes.body.getReader();
+          const decoder = new TextDecoder();
+          let rawTranslation = "";
+          let chunkCount = 0;
+
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const chunk = decoder.decode(value, { stream: true });
+
+            for (const line of chunk.split("\n")) {
+              if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
+              try {
+                const j = JSON.parse(line.slice(6));
+                const delta = j.choices?.[0]?.delta?.content;
+                if (delta) rawTranslation += delta;
+              } catch { /* skip */ }
+            }
+
+            chunkCount++;
+            translatedChars += rawTranslation.length;
+            if (chunkCount % 5 === 0) {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ progress: translatedChars })}\n\n`));
+            }
+          }
+
+          const translations = parseNumberedTranslations(rawTranslation, batch.length);
+          batch.forEach((b, j) => { allTranslations.set(b.idx, translations[j]); });
+        }
 
         // Assemble bilingual content
         const bilingualParts = [];
@@ -178,9 +192,6 @@ export async function POST(request) {
             bilingualParts.push("");
             bilingualParts.push(allTranslations.get(i));
           }
-        }
-        if (wasTruncated) {
-          bilingualParts.push("\n\n---\n\n> ⚠️ 本文较长，仅翻译了前 " + MAX_PARAGRAPHS + " 段。/ This article is long, only the first " + MAX_PARAGRAPHS + " paragraphs were translated.");
         }
         const bilingualContent = bilingualParts.join("\n\n");
 
