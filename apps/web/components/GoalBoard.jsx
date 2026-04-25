@@ -172,7 +172,8 @@ function GoalBoardMicroStyles(){
       }
 
       .goal-card-hover-complete,
-      .goal-card-achieve {
+      .goal-card-achieve,
+      .goal-card-menu-trigger {
         display: none;
       }
 
@@ -182,10 +183,10 @@ function GoalBoardMicroStyles(){
         }
 
         .goal-card-shell.goal-card-actionable .goal-card-hover-complete,
-        .goal-card-shell.goal-card-actionable .goal-card-achieve {
+        .goal-card-shell.goal-card-actionable .goal-card-achieve,
+        .goal-card-shell.goal-card-actionable .goal-card-menu-trigger {
           display: flex;
           position: absolute;
-          top: 5px;
           opacity: 0;
           transform: translateY(-2px);
           transition: opacity .14s ease, transform .14s ease, background .14s ease, border-color .14s ease, color .14s ease;
@@ -194,8 +195,10 @@ function GoalBoardMicroStyles(){
 
         .goal-card-shell.goal-card-actionable:hover .goal-card-hover-complete,
         .goal-card-shell.goal-card-actionable:hover .goal-card-achieve,
+        .goal-card-shell.goal-card-actionable:hover .goal-card-menu-trigger,
         .goal-card-shell.goal-card-actionable:focus-within .goal-card-hover-complete,
-        .goal-card-shell.goal-card-actionable:focus-within .goal-card-achieve {
+        .goal-card-shell.goal-card-actionable:focus-within .goal-card-achieve,
+        .goal-card-shell.goal-card-actionable:focus-within .goal-card-menu-trigger {
           opacity: 1;
           transform: translateY(0);
           pointer-events: auto;
@@ -204,6 +207,12 @@ function GoalBoardMicroStyles(){
         .goal-card-shell.goal-card-actionable .goal-card-inline-check {
           opacity: 0;
           pointer-events: none;
+        }
+      }
+
+      @media (hover: none), (pointer: coarse) {
+        .goal-card-menu-trigger {
+          display: flex;
         }
       }
     `}</style>
@@ -232,24 +241,22 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,men
         <button
           className="goal-card-hover-complete"
           aria-label="完成目标"
-          title="完成"
+          title="标记完成"
           onMouseDown={e=>e.stopPropagation()}
           onClick={completeGoal}
-          style={{...S.ckBox,left:5,width:18,height:18,minWidth:18,borderRadius:9,background:"rgba(93,175,184,.12)",borderColor:"rgba(93,175,184,.55)",color:"#5dafb8",boxShadow:"0 0 0 1px rgba(13,20,32,.6)"}}
-        >
-          <I.Check/>
-        </button>
+          style={{...S.ckBox,top:5,left:5,width:18,height:18,minWidth:18,borderRadius:9,background:"rgba(13,20,32,.85)",borderColor:"rgba(93,175,184,.62)",color:"#5dafb8",boxShadow:"0 0 0 1px rgba(13,20,32,.7)"}}
+        />
       )}
       {canAchieve&&(
         <button
           className="goal-card-achieve"
-          aria-label={typeof onArchive==="function"?"Achieve 并归档":"Achieve"}
-          title={typeof onArchive==="function"?"Achieve / 归档":"Achieve"}
+          aria-label={typeof onArchive==="function"?"归档为成就":"标记为成就"}
+          title={typeof onArchive==="function"?"归档为成就":"标记为成就"}
           onMouseDown={e=>e.stopPropagation()}
           onClick={achieveGoal}
-          style={{right:5,alignItems:"center",gap:4,padding:"2px 6px",borderRadius:6,border:"1px solid rgba(93,175,184,.28)",background:"rgba(93,175,184,.1)",color:"#5dafb8",fontSize:10,fontWeight:600,cursor:"pointer",fontFamily:"var(--font-body)"}}
+          style={{top:5,right:5,width:22,height:22,alignItems:"center",justifyContent:"center",padding:0,borderRadius:6,border:"1px solid rgba(93,175,184,.28)",background:"rgba(93,175,184,.1)",color:"#5dafb8",cursor:"pointer"}}
         >
-          <I.Archive/> Achieve
+          <I.Archive/>
         </button>
       )}
       <div style={S.cardTop}>
@@ -259,8 +266,12 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,men
           <p style={{...S.cardText,textDecoration:g.done||st==="cancelled"?"line-through":"none"}}>{g.text}</p>
           {!g.done&&st!=="todo"&&<span style={{fontSize:9,color:sc.color,fontWeight:600}}>{sc.emoji} {sc.label}</span>}
         </div>
-        <div style={{position:"relative"}} data-cm>
-          <button style={S.dotBtn} onClick={e=>{e.stopPropagation();setMenu(open?null:g.id);}}><I.Dots/></button>
+        <div
+          className="goal-card-menu-trigger"
+          style={{right:5,bottom:4,position:"absolute"}}
+          data-cm
+        >
+          <button style={{...S.dotBtn,width:22,height:20,alignItems:"center",justifyContent:"center",background:open?"rgba(255,255,255,.08)":"rgba(13,20,32,.55)"}} aria-label="更多目标操作" title="更多操作" onMouseDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();setMenu(open?null:g.id);}}><I.Dots/></button>
           {open&&(<div style={S.cardMenu}>
             {/* 1. 移到日程（最高优先级） */}
             {!g.done&&<button style={{...S.mi,color:"#5dafb8"}} onClick={()=>{onSchedule(g);setMenu(null);}}><I.Cal/> 移到日程</button>}
