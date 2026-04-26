@@ -6,6 +6,8 @@
   this-week candidate pool, one-to-three ranked priorities, empty-state hiding,
   and immediate refresh behavior.
 - Added direct `/morning` entry direction for Morning Focus / 晨间曜市.
+- Replaced the calendar subscription placeholder token in Settings with the
+  configured inbox token shown to the logged-in web client.
 - Added mobile Life OS navigation direction: keep Goal Board and Schedule
   visible on phones, hide the large desktop Workspace tab from primary mobile
   navigation.
