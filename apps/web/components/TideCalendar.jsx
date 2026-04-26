@@ -16,6 +16,7 @@ import MilestoneView from "./MilestoneView";
 import HumanerDiary from "./HumanerDiary";
 import MorningView from "./MorningView";
 import EveningView from "./EveningView";
+import { upsertGoalDueDateNote } from "./goal-metadata";
 
 // --- 演示数据 ---
 const DEMO_G = [
@@ -253,6 +254,26 @@ export default function TideCalendar({ surface = "shell" }) {
     } catch (err) { console.error("[TideCalendar] addGoal error:", err.message); }
   }, [inboxToken, fetchNotionGoals]);
   const setGoalStatus = useCallback((id, status) => patchGoal(id, { status }), [patchGoal]);
+
+  useEffect(() => {
+    const handleGoalScheduled = (event) => {
+      const { goalId, dueDate } = event?.detail || {};
+      if (!goalId || !dueDate) return;
+
+      const goal = goals.find(g => g.id === goalId);
+      const nextNote = upsertGoalDueDateNote(goal?.note || "", dueDate);
+
+      setGoals(prev => prev.map(g => g.id === goalId
+        ? { ...g, dueDate, note: nextNote }
+        : g
+      ));
+
+      patchGoal(goalId, { note: nextNote });
+    };
+
+    window.addEventListener("osborn:goal-scheduled", handleGoalScheduled);
+    return () => window.removeEventListener("osborn:goal-scheduled", handleGoalScheduled);
+  }, [goals, patchGoal]);
 
   // ── 目标→日程：创建日程 + 归档原目标 + 可选新增目的目标 ───────────────────
   const goalToSchedule = useCallback(async (goal, opts) => {

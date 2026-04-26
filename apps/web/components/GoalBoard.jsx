@@ -2,6 +2,7 @@
 // app-board.jsx — 目标看板：8列、拖拽、卡片、完成/归档/状态扩展
 import { useState, useEffect } from "react";
 import { I, S, COLS, COL_IDS, todayStr, enrichTitle } from "./lib";
+import { extractGoalDueDate, formatGoalDueDate } from "./goal-metadata";
 import MicButton from "./MicButton";
 
 // 状态扩展：未完成目标可标记为 in_progress / blocked / deferred / cancelled
@@ -249,6 +250,8 @@ function GoalBoardMicroStyles(){
 function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,menu,setMenu,setDragId,dragId}){
   const open=menu===g.id;const ci=COL_IDS.indexOf(g.column);
   const st=g.status||"todo";const sc=STATUS_CFG[st]||STATUS_CFG.todo;
+  const dueDate=extractGoalDueDate(g);
+  const dueLabel=formatGoalDueDate(dueDate);
   const isMobile=typeof window!=="undefined"&&window.innerWidth<768;
   const canToggleDone=st!=="cancelled"&&typeof onToggle==="function";
   const canArchiveDone=g.done&&st!=="cancelled"&&typeof onArchive==="function";
@@ -301,7 +304,14 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,men
       <div style={S.cardTop}>
         <div className="goal-card-text-wrap">
           <p style={{...S.cardText,textDecoration:g.done||st==="cancelled"?"line-through":"none"}}>{g.text}</p>
-          {!g.done&&st!=="todo"&&<span style={{fontSize:9,color:sc.color,fontWeight:600}}>{sc.emoji} {sc.label}</span>}
+          <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginTop:dueLabel||(!g.done&&st!=="todo")?5:0,paddingBottom:dueLabel?2:0}}>
+            {!g.done&&st!=="todo"&&<span style={{fontSize:9,color:sc.color,fontWeight:600}}>{sc.emoji} {sc.label}</span>}
+            {dueLabel&&(
+              <span title={`截止日期 ${dueDate}`} style={{display:"inline-flex",alignItems:"center",gap:3,fontSize:10,lineHeight:1,color:"rgba(232,230,225,.62)",fontWeight:600}}>
+                <I.Clock /> {dueLabel}
+              </span>
+            )}
+          </div>
         </div>
         <div
           className="goal-card-menu-trigger"
