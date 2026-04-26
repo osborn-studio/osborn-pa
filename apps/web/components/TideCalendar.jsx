@@ -136,7 +136,7 @@ export default function TideCalendar({ surface = "shell" }) {
   const isCalendarSurface = surface === "calendar";
   const isShellSurface = !isGoalSurface && !isCalendarSurface;
   const initMode = getTimeMode("Asia/Shanghai");
-  const initialView = isGoalSurface ? "board" : isCalendarSurface ? "schedule" : initMode === "morning" ? "_morning" : initMode === "evening" ? "_evening" : "workspace";
+  const initialView = isGoalSurface ? "board" : isCalendarSurface ? "schedule" : "workspace";
   const [view, setView] = useState(initialView);
   const [goals, setGoals] = useState([]);
   const [archived, setArchived] = useState([]);
