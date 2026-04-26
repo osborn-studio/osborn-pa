@@ -82,8 +82,12 @@ function SummaryPanel({ goals, onClose }) {
   );
 }
 
-function SettingsPanel({ tz, onTzChange, onClose }) {
+function SettingsPanel({ tz, inboxToken, onTzChange, onClose }) {
   const [tzVal, setTzVal] = useState(tz);
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://humaner.me";
+  const calendarSubscriptionUrl = inboxToken
+    ? `${origin}/api/calendar.ics?token=${encodeURIComponent(inboxToken)}`
+    : `${origin}/api/calendar.ics?token=INBOX_TOKEN`;
   return (
     <div style={S.panel}>
       <div style={S.panelHead}><h3 style={S.panelTitle}><I.Gear /> 设置</h3><button style={S.xBtn} onClick={onClose}><I.X /></button></div>
@@ -98,7 +102,7 @@ function SettingsPanel({ tz, onTzChange, onClose }) {
         <p style={{ margin: "0 0 4px", fontSize: 11, fontWeight: 600, color: "rgba(93,175,184,.7)" }}>📅 日历订阅</p>
         <p style={{ margin: 0, fontSize: 11, color: "rgba(232,230,225,.45)", lineHeight: 1.5 }}>
           GCal / Apple Calendar / 钉钉可订阅 humaner.me 日程：<br />
-          <code style={{ fontSize: 10, color: "#5dafb8" }}>/api/calendar.ics?token=YOUR_TOKEN</code>
+          <code style={{ fontSize: 10, color: "#5dafb8", wordBreak: "break-all" }}>{calendarSubscriptionUrl}</code>
         </p>
       </div>
       <button style={S.saveBtn} onClick={() => { onTzChange(tzVal); onClose(); }}>保存</button>
@@ -421,7 +425,7 @@ export default function TideCalendar({ surface = "shell" }) {
       {/* 面板 */}
       {showSearch && <SearchPanel goals={goals} archived={archived} onRestore={restoreGoal} onClose={() => setShowSearch(false)} />}
       {showSummary && <SummaryPanel goals={goals} onClose={() => setShowSummary(false)} />}
-      {showSettings && <SettingsPanel tz={tz} onTzChange={handleTzChange} onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsPanel tz={tz} inboxToken={inboxToken} onTzChange={handleTzChange} onClose={() => setShowSettings(false)} />}
 
       {isGoalSurface && (
         <main style={S.main} className="humaner-main">
