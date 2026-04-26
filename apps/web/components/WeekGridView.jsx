@@ -241,6 +241,9 @@ export default function WeekGridView({ inboxToken }) {
           ...prev.filter(ev => ev.id !== result.event.id),
           result.event,
         ]);
+        window.dispatchEvent(new CustomEvent("osborn:goal-scheduled", {
+          detail: { goalId: goal.id, dueDate: eventInput.date },
+        }));
       } else {
         fetchWeek();
       }
