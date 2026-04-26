@@ -77,6 +77,20 @@ npm run test:safari-clipper
 | Goal Skill direct route | `/goal` works without depending on Calendar Skill internals. |
 | Shell composition | `/` can show Calendar and Goal together through link contracts. |
 | Calendar UX | Google Calendar-style day/3-day/week/month grid remains scannable on web. |
+| Morning Focus empty state | With no active today/tomorrow/this-week goals, Morning Focus hides. |
+| Morning Focus ranking | With active goals across today, tomorrow, and this week, Morning Focus shows up to three ranked priorities. |
+| Morning Focus refresh | Clicking the refresh/decision action reruns the resolver immediately. |
+| Mobile navigation | Mobile keeps Goal Board and Schedule visible and hides the desktop Workspace tab. |
+
+## Skill-Informed Evaluation Additions
+
+- GStack-style product review: confirm Morning Focus strengthens the daily Life
+  OS value loop and does not over-promote secondary modules.
+- Superpowers-style test review: require explicit tests or manual repro steps
+  for priority ranking, empty-state hiding, refresh behavior, and responsive
+  navigation.
+- Agent Skills-style engineering review: confirm the resolver has a stable
+  contract and does not leak private component state across Calendar and Goal.
 
 ## Known Local Test Risk
 

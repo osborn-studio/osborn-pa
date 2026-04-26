@@ -82,6 +82,11 @@ Recommended fields:
 - `scheduled_at`: optional timestamp for when the goal was scheduled.
 - `start_at`, `end_at`: optional scheduled execution window when the goal has a
   direct calendar placement.
+- `priority_score`: optional numeric score used by Morning Focus and reviews.
+- `priority_reason`: optional human-readable explanation for why the resolver
+  surfaced the goal.
+- `pinned_priority`: optional boolean or rank hint that keeps a goal eligible
+  for Morning Focus even when recency is low.
 - `parent_goal_id`: optional long-term goal parent.
 - `source_channel`: web, mobile, telegram, feishu, voice, manual.
 - `created_at`, `updated_at`.
@@ -164,6 +169,25 @@ Recommended fields:
 - Completing a linked schedule item may complete its action item or prompt the
   user to complete the parent goal.
 - Archiving or achieving a goal must preserve links for review/history.
+
+## Priority Resolver Projection
+
+Morning Focus should be computed from a projection over canonical goals, not
+stored as a separate list.
+
+Initial projection rules:
+
+- Candidate horizons: `today`, `tomorrow`, `this_week`.
+- Exclude statuses: `done`, `achieved`, `archived`, `cancelled`, and deferred
+  records that are not due in the active window.
+- Prefer one candidate per horizon in the order today, tomorrow, then this week.
+- Sort within a horizon by `pinned_priority`, `priority_score`, due date
+  pressure, then `created_at` or review recency.
+- Return zero to three ranked items. Zero candidates means Morning Focus hides.
+
+This can be implemented additively from existing goal fields first. Explicit
+priority fields should be added only when ranking needs to survive across
+devices, bots, or agent reviews.
 
 ## Dynamic Horizon Semantics
 

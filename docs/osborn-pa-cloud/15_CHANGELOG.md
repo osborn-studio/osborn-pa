@@ -2,6 +2,14 @@
 
 ## 2026-04-26
 
+- Added Morning Focus architecture: shared Priority Resolver, today/tomorrow/
+  this-week candidate pool, one-to-three ranked priorities, empty-state hiding,
+  and immediate refresh behavior.
+- Added mobile Life OS navigation direction: keep Goal Board and Schedule
+  visible on phones, hide the large desktop Workspace tab from primary mobile
+  navigation.
+- Reconciled GStack, Superpowers, and Agent Skills as product, test, and
+  interface review lenses for the next Life OS iteration.
 - Updated canonical docs after the first post-architecture bug-fix cycle.
 - Reframed Life OS as Calendar Skill + Goal Skill + OSBORN PA Shell instead of
   treating calendar as only a goal projection.
@@ -55,6 +63,6 @@
   runbook into the new structure.
 - Recorded that Agent Skills and Superpowers skill references are locally
   available.
-- Recorded that GStack was requested as a reference but was not found in local
-  visible skill directories during this pass.
+- Recorded current GStack usage as local `.gstack` QA/product-review artifacts
+  and upstream command concepts rather than production runtime dependencies.
 - Added a release risk note for deployed Safari bundle assets returning 404.

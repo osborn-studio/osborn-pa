@@ -116,6 +116,8 @@ npm --prefix apps/web test -- life-command
 - [ ] Web: prioritize keyboard shortcuts, mouse hover actions, and drag where it
   is ergonomic.
 - [ ] Mobile: prioritize voice commands and simple tap flows over precision drag.
+- [ ] Mobile: keep Goal Board and Schedule visible.
+- [ ] Mobile: hide the desktop split Workspace from primary tab navigation.
 - [ ] Calendar: use Google Calendar as the baseline for time grid structure.
 - [ ] Add mobile manual QA scenarios for voice-first flows.
 
@@ -170,3 +172,25 @@ Manual check:
 - [ ] Support goals, milestones, action items, completion, achievement, archive,
   restore, and review history.
 - [ ] Emit link intents when scheduling into Calendar Skill.
+
+## Task 13: Morning Focus Priority Resolver
+
+- [ ] Extract priority selection from `MorningView` into a shared resolver.
+- [ ] Query active goals across today, tomorrow, and this week.
+- [ ] Hide Morning Focus when the active weekly candidate pool is empty.
+- [ ] Show one to three ranked goals when candidates exist.
+- [ ] Refresh immediately when the user clicks the related decision/refresh
+  action.
+- [ ] Keep the resolver reusable by web, mobile, bots, and future agent reviews.
+
+Verify:
+
+```bash
+npm --prefix apps/web test -- morning-priority
+```
+
+Manual check:
+
+- Create one today goal and refresh Morning Focus.
+- Create today, tomorrow, and this-week goals and confirm three ranked items.
+- Complete or archive all current weekly goals and confirm Morning Focus hides.

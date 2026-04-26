@@ -186,3 +186,26 @@ Consequences:
   `git config user.email`.
 - Vercel deployment metadata should be inspected when production does not update.
 - Release runbooks must include deployment attribution checks.
+
+## ADR-013: Morning Focus Uses a Shared Priority Resolver
+
+Status: Proposed
+
+Morning Focus should exist as a meaningful Life OS surface. It should inspect
+active goals across today, tomorrow, and this week, rank the most important
+candidates, and show up to three priorities. If the current weekly pool has no
+active candidates, the surface should hide.
+
+This ranking should live in a shared Priority Resolver or `/api/life/priorities`
+contract, not inside a single UI component.
+
+Consequences:
+
+- Morning Focus can be reused by web, mobile, Telegram, Feishu, and future
+  agents.
+- Ranking can start deterministic and later add explicit priority fields,
+  due-date pressure, review history, or AI explanation.
+- Empty state, one-priority state, three-priority state, and refresh behavior
+  need tests.
+- Mobile keeps Goal Board and Schedule visible but hides the desktop Workspace
+  tab until a mobile-native workspace exists.

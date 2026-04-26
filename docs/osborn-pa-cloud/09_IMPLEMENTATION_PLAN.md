@@ -29,6 +29,10 @@ current APIs and clients working.
 - Add completion synchronization between linked goals, tasks, and events.
 - Keep project tracking, Morning, Reader, daily summary, Knowledge, and small AI
   tools discoverable in compact top-right or side utility navigation.
+- Restore Morning Focus as a shell-owned priority surface backed by a shared
+  resolver over today, tomorrow, and this-week goals.
+- Hide the desktop split Workspace from primary mobile navigation while keeping
+  Goal Board and Schedule visible on mobile.
 - Upgrade the web goal board with four-corner micro-interactions: completion
   circle, drag handle, archive/achievement icon, and more menu.
 - Preserve the two-step completion flow: check as done first, archive or achieve
@@ -55,6 +59,8 @@ current APIs and clients working.
 
 ## Phase 4: Local Materializer
 
+- Introduce `/api/life/priorities` or an equivalent shared server/service
+  resolver once the first in-memory Morning Focus behavior is stable.
 - Promote `scripts/sync-queue.mjs` into an explicit materializer component.
 - Track materialization state separately from save state.
 - Make WeChat pending extraction and image processing observable.
@@ -72,3 +78,13 @@ current APIs and clients working.
 - Extract reader-facing contracts for future OSBORN Brain / Osbone.
 - Avoid coupling the future Brain module directly to Obsidian or raw tables.
 - Add review queue and memory export contracts when the current reader is stable.
+
+## Phase 7: Verification and Product Review
+
+- Add resolver tests for empty, one-horizon, and three-horizon Morning Focus
+  cases.
+- Add responsive navigation tests or browser QA proving Workspace is hidden on
+  mobile while Goal Board and Schedule remain accessible.
+- Run a GStack-style product review, Superpowers-style test review, and Agent
+  Skills-style API/documentation review before treating the Life OS iteration as
+  complete.

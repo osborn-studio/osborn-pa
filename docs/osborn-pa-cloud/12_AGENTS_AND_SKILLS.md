@@ -15,9 +15,8 @@ The following skill packs were available locally during this documentation pass:
   - `systematic-debugging`
   - `verification-before-completion`
 
-GStack was requested as a reference, but no local `gstack` skill directory was
-found in `~/.codex/skills`, `~/.claude/skills`, or visible plugin cache during
-this pass. Treat GStack as a desired future reference unless installed later.
+GStack has local project artifacts under `apps/web/.gstack/` and should be used
+as a product, CEO review, engineering review, QA, and release-review reference.
 The upstream repository is `garrytan/gstack`, whose visible tool set includes
 Slash Office, Slash Plan CEO Review, Slash Plan Engineering Review, QA, design
 review, docs, release, and related planning/review commands.
@@ -78,7 +77,8 @@ capability domain.
 | --- | --- | --- | --- |
 | Calendar Skill | `/calendar`, `/api/life/calendar/*`, `/api/life/events`, `/api/life/tasks` | `calendar-planner`, `time-block-reviewer`, `agenda-reviewer` | Can upgrade calendar grid, agenda, event, task, and side-panel behavior independently if contracts hold. |
 | Goal Skill | `/goal`, `/api/life/goal/*`, `/api/life/goals`, `/api/life/action-items` | `goal-reviewer`, `action-decomposer`, `achievement-reviewer` | Can upgrade goal board, hierarchy, completion, achievement, and review history independently if contracts hold. |
-| OSBORN PA Shell | `/`, `/api/life/links`, `goal_event_links`, `goal_task_links` | `life-os-planner`, `shell-composition-review`, `schedule-adjuster`, `rollover-reviewer` | Can upgrade cross-skill workspace, navigation, and drag/drop orchestration without merging module internals. |
+| Morning Focus | `/api/life/priorities`, Goal Skill horizon projection | `priority-resolver`, `morning-review`, `goal-triage-reviewer` | Can upgrade ranking logic independently if it returns the same priority contract. |
+| OSBORN PA Shell | `/`, `/api/life/links`, `/api/life/priorities`, `goal_event_links`, `goal_task_links` | `life-os-planner`, `shell-composition-review`, `schedule-adjuster`, `rollover-reviewer` | Can upgrade cross-skill workspace, Morning Focus, navigation, and drag/drop orchestration without merging module internals. |
 | Knowledge Reader | `/api/knowledge-list`, `/api/knowledge-content`, `/api/knowledge-read`, `/api/knowledge-digest-article`, `/api/knowledge-translate`, `/api/knowledge-tts` | `reader-review`, `article-digest`, `knowledge-translate`, `review-queue-curator` | Reader UI can detach into Brain without changing capture clients. |
 | Capture Edge | `/api/knowledge-save`, Safari bundle manifest, clipper diagnostics | `capture-router`, `clipper-diagnostics`, `safari-bundle-review` | Chrome, Safari, Telegram, Feishu, WeChat, and voice clients can evolve separately. |
 | PA Cloud Canonical Layer | auth, canonical IDs, dedupe, repositories, response metadata | `canonical-contract-review`, `api-boundary-review` | Data model and API contracts evolve without exposing internals. |
@@ -112,8 +112,28 @@ When delegating work:
 - Shell workers own `/`, direct route navigation, link contract calls, and
   utility placement for Reader, Morning, project tracking, daily summary,
   Knowledge, and small AI tools.
+- Morning Focus workers own the priority resolver, ranking explanation, empty
+  state, refresh behavior, and mobile-compatible priority display.
 - Release workers own GitHub Actions, Vercel, Safari/Chrome bundle verification,
   and production smoke checks.
+
+## Current Skill Review Inputs
+
+- GStack: use local `.gstack` artifacts and upstream command concepts for CEO
+  review, engineering review, design review, and release-readiness thinking.
+- Superpowers: use TDD, systematic debugging, verification-before-completion,
+  and subagent-driven development patterns for implementation quality.
+- Agent Skills: use documentation, ADR, API/interface, planning, and
+  skill-boundary guidance when changing contracts.
+
+For the Morning Focus iteration, the combined review answer is:
+
+- Product: feasible and valuable because it restores the morning ritual as a
+  daily decision surface.
+- Engineering: implement as a shared resolver/API contract, not as component-only
+  sorting.
+- Test: cover empty state, one-priority state, three-priority state, refresh, and
+  mobile navigation.
 
 ## Agent Operating Rules
 

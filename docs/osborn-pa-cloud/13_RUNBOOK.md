@@ -32,6 +32,7 @@ Targeted checks recently used:
 ```bash
 npm test --workspace human-calendar -- __tests__/knowledge-translate.test.js __tests__/repository-adapters.test.js
 npm run ci:governance
+npm --prefix apps/web test -- morning-priority
 ```
 
 ## Safari Bundle
@@ -88,12 +89,15 @@ curl -I https://humaner.me/clipper-safari/manifest.json
 curl -i -X POST https://humaner.me/api/life/links \
   -H 'content-type: application/json' \
   -d '{}'
+curl -i https://humaner.me/api/life/priorities
 ```
 
 Expected notes:
 
 - `/` redirects to `/login` without a session.
 - `/api/life/links` should return `401` without `Authorization: Bearer ...`.
+- `/api/life/priorities` should return `401` or equivalent auth failure
+  without a session or bearer token once implemented.
 - `/clipper-safari/manifest.json` should return `200`.
 
 ## Vercel Deployment from a New Mac
@@ -143,3 +147,17 @@ find ~/.codex/skills ~/.claude/skills ~/.codex/plugins/cache -maxdepth 5 \
 
 If GStack is not installed, install only after explicitly approving execution of
 its setup script because it is third-party code that modifies local tool config.
+
+Current project-local GStack artifacts may also be inspected under
+`apps/web/.gstack/` for QA reports and product-review evidence.
+
+## Manual QA: Morning Focus and Mobile Navigation
+
+1. Create active goals in today, tomorrow, and this week.
+2. Click the Morning Focus refresh/decision action.
+3. Confirm one to three ranked priorities appear immediately.
+4. Complete or archive all current weekly goals.
+5. Confirm Morning Focus hides rather than showing stale data.
+6. Open a mobile viewport.
+7. Confirm Goal Board and Schedule remain visible.
+8. Confirm the desktop Workspace tab is hidden from primary mobile navigation.

@@ -58,3 +58,17 @@ browser extension installs.
 Vercel project settings currently use `apps/web` as the root directory and
 Node.js 24.x. Local deploy commands must include a PATH where `npm` is visible
 to the Vercel CLI child process.
+
+## Local Skill Reference Locations
+
+The requested review tools are local development references, not runtime
+storage:
+
+- GStack evidence and QA artifacts may appear under `apps/web/.gstack/`.
+- Superpowers skill references are available under
+  `~/.codex/.tmp/plugins/plugins/superpowers/skills/` when the plugin cache is
+  present.
+- Agent Skill references are available under `~/.codex/skills/`.
+
+Do not couple production behavior to these paths. Use them for planning,
+review, testing discipline, and documentation synthesis only.
