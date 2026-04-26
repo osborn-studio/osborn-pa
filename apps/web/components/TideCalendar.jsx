@@ -348,6 +348,8 @@ export default function TideCalendar({ surface = "shell" }) {
           ) : (
             <a href="/" style={{ ...S.hBtn, textDecoration: "none" }} title="OSBORN PA Shell"><I.Wave /></a>
           )}
+          <button style={S.hBtn} onClick={() => setView("gantt")} title="项目"><I.Gantt /></button>
+          <button style={S.hBtn} onClick={() => setView("diary")} title="日记"><I.Archive /></button>
           <button style={S.hBtn} onClick={() => setShowSummary(!showSummary)} title="每日摘要"><I.Summary /></button>
           <a href="/knowledge" style={{ ...S.hBtn, textDecoration: "none" }} title="知识库"><I.Book /></a>
           <button style={S.hBtn} onClick={() => setShowSearch(!showSearch)} title="搜索"><I.Search /></button>
@@ -390,8 +392,6 @@ export default function TideCalendar({ surface = "shell" }) {
               { k: "workspace", icon: <I.Wave />,    label: "工作台" },
               { k: "board",    icon: <I.Board />,   label: "目标" },
               { k: "schedule", icon: <I.Cal />,     label: "日程" },
-              { k: "gantt",    icon: <I.Gantt />,   label: "项目" },
-              { k: "diary",    icon: <I.Archive />, label: "日记" },
             ].map(t => (
               <button key={t.k}
                 style={{ ...S.navBtn, ...((view === t.k || (t.k === "ritual" && ["_morning","_evening"].includes(view))) ? S.navAct : {}) }}
@@ -424,8 +424,6 @@ export default function TideCalendar({ surface = "shell" }) {
               { k: "workspace", icon: <I.Wave />,    label: "工作台" },
               { k: "board",    icon: <I.Board />,   label: "目标看板" },
               { k: "schedule", icon: <I.Cal />,     label: "日程安排" },
-              { k: "gantt",    icon: <I.Gantt />,   label: "项目跟踪" },
-              { k: "diary",    icon: <I.Archive />, label: "日记" },
             ].map(t => (
               <button key={t.k} style={{ ...S.navBtn, ...(view === t.k ? S.navAct : {}) }} onClick={() => setView(t.k)}>
                 {t.icon}<span>{t.label}</span>
