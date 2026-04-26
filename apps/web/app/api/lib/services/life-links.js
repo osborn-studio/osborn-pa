@@ -120,3 +120,30 @@ export async function syncGoalCompletionToLinkedEvent(payload, deps = {}) {
     event,
   };
 }
+
+export async function removeLinkedEventsForGoal(payload, deps = {}) {
+  if (!payload.goal_id) {
+    return { error: "缺少目标 ID", statusCode: 400 };
+  }
+
+  const scheduleRepo = deps.scheduleRepo;
+  if (!scheduleRepo?.listByGoalId || !scheduleRepo?.remove) {
+    return { error: "缺少日程仓库", statusCode: 500 };
+  }
+
+  const events = await scheduleRepo.listByGoalId(payload.goal_id);
+  const removed = [];
+
+  for (const event of events) {
+    if (!event?.id) continue;
+    await scheduleRepo.remove(event.id);
+    removed.push(event.id);
+  }
+
+  return {
+    ok: true,
+    goal_id: payload.goal_id,
+    removed_event_ids: removed,
+    removed_count: removed.length,
+  };
+}

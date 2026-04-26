@@ -1,5 +1,6 @@
 import {
   linkGoalToEvent,
+  removeLinkedEventsForGoal,
   syncGoalCompletionToLinkedEvent,
 } from "../app/api/lib/services/life-links.js";
 
@@ -12,6 +13,8 @@ function makeGoalRepo() {
 function makeScheduleRepo() {
   return {
     create: vi.fn(),
+    listByGoalId: vi.fn(),
+    remove: vi.fn(),
     update: vi.fn(),
   };
 }
@@ -131,5 +134,30 @@ describe("life links service", () => {
       event: { id: "event-4", done: true },
     });
     expect(scheduleRepo.update).toHaveBeenCalledWith("event-4", { done: true });
+  });
+
+  it("removes all schedule events linked to an achieved goal", async () => {
+    const scheduleRepo = makeScheduleRepo();
+    scheduleRepo.listByGoalId.mockResolvedValueOnce([
+      { id: "event-5", title: "Draft launch memo" },
+      { id: "event-6", title: "Review launch memo" },
+    ]);
+    scheduleRepo.remove
+      .mockResolvedValueOnce({ id: "event-5" })
+      .mockResolvedValueOnce({ id: "event-6" });
+
+    const result = await removeLinkedEventsForGoal({
+      goal_id: "goal-5",
+    }, { scheduleRepo });
+
+    expect(result).toEqual({
+      ok: true,
+      goal_id: "goal-5",
+      removed_event_ids: ["event-5", "event-6"],
+      removed_count: 2,
+    });
+    expect(scheduleRepo.listByGoalId).toHaveBeenCalledWith("goal-5");
+    expect(scheduleRepo.remove).toHaveBeenCalledWith("event-5");
+    expect(scheduleRepo.remove).toHaveBeenCalledWith("event-6");
   });
 });

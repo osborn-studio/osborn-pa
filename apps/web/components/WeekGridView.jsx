@@ -51,6 +51,26 @@ function addHours(t, h) {
   return `${String(nh).padStart(2, "0")}:${String(nm).padStart(2, "0")}`;
 }
 
+function readGoalDragPayload(dataTransfer) {
+  const raw = dataTransfer?.getData("application/x-osborn-goal");
+  if (!raw) return null;
+  try {
+    const payload = JSON.parse(raw);
+    if (!payload?.id || !payload?.title) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+function canAcceptGoalDrag(dataTransfer) {
+  return Array.from(dataTransfer?.types || []).includes("application/x-osborn-goal");
+}
+
+function eventBelongsToGoal(event, goalId) {
+  return typeof event?.notes === "string" && event.notes.includes(`"goal_id": "${goalId}"`);
+}
+
 function getWeekDays() {
   const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
   const dow = now.getDay();
@@ -150,6 +170,17 @@ export default function WeekGridView({ inboxToken }) {
 
   useEffect(() => { fetchWeek(); }, [fetchWeek]);
 
+  useEffect(() => {
+    const handleGoalAchieved = (event) => {
+      const goalId = event?.detail?.goalId;
+      if (!goalId) return;
+      setEvents(prev => prev.filter(ev => !eventBelongsToGoal(ev, goalId)));
+    };
+
+    window.addEventListener("osborn:goal-achieved", handleGoalAchieved);
+    return () => window.removeEventListener("osborn:goal-achieved", handleGoalAchieved);
+  }, []);
+
   // ── 测量列宽（用于拖拽定位）────────────────────────────────────────────────
   const measureCols = useCallback(() => {
     weekDays.forEach(date => {
@@ -181,6 +212,42 @@ export default function WeekGridView({ inboxToken }) {
       if (res.ok) fetchWeek();
     } catch { /* silent */ }
   }, [inboxToken, fetchWeek]);
+
+  const linkGoalAsEvent = useCallback(async (goal, eventInput) => {
+    if (!inboxToken) return;
+    try {
+      const res = await fetch("/api/life/links", {
+        method: "POST",
+        headers: authHdr,
+        body: JSON.stringify({
+          operation: "link_goal_to_event",
+          goal_id: goal.id,
+          goal_title: goal.title,
+          event: {
+            date: eventInput.date,
+            time_start: eventInput.timeStart,
+            time_end: eventInput.timeEnd,
+            timezone: "Asia/Shanghai",
+          },
+          source: "workspace_drag",
+          sync_completion: true,
+        }),
+      });
+
+      if (!res.ok) return;
+      const result = await res.json();
+      if (result?.event) {
+        setEvents(prev => [
+          ...prev.filter(ev => ev.id !== result.event.id),
+          result.event,
+        ]);
+      } else {
+        fetchWeek();
+      }
+    } catch (err) {
+      console.error("[WeekGridView] goal drop link error:", err.message);
+    }
+  }, [inboxToken, authHdr, fetchWeek]);
 
   // ── 完成切换 ────────────────────────────────────────────────────────────────
   const toggleDone = useCallback(async (ev) => {
@@ -280,6 +347,24 @@ export default function WeekGridView({ inboxToken }) {
     const time = yToTime(relY, 60);
     setAddModal({ date, time });
   }, [drag]);
+
+  const onGoalDrop = useCallback((e, date) => {
+    const goal = readGoalDragPayload(e.dataTransfer);
+    if (!goal) return;
+
+    e.preventDefault();
+    e.stopPropagation();
+    dragJustEnded.current = true;
+    setTimeout(() => { dragJustEnded.current = false; }, 200);
+
+    const gridEl = gridRef.current;
+    if (!gridEl) return;
+    const gridRect = gridEl.getBoundingClientRect();
+    const relY = e.clientY - gridRect.top + gridEl.scrollTop - HEADER_H;
+    const timeStart = yToTime(relY, 30);
+    const timeEnd = addHours(timeStart, 1);
+    linkGoalAsEvent(goal, { date, timeStart, timeEnd });
+  }, [linkGoalAsEvent]);
 
   // ── 重叠检测（Google Calendar 风格横向排列，上限 MAX_OVERLAP）──────────────
   const MAX_OVERLAP = 3; // 同一时段最多显示 3 个事件
@@ -503,6 +588,13 @@ export default function WeekGridView({ inboxToken }) {
                 <div
                   style={{ position: "relative", height: gridH, cursor: "crosshair" }}
                   onClick={e => onGridClick(e, date)}
+                  onDragOver={e => {
+                    if (canAcceptGoalDrag(e.dataTransfer)) {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "move";
+                    }
+                  }}
+                  onDrop={e => onGoalDrop(e, date)}
                 >
                   {/* 小时分割线 */}
                   {Array.from({ length: TOTAL_HOURS }, (_, i) => (

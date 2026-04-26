@@ -84,3 +84,29 @@ export async function POST(request) {
     return notionUnavailable("目标与日程关联失败，请重试");
   }
 }
+
+export async function DELETE(request) {
+  if (!auth(request)) return unauthorized();
+
+  const databaseCheck = await validateLifeOsDatabases();
+  if (!databaseCheck.ok) return databaseCheck.response;
+
+  const { searchParams } = new URL(request.url);
+  const goalId = searchParams.get("goal_id");
+  if (!goalId) {
+    return NextResponse.json({ error: "validation_error", message: "缺少 goal_id 参数" }, { status: 400 });
+  }
+
+  const service = createLifeLinkService();
+
+  try {
+    const result = await service.removeLinkedEventsForGoal({ goal_id: goalId });
+    if (result?.statusCode) {
+      return NextResponse.json({ error: "validation_error", message: result.error }, { status: result.statusCode });
+    }
+    return NextResponse.json(result);
+  } catch (err) {
+    console.error("[life-links] DELETE error:", err.message);
+    return notionUnavailable("目标关联日程删除失败，请重试");
+  }
+}
