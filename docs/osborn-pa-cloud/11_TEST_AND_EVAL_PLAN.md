@@ -24,6 +24,19 @@ npm run test:governance
 npm run verify:safari-bundle
 ```
 
+Recent verified commands:
+
+```bash
+npm test --workspace human-calendar -- __tests__/knowledge-translate.test.js __tests__/repository-adapters.test.js
+npm run ci:governance
+npm run test:shared
+npm run build --workspace human-calendar
+npm run verify:generated
+npm run verify:safari-bundle
+npm run test:clipper
+npm run test:safari-clipper
+```
+
 ## Knowledge Pipeline Test Matrix
 
 | Area | Evidence |
@@ -43,9 +56,12 @@ npm run verify:safari-bundle
 
 | Area | Evidence |
 | --- | --- |
-| Goal hover actions | Desktop hover reveals complete and Achieve affordances without layout shift. |
-| Completion | Clicking the completion circle marks goal done and removes it from active column. |
-| Achievement | Achieve/archive action preserves history and review visibility. |
+| Goal hover actions | Desktop hover reveals four corner affordances without layout shift. |
+| Completion | Clicking the upper-left circle marks goal done and keeps the card visible with a check mark. |
+| Achievement | Upper-right archive/achievement action removes done card from active planning and preserves history. |
+| Goal card layout | One-line goal card keeps enough minimum height for controls and text. |
+| Goal card drag | Lower-left six-dot handle/card remains draggable without competing with completion circle. |
+| Goal card menu | Lower-right three-dot menu opens and remains clickable. |
 | Dynamic rollover | Tomorrow becomes today at Beijing day boundary. |
 | Pinned goals | Pinned or manually deferred goals do not roll unexpectedly. |
 | Long-term goals | Lifetime/year/month goals can decompose into shorter action items. |
@@ -53,11 +69,14 @@ npm run verify:safari-bundle
 | Goal to schedule drag | Dragging a goal into a time slot creates or links a schedule event. |
 | Schedule to goal drag | Dragging a schedule item into goals creates or attaches an action item. |
 | Completion sync | Completing a linked goal updates linked schedule/action cards. |
-| Secondary modules | Project tracking and standalone calendar remain accessible but do not dominate core UX. |
+| Utility modules | Project tracking and utility entry points remain accessible but do not dominate core UX. |
 | Telegram commands | Create, update, complete, and query use shared Life OS command contract. |
 | Feishu commands | Same command set is supported through Feishu Bot. |
 | Mobile voice | Common calendar and goal operations work without drag gestures. |
-| Calendar UX | Google Calendar-style day/week grid remains scannable on web. |
+| Calendar Skill direct route | `/calendar` works without depending on Goal Skill internals. |
+| Goal Skill direct route | `/goal` works without depending on Calendar Skill internals. |
+| Shell composition | `/` can show Calendar and Goal together through link contracts. |
+| Calendar UX | Google Calendar-style day/3-day/week/month grid remains scannable on web. |
 
 ## Known Local Test Risk
 
@@ -65,3 +84,13 @@ Vitest may fail to start on macOS if the `rolldown` native binding is blocked by
 system policy. That is an environment issue, not proof of application test
 failure. Reinstall dependencies or fix local code signing before relying on the
 test result.
+
+## Production Deployment Checks
+
+- GitHub Actions `Monorepo Health` should complete successfully for pushed
+  commits.
+- Vercel deployment metadata should show author `gilosbornhello` for production
+  deployments in the current team.
+- `POST https://humaner.me/api/life/links` without auth should return `401`,
+  proving the deployed route exists and is protected.
+- `https://humaner.me/clipper-safari/manifest.json` should return `200`.

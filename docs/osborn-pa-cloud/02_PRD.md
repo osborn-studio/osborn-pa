@@ -18,8 +18,10 @@ Telegram, WeChat, Obsidian, and AI coding agents.
 - Keep `humaner.me` as the private personal command center.
 - Make Life OS the core personal operating layer for goals, tasks, schedule,
   reviews, and action items.
-- Keep project tracking and standalone calendar modules available as secondary
-  entry points while their product shape remains unsettled.
+- Treat Calendar Skill and Goal Skill as independent first-class Life OS
+  modules, each with its own direct route and complete product surface.
+- Use OSBORN PA Shell to combine Calendar Skill and Goal Skill into an
+  integrated PlanWay-style planning workspace.
 - Improve the web goal board with Trello-quality micro-interactions for
   completion, achievement, and archive flows.
 - Redesign desktop Life OS as an integrated goal-schedule workspace instead of
@@ -47,12 +49,21 @@ Telegram, WeChat, Obsidian, and AI coding agents.
 
 ## Success Criteria
 
-- Goal cards expose hover actions: complete check circle, Achieve affordance,
-  archive/achievement flow, and automatic removal from the active column after
-  completion.
-- Desktop Life OS lets the user see goals and schedule together in a split
-  workspace, drag goals into schedule slots, drag schedule items back into goal
-  context, and keep completion state synchronized.
+- `/calendar` exposes a complete Calendar Skill with day, 3-day, week, and
+  month planning, agenda/event/task creation, task sidebar support, time blocks,
+  and Google Calendar-quality scanning and drag manipulation.
+- `/goal` exposes a complete Goal Skill with Asana/Trello-style boards,
+  goal/action/milestone states, completion, achievement, archive, review, and
+  long-term decomposition.
+- `/` exposes OSBORN PA Shell, where Calendar Skill and Goal Skill can appear in
+  a resizable split layout or side panel and link through explicit contracts.
+- Goal cards expose four-corner desktop affordances: upper-left completion
+  circle, lower-left six-dot drag handle, upper-right archive/achievement icon
+  after completion, and lower-right more menu. Completion and archive are a
+  two-step flow: check first, archive/achieve second.
+- Desktop Life OS lets the user see goals and schedule together, drag goals into
+  calendar time slots, drag schedule items back into goal context, and keep
+  completion state synchronized without collapsing module ownership.
 - Time-based goals roll forward according to Beijing time without requiring
   manual drag-and-drop.
 - Mobile users can perform common Life OS operations by voice instead of
@@ -74,12 +85,17 @@ Telegram, WeChat, Obsidian, and AI coding agents.
 - `/portal`: Agent command center.
 - `/login`: private access gate.
 
-Secondary entry points:
+First-class Life OS skill entry points:
 
-- Project tracking: keep discoverable, but do not let it dominate the Life OS
-  core until its purpose is sharper.
-- Standalone calendar: keep discoverable, but optimize the primary Life OS
-  experience around goal-schedule integration.
+- `/calendar`: direct Calendar Skill entry.
+- `/goal`: direct Goal Skill entry.
+
+Secondary or utility entry points:
+
+- Project tracking: keep discoverable, but keep it visually secondary until its
+  purpose is sharper.
+- Morning ritual, daily summary, Reader, Knowledge, and small AI tools: move
+  toward a compact top-right or side utility cluster inside OSBORN PA Shell.
 
 ## Life OS Product Requirements
 
@@ -89,27 +105,67 @@ The current goal board can continue to borrow the broad Trello board metaphor,
 but the web interaction should adopt finer card-level affordances:
 
 - On hover, show a completion circle in the card's upper-left corner.
-- Clicking the circle marks the goal done.
-- Show an Achieve/archive affordance in the upper-right corner when the goal can
-  be moved out of active planning.
-- Once completed or achieved, automatically remove the card from the current
-  active column and preserve it in review/history.
+- Keep the six-dot drag handle in the lower-left corner so it does not compete
+  with the completion affordance.
+- Keep the more menu in the lower-right corner.
+- Clicking the circle marks the goal done and shows a check mark.
+- After a goal is done, show an archive/achievement icon in the upper-right
+  corner.
+- Only clicking the upper-right archive/achievement icon removes the card from
+  active planning and preserves it in review/history.
+- A one-line card must still have enough minimum height to show all four
+  controls without crowding the text.
+
+### Calendar Skill
+
+Calendar Skill is a complete independent module, not just a projection of the
+goal board.
+
+Requirements:
+
+- Direct route: `/calendar`.
+- Views: day, 3-day, week, and month in the first complete version; agenda and
+  schedule views may follow.
+- Objects: Agenda, Event, Task, TimeBlock.
+- Task support: a side panel similar to Google Tasks, with task creation from
+  the calendar surface and task visibility on relevant dates.
+- Interaction: click empty time slot to create; drag to reschedule; resize to
+  change duration; drag external goal/action cards into time slots.
+- Baseline reference: Google Calendar for density, scanning, event editing,
+  keyboard/mouse ergonomics, and task side panel. The product goal is to exceed
+  Google Calendar where personal AI and goal linkage create leverage.
+
+### Goal Skill
+
+Goal Skill is a complete independent module.
+
+Requirements:
+
+- Direct route: `/goal`.
+- Asana/Trello-style board experience for goals, milestones, action items, and
+  review states.
+- Long-term goals can decompose into year, month, week, day, and action items.
+- Completion, achievement, archive, restore, and review history are first-class
+  flows.
+- Goal cards can be scheduled into Calendar Skill, but scheduling must use link
+  contracts rather than embedding calendar implementation details in Goal Skill.
 
 ### Desktop Goal-Schedule Workspace
 
-The desktop web experience should connect goals and schedule directly. The
-current separation makes planning feel fragmented.
+The desktop web experience should connect Calendar Skill and Goal Skill inside
+OSBORN PA Shell. The current separation makes planning feel fragmented, but the
+fix is orchestration rather than merging both modules into one internal system.
 
 Design direction:
 
-- Use a split workspace that can be left-right or top-bottom depending on screen
-  width.
+- Use a resizable split workspace or draggable side panel that can show Calendar
+  and Goal together.
 - Keep goals visible while the user edits the schedule.
 - Keep schedule visible while the user prioritizes goals.
-- Support dragging a goal into a schedule slot to create or link a calendar
-  event.
-- Support dragging a schedule item into a goal to create or attach an action
-  item.
+- Support dragging a goal into a calendar slot to create a schedule link and
+  due/start/end time metadata.
+- Support dragging a calendar task/event into a goal to create or attach an
+  action item.
 - When a goal is marked complete, linked schedule cards should automatically
   reflect the completed state.
 - When a linked schedule card is marked complete, the corresponding goal or

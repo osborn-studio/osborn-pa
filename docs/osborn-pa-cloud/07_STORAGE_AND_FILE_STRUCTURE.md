@@ -42,7 +42,19 @@ Important current assets:
 - `apps/web/public/clipper-safari/content-bundle.js`
 - `apps/web/public/clipper-safari/manifest.json`
 
+Current release status:
+
+- Local build and generated bundle verification passed after the Safari popup
+  artifact was exported as a non-module bundle.
+- Deployed `https://humaner.me/clipper-safari/manifest.json` has returned `200`
+  after production deployment fixes.
+- Do not ship placeholder Safari fallback bundles.
+
 ## Release Risk
 
-The deployed `/clipper-safari/manifest.json` was observed as 404 even though the
-local file exists. Treat Safari bundle publishing as a release-blocking check.
+Public clipper assets must be checked locally and remotely before relying on
+browser extension installs.
+
+Vercel project settings currently use `apps/web` as the root directory and
+Node.js 24.x. Local deploy commands must include a PATH where `npm` is visible
+to the Vercel CLI child process.

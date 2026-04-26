@@ -14,9 +14,12 @@ find docs/osborn-pa-cloud -maxdepth 1 -type f -name '*.md' | sort
 
 ## Task 2: Fix Safari Bundle Publishing
 
-- [ ] Confirm `apps/web/public/clipper-safari/manifest.json` exists before build.
-- [ ] Confirm deployed `https://humaner.me/clipper-safari/manifest.json` returns 200.
-- [ ] Run local and remote verifier.
+- [x] Confirm `apps/web/public/clipper-safari/manifest.json` exists before build.
+- [x] Export generated Safari popup/content artifacts without placeholder
+  fallback bundles.
+- [x] Confirm deployed `https://humaner.me/clipper-safari/manifest.json` returns
+  200 after production deployment.
+- [ ] Keep local and remote verifier in the release checklist.
 
 Verify:
 
@@ -57,11 +60,13 @@ npm --prefix apps/web test -- knowledge-markdown
 
 ## Task 6: Improve Life OS Goal Board Interactions
 
-- [ ] Add hover-only completion circle to goal cards.
-- [ ] Add Achieve/archive affordance to eligible goal cards.
-- [ ] On completion or achievement, update canonical state and remove the card
-  from the active column.
-- [ ] Preserve completed and achieved goals in review/history.
+- [x] Add hover-only completion circle to goal cards.
+- [x] Move six-dot drag handle to the lower-left corner.
+- [x] Restore the three-dot menu in the lower-right corner.
+- [x] Add archive/achievement icon to the upper-right corner after a card is
+  checked done.
+- [x] Keep completed cards visible until explicit archive/achievement.
+- [ ] Preserve achieved goals in a richer review/history surface.
 
 Verify:
 
@@ -73,7 +78,11 @@ Manual check:
 
 - Hover over a card on desktop.
 - Click the completion circle.
-- Confirm the card leaves the active column and appears in review/history.
+- Confirm the card shows a check mark and remains visible.
+- Confirm the archive/achievement icon appears in the upper-right corner.
+- Click archive/achievement.
+- Confirm the card leaves active planning and remains recoverable in
+  review/history.
 
 ## Task 7: Add Beijing-Time Dynamic Horizon Rollover
 
@@ -118,9 +127,12 @@ npm --prefix apps/web test -- voice-command
 
 ## Task 10: Design Desktop Goal-Schedule Split Workspace
 
-- [ ] Keep project tracking and standalone calendar entrances visible but
-  secondary.
-- [ ] Design desktop split layout where goals and schedule are visible at once.
+- [ ] Keep project tracking, Morning, Reader, daily summary, Knowledge, and small
+  AI tools visible but compact in utility navigation.
+- [ ] Create direct `/calendar` route for Calendar Skill.
+- [ ] Create direct `/goal` route for Goal Skill.
+- [ ] Design OSBORN PA Shell split layout where Calendar Skill and Goal Skill
+  are visible at once.
 - [x] Define the first shared SDK/API contract for dragging goals into schedule
   slots.
 - [ ] Wire desktop drag/drop to call `POST /api/life/links`.
@@ -142,3 +154,19 @@ Manual check:
 - Confirm the schedule card reflects completion.
 - Mark a schedule card done.
 - Confirm the linked goal/action item updates or prompts appropriately.
+
+## Task 11: Calendar Skill Module
+
+- [ ] Implement day, 3-day, week, and month views.
+- [ ] Support Agenda, Event, Task, and TimeBlock creation.
+- [ ] Add task side panel.
+- [ ] Support drag-to-reschedule and resize-to-change-duration.
+- [ ] Keep Calendar Skill usable without Goal Skill links.
+
+## Task 12: Goal Skill Module
+
+- [ ] Implement direct `/goal` view.
+- [ ] Keep Asana/Trello-style goal board independent from Calendar internals.
+- [ ] Support goals, milestones, action items, completion, achievement, archive,
+  restore, and review history.
+- [ ] Emit link intents when scheduling into Calendar Skill.

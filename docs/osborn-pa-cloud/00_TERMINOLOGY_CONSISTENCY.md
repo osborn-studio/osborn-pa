@@ -7,6 +7,10 @@
 | OSBORN PA Cloud | The canonical cloud memory and command layer | tidecalendar-web as product name |
 | humaner.me | Public deployed web surface and API host | humaner as the whole system |
 | Life OS | Goals, tasks, schedule, reviews, action items | calendar-only app |
+| Calendar Skill | Independent Life OS scheduling module, reachable as `/calendar` | treating calendar as only a goal projection |
+| Goal Skill | Independent Life OS goal and action board module, reachable as `/goal` | treating goals as calendar-only tasks |
+| OSBORN PA Shell | Unified command surface that composes Calendar Skill, Goal Skill, Reader, and AI tools | mixing all module internals in one page |
+| PlanWay-style Workspace | Integrated planning shell where goal cards and calendar time blocks link through contracts | copying Planyway/Trello storage semantics directly |
 | Knowledge Reader | The current reader UI inside PA Cloud | Obsidian reader |
 | Brain Adapter | Boundary layer between PA Cloud and future OSBORN Brain / Osbone | browser-owned brain |
 | Local Materializer | Mac mini worker that writes canonical records into Obsidian | clipper writes vault |
@@ -24,9 +28,24 @@
 | `materialized` | Local durable representation is up to date. |
 | `pending_sync` | Local materialization is waiting for the Mac mini worker or sync endpoint. |
 | `already_exists` | Duplicate flow reuses an existing canonical record. |
+| `scheduled` | A goal, task, or agenda item has an explicit time block or due date. |
+| `done` | User has checked an item as complete, but it may still wait for archive/achievement. |
+| `achieved` | User has promoted a completed goal to achievement/history. |
+| `archived` | Item is removed from active planning but remains available for review/history. |
 
 ## Product Boundary Rule
 
 PA Cloud owns identity, dedupe, classification, canonical paths, history, and
 sync contracts. Obsidian owns the local human-readable surface. Capture clients
 only capture content and show status.
+
+## Life OS Skill Boundary Rule
+
+Calendar Skill and Goal Skill are first-class Life OS modules. Each can be used
+directly through its own route and can evolve independently. OSBORN PA Shell
+combines them through explicit link contracts such as `goal_event_links`,
+`goal_task_links`, shared status vocabulary, and drag/drop intent payloads.
+
+Do not collapse Calendar into Goal, and do not collapse Goal into Calendar.
+Their product experience should feel connected, but their engineering contracts
+must remain separable.

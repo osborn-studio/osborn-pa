@@ -31,6 +31,12 @@ This is acceptable only because Bearer auth is required.
 - Limit public bundle endpoints to static assets and health diagnostics.
 - Treat browser extension storage as sensitive because it stores `INBOX_TOKEN`.
 - Prefer short, explicit permissions for Chrome/Safari manifests.
+- Keep `/api/life/links` and future Calendar/Goal write APIs behind bearer
+  authentication.
+- Keep Vercel deployment attribution aligned with a GitHub/Vercel team member;
+  otherwise production deploys can be blocked even when CI and builds pass.
+- Do not expose local `.vercel/.env.*` values or production secrets in logs,
+  docs, screenshots, or issue comments.
 
 ## Never Do
 
@@ -38,3 +44,5 @@ This is acceptable only because Bearer auth is required.
 - Never let a clipper write directly to local vault paths.
 - Never bypass Safari/iOS signing or browser safety barriers.
 - Never rely on local vault state for canonical dedupe.
+- Never grant broad GitHub workflow or Vercel permissions as a shortcut without
+  documenting why the deployment path requires them.

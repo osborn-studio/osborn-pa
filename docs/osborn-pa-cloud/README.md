@@ -40,5 +40,7 @@ agents, and operations.
 - PA Cloud remains the canonical memory authority.
 - Obsidian remains the durable local knowledge surface.
 - Capture clients stay thin.
+- Calendar Skill and Goal Skill are independent Life OS modules; OSBORN PA
+  Shell composes them through explicit contracts.
 - Docs should state decisions and trade-offs, not only describe current code.
 - Add new decisions to `14_DECISIONS.md` before changing architecture.

@@ -21,19 +21,37 @@ current APIs and clients working.
 
 ## Phase 3: Life OS Core
 
-- Keep project tracking and standalone calendar entrances visible but secondary
-  while their product roles remain lower priority.
-- Redesign desktop Life OS around a goal-schedule split workspace.
+- Promote Calendar Skill and Goal Skill as independent direct modules with
+  `/calendar` and `/goal` routes.
+- Redesign desktop Life OS around OSBORN PA Shell, where Calendar Skill and Goal
+  Skill can be composed in a resizable split workspace or side panel.
 - Add bidirectional drag between goals and schedule items.
 - Add completion synchronization between linked goals, tasks, and events.
-- Upgrade the web goal board with hover completion and Achieve/archive
-  micro-interactions.
+- Keep project tracking, Morning, Reader, daily summary, Knowledge, and small AI
+  tools discoverable in compact top-right or side utility navigation.
+- Upgrade the web goal board with four-corner micro-interactions: completion
+  circle, drag handle, archive/achievement icon, and more menu.
+- Preserve the two-step completion flow: check as done first, archive or achieve
+  second.
 - Add Beijing-time dynamic horizon rollover for today, tomorrow, week, month,
   year, and lifetime planning.
 - Define canonical Life OS command contracts for web, mobile voice, Telegram,
   and Feishu.
 - Align calendar structure with Google Calendar-style scanability and fast event
-  manipulation.
+  manipulation, while keeping Calendar Skill stronger than a simple projection
+  of goals.
+
+## Phase 3A: Shipping Baseline Already Completed
+
+- `POST /api/life/links` exists and is deployed.
+- Shared SDK payload builder `createLifeLinkPayload` exists.
+- Web production build was unblocked by ESM-compatible Next config and XLSX
+  import fixes.
+- Governance scripts were made portable across Mac mini and MacBook Pro paths.
+- Goal card quick actions were refined and deployed.
+- Completed goal cards now remain visible until the user archives/achieves them.
+- Vercel production deployment works from this MacBook Pro after aligning the
+  local Git author with the Vercel team identity.
 
 ## Phase 4: Local Materializer
 
@@ -44,7 +62,7 @@ current APIs and clients working.
 
 ## Phase 5: Capture Reliability
 
-- Fix Safari public bundle deployment.
+- Keep Safari public bundle deployment verified locally and remotely.
 - Add remote verification to release checks.
 - Keep Chrome/Safari/Telegram/WeChat clients thin.
 - Standardize client diagnostics around status, duplicate, and deep links.

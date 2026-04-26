@@ -16,8 +16,10 @@ flowchart TB
   end
 
   subgraph App["humaner.me / OSBORN Personal Command Center"]
-    LifeOS["Life OS: goals, tasks, schedule, reviews, action items"]
-    SplitWorkspace["Desktop split workspace: goals + schedule"]
+    Shell["OSBORN PA Shell: unified command surface"]
+    CalendarSkill["Calendar Skill: agenda, events, tasks, time blocks"]
+    GoalSkill["Goal Skill: goals, milestones, action items"]
+    SplitWorkspace["PlanWay-style split workspace"]
     Timeline["Beijing-time dynamic timeline"]
     Interaction["Terminal-specific UX: web keyboard/mouse, mobile voice"]
     AgentCenter["Agent Command Center: portal, agents, skills, providers, voice"]
@@ -68,9 +70,12 @@ flowchart TB
 
   Clients --> App
   Clients --> API
-  LifeOS --> Timeline
-  LifeOS --> SplitWorkspace
-  LifeOS --> Interaction
+  Shell --> CalendarSkill
+  Shell --> GoalSkill
+  Shell --> SplitWorkspace
+  CalendarSkill --> Timeline
+  GoalSkill --> Timeline
+  Shell --> Interaction
   App --> API
   API --> Services
   Services --> State
@@ -82,18 +87,42 @@ flowchart TB
 
 ## Life OS Architecture Notes
 
-Life OS should be modeled as a time-aware system, not a static board. Goal
-horizons are projections over canonical goal records. A Beijing-time rollover
-job can update explicit state or compute projections, but the user experience
-must show the current planning horizon without manual maintenance.
+Life OS should be modeled as first-class skills composed by OSBORN PA Shell.
+
+- Calendar Skill owns agenda, events, tasks, time blocks, recurring rules,
+  reminders, task side panel, and direct route `/calendar`.
+- Goal Skill owns goals, milestones, action items, completion, achievement,
+  archive, review history, and direct route `/goal`.
+- OSBORN PA Shell owns cross-skill workspace composition, resizable split
+  layouts, drag/drop intent routing, top-right utility navigation, and link
+  orchestration.
+
+Goal horizons are time-aware planning projections over canonical goal records. A
+Beijing-time rollover job can update explicit state or compute projections, but
+the user experience must show the current planning horizon without manual
+maintenance.
 
 The bot layer should not own Life OS semantics. Telegram, Feishu, voice, and web
 actions should all call shared Life OS APIs or shared intent handlers.
 
-Desktop Life OS should be an integrated planning workspace. Goals and schedule
+Desktop Life OS should be an integrated planning workspace. Calendar and goals
 should be visible together, support bidirectional linking, and synchronize done
 state through canonical relations such as `goal_event_links` and
-`goal_task_links`.
+`goal_task_links`, without forcing Calendar Skill and Goal Skill to share
+internal component state.
+
+## PlanWay-Style Composition
+
+The preferred desktop shell borrows the best part of Planyway/Trello: cards
+remain strategic work objects, while calendar/timeline views supply time
+placement. In OSBORN PA, the model is generalized:
+
+- Goal Skill cards can be dragged into Calendar Skill slots.
+- Calendar Skill events/tasks can be dragged back into Goal Skill context.
+- Link records define sync behavior.
+- Completion and archive remain explicit user-visible state transitions.
+- The shell can present Calendar left and Goal right, or a resizable sidebar,
+  without changing either skill's direct route.
 
 ## Numbered Layer Model
 
@@ -102,8 +131,8 @@ architecture diagrams aligned to this model:
 
 1. Capture Clients: Safari, Chrome, Telegram, Feishu, WeChat/OpenClaw,
    Bookmarklet, Manual Clip, OSBORN Voice.
-2. PA Cloud Canonical Layer: auth, Life OS APIs, Agent APIs, Knowledge/Brain
-   APIs.
+2. PA Cloud Canonical Layer: auth, Calendar Skill APIs, Goal Skill APIs,
+   Life OS link APIs, Agent APIs, Knowledge/Brain APIs.
 3. Knowledge Services: normalize, SSRF guard, dedupe, extraction, LLM classify,
    canonical path, Markdown builder, repository, writer check, materialize or
    queue.
@@ -159,6 +188,12 @@ Materializer, and Brain modules to upgrade independently.
 - Non-API pages redirect to `/login` when `humaner_session` is absent.
 - Knowledge APIs use Bearer `INBOX_TOKEN`.
 - `GET /api/obsidian-write/health` is currently public and returns `{ ok: true }`.
-- Local repo contains `apps/web/public/clipper-safari/*`, but the deployed
-  `/clipper-safari/manifest.json` returned 404 during inspection. This is a
-  release pipeline issue to fix before relying on remote Safari bundles.
+- `POST /api/life/links` is deployed and returns `401` without a bearer token,
+  confirming the route exists behind auth.
+- `apps/web/public/clipper-safari/*` is deployed; the remote
+  `/clipper-safari/manifest.json` has returned `200` after the latest release
+  fixes.
+- Vercel production deploys can fail with `TEAM_ACCESS_REQUIRED` when the Git
+  commit author does not belong to the Vercel team. The repository-local Git
+  author was aligned to `gilosbornhello` to keep deployments attributable to the
+  correct team member.

@@ -61,8 +61,8 @@ Recommended role mapping:
 
 Use these prompts when asking agents or future sessions to critique the docs:
 
-- Product: "Does this doc preserve the Life OS value loop and avoid overbuilding
-  secondary project/calendar modules?"
+- Product: "Does this doc preserve the Life OS value loop, keep Calendar/Goal
+  skill boundaries clear, and avoid overbuilding secondary modules?"
 - Engineering: "Does this architecture keep PA Cloud canonical, Obsidian local,
   and capture clients thin?"
 - Test: "Which behavior needs red-green tests before implementation?"
@@ -76,7 +76,9 @@ capability domain.
 
 | Capability Domain | Stable Contracts | Candidate Skills | Upgrade Boundary |
 | --- | --- | --- | --- |
-| Life OS | `/api/life/goals`, `/api/life/events`, `/api/life/commands`, `/api/life/links` | `life-os-planner`, `goal-reviewer`, `schedule-adjuster`, `rollover-reviewer` | Can upgrade goal UI, rollover, and bot commands independently if contracts hold. |
+| Calendar Skill | `/calendar`, `/api/life/calendar/*`, `/api/life/events`, `/api/life/tasks` | `calendar-planner`, `time-block-reviewer`, `agenda-reviewer` | Can upgrade calendar grid, agenda, event, task, and side-panel behavior independently if contracts hold. |
+| Goal Skill | `/goal`, `/api/life/goal/*`, `/api/life/goals`, `/api/life/action-items` | `goal-reviewer`, `action-decomposer`, `achievement-reviewer` | Can upgrade goal board, hierarchy, completion, achievement, and review history independently if contracts hold. |
+| OSBORN PA Shell | `/`, `/api/life/links`, `goal_event_links`, `goal_task_links` | `life-os-planner`, `shell-composition-review`, `schedule-adjuster`, `rollover-reviewer` | Can upgrade cross-skill workspace, navigation, and drag/drop orchestration without merging module internals. |
 | Knowledge Reader | `/api/knowledge-list`, `/api/knowledge-content`, `/api/knowledge-read`, `/api/knowledge-digest-article`, `/api/knowledge-translate`, `/api/knowledge-tts` | `reader-review`, `article-digest`, `knowledge-translate`, `review-queue-curator` | Reader UI can detach into Brain without changing capture clients. |
 | Capture Edge | `/api/knowledge-save`, Safari bundle manifest, clipper diagnostics | `capture-router`, `clipper-diagnostics`, `safari-bundle-review` | Chrome, Safari, Telegram, Feishu, WeChat, and voice clients can evolve separately. |
 | PA Cloud Canonical Layer | auth, canonical IDs, dedupe, repositories, response metadata | `canonical-contract-review`, `api-boundary-review` | Data model and API contracts evolve without exposing internals. |
@@ -94,6 +96,25 @@ capability domain.
 - A skill can be replaced without data migration if the underlying contract is
   stable.
 
+## Skill Boundary Updates
+
+Calendar Skill and Goal Skill are independent capability modules. Agents may
+work on one without modifying the other's internals when the task is scoped to
+that module. OSBORN PA Shell work is the place where cross-skill drag/drop,
+resizable layout, and shared navigation should be wired.
+
+When delegating work:
+
+- Calendar workers own `/calendar`, calendar APIs, event/task/time-block models,
+  and Google Calendar-quality grid interactions.
+- Goal workers own `/goal`, goal card interactions, hierarchy, completion,
+  achievement, archive, and review history.
+- Shell workers own `/`, direct route navigation, link contract calls, and
+  utility placement for Reader, Morning, project tracking, daily summary,
+  Knowledge, and small AI tools.
+- Release workers own GitHub Actions, Vercel, Safari/Chrome bundle verification,
+  and production smoke checks.
+
 ## Agent Operating Rules
 
 - Always read `AGENTS.md` first.
@@ -101,3 +122,7 @@ capability domain.
 - Do not overwrite user work or historical docs without explicit intent.
 - Keep docs short enough for agents to load selectively.
 - Prefer numbered docs for stable references in PRs and plans.
+- Do not merge Calendar Skill and Goal Skill implementation details just because
+  the shell presents them together.
+- Keep deployment author identity aligned with the Vercel team before pushing
+  production-triggering commits from a new machine.
