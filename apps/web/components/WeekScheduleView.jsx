@@ -5,6 +5,7 @@
 
 import { useState, useEffect, useMemo } from "react";
 import DailyScheduleView from "./DailyScheduleView";
+import { collectGoalDueDatesFromEvents } from "./goal-metadata";
 
 const CATEGORY_COLORS = {
   Work:   "#4285F4",
@@ -48,6 +49,15 @@ function eventBelongsToGoal(event, goalId) {
   return typeof event?.notes === "string" && event.notes.includes(`"goal_id": "${goalId}"`);
 }
 
+function broadcastGoalDueDates(events) {
+  const dueDates = collectGoalDueDatesFromEvents(events);
+  if (Object.keys(dueDates).length === 0) return;
+
+  window.dispatchEvent(new CustomEvent("osborn:goal-due-dates-loaded", {
+    detail: { dueDates },
+  }));
+}
+
 export default function WeekScheduleView({ inboxToken }) {
   const weekDays = useMemo(() => getWeekDays(), []);
   const todayISO = useMemo(() => localeToISO(
@@ -75,6 +85,7 @@ export default function WeekScheduleView({ inboxToken }) {
           if (ev.date && map[ev.date]) map[ev.date].push(ev);
         });
         setWeekEvents(map);
+        broadcastGoalDueDates(items || []);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
