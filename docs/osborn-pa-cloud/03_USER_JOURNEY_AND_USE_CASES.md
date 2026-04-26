@@ -135,3 +135,26 @@
 3. These modules do not interrupt the core Life OS goal-schedule workspace.
 4. If the modules mature later, they can be promoted without breaking the main
    workflow.
+
+## Journey O: Morning Focus Priority Refresh
+
+1. User opens the morning surface or clicks the Morning Focus refresh/decision
+   button.
+2. OSBORN PA Shell asks the shared Priority Resolver for active goals across
+   today, tomorrow, and this week.
+3. The resolver excludes done, archived, cancelled, or deferred records.
+4. If no current weekly candidates exist, Morning Focus hides.
+5. If candidates exist, the shell shows the strongest one to three priorities,
+   ranked first, second, and third.
+6. User can jump from a ranked priority into the Goal Skill card or schedule it
+   into Calendar Skill through the shell.
+
+## Journey P: Mobile Life OS Navigation
+
+1. User opens Life OS on a phone.
+2. The mobile tab bar keeps Goal Board and Schedule visible because both are
+   core Life OS skills.
+3. The large desktop Workspace tab is hidden because split planning is not yet a
+   mobile-native interaction.
+4. Voice, simple taps, and direct Goal/Calendar routes handle mobile planning.
+5. The same Life OS APIs keep mobile state consistent with desktop and bots.

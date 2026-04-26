@@ -33,6 +33,10 @@ This is acceptable only because Bearer auth is required.
 - Prefer short, explicit permissions for Chrome/Safari manifests.
 - Keep `/api/life/links` and future Calendar/Goal write APIs behind bearer
   authentication.
+- Keep `/api/life/priorities` behind session or bearer authentication because
+  priority output reveals sensitive personal planning context.
+- Bot access to Morning Focus or priority summaries must use the same command
+  authentication path as other Life OS intents.
 - Keep Vercel deployment attribution aligned with a GitHub/Vercel team member;
   otherwise production deploys can be blocked even when CI and builds pass.
 - Do not expose local `.vercel/.env.*` values or production secrets in logs,

@@ -16,6 +16,8 @@
 - `/api/life/reviews` future canonical path for daily/weekly reviews.
 - `/api/life/action-items` future canonical path for action items.
 - `/api/life/rollover` future canonical path for Beijing-time horizon rollover.
+- `/api/life/priorities` future canonical path for Morning Focus and review
+  priority resolution.
 - `/api/life/commands` future canonical path for normalized web, mobile, bot,
   and voice commands.
 - `/api/life/links` initial canonical path for goal-event relationships.
@@ -110,6 +112,47 @@ Implementation status:
   in event notes.
 - Completion sync service exists as a backend primitive; UI wiring is a later
   phase.
+
+## Morning Focus Priority Contract Draft
+
+Morning Focus should query a shared resolver so web, mobile, Telegram, Feishu,
+and future agents agree on the same priority answer.
+
+Request:
+
+```json
+{
+  "source": "web",
+  "surface": "morning_focus",
+  "horizons": ["today", "tomorrow", "this_week"],
+  "timezone": "Asia/Shanghai",
+  "limit": 3,
+  "refresh": true
+}
+```
+
+Response:
+
+```json
+{
+  "ok": true,
+  "priorities": [
+    {
+      "rank": 1,
+      "goal_id": "goal_uuid",
+      "horizon": "today",
+      "title": "Finish Life OS docs",
+      "reason": "Highest active today goal",
+      "score": 0.9
+    }
+  ],
+  "hide_surface": false
+}
+```
+
+When no active weekly candidates exist, return `priorities: []` and
+`hide_surface: true`. This should be a read contract first; later it may accept
+feedback signals such as "pin", "not now", or "promote".
 
 ## Calendar Skill Contract Draft
 

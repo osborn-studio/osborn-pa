@@ -123,6 +123,55 @@ todo -> done -> achieved/archived
 - Completion sync to Calendar Skill should use link records and should not
   mutate unrelated calendar events.
 
+## Life OS Priority Resolver Response
+
+Morning Focus and future review surfaces should call a shared priority resolver
+instead of reimplementing ranking in the UI.
+
+Request shape:
+
+```json
+{
+  "source": "web",
+  "surface": "morning_focus",
+  "horizons": ["today", "tomorrow", "this_week"],
+  "timezone": "Asia/Shanghai",
+  "limit": 3,
+  "refresh": true
+}
+```
+
+Response shape:
+
+```json
+{
+  "ok": true,
+  "generated_at": "2026-04-26T08:30:00+08:00",
+  "priorities": [
+    {
+      "rank": 1,
+      "goal_id": "goal_today_uuid",
+      "horizon": "today",
+      "title": "Finish Life OS PRD",
+      "reason": "Today priority with active schedule pressure",
+      "score": 0.92
+    },
+    {
+      "rank": 2,
+      "goal_id": "goal_tomorrow_uuid",
+      "horizon": "tomorrow",
+      "title": "Prepare Mac mini sync plan",
+      "reason": "Next-day planning item",
+      "score": 0.74
+    }
+  ]
+}
+```
+
+An empty `priorities` array means Morning Focus should hide. The contract is
+additive: current implementations can compute this from existing goal columns,
+and future implementations can add explicit priority scores or AI explanations.
+
 ## Note Frontmatter Baseline
 
 ```yaml

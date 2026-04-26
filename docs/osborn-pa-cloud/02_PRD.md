@@ -57,6 +57,9 @@ Telegram, WeChat, Obsidian, and AI coding agents.
   long-term decomposition.
 - `/` exposes OSBORN PA Shell, where Calendar Skill and Goal Skill can appear in
   a resizable split layout or side panel and link through explicit contracts.
+- Morning Focus surfaces the most important active goals from today, tomorrow,
+  and this week, hides when the current weekly pool is empty, and refreshes
+  immediately when the user requests a new priority scan.
 - Goal cards expose four-corner desktop affordances: upper-left completion
   circle, lower-left six-dot drag handle, upper-right archive/achievement icon
   after completion, and lower-right more menu. Completion and archive are a
@@ -68,6 +71,8 @@ Telegram, WeChat, Obsidian, and AI coding agents.
   manual drag-and-drop.
 - Mobile users can perform common Life OS operations by voice instead of
   dragging small calendar or goal cards.
+- Mobile navigation keeps Goal Board and Schedule visible while hiding the large
+  split Workspace, because Workspace is a desktop orchestration surface.
 - Telegram and Feishu can both create, update, query, and review goals and
   schedule items through the same Life OS API contracts.
 - A captured URL or text returns canonical metadata from PA Cloud.
@@ -173,6 +178,30 @@ Design direction:
 
 This interaction is a core Life OS productivity loop, not a decorative detail.
 
+### Morning Focus
+
+Morning Focus should help the user decide what matters now, using the Goal Skill
+pool rather than a separate task list.
+
+Requirements:
+
+- Query active, non-archived goals from `today`, `tomorrow`, and `this_week`.
+- Hide the Morning Focus surface when there are no active candidates in the
+  current weekly pool.
+- When only one horizon has candidates, show the strongest single priority.
+- When today, tomorrow, and this week all have candidates, show three ranked
+  priorities as first, second, and third.
+- Trigger a fresh query and ranking pass immediately when the user clicks the
+  refresh or decision button.
+- Keep ranking logic in a shared Priority Resolver, not inside the visual
+  component.
+- Initial ranking may be deterministic by horizon and recency; later ranking can
+  add explicit priority score, due date pressure, review signals, and AI
+  explanations.
+
+Candidate contract: `/api/life/priorities` or an equivalent shared resolver
+used by web, mobile, Telegram, Feishu, and future agents.
+
 ### Dynamic Timeline
 
 Life OS should treat time horizons as dynamic, not static labels. Beijing time
@@ -197,6 +226,8 @@ platform.
 - Web: keyboard and mouse first; voice is an accelerator.
 - Mobile: voice first; touch interactions should avoid precision dragging where
   screen size makes calendar cards cumbersome.
+- Mobile: keep Goal Board and Schedule as first-class tabs; hide Workspace from
+  the primary mobile tab bar until a mobile-native orchestration design exists.
 - Web and mobile may use separate UI logic if that produces better interaction
   quality. Consistency should happen at the API and data model layer, not by
   forcing identical layouts.

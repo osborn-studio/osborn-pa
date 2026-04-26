@@ -20,6 +20,7 @@ flowchart TB
     CalendarSkill["Calendar Skill: agenda, events, tasks, time blocks"]
     GoalSkill["Goal Skill: goals, milestones, action items"]
     SplitWorkspace["PlanWay-style split workspace"]
+    MorningFocus["Morning Focus: priority resolver surface"]
     Timeline["Beijing-time dynamic timeline"]
     Interaction["Terminal-specific UX: web keyboard/mouse, mobile voice"]
     AgentCenter["Agent Command Center: portal, agents, skills, providers, voice"]
@@ -73,8 +74,10 @@ flowchart TB
   Shell --> CalendarSkill
   Shell --> GoalSkill
   Shell --> SplitWorkspace
+  Shell --> MorningFocus
   CalendarSkill --> Timeline
   GoalSkill --> Timeline
+  GoalSkill --> MorningFocus
   Shell --> Interaction
   App --> API
   API --> Services
@@ -94,8 +97,8 @@ Life OS should be modeled as first-class skills composed by OSBORN PA Shell.
 - Goal Skill owns goals, milestones, action items, completion, achievement,
   archive, review history, and direct route `/goal`.
 - OSBORN PA Shell owns cross-skill workspace composition, resizable split
-  layouts, drag/drop intent routing, top-right utility navigation, and link
-  orchestration.
+  layouts, drag/drop intent routing, Morning Focus priority composition,
+  top-right utility navigation, and link orchestration.
 
 Goal horizons are time-aware planning projections over canonical goal records. A
 Beijing-time rollover job can update explicit state or compute projections, but
@@ -110,6 +113,16 @@ should be visible together, support bidirectional linking, and synchronize done
 state through canonical relations such as `goal_event_links` and
 `goal_task_links`, without forcing Calendar Skill and Goal Skill to share
 internal component state.
+
+Morning Focus should be modeled as a shell-owned read/composition surface backed
+by a shared Priority Resolver. It should inspect active Goal Skill records from
+today, tomorrow, and this week, then return up to three ranked priorities. The
+resolver can begin as deterministic business logic and later gain AI ranking,
+but it should remain reusable by web, mobile, bots, and agents.
+
+Mobile composition should keep Goal Board and Schedule as first-class surfaces
+while hiding the desktop split Workspace from primary mobile navigation. The
+same contracts still apply; only the layout and interaction mode differ.
 
 ## PlanWay-Style Composition
 
@@ -181,6 +194,18 @@ Engineering-level loose coupling:
 
 This lets the product feel integrated while allowing Life OS, Reader, Capture,
 Materializer, and Brain modules to upgrade independently.
+
+## Skill Review Synthesis
+
+The current architecture work should use three complementary review lenses:
+
+- GStack-style CEO/Product Review: protect the Life OS value loop, clarify what
+  matters in the morning, and avoid over-promoting secondary modules.
+- GStack/Agent Skills Engineering Review: turn module boundaries into stable
+  APIs, data contracts, and ADRs.
+- Superpowers Test Review: require failing tests or explicit manual scenarios
+  for priority ranking, empty-state hiding, refresh behavior, and responsive
+  navigation.
 
 ## Runtime Observations
 

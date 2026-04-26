@@ -11,6 +11,8 @@
 | Goal Skill | Independent Life OS goal and action board module, reachable as `/goal` | treating goals as calendar-only tasks |
 | OSBORN PA Shell | Unified command surface that composes Calendar Skill, Goal Skill, Reader, and AI tools | mixing all module internals in one page |
 | PlanWay-style Workspace | Integrated planning shell where goal cards and calendar time blocks link through contracts | copying Planyway/Trello storage semantics directly |
+| Morning Focus | Morning priority surface that highlights the most important active goals across today, tomorrow, and this week | a static morning-only widget that only reads today's first card |
+| Priority Resolver | Shared Life OS selector that ranks active goal candidates for Morning Focus, review, bots, and future AI planning | hard-coded UI sorting inside a page component |
 | Knowledge Reader | The current reader UI inside PA Cloud | Obsidian reader |
 | Brain Adapter | Boundary layer between PA Cloud and future OSBORN Brain / Osbone | browser-owned brain |
 | Local Materializer | Mac mini worker that writes canonical records into Obsidian | clipper writes vault |
@@ -49,3 +51,17 @@ combines them through explicit link contracts such as `goal_event_links`,
 Do not collapse Calendar into Goal, and do not collapse Goal into Calendar.
 Their product experience should feel connected, but their engineering contracts
 must remain separable.
+
+## Morning Focus Rule
+
+Morning Focus is part of the OSBORN PA Shell, not a separate source of truth. It
+queries the current Goal Skill pool across `today`, `tomorrow`, and
+`this_week`, excludes completed or archived records, and displays up to three
+ranked priorities. If the current week has no active goal candidates, the
+surface should hide instead of showing filler content.
+
+The initial resolver can be deterministic: pick the strongest available
+candidate per horizon in the order today, tomorrow, then this week. Later
+versions may add explicit priority score, due date pressure, review history, or
+AI ranking, but the UI should call a shared resolver rather than duplicating
+priority logic.

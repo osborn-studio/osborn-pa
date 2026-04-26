@@ -25,6 +25,11 @@ support independent Calendar and Goal skills, then combine them inside OSBORN PA
 Shell into a PlanWay-style planning workspace where strategy, goals, agendas,
 events, tasks, and review loops stay synchronized.
 
+Morning Focus should be the daily activation point for Life OS. It should scan
+the active goal pool across today, tomorrow, and this week, then surface the one
+to three most important priorities at the moment the user asks for them. This
+keeps the morning ritual valuable without making it a disconnected module.
+
 ## Design Principle
 
 The browser is not the vault. The clipper is not the database. PA Cloud is the
@@ -34,6 +39,10 @@ Calendar is not merely a goal projection. Goal management is not merely a
 calendar task list. Calendar Skill should compete with Google Calendar quality;
 Goal Skill should compete with Asana/Trello-style goal execution; OSBORN PA
 Shell should make the relationship between the two feel native.
+
+Mobile should keep the independent Goal Board and Schedule visible, but should
+not force the large desktop Workspace onto a small screen. Consistency belongs
+in contracts and state, while layout can differ by terminal.
 
 ## Future Boundary
 
