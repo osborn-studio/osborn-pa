@@ -190,6 +190,19 @@ function GoalBoardMicroStyles(){
         color: rgba(232,230,225,.7);
       }
 
+      .goal-card-due-date {
+        position: absolute;
+        left: 24px;
+        bottom: 9px;
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        font-size: 10px;
+        line-height: 1;
+        color: rgba(232,230,225,.62);
+        font-weight: 600;
+      }
+
       .goal-card-shell.goal-card-done .goal-card-hover-complete,
       .goal-card-shell.goal-card-done .goal-card-achieve,
       .goal-card-shell.goal-card-menu-open .goal-card-menu-trigger {
@@ -275,7 +288,7 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,men
   return(
     <div draggable onDragStart={startDrag} onDragEnd={()=>setDragId(null)}
       className={`goal-card-shell${hasCardActions?" goal-card-actionable":""}${g.done?" goal-card-done":""}${open?" goal-card-menu-open":""}`}
-      style={{...S.card,borderLeftColor:g.color||col.color,minHeight:74,padding:"26px 30px 24px 25px",boxSizing:"border-box",opacity:dragId===g.id?0.4:st==="cancelled"?0.5:1,cursor:"grab"}}>
+      style={{...S.card,borderLeftColor:g.color||col.color,minHeight:78,padding:"26px 30px 30px 25px",boxSizing:"border-box",opacity:dragId===g.id?0.4:st==="cancelled"?0.5:1,cursor:"grab"}}>
       {canToggleDone&&(
         <button
           className="goal-card-hover-complete"
@@ -304,13 +317,8 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,men
       <div style={S.cardTop}>
         <div className="goal-card-text-wrap">
           <p style={{...S.cardText,textDecoration:g.done||st==="cancelled"?"line-through":"none"}}>{g.text}</p>
-          <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginTop:dueLabel||(!g.done&&st!=="todo")?5:0,paddingBottom:dueLabel?2:0}}>
+          <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginTop:!g.done&&st!=="todo"?5:0}}>
             {!g.done&&st!=="todo"&&<span style={{fontSize:9,color:sc.color,fontWeight:600}}>{sc.emoji} {sc.label}</span>}
-            {dueLabel&&(
-              <span title={`截止日期 ${dueDate}`} style={{display:"inline-flex",alignItems:"center",gap:3,fontSize:10,lineHeight:1,color:"rgba(232,230,225,.62)",fontWeight:600}}>
-                <I.Clock /> {dueLabel}
-              </span>
-            )}
           </div>
         </div>
         <div
@@ -341,6 +349,11 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,men
           </div>)}
         </div>
       </div>
+      {dueLabel&&(
+        <span className="goal-card-due-date" title={`截止日期 ${dueDate}`}>
+          <I.Clock /> {dueLabel}
+        </span>
+      )}
     </div>
   );
 }
