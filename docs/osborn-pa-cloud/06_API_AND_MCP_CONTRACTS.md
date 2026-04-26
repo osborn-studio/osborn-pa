@@ -32,6 +32,7 @@ Direct routes:
 
 - `/calendar`: full Calendar Skill UI.
 - `/goal`: full Goal Skill UI.
+- `/morning`: Morning Focus / 晨间曜市 UI.
 - `/`: OSBORN PA Shell composition UI.
 
 The direct routes should use stable Life OS APIs. The shell should not reach

@@ -135,9 +135,10 @@ function splitGoals(all) {
 export default function TideCalendar({ surface = "shell" }) {
   const isGoalSurface = surface === "goal";
   const isCalendarSurface = surface === "calendar";
-  const isShellSurface = !isGoalSurface && !isCalendarSurface;
+  const isMorningSurface = surface === "morning";
+  const isShellSurface = !isGoalSurface && !isCalendarSurface && !isMorningSurface;
   const initMode = getTimeMode("Asia/Shanghai");
-  const initialView = isGoalSurface ? "board" : isCalendarSurface ? "schedule" : "workspace";
+  const initialView = isGoalSurface ? "board" : isCalendarSurface ? "schedule" : isMorningSurface ? "_morning" : "workspace";
   const [view, setView] = useState(initialView);
   const [goals, setGoals] = useState([]);
   const [archived, setArchived] = useState([]);
@@ -330,7 +331,7 @@ export default function TideCalendar({ surface = "shell" }) {
   // ── 当前显示内容 ──────────────────────────────────────────────────────────
   const isMorning = isShellSurface && timeMode === "morning";
   const isEvening = isShellSurface && timeMode === "evening";
-  const surfaceLabel = isGoalSurface ? "Goal Skill" : isCalendarSurface ? "Calendar Skill" : "PA Shell";
+  const surfaceLabel = isGoalSurface ? "Goal Skill" : isCalendarSurface ? "Calendar Skill" : isMorningSurface ? "晨间曜市" : "PA Shell";
   const renderGoalBoard = () => (
     <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} />
   );
@@ -393,6 +394,7 @@ export default function TideCalendar({ surface = "shell" }) {
         <div style={{ display: "flex", gap: 5 }}>
           {isShellSurface ? (
             <>
+              <a href="/morning" style={{ ...S.hBtn, textDecoration: "none" }} title="晨间曜市" aria-label="晨间曜市"><I.Sun /></a>
               <a href="/goal" style={{ ...S.hBtn, textDecoration: "none" }} title="Goal Skill"><I.Board /></a>
               <a href="/calendar" style={{ ...S.hBtn, textDecoration: "none" }} title="Calendar Skill"><I.Cal /></a>
             </>
@@ -433,13 +435,24 @@ export default function TideCalendar({ surface = "shell" }) {
         </main>
       )}
 
+      {isMorningSurface && (
+        <main style={{ ...S.main, padding: "0 12px 16px" }} className="humaner-main">
+          <MorningView
+            goals={goals}
+            inboxToken={inboxToken}
+            onSwitchToBoard={() => { window.location.href = "/goal"; }}
+            onPatchGoal={patchGoal}
+          />
+        </main>
+      )}
+
       {/* 仪式时段：早晨 / 晚间 */}
       {isShellSurface && (isMorning || isEvening) && (
         <>
           {/* 仪式视图下方保留 tab 切换入口 */}
           <nav style={{ ...S.nav, marginBottom: 0 }} className="humaner-nav">
             {[
-              { k: "ritual",   icon: isMorning ? "🌅" : "🌙", label: isMorning ? "早晨" : "晚间" },
+              { k: "ritual",   icon: isMorning ? <I.Sun /> : "🌙", label: isMorning ? "晨间曜市" : "晚间" },
               { k: "workspace", icon: <I.Wave />,    label: "工作台" },
               { k: "board",    icon: <I.Board />,   label: "目标" },
               { k: "schedule", icon: <I.Cal />,     label: "日程" },
