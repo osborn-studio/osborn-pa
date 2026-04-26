@@ -94,6 +94,7 @@ First-class Life OS skill entry points:
 
 - `/calendar`: direct Calendar Skill entry.
 - `/goal`: direct Goal Skill entry.
+- `/morning`: direct Morning Focus / 晨间曜市 entry.
 
 Secondary or utility entry points:
 
