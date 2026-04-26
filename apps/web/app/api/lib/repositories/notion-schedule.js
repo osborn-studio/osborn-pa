@@ -64,6 +64,20 @@ export function createNotionScheduleRepository() {
       });
       return res.results.map(mapSchedulePage);
     },
+    listByGoalId: async (goalId) => {
+      const res = await notion.client.databases.query({
+        database_id: notion.dbId,
+        filter: {
+          property: "Notes",
+          rich_text: { contains: `"goal_id": "${goalId}"` },
+        },
+        sorts: [
+          { property: "Date", direction: "ascending" },
+          { property: "TimeStart", direction: "ascending" },
+        ],
+      });
+      return res.results.map(mapSchedulePage);
+    },
     create: async (fields) => {
       const page = await notion.client.pages.create({
         parent: { database_id: notion.dbId },

@@ -6,7 +6,7 @@ import { pullInboxItems, processInboxGoal } from "../services/inbox.js";
 import { saveKnowledge } from "../services/knowledge-save.js";
 import { createGoal, listGoals, updateGoal } from "../services/goals.js";
 import { createScheduleItem, listScheduleItems, updateScheduleItem } from "../services/schedule.js";
-import { linkGoalToEvent, syncGoalCompletionToLinkedEvent } from "../services/life-links.js";
+import { linkGoalToEvent, removeLinkedEventsForGoal, syncGoalCompletionToLinkedEvent } from "../services/life-links.js";
 import {
   createUnderstoodGoal,
   createUnderstoodSchedule,
@@ -45,6 +45,7 @@ export function createLifeLinkService() {
 
   return {
     linkGoalToEvent: (payload) => linkGoalToEvent(payload, { goalRepo, scheduleRepo }),
+    removeLinkedEventsForGoal: (payload) => removeLinkedEventsForGoal(payload, { scheduleRepo }),
     syncGoalCompletionToLinkedEvent: (payload) => syncGoalCompletionToLinkedEvent(payload, { scheduleRepo }),
   };
 }

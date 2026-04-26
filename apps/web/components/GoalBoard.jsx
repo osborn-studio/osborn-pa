@@ -259,8 +259,18 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,men
     if(canArchiveDone) onArchive(g.id);
     setMenu(null);
   };
+  const startDrag=e=>{
+    setDragId(g.id);
+    e.dataTransfer?.setData("text/plain", g.text);
+    e.dataTransfer?.setData("application/x-osborn-goal", JSON.stringify({
+      id: g.id,
+      title: g.text,
+      column: g.column,
+    }));
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
+  };
   return(
-    <div draggable onDragStart={()=>setDragId(g.id)} onDragEnd={()=>setDragId(null)}
+    <div draggable onDragStart={startDrag} onDragEnd={()=>setDragId(null)}
       className={`goal-card-shell${hasCardActions?" goal-card-actionable":""}${g.done?" goal-card-done":""}${open?" goal-card-menu-open":""}`}
       style={{...S.card,borderLeftColor:g.color||col.color,minHeight:74,padding:"26px 30px 24px 25px",boxSizing:"border-box",opacity:dragId===g.id?0.4:st==="cancelled"?0.5:1,cursor:"grab"}}>
       {canToggleDone&&(

@@ -227,7 +227,22 @@ export default function TideCalendar({ surface = "shell" }) {
     patchGoal(id, { done: !g.done });
   }, [goals, archived, patchGoal]);
   const deleteGoal = useCallback((id) => patchGoal(id, { archived: true, archivedAt: todayStr() }), [patchGoal]);
-  const archiveGoal = useCallback((id) => patchGoal(id, { archived: true, archivedAt: todayStr() }), [patchGoal]);
+  const archiveGoal = useCallback(async (id) => {
+    await patchGoal(id, { archived: true, archivedAt: todayStr() });
+
+    if (inboxToken) {
+      try {
+        await fetch(`/api/life/links?goal_id=${encodeURIComponent(id)}`, {
+          method: "DELETE",
+          headers: notionHeaders,
+        });
+      } catch (err) {
+        console.error("[TideCalendar] remove linked events error:", err.message);
+      }
+    }
+
+    window.dispatchEvent(new CustomEvent("osborn:goal-achieved", { detail: { goalId: id } }));
+  }, [patchGoal, inboxToken, notionHeaders]);
   const restoreGoal = useCallback((id) => patchGoal(id, { archived: false, archivedAt: null }), [patchGoal]);
   const addGoal = useCallback(async (text, col) => {
     if (!inboxToken) return;

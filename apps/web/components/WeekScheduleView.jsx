@@ -44,6 +44,10 @@ function localeToISO(locale) {
 
 const DAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"];
 
+function eventBelongsToGoal(event, goalId) {
+  return typeof event?.notes === "string" && event.notes.includes(`"goal_id": "${goalId}"`);
+}
+
 export default function WeekScheduleView({ inboxToken }) {
   const weekDays = useMemo(() => getWeekDays(), []);
   const todayISO = useMemo(() => localeToISO(
@@ -75,6 +79,22 @@ export default function WeekScheduleView({ inboxToken }) {
       .catch(() => {})
       .finally(() => setLoading(false));
   }, [inboxToken, weekDays.join(",")]);
+
+  useEffect(() => {
+    const handleGoalAchieved = (event) => {
+      const goalId = event?.detail?.goalId;
+      if (!goalId) return;
+      setWeekEvents(prev => Object.fromEntries(
+        Object.entries(prev).map(([date, events]) => [
+          date,
+          events.filter(ev => !eventBelongsToGoal(ev, goalId)),
+        ])
+      ));
+    };
+
+    window.addEventListener("osborn:goal-achieved", handleGoalAchieved);
+    return () => window.removeEventListener("osborn:goal-achieved", handleGoalAchieved);
+  }, []);
 
   return (
     <div style={{ padding: "0 4px" }}>
