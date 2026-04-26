@@ -6,6 +6,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { enrichTitle } from "./lib";
 import MicButton from "./MicButton";
+import { collectGoalDueDatesFromEvents } from "./goal-metadata";
 
 // ── 常量 ──────────────────────────────────────────────────────────────────────
 const HOUR_START  = 6;      // 显示起始小时（06:00）
@@ -69,6 +70,15 @@ function canAcceptGoalDrag(dataTransfer) {
 
 function eventBelongsToGoal(event, goalId) {
   return typeof event?.notes === "string" && event.notes.includes(`"goal_id": "${goalId}"`);
+}
+
+function broadcastGoalDueDates(events) {
+  const dueDates = collectGoalDueDatesFromEvents(events);
+  if (Object.keys(dueDates).length === 0) return;
+
+  window.dispatchEvent(new CustomEvent("osborn:goal-due-dates-loaded", {
+    detail: { dueDates },
+  }));
 }
 
 function getWeekDays() {
@@ -163,7 +173,11 @@ export default function WeekGridView({ inboxToken }) {
     setLoading(true);
     try {
       const res = await fetch(`/api/notion-schedule?from=${weekDays[0]}&to=${weekDays[6]}`, { headers: authHdr });
-      if (res.ok) setEvents(await res.json());
+      if (res.ok) {
+        const items = await res.json();
+        setEvents(items);
+        broadcastGoalDueDates(items);
+      }
     } catch { /* silent */ }
     finally { setLoading(false); }
   }, [inboxToken, weekDays.join(",")]);
@@ -235,15 +249,16 @@ export default function WeekGridView({ inboxToken }) {
       });
 
       if (!res.ok) return;
+      window.dispatchEvent(new CustomEvent("osborn:goal-scheduled", {
+        detail: { goalId: goal.id, dueDate: eventInput.date },
+      }));
       const result = await res.json();
       if (result?.event) {
         setEvents(prev => [
           ...prev.filter(ev => ev.id !== result.event.id),
           result.event,
         ]);
-        window.dispatchEvent(new CustomEvent("osborn:goal-scheduled", {
-          detail: { goalId: goal.id, dueDate: eventInput.date },
-        }));
+        broadcastGoalDueDates([result.event]);
       } else {
         fetchWeek();
       }

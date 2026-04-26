@@ -256,10 +256,8 @@ export default function TideCalendar({ surface = "shell" }) {
   const setGoalStatus = useCallback((id, status) => patchGoal(id, { status }), [patchGoal]);
 
   useEffect(() => {
-    const handleGoalScheduled = (event) => {
-      const { goalId, dueDate } = event?.detail || {};
+    const setGoalDueDate = (goalId, dueDate, { persist = true } = {}) => {
       if (!goalId || !dueDate) return;
-
       const goal = goals.find(g => g.id === goalId);
       const nextNote = upsertGoalDueDateNote(goal?.note || "", dueDate);
 
@@ -268,11 +266,28 @@ export default function TideCalendar({ surface = "shell" }) {
         : g
       ));
 
-      patchGoal(goalId, { note: nextNote });
+      if (persist) patchGoal(goalId, { note: nextNote });
+    };
+
+    const handleGoalScheduled = (event) => {
+      const { goalId, dueDate } = event?.detail || {};
+      setGoalDueDate(goalId, dueDate, { persist: true });
+    };
+
+    const handleGoalDueDatesLoaded = (event) => {
+      const dueDates = event?.detail?.dueDates || {};
+      setGoals(prev => prev.map(g => dueDates[g.id]
+        ? { ...g, dueDate: dueDates[g.id] }
+        : g
+      ));
     };
 
     window.addEventListener("osborn:goal-scheduled", handleGoalScheduled);
-    return () => window.removeEventListener("osborn:goal-scheduled", handleGoalScheduled);
+    window.addEventListener("osborn:goal-due-dates-loaded", handleGoalDueDatesLoaded);
+    return () => {
+      window.removeEventListener("osborn:goal-scheduled", handleGoalScheduled);
+      window.removeEventListener("osborn:goal-due-dates-loaded", handleGoalDueDatesLoaded);
+    };
   }, [goals, patchGoal]);
 
   // ── 目标→日程：创建日程 + 归档原目标 + 可选新增目的目标 ───────────────────
