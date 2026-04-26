@@ -42,15 +42,16 @@ Consequences:
 
 ## ADR-004: Safari Bundle Publishing Is a Release Gate
 
-Status: Proposed
+Status: Accepted
 
 The deployed Safari bundle manifest and content bundle must be verified before
-shipping clipper changes.
+shipping clipper changes. Placeholder fallback bundles are not acceptable.
 
 Context:
 
-Local files exist under `apps/web/public/clipper-safari/`, but the deployed
-`https://humaner.me/clipper-safari/manifest.json` was observed as 404.
+Local files exist under `apps/web/public/clipper-safari/`. The deployed
+`https://humaner.me/clipper-safari/manifest.json` was previously observed as
+404, then fixed and verified as `200` after production deployment.
 
 ## ADR-005: Life OS Uses Beijing-Time Dynamic Horizons
 
@@ -83,7 +84,7 @@ Consequences:
 
 ## ADR-007: Project Tracking and Standalone Calendar Are Secondary
 
-Status: Proposed
+Status: Superseded by ADR-010
 
 Project tracking and standalone calendar modules remain accessible, but they are
 not the current core of Life OS. Until their product shape matures, the primary
@@ -100,7 +101,7 @@ Consequences:
 
 ## ADR-008: Desktop Life OS Centers on Goal-Schedule Coupling
 
-Status: Proposed
+Status: Superseded by ADR-010
 
 On desktop, Life OS should expose goals and schedule together, support
 bidirectional drag, and synchronize completion state across linked goals, tasks,
@@ -127,3 +128,61 @@ Consequences:
 - Engineering stays loosely coupled through stable contracts and queues.
 - Modules can be upgraded independently as long as their contracts remain stable.
 - Skills can be replaced or improved without data migrations.
+
+## ADR-010: Calendar and Goal Are Independent Skills Composed by PA Shell
+
+Status: Accepted
+
+Calendar Skill and Goal Skill are first-class Life OS modules. Calendar Skill
+should be directly reachable at `/calendar` and should aim for Google
+Calendar-quality or better scheduling, task side panel, agenda, event, and time
+block behavior. Goal Skill should be directly reachable at `/goal` and should
+own Asana/Trello-style goals, milestones, action items, completion,
+achievement, archive, and review history.
+
+OSBORN PA Shell composes the two modules into a PlanWay-style workspace through
+resizable panels, drag/drop intent contracts, and explicit link records. Shell
+composition must not require either skill to own the other's internal state.
+
+Consequences:
+
+- `/calendar`, `/goal`, and `/` become distinct product surfaces.
+- `goal_event_links` and `goal_task_links` become cross-skill contracts.
+- Calendar can create Agenda, Event, Task, and TimeBlock objects without goals.
+- Goals can exist and be reviewed without calendar scheduling.
+- The integrated desktop workspace can still feel tightly coupled because the
+  shell owns the choreography.
+
+## ADR-011: Goal Completion and Achievement Are Separate User Actions
+
+Status: Accepted
+
+Goal card completion is a two-step interaction. Clicking the upper-left circle
+marks a goal `done` and leaves the card visible with a check mark. Clicking the
+upper-right archive/achievement icon then removes the card from active planning
+and preserves it in review/history.
+
+Consequences:
+
+- Done cards remain visible until explicitly archived or achieved.
+- The upper-left completion circle, lower-left six-dot drag handle, upper-right
+  archive/achievement icon, and lower-right menu must not overlap.
+- One-line cards need a minimum height so controls remain usable.
+- Completion sync should operate on explicit link records, not on visual card
+  disappearance.
+
+## ADR-012: Deployment Attribution Is Part of Release Readiness
+
+Status: Accepted
+
+Production deployment can fail even when code, build, and GitHub Actions pass if
+Vercel rejects the Git commit author as outside the project team. The local repo
+on this MacBook Pro must use the GitHub/Vercel team identity
+`gilosbornhello`.
+
+Consequences:
+
+- New development machines must verify `git config user.name` and
+  `git config user.email`.
+- Vercel deployment metadata should be inspected when production does not update.
+- Release runbooks must include deployment attribution checks.

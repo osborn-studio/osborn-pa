@@ -2,12 +2,32 @@
 
 ## 2026-04-26
 
+- Updated canonical docs after the first post-architecture bug-fix cycle.
+- Reframed Life OS as Calendar Skill + Goal Skill + OSBORN PA Shell instead of
+  treating calendar as only a goal projection.
+- Added `/calendar` and `/goal` direct-route direction.
+- Added PlanWay-style shell composition: resizable split or side panel, goal to
+  calendar drag, calendar to goal linking, and explicit link contracts.
+- Added Google Calendar-inspired Calendar Skill requirements: day, 3-day, week,
+  month views, Agenda, Event, Task, TimeBlock, and task side panel.
+- Updated Goal Skill requirements toward Asana/Trello-style goals, milestones,
+  action items, completion, achievement, archive, restore, and review history.
+- Updated goal card interaction docs after implementation: upper-left completion
+  circle, lower-left six-dot drag handle, upper-right archive/achievement icon,
+  lower-right menu, minimum card height, and two-step done then archive flow.
+- Recorded production deployment fixes: Git author alignment for Vercel team,
+  explicit PATH for Vercel CLI builds, and production smoke checks.
+- Recorded CI/build fixes: ESM Next config, XLSX namespace import, repository
+  adapter expectation restore, translation batching exports, and portable
+  governance scripts.
+- Recorded Safari bundle release status: generated non-module popup artifact,
+  no placeholder bundle shipping, and deployed manifest returning `200`.
 - Implemented the first Life OS goal-schedule link contract:
   `createLifeLinkPayload`, `POST /api/life/links`, backend link service, Notion
   goal lookup support, and targeted tests.
-- Added first-pass desktop goal card micro-interactions: hover completion
-  circle, Achieve/archive affordance, and completed-card removal from active
-  columns.
+- Added first-pass desktop goal card micro-interactions, then refined them into
+  the current two-step flow where completed cards remain visible until explicit
+  archive/achievement.
 - Added capability-to-skill architecture: skills act as interfaces for planning,
   review, debugging, and operations while PA Cloud keeps canonical state.
 - Added coupling strategy: tight at product/design level, loose at engineering
@@ -15,8 +35,8 @@
 - Added latest architecture diagram concepts: seven-layer operating model,
   core value loop, and skill-backed documentation workflow for CEO/product,
   engineering, testing, and documentation review.
-- Added Life OS priority adjustment: project tracking and standalone calendar
-  stay accessible but secondary while their product shape remains unsettled.
+- Added Life OS priority adjustment, later superseded by the Calendar Skill /
+  Goal Skill / OSBORN PA Shell model.
 - Added desktop goal-schedule split workspace requirements, bidirectional drag,
   explicit goal-event/task links, and completion synchronization.
 - Added Life OS optimization requirements from user feedback:

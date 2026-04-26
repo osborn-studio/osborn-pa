@@ -8,6 +8,8 @@
 
 ## Life OS APIs
 
+- `/api/life/calendar/*` future canonical path family for Calendar Skill.
+- `/api/life/goal/*` future canonical path family for Goal Skill.
 - `/api/life/goals` future canonical path for goals.
 - `/api/life/tasks` future canonical path for tasks.
 - `/api/life/events` future canonical path for calendar events.
@@ -23,6 +25,15 @@ Current code still uses older endpoints such as `/api/notion-goals`,
 `/api/notion-schedule`, `/api/auto-gantt`, and `/api/auto-shift` for most
 Life OS operations. New Life OS contracts should be introduced behind
 `/api/life/*` without breaking the existing endpoints.
+
+Direct routes:
+
+- `/calendar`: full Calendar Skill UI.
+- `/goal`: full Goal Skill UI.
+- `/`: OSBORN PA Shell composition UI.
+
+The direct routes should use stable Life OS APIs. The shell should not reach
+into private component state to link Calendar and Goal.
 
 ## Life OS Command Contract Draft
 
@@ -99,6 +110,52 @@ Implementation status:
   in event notes.
 - Completion sync service exists as a backend primitive; UI wiring is a later
   phase.
+
+## Calendar Skill Contract Draft
+
+Create or update calendar objects through a future canonical Calendar Skill API:
+
+```json
+{
+  "source": "web",
+  "object_type": "task",
+  "title": "Draft Life OS architecture",
+  "start_at": "2026-04-27T14:00:00+08:00",
+  "end_at": "2026-04-27T15:00:00+08:00",
+  "timezone": "Asia/Shanghai",
+  "side_panel": true
+}
+```
+
+Calendar Skill must accept events, tasks, agendas, and time blocks without
+requiring a goal link. Goal links are optional relationships.
+
+## Goal Skill Contract Draft
+
+Goal Skill should expose goal/action operations independently:
+
+```json
+{
+  "source": "web",
+  "operation": "complete_goal",
+  "goal_id": "goal_uuid",
+  "state": "done"
+}
+```
+
+Archive/achievement is a separate operation:
+
+```json
+{
+  "source": "web",
+  "operation": "archive_goal",
+  "goal_id": "goal_uuid",
+  "archive_as": "achieved"
+}
+```
+
+This preserves the two-step card flow: check completion first, archive or
+achieve second.
 
 ## Agent APIs
 

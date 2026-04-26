@@ -48,12 +48,16 @@ The architecture diagram reserves:
 - `goals`
 - `tasks`
 - `calendar_events`
+- `agendas`
+- `time_blocks`
 - `reviews`
 - `action_items`
 - `goal_task_links`
 - `goal_event_links`
 
 These should use explicit relations instead of being inferred from Markdown.
+Calendar Skill and Goal Skill can initially bridge to existing Notion-backed
+routes, but the canonical schema should make their boundaries explicit.
 
 ## Life OS Goal Fields
 
@@ -75,9 +79,54 @@ Recommended fields:
 - `completed_at`: set when marked done.
 - `achieved_at`: set when archived as achieved.
 - `archived_at`: set when removed from active planning.
+- `scheduled_at`: optional timestamp for when the goal was scheduled.
+- `start_at`, `end_at`: optional scheduled execution window when the goal has a
+  direct calendar placement.
 - `parent_goal_id`: optional long-term goal parent.
 - `source_channel`: web, mobile, telegram, feishu, voice, manual.
 - `created_at`, `updated_at`.
+
+## Calendar Skill Fields
+
+Calendar Skill should support independent calendar objects even when they are
+linked to goals.
+
+### `calendar_events`
+
+Recommended fields:
+
+- `id`: stable event ID.
+- `title`: event title.
+- `description`: optional context.
+- `start_at`, `end_at`: precise scheduled window.
+- `timezone`: default `Asia/Shanghai`.
+- `event_type`: event, agenda, focus_block, appointment, external.
+- `source_channel`: web, mobile, telegram, feishu, voice, imported.
+- `external_calendar_id`: optional Google/Outlook/iCal source ID.
+- `recurrence_rule`: optional recurrence expression.
+- `status`: scheduled, done, cancelled, archived.
+- `created_at`, `updated_at`.
+
+### `tasks`
+
+Recommended fields:
+
+- `id`: stable task ID.
+- `title`, `description`.
+- `due_at`: optional due datetime.
+- `scheduled_start_at`, `scheduled_end_at`: optional time block.
+- `status`: todo, scheduled, done, archived, cancelled.
+- `source_channel`.
+- `created_at`, `updated_at`.
+
+Tasks may appear in Calendar Skill sidebars and date views, similar to Google
+Tasks in Google Calendar, while remaining distinct from Goal Skill goals.
+
+### `agendas` and `time_blocks`
+
+Agendas capture higher-level schedule intent for a day or session. Time blocks
+represent protected time on the grid. Both can link to goals, tasks, knowledge
+items, or reviews.
 
 ## Life OS Relationship Tables
 
@@ -107,6 +156,9 @@ Recommended fields:
 
 ## Completion Sync Rules
 
+- Checking a goal marks it `done` but does not immediately archive it.
+- Archiving or achieving a done goal removes it from active Goal Skill columns
+  and linked Calendar Skill projections.
 - Completing a goal may complete linked schedule/action cards when
   `sync_completion` is true.
 - Completing a linked schedule item may complete its action item or prompt the

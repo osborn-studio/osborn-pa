@@ -80,6 +80,49 @@ This draft names the cross-boundary contracts that should survive refactors.
 }
 ```
 
+## Life OS Link Request
+
+The first implemented Life OS link contract is used when OSBORN PA Shell links
+a Goal Skill card to a Calendar Skill time block.
+
+```json
+{
+  "source": "web",
+  "operation": "link_goal_to_event",
+  "goal_id": "goal_uuid",
+  "event": {
+    "date": "2026-04-27",
+    "time_start": "14:00",
+    "time_end": "15:00",
+    "timezone": "Asia/Shanghai"
+  },
+  "sync_completion": true
+}
+```
+
+Current implementation:
+
+- SDK: `createLifeLinkPayload`.
+- Route: `POST /api/life/links`.
+- Service: `linkGoalToEvent`.
+- Storage bridge: creates a Notion schedule item and stores initial link
+  metadata in event notes until a dedicated link table is introduced.
+
+## Life OS Goal Card State Flow
+
+Goal card completion and archive are intentionally separate:
+
+```text
+todo -> done -> achieved/archived
+```
+
+- `done`: the card remains visible in its current Goal Skill column with a
+  check mark and an archive/achievement affordance.
+- `achieved` or `archived`: the card leaves active planning and becomes part of
+  review/history.
+- Completion sync to Calendar Skill should use link records and should not
+  mutate unrelated calendar events.
+
 ## Note Frontmatter Baseline
 
 ```yaml

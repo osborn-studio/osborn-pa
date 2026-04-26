@@ -20,10 +20,20 @@ The system should evolve into three layers:
 OSBORN PA Cloud should let the user capture, read, review, and act on knowledge
 without losing provenance or local ownership.
 
+Life OS should become the user's personal planning operating system. It should
+support independent Calendar and Goal skills, then combine them inside OSBORN PA
+Shell into a PlanWay-style planning workspace where strategy, goals, agendas,
+events, tasks, and review loops stay synchronized.
+
 ## Design Principle
 
 The browser is not the vault. The clipper is not the database. PA Cloud is the
 canonical memory authority; Obsidian is the durable local knowledge surface.
+
+Calendar is not merely a goal projection. Goal management is not merely a
+calendar task list. Calendar Skill should compete with Google Calendar quality;
+Goal Skill should compete with Asana/Trello-style goal execution; OSBORN PA
+Shell should make the relationship between the two feel native.
 
 ## Future Boundary
 

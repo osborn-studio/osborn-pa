@@ -42,12 +42,17 @@
 ## Journey F: Complete or Achieve a Goal on Web
 
 1. User hovers over a goal card on the Life OS board.
-2. A completion circle appears in the upper-left corner.
-3. An Achieve/archive affordance appears in the upper-right corner when allowed.
-4. User clicks complete or achieve.
-5. PA Cloud updates the goal status and records the transition.
-6. The card leaves the current active column and becomes available in review or
-   history.
+2. The card reveals four corner affordances: upper-left completion circle,
+   lower-left six-dot drag handle, upper-right archive/achievement icon when
+   the card is done, and lower-right more menu.
+3. User clicks the upper-left completion circle.
+4. PA Cloud marks the goal `done`; the card remains visible in its current
+   column with a check mark so completion can be confirmed.
+5. The upper-right archive/achievement icon appears.
+6. User clicks the archive/achievement icon.
+7. PA Cloud marks the goal achieved/archived, removes it from active planning,
+   and preserves it in review/history.
+8. Remaining cards move upward naturally to fill the space.
 
 ## Journey G: Dynamic Goal Rollover
 
@@ -78,18 +83,43 @@
 4. Bot replies with the resulting goal, task, event, or review state.
 5. Web and mobile reflect the same canonical state.
 
-## Journey J: Desktop Goal-Schedule Split Planning
+## Journey J: Calendar Skill Direct Planning
+
+1. User opens `/calendar` directly.
+2. User switches among day, 3-day, week, and month views.
+3. User clicks an empty time slot to create an Event, Agenda item, Task, or
+   TimeBlock.
+4. User uses the task side panel for Google Tasks-style task capture and date
+   assignment.
+5. Calendar Skill owns calendar-specific editing, reminders, recurring rules,
+   and time-grid behavior.
+
+## Journey K: Goal Skill Direct Planning
+
+1. User opens `/goal` directly.
+2. User manages goals, milestones, action items, statuses, archive, and review
+   history in an Asana/Trello-style board.
+3. Goal Skill owns goal hierarchy, decomposition, completion, achievement, and
+   review semantics.
+4. Scheduling a goal emits a link intent instead of embedding calendar-specific
+   storage rules in the goal board.
+
+## Journey L: Desktop Goal-Schedule Split Planning
 
 1. User opens Life OS on a desktop browser.
-2. The workspace shows goals and schedule together in a split layout.
-3. User drags a goal into an open time slot.
+2. OSBORN PA Shell shows Calendar Skill and Goal Skill together in a resizable
+   split layout or side panel.
+3. User drags a goal into an open calendar time slot.
 4. PA Cloud creates or links a schedule event to that goal.
-5. User marks the goal complete.
-6. The linked schedule card automatically shows completed state.
-7. Review/history preserves the relationship between the completed goal and the
+5. User can drag a calendar task/event back to a goal to create or attach an
+   action item.
+6. User marks either side complete.
+7. The linked schedule card or goal automatically reflects completion according
+   to link rules.
+8. Review/history preserves the relationship between the completed goal and the
    time block used to execute it.
 
-## Journey K: Schedule-to-Goal Capture
+## Journey M: Schedule-to-Goal Capture
 
 1. User sees a schedule item that implies a broader goal or action item.
 2. User drags the schedule card into the goal panel.
@@ -97,10 +127,11 @@
    existing goal.
 4. Future updates on either side keep the relationship synchronized.
 
-## Journey L: Secondary Project and Calendar Entry Points
+## Journey N: Secondary Project and Utility Entry Points
 
 1. User needs project tracking or a standalone calendar view.
-2. Entry points remain available near Reader or in the existing navigation.
+2. Project tracking, Morning, Reader, daily summary, Knowledge, and small AI
+   tools move toward compact top-right or side utility access.
 3. These modules do not interrupt the core Life OS goal-schedule workspace.
 4. If the modules mature later, they can be promoted without breaking the main
    workflow.
