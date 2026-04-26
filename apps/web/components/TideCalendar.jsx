@@ -131,9 +131,13 @@ function splitGoals(all) {
 }
 
 // --- 主应用 ---
-export default function TideCalendar() {
+export default function TideCalendar({ surface = "shell" }) {
+  const isGoalSurface = surface === "goal";
+  const isCalendarSurface = surface === "calendar";
+  const isShellSurface = !isGoalSurface && !isCalendarSurface;
   const initMode = getTimeMode("Asia/Shanghai");
-  const [view, setView] = useState(initMode === "morning" ? "_morning" : initMode === "evening" ? "_evening" : "board");
+  const initialView = isGoalSurface ? "board" : isCalendarSurface ? "schedule" : initMode === "morning" ? "_morning" : initMode === "evening" ? "_evening" : "workspace";
+  const [view, setView] = useState(initialView);
   const [goals, setGoals] = useState([]);
   const [archived, setArchived] = useState([]);
   const [showSettings, setShowSettings] = useState(false);
@@ -273,8 +277,53 @@ export default function TideCalendar() {
   );
 
   // ── 当前显示内容 ──────────────────────────────────────────────────────────
-  const isMorning = timeMode === "morning";
-  const isEvening = timeMode === "evening";
+  const isMorning = isShellSurface && timeMode === "morning";
+  const isEvening = isShellSurface && timeMode === "evening";
+  const surfaceLabel = isGoalSurface ? "Goal Skill" : isCalendarSurface ? "Calendar Skill" : "PA Shell";
+  const renderGoalBoard = () => (
+    <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} />
+  );
+  const renderSchedule = () => (
+    <>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, padding: "4px 12px 0" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+          <span style={{ fontSize: 10, color: "rgba(232,230,225,.35)", fontFamily: "var(--font-mono)", textTransform: "uppercase" }}>Calendar</span>
+        </div>
+        <div style={{ display: "flex", gap: 4 }}>
+          <button
+            onClick={() => setScheduleView("strip")}
+            title="列表模式 — 每天日程按时间线性排列"
+            style={{ background: scheduleView === "strip" ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.15)", borderRadius: 6, color: scheduleView === "strip" ? "#5dafb8" : "rgba(232,230,225,.4)", fontSize: 13, padding: "3px 8px", cursor: "pointer" }}>
+            ☰
+          </button>
+          <button
+            onClick={() => setScheduleView("grid")}
+            title="日历模式 — 类似 Google Calendar 可拖拽调整"
+            style={{ background: scheduleView === "grid" ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.15)", borderRadius: 6, color: scheduleView === "grid" ? "#5dafb8" : "rgba(232,230,225,.4)", fontSize: 13, padding: "3px 8px", cursor: "pointer" }}>
+            ⊞
+          </button>
+        </div>
+      </div>
+      {scheduleView === "strip" ? <WeekScheduleView inboxToken={inboxToken} /> : <WeekGridView inboxToken={inboxToken} />}
+    </>
+  );
+  const renderWorkspace = () => (
+    <div className="life-os-workspace-stack" style={{ display: "grid", gridTemplateColumns: "minmax(340px, 0.95fr) minmax(360px, 1.05fr)", gap: 0, minHeight: "calc(100vh - 106px)", overflow: "hidden" }}>
+      <section style={{ minWidth: 0, borderRight: "1px solid var(--border)", overflow: "hidden" }} aria-label="Calendar Skill">
+        {renderSchedule()}
+      </section>
+      <section style={{ minWidth: 0, overflow: "hidden" }} aria-label="Goal Skill">
+        {renderGoalBoard()}
+      </section>
+      <style>{`
+        @media (max-width: 900px) {
+          .life-os-workspace-stack {
+            grid-template-columns: 1fr !important;
+          }
+        }
+      `}</style>
+    </div>
+  );
 
   return (
     <div style={{ ...S.root, opacity: animIn ? 1 : 0, transform: animIn ? "none" : "translateY(10px)", transition: "all .4s cubic-bezier(.23,1,.32,1)" }}>
@@ -287,10 +336,18 @@ export default function TideCalendar() {
           </a>
           <div>
             <h1 style={S.title}>OSBORN <span style={{ color: 'var(--primary)', fontWeight: 500, fontSize: 12, fontFamily: 'var(--font-mono)', marginLeft: 4 }}>PA</span></h1>
-            <p style={S.dateLabel}>{todayLabel()}</p>
+            <p style={S.dateLabel}>{todayLabel()} · {surfaceLabel}</p>
           </div>
         </div>
         <div style={{ display: "flex", gap: 5 }}>
+          {isShellSurface ? (
+            <>
+              <a href="/goal" style={{ ...S.hBtn, textDecoration: "none" }} title="Goal Skill"><I.Board /></a>
+              <a href="/calendar" style={{ ...S.hBtn, textDecoration: "none" }} title="Calendar Skill"><I.Cal /></a>
+            </>
+          ) : (
+            <a href="/" style={{ ...S.hBtn, textDecoration: "none" }} title="OSBORN PA Shell"><I.Wave /></a>
+          )}
           <button style={S.hBtn} onClick={() => setShowSummary(!showSummary)} title="每日摘要"><I.Summary /></button>
           <a href="/knowledge" style={{ ...S.hBtn, textDecoration: "none" }} title="知识库"><I.Book /></a>
           <button style={S.hBtn} onClick={() => setShowSearch(!showSearch)} title="搜索"><I.Search /></button>
@@ -311,13 +368,26 @@ export default function TideCalendar() {
       {showSummary && <SummaryPanel goals={goals} onClose={() => setShowSummary(false)} />}
       {showSettings && <SettingsPanel tz={tz} onTzChange={handleTzChange} onClose={() => setShowSettings(false)} />}
 
+      {isGoalSurface && (
+        <main style={S.main} className="humaner-main">
+          {renderGoalBoard()}
+        </main>
+      )}
+
+      {isCalendarSurface && (
+        <main style={S.main} className="humaner-main">
+          {renderSchedule()}
+        </main>
+      )}
+
       {/* 仪式时段：早晨 / 晚间 */}
-      {(isMorning || isEvening) && (
+      {isShellSurface && (isMorning || isEvening) && (
         <>
           {/* 仪式视图下方保留 tab 切换入口 */}
           <nav style={{ ...S.nav, marginBottom: 0 }} className="humaner-nav">
             {[
               { k: "ritual",   icon: isMorning ? "🌅" : "🌙", label: isMorning ? "早晨" : "晚间" },
+              { k: "workspace", icon: <I.Wave />,    label: "工作台" },
               { k: "board",    icon: <I.Board />,   label: "目标" },
               { k: "schedule", icon: <I.Cal />,     label: "日程" },
               { k: "gantt",    icon: <I.Gantt />,   label: "项目" },
@@ -337,26 +407,9 @@ export default function TideCalendar() {
             {view === "_evening" && isEvening && (
               <EveningView goals={goals} onSwitchToDiary={() => setView("diary")} onSwitchToBoard={() => setView("board")} inboxToken={inboxToken} />
             )}
-            {view === "board" && <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} />}
-            {view === "schedule" && (
-              <>
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: 4, padding: "4px 12px 0" }}>
-                  <button
-                    onClick={() => setScheduleView("strip")}
-                    title="列表模式 — 每天日程按时间线性排列"
-                    style={{ background: scheduleView === "strip" ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.15)", borderRadius: 6, color: scheduleView === "strip" ? "#5dafb8" : "rgba(232,230,225,.4)", fontSize: 13, padding: "3px 8px", cursor: "pointer" }}>
-                    ☰
-                  </button>
-                  <button
-                    onClick={() => setScheduleView("grid")}
-                    title="日历模式 — 类似 Google Calendar 可拖拽调整"
-                    style={{ background: scheduleView === "grid" ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.15)", borderRadius: 6, color: scheduleView === "grid" ? "#5dafb8" : "rgba(232,230,225,.4)", fontSize: 13, padding: "3px 8px", cursor: "pointer" }}>
-                    ⊞
-                  </button>
-                </div>
-                {scheduleView === "strip" ? <WeekScheduleView inboxToken={inboxToken} /> : <WeekGridView inboxToken={inboxToken} />}
-              </>
-            )}
+            {view === "workspace" && renderWorkspace()}
+            {view === "board" && renderGoalBoard()}
+            {view === "schedule" && renderSchedule()}
             {view === "gantt" && <><GanttView /><MilestoneView /></>}
             {view === "diary" && <HumanerDiary goals={goals} archived={archived} schedules={[]} />}
           </main>
@@ -364,10 +417,11 @@ export default function TideCalendar() {
       )}
 
       {/* 默认时段：4-tab 导航 */}
-      {!isMorning && !isEvening && (
+      {isShellSurface && !isMorning && !isEvening && (
         <>
           <nav style={S.nav} className="humaner-nav">
             {[
+              { k: "workspace", icon: <I.Wave />,    label: "工作台" },
               { k: "board",    icon: <I.Board />,   label: "目标看板" },
               { k: "schedule", icon: <I.Cal />,     label: "日程安排" },
               { k: "gantt",    icon: <I.Gantt />,   label: "项目跟踪" },
@@ -379,26 +433,9 @@ export default function TideCalendar() {
             ))}
           </nav>
           <main style={S.main} className="humaner-main">
-            {view === "board"    && <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} />}
-            {view === "schedule" && (
-              <>
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: 4, padding: "4px 12px 0" }}>
-                  <button
-                    onClick={() => setScheduleView("strip")}
-                    title="列表模式 — 每天日程按时间线性排列"
-                    style={{ background: scheduleView === "strip" ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.15)", borderRadius: 6, color: scheduleView === "strip" ? "#5dafb8" : "rgba(232,230,225,.4)", fontSize: 13, padding: "3px 8px", cursor: "pointer" }}>
-                    ☰
-                  </button>
-                  <button
-                    onClick={() => setScheduleView("grid")}
-                    title="日历模式 — 类似 Google Calendar 可拖拽调整"
-                    style={{ background: scheduleView === "grid" ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.15)", borderRadius: 6, color: scheduleView === "grid" ? "#5dafb8" : "rgba(232,230,225,.4)", fontSize: 13, padding: "3px 8px", cursor: "pointer" }}>
-                    ⊞
-                  </button>
-                </div>
-                {scheduleView === "strip" ? <WeekScheduleView inboxToken={inboxToken} /> : <WeekGridView inboxToken={inboxToken} />}
-              </>
-            )}
+            {view === "workspace" && renderWorkspace()}
+            {view === "board"    && renderGoalBoard()}
+            {view === "schedule" && renderSchedule()}
             {view === "gantt"    && <><GanttView /><MilestoneView /></>}
             {view === "diary"    && <HumanerDiary goals={goals} archived={archived} schedules={[]} />}
           </main>
