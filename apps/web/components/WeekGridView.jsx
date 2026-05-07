@@ -4,7 +4,7 @@
 // 拖拽落地 → PATCH /api/notion-schedule?id=
 
 import { useState, useEffect, useRef, useCallback, useMemo } from "react";
-import { enrichTitle } from "./lib";
+import { enrichTitle, getWeekDays, formatWeekRange } from "./lib";
 import MicButton from "./MicButton";
 import { collectGoalDueDatesFromEvents } from "./goal-metadata";
 
@@ -85,24 +85,6 @@ function broadcastGoalDueDates(events) {
   }));
 }
 
-function getWeekDays(weekOffset = 0) {
-  const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
-  const dow = now.getDay();
-  const mon = new Date(now);
-  mon.setDate(now.getDate() - ((dow + 6) % 7) + weekOffset * 7);
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(mon);
-    d.setDate(mon.getDate() + i);
-    return d.toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
-  });
-}
-
-function formatWeekRange(days) {
-  if (!days?.length) return "";
-  const fmt = iso => iso?.slice(5).replace("-", "/") ?? "";
-  return `${fmt(days[0])} – ${fmt(days[6])}`;
-}
-
 function todaySh() {
   return new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
 }
@@ -177,6 +159,7 @@ export default function WeekGridView({ inboxToken }) {
   const headers   = useRef({});   // date → { left, width }
   const dragJustEnded = useRef(false); // 防止拖拽结束后触发新增弹窗
   const dragPosRef    = useRef({ x: 0, y: 0 }); // 最后一次指针位置（用于 rAF 自动滚动）
+  const fetchSeqRef   = useRef(0); // 请求序列号（防快速切换周次时的竞态）
 
   const authHdr = inboxToken
     ? { "Content-Type": "application/json", Authorization: `Bearer ${inboxToken}` }
@@ -184,17 +167,21 @@ export default function WeekGridView({ inboxToken }) {
 
   // ── 拉取数据 ────────────────────────────────────────────────────────────────
   const fetchWeek = useCallback(async () => {
+    const seq = ++fetchSeqRef.current;
     if (!inboxToken) { setLoading(false); return; }
     setLoading(true);
     try {
       const res = await fetch(`/api/notion-schedule?from=${weekDays[0]}&to=${weekDays[6]}`, { headers: authHdr });
       if (res.ok) {
         const items = await res.json();
+        if (seq !== fetchSeqRef.current) return; // 过期响应，丢弃
         setEvents(items);
         broadcastGoalDueDates(items);
       }
     } catch { /* silent */ }
-    finally { setLoading(false); }
+    finally {
+      if (seq === fetchSeqRef.current) setLoading(false);
+    }
   }, [inboxToken, weekDays.join(",")]);
 
   useEffect(() => { fetchWeek(); }, [fetchWeek]);

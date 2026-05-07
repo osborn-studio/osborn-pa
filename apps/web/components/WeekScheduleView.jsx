@@ -5,6 +5,7 @@
 
 import { useState, useEffect, useMemo } from "react";
 import DailyScheduleView from "./DailyScheduleView";
+import { getWeekDays, formatWeekRange } from "./lib";
 import { collectGoalDueDatesFromEvents } from "./goal-metadata";
 
 const CATEGORY_COLORS = {
@@ -12,31 +13,6 @@ const CATEGORY_COLORS = {
   Event:  "#d4a96a",
   Family: "#5dafb8",
 };
-
-// 获取以周一为首的指定周日期列表（weekOffset=0 本周, -1 上周, 1 下周）
-function getWeekDays(weekOffset = 0, anchor = new Date()) {
-  const days = [];
-  // 获取上海今日
-  const now = new Date(anchor.toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
-  const dow = now.getDay(); // 0=Sun
-  const mon = new Date(now);
-  mon.setDate(now.getDate() - ((dow + 6) % 7) + weekOffset * 7); // 该周周一
-  for (let i = 0; i < 7; i++) {
-    const d = new Date(mon);
-    d.setDate(mon.getDate() + i);
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    days.push(`${y}-${m}-${day}`);
-  }
-  return days;
-}
-
-function formatWeekRange(days) {
-  if (!days?.length) return "";
-  const fmt = iso => iso?.slice(5).replace("-", "/") ?? "";
-  return `${fmt(days[0])} – ${fmt(days[6])}`;
-}
 
 const NAV_BTN = { background: "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.18)", borderRadius: 6, color: "rgba(232,230,225,.7)", fontSize: 12, padding: "3px 8px", cursor: "pointer", lineHeight: 1.2 };
 
@@ -87,6 +63,7 @@ export default function WeekScheduleView({ inboxToken }) {
   // 拉取本周全部日程
   useEffect(() => {
     if (!inboxToken || weekDays.length === 0) return;
+    let cancelled = false;
     const from = weekDays[0];
     const to   = weekDays[6];
     setLoading(true);
@@ -95,6 +72,7 @@ export default function WeekScheduleView({ inboxToken }) {
     })
       .then(r => r.ok ? r.json() : [])
       .then(items => {
+        if (cancelled) return;
         const map = {};
         weekDays.forEach(d => { map[d] = []; });
         (items || []).forEach(ev => {
@@ -104,7 +82,10 @@ export default function WeekScheduleView({ inboxToken }) {
         broadcastGoalDueDates(items || []);
       })
       .catch(() => {})
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
   }, [inboxToken, weekDays.join(",")]);
 
   useEffect(() => {

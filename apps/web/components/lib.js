@@ -139,3 +139,22 @@ export const S={
   empty:{textAlign:"center",padding:"36px 16px"},
   emptyT:{fontSize:12,color:"rgba(232,230,225,.25)",margin:0},
 };
+
+// --- 周日期工具（WeekGridView / WeekScheduleView 共享）---
+export function getWeekDays(weekOffset = 0) {
+  const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
+  const dow = now.getDay(); // 0=Sun
+  const mon = new Date(now);
+  mon.setDate(now.getDate() - ((dow + 6) % 7) + weekOffset * 7); // 该周周一
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(mon);
+    d.setDate(mon.getDate() + i);
+    return d.toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
+  });
+}
+
+export function formatWeekRange(days) {
+  if (!days?.length) return "";
+  const fmt = iso => iso?.slice(5).replace("-", "/") ?? "";
+  return `${fmt(days[0])} – ${fmt(days[6])}`;
+}
