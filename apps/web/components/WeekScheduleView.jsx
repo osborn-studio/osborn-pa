@@ -13,14 +13,14 @@ const CATEGORY_COLORS = {
   Family: "#5dafb8",
 };
 
-// 获取以周一为首的本周日期列表（YYYY-MM-DD）
-function getWeekDays(anchor = new Date()) {
+// 获取以周一为首的指定周日期列表（weekOffset=0 本周, -1 上周, 1 下周）
+function getWeekDays(weekOffset = 0, anchor = new Date()) {
   const days = [];
   // 获取上海今日
   const now = new Date(anchor.toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
   const dow = now.getDay(); // 0=Sun
   const mon = new Date(now);
-  mon.setDate(now.getDate() - ((dow + 6) % 7)); // 周一
+  mon.setDate(now.getDate() - ((dow + 6) % 7) + weekOffset * 7); // 该周周一
   for (let i = 0; i < 7; i++) {
     const d = new Date(mon);
     d.setDate(mon.getDate() + i);
@@ -31,6 +31,14 @@ function getWeekDays(anchor = new Date()) {
   }
   return days;
 }
+
+function formatWeekRange(days) {
+  if (!days?.length) return "";
+  const fmt = iso => iso?.slice(5).replace("-", "/") ?? "";
+  return `${fmt(days[0])} – ${fmt(days[6])}`;
+}
+
+const NAV_BTN = { background: "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.18)", borderRadius: 6, color: "rgba(232,230,225,.7)", fontSize: 12, padding: "3px 8px", cursor: "pointer", lineHeight: 1.2 };
 
 function todaySh() {
   return new Date().toLocaleString("en-US", { timeZone: "Asia/Shanghai" }).split(",")[0]
@@ -59,12 +67,20 @@ function broadcastGoalDueDates(events) {
 }
 
 export default function WeekScheduleView({ inboxToken }) {
-  const weekDays = useMemo(() => getWeekDays(), []);
   const todayISO = useMemo(() => localeToISO(
     new Date().toLocaleString("en-US", { timeZone: "Asia/Shanghai" }).split(",")[0]
   ), []);
 
+  const [weekOffset, setWeekOffset]     = useState(0);
+  const weekDays = useMemo(() => getWeekDays(weekOffset), [weekOffset]);
+  const isCurrentWeek = weekOffset === 0;
+
+  // 切换周时：本周→今日；非本周→该周周一
   const [selectedDate, setSelectedDate] = useState(todayISO);
+  useEffect(() => {
+    setSelectedDate(isCurrentWeek ? todayISO : weekDays[0]);
+  }, [weekOffset, isCurrentWeek, todayISO, weekDays]);
+
   const [weekEvents, setWeekEvents]     = useState({});  // { "YYYY-MM-DD": [event, ...] }
   const [loading, setLoading]           = useState(true);
 
@@ -109,6 +125,22 @@ export default function WeekScheduleView({ inboxToken }) {
 
   return (
     <div style={{ padding: "0 4px" }}>
+
+      {/* 周切换工具栏 */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8, padding: "0 2px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <button onClick={() => setWeekOffset(o => o - 1)} title="上一周" style={NAV_BTN}>‹</button>
+          <button
+            onClick={() => setWeekOffset(0)}
+            disabled={isCurrentWeek}
+            title="本周"
+            style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer" }}
+          >本周</button>
+          <button onClick={() => setWeekOffset(o => o + 1)} title="下一周" style={NAV_BTN}>›</button>
+          <span style={{ fontSize: 11, color: "rgba(232,230,225,.5)", marginLeft: 6 }}>{formatWeekRange(weekDays)}</span>
+        </div>
+        {loading && <span style={{ fontSize: 10, color: "rgba(232,230,225,.3)" }}>加载中…</span>}
+      </div>
 
       {/* 周选择栏 */}
       <div style={{

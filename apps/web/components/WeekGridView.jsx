@@ -10,12 +10,14 @@ import { collectGoalDueDatesFromEvents } from "./goal-metadata";
 
 // ── 常量 ──────────────────────────────────────────────────────────────────────
 const HOUR_START  = 6;      // 显示起始小时（06:00）
-const HOUR_END    = 23;     // 显示结束小时（23:00）
+const HOUR_END    = 24;     // 显示结束小时（24:00 / 次日 00:00）
 const TOTAL_HOURS = HOUR_END - HOUR_START;
 const SLOT_H      = 52;     // px / hour
 const HEADER_H    = 44;     // 顶部日期头高度
 const TIME_W      = 36;     // 时间轴宽度
 const MIN_EV_H    = 20;     // 最小事件块高度
+const AUTO_SCROLL_ZONE  = 56;   // 拖拽时进入边缘多少像素触发自动滚动
+const AUTO_SCROLL_SPEED = 18;   // 自动滚动最大速率（px/帧）
 
 const CATEGORY_COLORS = { Work: "#4285F4", Event: "#d4a96a", Family: "#5dafb8" };
 const CATEGORY_LABELS = { Work: "工作", Event: "事件", Family: "家庭" };
@@ -28,9 +30,11 @@ function timeToY(t) {
   return (h + m / 60 - HOUR_START) * SLOT_H;
 }
 
-function yToTime(y, snap = 30) {
+function yToTime(y, snap = 30, allowEnd = false) {
   const totalMin = Math.round((y / SLOT_H + HOUR_START) * 60 / snap) * snap;
-  const clamped = Math.max(HOUR_START * 60, Math.min(HOUR_END * 60 - snap, totalMin));
+  // allowEnd=true: 终止时间允许等于 HOUR_END（即 24:00）；否则起始时间最多到 HOUR_END - snap
+  const maxMin = allowEnd ? HOUR_END * 60 : HOUR_END * 60 - snap;
+  const clamped = Math.max(HOUR_START * 60, Math.min(maxMin, totalMin));
   const h = Math.floor(clamped / 60);
   const m = clamped % 60;
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
@@ -81,16 +85,22 @@ function broadcastGoalDueDates(events) {
   }));
 }
 
-function getWeekDays() {
+function getWeekDays(weekOffset = 0) {
   const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
   const dow = now.getDay();
   const mon = new Date(now);
-  mon.setDate(now.getDate() - ((dow + 6) % 7));
+  mon.setDate(now.getDate() - ((dow + 6) % 7) + weekOffset * 7);
   return Array.from({ length: 7 }, (_, i) => {
     const d = new Date(mon);
     d.setDate(mon.getDate() + i);
     return d.toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
   });
+}
+
+function formatWeekRange(days) {
+  if (!days?.length) return "";
+  const fmt = iso => iso?.slice(5).replace("-", "/") ?? "";
+  return `${fmt(days[0])} – ${fmt(days[6])}`;
 }
 
 function todaySh() {
@@ -144,11 +154,15 @@ function AddModal({ defaultDate, defaultTime, onSave, onClose }) {
 }
 const INP = { background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, color: "#e8e6e1", fontSize: 12, padding: "6px 8px", width: "100%", outline: "none", boxSizing: "border-box" };
 const LBL = ({ children }) => <div style={{ fontSize: 10, color: "rgba(232,230,225,.4)", marginBottom: 4 }}>{children}</div>;
+const NAV_BTN = { background: "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.18)", borderRadius: 6, color: "rgba(232,230,225,.7)", fontSize: 12, padding: "3px 8px", cursor: "pointer", lineHeight: 1.2 };
 
 // ── 主组件 ────────────────────────────────────────────────────────────────────
 export default function WeekGridView({ inboxToken }) {
-  const weekDays = useMemo(getWeekDays, []);
   const todayISO = useMemo(todaySh, []);
+
+  const [weekOffset, setWeekOffset] = useState(0);
+  const weekDays = useMemo(() => getWeekDays(weekOffset), [weekOffset]);
+  const isCurrentWeek = weekOffset === 0;
 
   const [events,   setEvents]   = useState([]);
   const [loading,  setLoading]  = useState(true);
@@ -162,6 +176,7 @@ export default function WeekGridView({ inboxToken }) {
   const colRefs   = useRef({});   // date → DOM element
   const headers   = useRef({});   // date → { left, width }
   const dragJustEnded = useRef(false); // 防止拖拽结束后触发新增弹窗
+  const dragPosRef    = useRef({ x: 0, y: 0 }); // 最后一次指针位置（用于 rAF 自动滚动）
 
   const authHdr = inboxToken
     ? { "Content-Type": "application/json", Authorization: `Bearer ${inboxToken}` }
@@ -279,6 +294,7 @@ export default function WeekGridView({ inboxToken }) {
     e.preventDefault();
     e.stopPropagation();
     measureCols();
+    dragPosRef.current = { x: e.clientX, y: e.clientY };
     setDrag({
       id: ev.id, mode,
       origDate: ev.date, origTs: ev.timeStart, origTe: ev.timeEnd,
@@ -288,13 +304,14 @@ export default function WeekGridView({ inboxToken }) {
     e.target.setPointerCapture?.(e.pointerId);
   }, [measureCols]);
 
-  const onPointerMove = useCallback((e) => {
+  // 根据指针位置计算并应用拖拽更新（拆出来以便 rAF 自动滚动复用）
+  const applyDragMove = useCallback((clientX, clientY) => {
     if (!drag) return;
     const gridEl = gridRef.current;
     if (!gridEl) return;
     const gridRect = gridEl.getBoundingClientRect();
     const scrollTop = gridEl.scrollTop;
-    const relY = e.clientY - gridRect.top + scrollTop - HEADER_H;
+    const relY = clientY - gridRect.top + scrollTop - HEADER_H;
 
     if (drag.mode === "resize-top") {
       // Resize top: change start time, keep end time fixed
@@ -305,8 +322,8 @@ export default function WeekGridView({ inboxToken }) {
       if (endMin !== null && startMin >= endMin - 14) return;
       setDrag(d => d ? { ...d, curTs: newTs, curTe: drag.origTe, curDate: drag.origDate } : null);
     } else if (drag.mode === "resize-bottom") {
-      // Resize bottom: change end time, keep start time fixed
-      const newTe = yToTime(relY, 15);
+      // Resize bottom: change end time, keep start time fixed (允许扩展到 24:00)
+      const newTe = yToTime(relY, 15, true);
       const startMin = drag.origTs ? (parseInt(drag.origTs.split(":")[0]) * 60 + parseInt(drag.origTs.split(":")[1])) : null;
       const endMin = parseInt(newTe.split(":")[0]) * 60 + parseInt(newTe.split(":")[1]);
       if (startMin !== null && endMin <= startMin + 14) return;
@@ -321,7 +338,7 @@ export default function WeekGridView({ inboxToken }) {
       // X → new date column
       let newDate = drag.origDate;
       for (const [date, pos] of Object.entries(headers.current)) {
-        if (e.clientX >= pos.left && e.clientX < pos.left + pos.width) {
+        if (clientX >= pos.left && clientX < pos.left + pos.width) {
           newDate = date;
           break;
         }
@@ -329,6 +346,44 @@ export default function WeekGridView({ inboxToken }) {
       setDrag(d => d ? { ...d, curDate: newDate, curTs: newTs, curTe: newTe } : null);
     }
   }, [drag]);
+
+  const onPointerMove = useCallback((e) => {
+    if (!drag) return;
+    dragPosRef.current = { x: e.clientX, y: e.clientY };
+    applyDragMove(e.clientX, e.clientY);
+  }, [drag, applyDragMove]);
+
+  // 拖拽时自动滚动（指针靠近视口上下边缘时持续滚动）
+  useEffect(() => {
+    if (!drag) return;
+    let rafId = null;
+    const tick = () => {
+      const gridEl = gridRef.current;
+      if (gridEl) {
+        const rect = gridEl.getBoundingClientRect();
+        const y = dragPosRef.current.y;
+        let dy = 0;
+        if (y > rect.bottom - AUTO_SCROLL_ZONE) {
+          const overage = Math.min(AUTO_SCROLL_ZONE, y - (rect.bottom - AUTO_SCROLL_ZONE));
+          dy = Math.ceil(AUTO_SCROLL_SPEED * overage / AUTO_SCROLL_ZONE);
+        } else if (y < rect.top + HEADER_H + AUTO_SCROLL_ZONE) {
+          const overage = Math.min(AUTO_SCROLL_ZONE, (rect.top + HEADER_H + AUTO_SCROLL_ZONE) - y);
+          dy = -Math.ceil(AUTO_SCROLL_SPEED * overage / AUTO_SCROLL_ZONE);
+        }
+        if (dy !== 0) {
+          const before = gridEl.scrollTop;
+          const max = gridEl.scrollHeight - gridEl.clientHeight;
+          gridEl.scrollTop = Math.max(0, Math.min(max, before + dy));
+          if (gridEl.scrollTop !== before) {
+            applyDragMove(dragPosRef.current.x, dragPosRef.current.y);
+          }
+        }
+      }
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => { if (rafId) cancelAnimationFrame(rafId); };
+  }, [drag, applyDragMove]);
 
   const onPointerUp = useCallback(async () => {
     if (!drag) return;
@@ -525,10 +580,28 @@ export default function WeekGridView({ inboxToken }) {
     <div style={{ display: "flex", flexDirection: "column", height: "100%", userSelect: "none" }}>
 
       {/* ─── 顶部工具栏 ───────────────────────────────────────────────────── */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "0 0 8px" }}>
-        <span style={{ fontSize: 11, color: "rgba(232,230,225,.4)" }}>
-          {weekDays[0]?.slice(5).replace("-", "/")} – {weekDays[6]?.slice(5).replace("-", "/")}
-        </span>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "0 0 8px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <button
+            onClick={() => setWeekOffset(o => o - 1)}
+            title="上一周"
+            style={NAV_BTN}
+          >‹</button>
+          <button
+            onClick={() => setWeekOffset(0)}
+            disabled={isCurrentWeek}
+            title="本周"
+            style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer" }}
+          >本周</button>
+          <button
+            onClick={() => setWeekOffset(o => o + 1)}
+            title="下一周"
+            style={NAV_BTN}
+          >›</button>
+          <span style={{ fontSize: 11, color: "rgba(232,230,225,.5)", marginLeft: 6 }}>
+            {formatWeekRange(weekDays)}
+          </span>
+        </div>
         {loading && <span style={{ fontSize: 10, color: "rgba(232,230,225,.3)" }}>加载中…</span>}
       </div>
 
