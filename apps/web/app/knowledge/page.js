@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback, useRef } from 'react';
+import knowledgeRepo from '../../lib/local/repos/knowledge';
 
 const TOKEN = process.env.NEXT_PUBLIC_INBOX_TOKEN;
 const hdrs = TOKEN ? { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` } : {};
@@ -756,6 +757,25 @@ export default function KnowledgePage() {
   const fetchArticles = useCallback(async () => {
     if (!TOKEN) return;
     setLoading(true);
+    const filterShape = {
+      folder: activeFolder || undefined,
+      tag: activeTag || undefined,
+      status: activeStatus || undefined,
+      q: searchQuery || undefined,
+    };
+
+    // L1 cache prelude: paint whatever we have offline, then revalidate.
+    // Cache filtering is best-effort (server still owns authoritative
+    // pagination/filter), so we only use it when articles state is empty.
+    try {
+      const cached = await knowledgeRepo.getCachedArticles(filterShape);
+      if (cached.articles.length > 0) {
+        setArticles(cached.articles);
+        setFilters(cached.filters);
+        // Don't set total/pages from cache — server response will overwrite.
+      }
+    } catch { /* ignore cache failure */ }
+
     try {
       const p = new URLSearchParams({ page: String(page), limit: '20' });
       if (activeFolder) p.set('folder', activeFolder);
@@ -769,6 +789,7 @@ export default function KnowledgePage() {
       setTotal(data.total || 0);
       setPages(data.pages || 1);
       setFilters(data.filters || { tags: [], folders: [] });
+      knowledgeRepo.replaceArticles(data.articles || []).catch(() => {});
       if (requestedOpenId && !selectedId) {
         const found = (data.articles || []).find((article) => article.id === requestedOpenId);
         if (found) setSelectedId(requestedOpenId);
@@ -786,15 +807,29 @@ export default function KnowledgePage() {
     window.history.replaceState({}, '', url);
   }, [selectedId]);
 
-  // Load content when selecting
+  // Load content when selecting — L1 cached body first for offline reading
   useEffect(() => {
     if (!selectedId) { setContent(null); return; }
     setContentLoading(true);
     setContent(null);
+    let cancelled = false;
+
+    (async () => {
+      try {
+        const cachedBody = await knowledgeRepo.getCachedArticleContent(selectedId);
+        if (!cancelled && cachedBody) {
+          setContent(cachedBody);
+        }
+      } catch { /* ignore */ }
+    })();
+
     fetch(`/api/knowledge-content?id=${selectedId}`, { headers: hdrs })
       .then(r => r.json())
       .then(d => {
-        setContent(d.content || d.summary || null);
+        if (cancelled) return;
+        const body = d.content || d.summary || null;
+        setContent(body);
+        if (body) knowledgeRepo.setArticleContent(selectedId, body).catch(() => {});
         // Load pre-generated digest if available
         if (d.digest) setDigest(d.digest);
         // Also update summary if it came from vault
@@ -802,8 +837,10 @@ export default function KnowledgePage() {
           setArticles(prev => prev.map(a => a.id === selectedId && !a.summary ? { ...a, summary: d.summary } : a));
         }
       })
-      .catch(() => setContent(null))
-      .finally(() => setContentLoading(false));
+      .catch(() => { if (!cancelled) setContent(prev => prev || null); })
+      .finally(() => { if (!cancelled) setContentLoading(false); });
+
+    return () => { cancelled = true; };
   }, [selectedId]);
 
   const toggleRead = useCallback(async (article, force) => {

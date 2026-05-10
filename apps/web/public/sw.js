@@ -1,0 +1,99 @@
+/* eslint-disable no-restricted-globals */
+// apps/web/public/sw.js
+// OSBORN PA — Local-First Phase A Service Worker.
+// Owns App Shell caching only. API responses are NOT cached at the SW layer
+// because the IndexedDB repos in apps/web/lib/local already act as the
+// authoritative read fallback.
+//
+// Versioning: bump SW_VERSION on every release. Old caches are deleted on
+// activation. We deliberately do NOT call skipWaiting() — users get the new
+// SW on next browser-tab restart, not silently mid-session.
+
+const SW_VERSION = 'osborn-pa-v1-2026-05-10';
+const SHELL_CACHE = `osborn-shell-${SW_VERSION}`;
+
+// Stable static URLs that are safe to precache. Next.js fingerprinted JS
+// chunks are NOT in this list; they are picked up at runtime by the
+// stale-while-revalidate fetch handler below.
+const SHELL_URLS = [
+  '/',
+  '/manifest.json',
+  '/apple-touch-icon.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(SHELL_CACHE).then((cache) =>
+      cache.addAll(SHELL_URLS).catch(() => {
+        // Best-effort precache — don't fail install if a URL is missing.
+      }),
+    ),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      await Promise.all(
+        keys
+          .filter((k) => k.startsWith('osborn-') && k !== SHELL_CACHE)
+          .map((k) => caches.delete(k)),
+      );
+      await self.clients.claim();
+    })(),
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return; // Phase B owns POST/PATCH outbox replay.
+
+  const url = new URL(req.url);
+
+  // Same-origin only — never proxy third-party fetches.
+  if (url.origin !== self.location.origin) return;
+
+  // /api/* — network-first; do not fall back to cache. The IDB repo handles
+  // offline. Caching API responses at SW would cause stale-data races with
+  // the repo layer.
+  if (url.pathname.startsWith('/api/')) {
+    return;
+  }
+
+  // /vault-image/* and /api/vault-image — cache-first, content-addressed.
+  if (url.pathname.startsWith('/api/vault-image')) {
+    event.respondWith(cacheFirst(req));
+    return;
+  }
+
+  // Everything else (JS, CSS, fonts, images, HTML) — stale-while-revalidate.
+  event.respondWith(staleWhileRevalidate(req));
+});
+
+async function staleWhileRevalidate(req) {
+  const cache = await caches.open(SHELL_CACHE);
+  const cached = await cache.match(req);
+  const fetchPromise = fetch(req)
+    .then((res) => {
+      if (res && res.ok && res.type === 'basic') {
+        cache.put(req, res.clone()).catch(() => {});
+      }
+      return res;
+    })
+    .catch(() => cached);
+  return cached || fetchPromise;
+}
+
+async function cacheFirst(req) {
+  const cache = await caches.open(SHELL_CACHE);
+  const cached = await cache.match(req);
+  if (cached) return cached;
+  try {
+    const res = await fetch(req);
+    if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
+    return res;
+  } catch (err) {
+    return new Response('', { status: 504, statusText: 'offline' });
+  }
+}

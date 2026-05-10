@@ -7,6 +7,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { enrichTitle, getWeekDays, formatWeekRange } from "./lib";
 import MicButton from "./MicButton";
 import { collectGoalDueDatesFromEvents } from "./goal-metadata";
+import scheduleRepo from "../lib/local/repos/schedule";
 
 // ── 常量 ──────────────────────────────────────────────────────────────────────
 const HOUR_START  = 6;      // 显示起始小时（06:00）
@@ -166,19 +167,33 @@ export default function WeekGridView({ inboxToken }) {
     : {};
 
   // ── 拉取数据 ────────────────────────────────────────────────────────────────
+  // 先尝试读 IDB 缓存（即使网络断了也能看到上次的周视图），再发起网络请求；
+  // 成功后用 scheduleRepo.replaceRange 把当前 from..to 区间的缓存替换为远端
   const fetchWeek = useCallback(async () => {
     const seq = ++fetchSeqRef.current;
     if (!inboxToken) { setLoading(false); return; }
     setLoading(true);
+
+    const from = weekDays[0];
+    const to = weekDays[6];
+
+    const cached = await scheduleRepo.getCachedRange({ from, to });
+    if (seq !== fetchSeqRef.current) return; // 过期 — 用户已经切到别的周
+    if (cached.length > 0) {
+      setEvents(cached);
+      setLoading(false);
+    }
+
     try {
-      const res = await fetch(`/api/notion-schedule?from=${weekDays[0]}&to=${weekDays[6]}`, { headers: authHdr });
+      const res = await fetch(`/api/notion-schedule?from=${from}&to=${to}`, { headers: authHdr });
       if (res.ok) {
         const items = await res.json();
         if (seq !== fetchSeqRef.current) return; // 过期响应，丢弃
         setEvents(items);
         broadcastGoalDueDates(items);
+        scheduleRepo.replaceRange(items || [], { from, to }).catch(() => {});
       }
-    } catch { /* silent */ }
+    } catch { /* silent — 缓存兜底已生效（若有） */ }
     finally {
       if (seq === fetchSeqRef.current) setLoading(false);
     }

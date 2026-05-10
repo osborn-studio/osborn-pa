@@ -10,6 +10,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { S, I, todayStr, enrichTitle } from "./lib";
 import MicButton from "./MicButton";
+import scheduleRepo from "../lib/local/repos/schedule";
 
 const CATEGORY_COLORS = {
   Work:   "#4285F4",
@@ -160,19 +161,31 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
     : {};
 
   // ── 拉取日程（仅在没有 initialEvents 时拉取）──────────────────────────────
+  // L1 缓存：先读 IDB（离线/弱网首屏立刻有内容），再发起网络请求；
+  // 成功后用 scheduleRepo.replaceDate 替换该 date 的缓存
   const fetchEvents = useCallback(async () => {
     if (!inboxToken) { setLoading(false); return; }
+    const sortInPlace = (data) => data.sort((a, b) => {
+      if (!a.timeStart && !b.timeStart) return 0;
+      if (!a.timeStart) return 1;
+      if (!b.timeStart) return -1;
+      return a.timeStart.localeCompare(b.timeStart);
+    });
+
+    const cached = await scheduleRepo.getCachedDate(targetDate);
+    if (cached.length > 0) {
+      sortInPlace(cached);
+      setEvents(cached);
+      setLoading(false);
+    }
+
     try {
       const res = await fetch(`/api/notion-schedule?date=${targetDate}`, { headers });
       if (res.ok) {
         const data = await res.json();
-        data.sort((a, b) => {
-          if (!a.timeStart && !b.timeStart) return 0;
-          if (!a.timeStart) return 1;
-          if (!b.timeStart) return -1;
-          return a.timeStart.localeCompare(b.timeStart);
-        });
+        sortInPlace(data);
         setEvents(data);
+        scheduleRepo.replaceDate(data || [], targetDate).catch(() => {});
       }
     } catch (err) {
       console.error("[DailyScheduleView] fetch error:", err.message);

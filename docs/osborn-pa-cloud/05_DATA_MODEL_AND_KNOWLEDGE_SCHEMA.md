@@ -45,19 +45,30 @@ Important fields:
 
 The architecture diagram reserves:
 
-- `goals`
+- `goals` — **待落库 / pending Supabase migration** (Phase C). Today the field
+  set is materialized inside Notion. The Phase C migration script copies Notion
+  rows into this table and keeps `notion_page_id` as a back-reference for the
+  read-only Notion mirror.
 - `tasks`
-- `calendar_events`
+- `calendar_events` — **待落库 / pending Supabase migration** (Phase C).
+  Currently materialized in Notion. Same Notion-mirror story as `goals`.
 - `agendas`
 - `time_blocks`
 - `reviews`
 - `action_items`
 - `goal_task_links`
 - `goal_event_links`
+- `sync_log` — **待落库 / pending** (Phase C). Append-only log used by
+  `/api/sync/changes?since=` to drive incremental pull from L1 caches and the
+  Mac mini Markdown materializer. Schema sketch lives in
+  `16_LOCAL_FIRST_ARCHITECTURE.md` §4.1.
 
 These should use explicit relations instead of being inferred from Markdown.
-Calendar Skill and Goal Skill can initially bridge to existing Notion-backed
-routes, but the canonical schema should make their boundaries explicit.
+Calendar Skill and Goal Skill currently bridge to Notion-backed routes
+(`/api/notion-goals`, `/api/notion-schedule`). Phase A introduces a local
+IndexedDB read cache in front of those routes; Phase C migrates the canonical
+truth into Supabase and demotes Notion to a one-way mirror. Until the Phase C
+migration script runs, treat these tables as design contracts only.
 
 ## Life OS Goal Fields
 

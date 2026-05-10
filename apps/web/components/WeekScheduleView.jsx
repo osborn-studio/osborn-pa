@@ -7,6 +7,7 @@ import { useState, useEffect, useMemo } from "react";
 import DailyScheduleView from "./DailyScheduleView";
 import { getWeekDays, formatWeekRange } from "./lib";
 import { collectGoalDueDatesFromEvents } from "./goal-metadata";
+import scheduleRepo from "../lib/local/repos/schedule";
 
 const CATEGORY_COLORS = {
   Work:   "#4285F4",
@@ -60,31 +61,48 @@ export default function WeekScheduleView({ inboxToken }) {
   const [weekEvents, setWeekEvents]     = useState({});  // { "YYYY-MM-DD": [event, ...] }
   const [loading, setLoading]           = useState(true);
 
-  // 拉取本周全部日程
+  // 拉取本周全部日程：先读 IDB 缓存（首屏即有内容 / 离线兜底），再发起网络请求；
+  // 网络成功后用 scheduleRepo.replaceRange 覆盖该 from..to 区间的缓存
   useEffect(() => {
     if (!inboxToken || weekDays.length === 0) return;
     let cancelled = false;
     const from = weekDays[0];
     const to   = weekDays[6];
-    setLoading(true);
-    fetch(`/api/notion-schedule?from=${from}&to=${to}`, {
-      headers: { Authorization: `Bearer ${inboxToken}` },
-    })
-      .then(r => r.ok ? r.json() : [])
-      .then(items => {
-        if (cancelled) return;
-        const map = {};
-        weekDays.forEach(d => { map[d] = []; });
-        (items || []).forEach(ev => {
-          if (ev.date && map[ev.date]) map[ev.date].push(ev);
-        });
-        setWeekEvents(map);
-        broadcastGoalDueDates(items || []);
-      })
-      .catch(() => {})
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+
+    const groupByDate = (items) => {
+      const map = {};
+      weekDays.forEach(d => { map[d] = []; });
+      (items || []).forEach(ev => {
+        if (ev.date && map[ev.date]) map[ev.date].push(ev);
       });
+      return map;
+    };
+
+    setLoading(true);
+    (async () => {
+      const cached = await scheduleRepo.getCachedRange({ from, to });
+      if (cancelled) return;
+      if (cached.length > 0) {
+        setWeekEvents(groupByDate(cached));
+        setLoading(false); // 已经有内容可看
+      }
+
+      try {
+        const res = await fetch(`/api/notion-schedule?from=${from}&to=${to}`, {
+          headers: { Authorization: `Bearer ${inboxToken}` },
+        });
+        if (cancelled) return;
+        const items = res.ok ? await res.json() : [];
+        if (cancelled) return;
+        setWeekEvents(groupByDate(items));
+        broadcastGoalDueDates(items || []);
+        scheduleRepo.replaceRange(items || [], { from, to }).catch(() => {});
+      } catch {
+        // 网络失败 — 已用缓存渲染过（若有），否则保持空
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    })();
     return () => { cancelled = true; };
   }, [inboxToken, weekDays.join(",")]);
 

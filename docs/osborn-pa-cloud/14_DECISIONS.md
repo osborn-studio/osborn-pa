@@ -187,6 +187,111 @@ Consequences:
 - Vercel deployment metadata should be inspected when production does not update.
 - Release runbooks must include deployment attribution checks.
 
+## ADR-014: Sync Engine — A → C Progressive (custom outbox now, PowerSync later)
+
+Status: Accepted (2026-05-10)
+
+Mapping: this ADR is the canonical record for the user-requested "ADR-006 同步
+引擎渐进路线" decision in `16_LOCAL_FIRST_ARCHITECTURE.md` §10. The classical
+ADR slots 006–009 in this file already document earlier interaction-mode and
+skill-boundary decisions and are kept intact.
+
+OSBORN PA does not adopt PowerSync directly and does not adopt CRDTs. Instead,
+the sync engine evolves in two named hops:
+
+- Phases A and B build an in-house lightweight queue: IndexedDB (Dexie)
+  + Service Worker App Shell + outbox table + Background Sync replay.
+- Phase C migrates Goal/Schedule canonical truth out of Notion into Supabase.
+- Phase E (after Phase C) **upgrades** the web client to PowerSync + SQLite
+  WASM. Phase B's outbox remains as a fallback for PowerSync outages.
+
+Consequences:
+
+- We start with a low-dependency design that fits a single-user product.
+- We avoid running two parallel sync stacks while Notion is still the truth
+  source.
+- The Phase E upgrade is no longer "evaluation"; it is committed work, with
+  Phase C as its prerequisite.
+- CRDTs are explicitly out of scope for this single-user, single-author model.
+
+References: `16_LOCAL_FIRST_ARCHITECTURE.md` §5.2; PowerSync's
+[Why Cinapse Moved Away From CRDTs](https://www.powersync.com/blog/why-cinapse-moved-away-from-crdts-for-sync).
+
+## ADR-015: Notion Becomes a Read-Only Mirror
+
+Status: Accepted (2026-05-10)
+
+Mapping: user-requested "ADR-007 Notion 降级" decision in
+`16_LOCAL_FIRST_ARCHITECTURE.md` §10.
+
+Once Phase C migrates Goal/Schedule canonical state into Supabase, Notion is
+demoted to a permanent **read-only output mirror**. The humaner.me web
+frontend stops writing to Notion. A Supabase → Notion worker
+(`scripts/sync-queue.mjs` extension) keeps the mirror fresh in one direction.
+
+Consequences:
+
+- The "Notion is down → humaner.me is down" failure mode is eliminated.
+- Mobile users keep a fallback read surface via the official Notion app, even
+  when humaner.me is inaccessible.
+- The `notion_page_id` column on canonical tables is preserved long-term as a
+  back-reference and audit trail.
+- Phase A code may still call `/api/notion-goals` and `/api/notion-schedule`;
+  Phase C wraps those routes as compatibility shims and Phase E may decommission
+  the shim depending on adoption.
+
+## ADR-016: Vault Sync via Obsidian Sync (paid) + Daily Git Cold Backup
+
+Status: Accepted (2026-05-10)
+
+Mapping: user-requested "ADR-008 Vault 同步" decision in
+`16_LOCAL_FIRST_ARCHITECTURE.md` §10.
+
+The Obsidian vault root moves to `~/Documents/osborn-vault/` (not iCloud) and
+multi-device sync is delegated to the official Obsidian Sync paid service
+(~US$8/month). A daily cron pushes the vault to a private GitHub repo as cold
+backup and as an AI retrieval corpus.
+
+Consequences:
+
+- Mac Pro / iPad / iPhone get end-to-end encrypted, conflict-aware vault sync
+  out of the box.
+- iCloud is not used for vault transport, eliminating a known class of
+  large-vault propagation delays and cross-platform reachability issues.
+- `OBSIDIAN_VAULT_PATH` operators on Mac mini must point to the new path; a
+  short migration window may run with both paths symlinked.
+- Cold backup gives us a recovery path when Obsidian Sync has an outage and
+  doubles as input to future RAG pipelines.
+
+## ADR-017: Capacitor Mobile Shell Deferred to Phase G (trigger-driven)
+
+Status: Accepted (2026-05-10)
+
+Mapping: user-requested "ADR-009 暂不上 Capacitor" decision in
+`16_LOCAL_FIRST_ARCHITECTURE.md` §10.
+
+Capacitor is **not** part of the current roadmap. PWA + Add-to-Home-Screen +
+Obsidian Sync covers ~80% of mobile use cases without native builds. Phase G
+is reserved for the Capacitor shell and only starts when **any** of the
+following triggers fires:
+
+- Sustained iOS Background Sync delays cause queue replay regressions.
+- The product needs true offline push notifications.
+- Biometric (Face ID / Touch ID) unlock becomes a requirement.
+- We need App Store distribution for family or team users.
+- Background geolocation or HealthKit data ingestion is needed.
+
+Trigger review cadence: quarterly.
+
+Consequences:
+
+- Engineering avoids investing in a native shell that current usage does not
+  justify.
+- Web team stays focused on Phase A → F gains, which already cover offline
+  read/write and durable Obsidian surface.
+- A "Phase G readiness" review is scheduled each quarter to check trigger
+  signals — no spontaneous green-light.
+
 ## ADR-013: Morning Focus Uses a Shared Priority Resolver
 
 Status: Proposed
