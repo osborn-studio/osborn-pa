@@ -1,5 +1,25 @@
 # 15 Changelog
 
+## 2026-05-10 (Local-First Phase E — Half-Wired)
+
+- Osborn registered a PowerSync Cloud Free account (per 16 doc §8.E.1).
+- Created the `powersync` PostgreSQL publication on Supabase project
+  `pmdexudremfmsanuvnze`, scoped to `saved_urls`, `goals`,
+  `calendar_events`, `tasks`, `goal_event_links`, and `goal_task_links`.
+  `wal_level = logical` was already enabled by Supabase default.
+- Wrote `apps/web/scripts/powersync/sync-rules.yaml` with the four
+  bucket definitions (knowledge, goals, schedule, links) ready to paste
+  into PowerSync Dashboard → Instance → Sync Rules.
+- Remaining Phase E work needs the PowerSync UI:
+  1. Connect Source DB (paste Supabase Direct Connection URI from
+     Settings → Database → Connection string → URI).
+  2. Enable Supabase Auth (paste Supabase JWT secret from
+     Settings → API → JWT Settings).
+  3. Save the sync rules YAML.
+  4. Spin up the `@powersync/web` client in `apps/web` to replace Dexie.
+  Steps 1-3 are UI-only; step 4 ships in its own commit when PowerSync
+  is operational and we can verify replication.
+
 ## 2026-05-10 (Local-First Phase C — Live)
 
 - **Phase C is shipped.** Goal Board and Schedule canonical truth now lives

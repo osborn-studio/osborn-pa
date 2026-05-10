@@ -1,0 +1,41 @@
+# apps/web/scripts/powersync/sync-rules.yaml
+# Phase E sync rules for PowerSync Cloud Free tier.
+# Paste into PowerSync Dashboard → Instance → Sync Rules → Save.
+#
+# Rationale: humaner.me is a single-user app, so we sync EVERYTHING the
+# logged-in user has. PowerSync's bucket model is overkill for this scope,
+# but we still partition by entity so dataset growth on Knowledge does
+# not bloat client storage for Goals/Schedule.
+#
+# Authentication: PowerSync verifies a Supabase-signed JWT. The bucket
+# `parameters: ` clause is empty here because there is only one user;
+# we do not parameterise by `request.user_id`. When/if multi-user lands,
+# add `parameters: { user_id: request.user_id() }` and a `user_id`
+# column on every table.
+
+bucket_definitions:
+  knowledge:
+    # All articles the user has saved.
+    data:
+      - SELECT * FROM saved_urls
+
+  goals:
+    data:
+      - SELECT * FROM goals
+
+  schedule:
+    data:
+      - SELECT * FROM calendar_events
+      - SELECT * FROM tasks
+
+  links:
+    data:
+      - SELECT * FROM goal_event_links
+      - SELECT * FROM goal_task_links
+
+# Notes:
+# - articles_queue is intentionally NOT synced — it is a server-internal
+#   queue consumed by the Mac mini worker; clients have no reason to see it.
+# - sync_log is intentionally NOT synced — clients learn about changes
+#   via the buckets themselves; sync_log is only used by Phase A's
+#   /api/sync/changes? endpoint (server-side).
