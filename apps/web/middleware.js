@@ -18,6 +18,8 @@ export function middleware(request) {
   return NextResponse.next();
 }
 
+// Allow Service Worker (/sw.js) to load before login so PWA offline shell can
+// install for unauthenticated visitors too. Same for icons/ pwa assets.
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|avatars|manifest.json|apple-touch-icon|clipper).*)'],
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|avatars|manifest.json|apple-touch-icon|clipper|sw\\.js|icons).*)'],
 };
