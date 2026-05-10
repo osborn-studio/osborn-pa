@@ -11,6 +11,7 @@ import { useState, useEffect, useRef, useCallback } from "react";
 import { S, I, todayStr, enrichTitle } from "./lib";
 import MicButton from "./MicButton";
 import scheduleRepo from "../lib/local/repos/schedule";
+import outbox from "../lib/local/outbox";
 
 const CATEGORY_COLORS = {
   Work:   "#4285F4",
@@ -200,9 +201,12 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
   }, [fetchEvents, initialEvents]);
 
   // ── ✓ 防抖 PATCH（2 秒内多次点击合并为 1 次请求）──────────────────────────
+  // Phase B: 走 outbox。outbox 自带 dedupe（同 entity:op:ref_id 合并 payload），
+  // 所以 2 秒防抖逻辑保留作为 UX 节流；真正的网络请求由 outbox.replay 触发。
   const toggleDone = useCallback((event) => {
-    // 乐观更新 UI
+    // 乐观更新 UI + IDB 缓存
     setEvents(prev => prev.map(e => e.id === event.id ? { ...e, done: !e.done } : e));
+    scheduleRepo.patchEvent(event.id, { done: !event.done }).catch(() => {});
 
     // 取消上一个待发送的请求
     if (debounceTimers.current[event.id]) {
@@ -212,13 +216,20 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
     const newDone = !event.done;
     debounceTimers.current[event.id] = setTimeout(async () => {
       try {
-        await fetch(`/api/notion-schedule?id=${encodeURIComponent(event.id)}`, {
-          method: "PATCH", headers, body: JSON.stringify({ done: newDone }),
+        await outbox.enqueue({
+          entity: "schedule",
+          op: "patch",
+          ref_id: event.id,
+          request: {
+            url: `/api/notion-schedule?id=${encodeURIComponent(event.id)}`,
+            method: "PATCH",
+            headers,
+            body: { done: newDone },
+          },
         });
+        outbox.replay({ fetcher: fetch }).catch(() => {});
       } catch (err) {
-        console.error("[DailyScheduleView] toggle done error:", err.message);
-        // 回滚乐观更新
-        setEvents(prev => prev.map(e => e.id === event.id ? { ...e, done: event.done } : e));
+        console.error("[DailyScheduleView] toggle done enqueue error:", err.message);
       }
     }, 2000);
   }, [headers]);
@@ -254,12 +265,23 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
       if (parsed.title     && parsed.title     !== event.title)      patch.title     = parsed.title;
       if (Object.keys(patch).length === 0) return;
 
-      // 乐观更新 UI
+      // 乐观更新 UI + IDB
       setEvents(prev => prev.map(e => e.id === event.id ? { ...e, ...patch } : e));
+      scheduleRepo.patchEvent(event.id, patch).catch(() => {});
 
-      await fetch(`/api/notion-schedule?id=${encodeURIComponent(event.id)}`, {
-        method: "PATCH", headers, body: JSON.stringify(patch),
+      // Phase B: 通过 outbox 写回，断网时自动重放
+      await outbox.enqueue({
+        entity: "schedule",
+        op: "patch",
+        ref_id: event.id,
+        request: {
+          url: `/api/notion-schedule?id=${encodeURIComponent(event.id)}`,
+          method: "PATCH",
+          headers,
+          body: patch,
+        },
       });
+      outbox.replay({ fetcher: fetch }).catch(() => {});
     } catch (err) {
       console.error("[DailyScheduleView] reschedule error:", err.message);
     }

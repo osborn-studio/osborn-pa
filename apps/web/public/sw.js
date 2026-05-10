@@ -97,3 +97,22 @@ async function cacheFirst(req) {
     return new Response('', { status: 504, statusText: 'offline' });
   }
 }
+
+// Background Sync — Phase B.
+// Browsers that support it (Chromium) fire 'sync' even after the tab closes.
+// We don't access IndexedDB from the SW directly (Dexie is a page-side dep);
+// instead we tell every open client to call outbox.replay(). If no clients
+// are open, the next page load will flush via OutboxReplay.jsx on mount.
+const OUTBOX_SYNC_TAG = 'osborn-outbox-sync';
+
+self.addEventListener('sync', (event) => {
+  if (event.tag !== OUTBOX_SYNC_TAG) return;
+  event.waitUntil(
+    (async () => {
+      const clientsList = await self.clients.matchAll({ includeUncontrolled: true, type: 'window' });
+      for (const client of clientsList) {
+        try { client.postMessage({ type: 'osborn:outbox-replay' }); } catch { /* ignore */ }
+      }
+    })(),
+  );
+});

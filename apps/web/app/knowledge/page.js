@@ -1,6 +1,7 @@
 'use client';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import knowledgeRepo from '../../lib/local/repos/knowledge';
+import outbox from '../../lib/local/outbox';
 
 const TOKEN = process.env.NEXT_PUBLIC_INBOX_TOKEN;
 const hdrs = TOKEN ? { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` } : {};
@@ -843,37 +844,53 @@ export default function KnowledgePage() {
     return () => { cancelled = true; };
   }, [selectedId]);
 
+  // Phase B: knowledge mutations 走 outbox。Optimistic UI + IDB → enqueue → 立即尝试 replay。
+  // dedupeBucket 区分 read/star/archive，避免 toggleRead 和 toggleStar 的 patch 互相覆盖。
+  const enqueueKnowledgeMutation = useCallback(async (id, status) => {
+    await outbox.enqueue({
+      entity: 'knowledge',
+      op: 'patch',
+      ref_id: id,
+      dedupeBucket: status === 'star' || status === 'unstar' ? 'star'
+        : status === 'archive' ? 'archive'
+        : 'read',
+      request: {
+        url: '/api/knowledge-read',
+        method: 'PATCH',
+        headers: hdrs,
+        body: { id, status },
+      },
+    });
+    outbox.replay({ fetcher: fetch }).catch(() => {});
+  }, []);
+
   const toggleRead = useCallback(async (article, force) => {
     const ns = force ? 'read' : (article.read_at ? 'unread' : 'read');
     if (force && article.read_at) return;
-    try {
-      const res = await fetch('/api/knowledge-read', { method: 'PATCH', headers: hdrs, body: JSON.stringify({ id: article.id, status: ns }) });
-      if (res.ok) {
-        setArticles(prev => prev.map(a => a.id === article.id ? { ...a, read_at: ns === 'read' ? new Date().toISOString() : null } : a));
-      }
-    } catch (e) { console.error(e); }
-  }, []);
+    const nextReadAt = ns === 'read' ? new Date().toISOString() : null;
+    setArticles(prev => prev.map(a => a.id === article.id ? { ...a, read_at: nextReadAt } : a));
+    knowledgeRepo.patchArticle(article.id, { read_at: nextReadAt }).catch(() => {});
+    try { await enqueueKnowledgeMutation(article.id, ns); }
+    catch (e) { console.error(e); }
+  }, [enqueueKnowledgeMutation]);
 
   const archiveArticle = useCallback(async (article) => {
-    try {
-      const res = await fetch('/api/knowledge-read', { method: 'PATCH', headers: hdrs, body: JSON.stringify({ id: article.id, status: 'archive' }) });
-      if (res.ok) {
-        setArticles(prev => prev.filter(a => a.id !== article.id));
-        setSelectedId(null);
-        setTotal(t => t - 1);
-      }
-    } catch (e) { console.error(e); }
-  }, []);
+    setArticles(prev => prev.filter(a => a.id !== article.id));
+    setSelectedId(null);
+    setTotal(t => Math.max(0, t - 1));
+    knowledgeRepo.removeArticle(article.id).catch(() => {});
+    try { await enqueueKnowledgeMutation(article.id, 'archive'); }
+    catch (e) { console.error(e); }
+  }, [enqueueKnowledgeMutation]);
 
   const toggleStar = useCallback(async (article) => {
     const ns = article.starred_at ? 'unstar' : 'star';
-    try {
-      const res = await fetch('/api/knowledge-read', { method: 'PATCH', headers: hdrs, body: JSON.stringify({ id: article.id, status: ns }) });
-      if (res.ok) {
-        setArticles(prev => prev.map(a => a.id === article.id ? { ...a, starred_at: ns === 'star' ? new Date().toISOString() : null } : a));
-      }
-    } catch (e) { console.error(e); }
-  }, []);
+    const nextStarredAt = ns === 'star' ? new Date().toISOString() : null;
+    setArticles(prev => prev.map(a => a.id === article.id ? { ...a, starred_at: nextStarredAt } : a));
+    knowledgeRepo.patchArticle(article.id, { starred_at: nextStarredAt }).catch(() => {});
+    try { await enqueueKnowledgeMutation(article.id, ns); }
+    catch (e) { console.error(e); }
+  }, [enqueueKnowledgeMutation]);
 
   const [translating, setTranslating] = useState(false);
   const [digest, setDigest] = useState(null);

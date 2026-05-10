@@ -8,6 +8,7 @@ import { enrichTitle, getWeekDays, formatWeekRange } from "./lib";
 import MicButton from "./MicButton";
 import { collectGoalDueDatesFromEvents } from "./goal-metadata";
 import scheduleRepo from "../lib/local/repos/schedule";
+import outbox from "../lib/local/outbox";
 
 // ── 常量 ──────────────────────────────────────────────────────────────────────
 const HOUR_START  = 6;      // 显示起始小时（06:00）
@@ -224,12 +225,27 @@ export default function WeekGridView({ inboxToken }) {
   }, [weekDays]);
 
   // ── PATCH 日程 ──────────────────────────────────────────────────────────────
+  // Phase B: 走 outbox。先把变更乐观写入 IDB 缓存，立刻入队，然后由 outbox
+  // 自己 fetch；网络失败也不会丢操作 — 重连后 OutboxReplay 自动重放。
   const patchEvent = useCallback(async (id, fields) => {
+    scheduleRepo.patchEvent(id, fields).catch(() => {});
     try {
-      await fetch(`/api/notion-schedule?id=${encodeURIComponent(id)}`, {
-        method: "PATCH", headers: authHdr, body: JSON.stringify(fields),
+      await outbox.enqueue({
+        entity: "schedule",
+        op: "patch",
+        ref_id: id,
+        request: {
+          url: `/api/notion-schedule?id=${encodeURIComponent(id)}`,
+          method: "PATCH",
+          headers: authHdr,
+          body: fields,
+        },
       });
-    } catch (e) { console.error("[WeekGridView] patch error:", e.message); }
+      // Best-effort immediate flush — gives the same UX as before when online.
+      outbox.replay({ fetcher: fetch }).catch(() => {});
+    } catch (e) {
+      console.error("[WeekGridView] patch enqueue error:", e.message);
+    }
   }, [authHdr]);
 
   // ── 新增日程 ────────────────────────────────────────────────────────────────
