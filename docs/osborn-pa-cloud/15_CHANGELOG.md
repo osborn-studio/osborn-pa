@@ -1,5 +1,21 @@
 # 15 Changelog
 
+## 2026-05-10 (Phase A/B/D shipped to humaner.me)
+
+- All four Local-First commits (Phase A read cache, Phase B offline write
+  queue, Phase D Markdown mirror, Phase C prep with flagged routes) deployed
+  to production at https://humaner.me. Build and aliasing verified.
+- Fixed an unrelated middleware bug surfaced during deploy: `/sw.js` was
+  redirected to `/login` by the auth middleware, blocking Service Worker
+  installation. Added `sw.js` and `icons` to the matcher exclude list.
+- Phase A reads, Phase B writes, and Phase D Markdown are live. Phase C
+  routes return 503 until `LOCAL_FIRST_CANONICAL=enabled` is set.
+- Added `apps/web/scripts/notion-to-supabase-backfill.mjs`: idempotent
+  upsert of Notion goals + schedule rows into the canonical Supabase
+  tables (matched by `notion_page_id`). Requires
+  `SUPABASE_SERVICE_ROLE_KEY` because the new tables sit behind RLS.
+  `--dry-run` previews counts without writing.
+
 ## 2026-05-10 (Local-First Phase C — Prep)
 
 - Wrote `apps/web/scripts/migrations/0009-local-first-canonical.sql` — DDL
