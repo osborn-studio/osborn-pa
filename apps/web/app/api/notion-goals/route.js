@@ -29,30 +29,46 @@ import { isCanonicalEnabled } from "../life/_canonical-flag.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// ── Notion mirror (best-effort, never blocks the user-facing response) ──────
+// ── Notion mirror (synchronous + 2s timeout — Vercel kills fire-and-forget) ──
+const NOTION_MIRROR_TIMEOUT_MS = 2_000;
+
+function withTimeout(promise, ms, label) {
+  return Promise.race([
+    promise,
+    new Promise((resolve) => setTimeout(() => {
+      console.warn(`[notion-goals] mirror ${label} timed out after ${ms}ms`);
+      resolve(null);
+    }, ms)),
+  ]);
+}
+
 async function mirrorToNotionCreate(payload, supabaseId) {
-  try {
-    const n = getNotion("NOTION_GOALS_DATABASE_ID");
-    if (!n) return;
-    const service = createGoalService();
-    const created = await service.create(payload);
-    const notionPageId = created?.id;
-    if (notionPageId) await setGoalNotionPageId(supabaseId, notionPageId);
-  } catch (e) {
-    console.warn("[notion-goals] mirror create failed:", e?.message || e);
-  }
+  await withTimeout((async () => {
+    try {
+      const n = getNotion("NOTION_GOALS_DATABASE_ID");
+      if (!n) return;
+      const service = createGoalService();
+      const created = await service.create(payload);
+      const notionPageId = created?.id;
+      if (notionPageId) await setGoalNotionPageId(supabaseId, notionPageId);
+    } catch (e) {
+      console.warn("[notion-goals] mirror create failed:", e?.message || e);
+    }
+  })(), NOTION_MIRROR_TIMEOUT_MS, "create");
 }
 
 async function mirrorToNotionUpdate(notionPageId, patch) {
   if (!notionPageId) return;
-  try {
-    const n = getNotion("NOTION_GOALS_DATABASE_ID");
-    if (!n) return;
-    const service = createGoalService();
-    await service.update(notionPageId, patch);
-  } catch (e) {
-    console.warn("[notion-goals] mirror update failed:", e?.message || e);
-  }
+  await withTimeout((async () => {
+    try {
+      const n = getNotion("NOTION_GOALS_DATABASE_ID");
+      if (!n) return;
+      const service = createGoalService();
+      await service.update(notionPageId, patch);
+    } catch (e) {
+      console.warn("[notion-goals] mirror update failed:", e?.message || e);
+    }
+  })(), NOTION_MIRROR_TIMEOUT_MS, "update");
 }
 
 // Resolve a request id (which may be Supabase UUID or Notion page ID) into
@@ -128,7 +144,7 @@ export async function POST(request) {
       const wire = { text: body.text, column: body.column, status: body.status, source: body.source, note: body.note };
       const created = await createGoalCanonical(wire);
       // Best-effort Notion mirror (ADR-015 — keep Notion as a read-only mirror).
-      mirrorToNotionCreate(payload, created.id);
+      await mirrorToNotionCreate(payload, created.id);
       return NextResponse.json(created, { status: 201 });
     } catch (err) {
       console.error("[notion-goals] canonical POST error:", err.message);
@@ -182,7 +198,7 @@ export async function PATCH(request) {
       }
       const updated = await updateGoalCanonical(resolved.id, body);
       // Best-effort Notion mirror.
-      mirrorToNotionUpdate(resolved.notion_page_id, payload);
+      await mirrorToNotionUpdate(resolved.notion_page_id, payload);
       return NextResponse.json(updated);
     } catch (err) {
       console.error("[notion-goals] canonical PATCH error:", err.message, "id:", reqId);

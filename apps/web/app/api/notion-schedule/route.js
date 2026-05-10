@@ -29,29 +29,46 @@ import { isCanonicalEnabled } from "../life/_canonical-flag.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// Synchronous mirror with 2s timeout — Vercel serverless kills fire-and-forget.
+const NOTION_MIRROR_TIMEOUT_MS = 2_000;
+
+function withTimeout(promise, ms, label) {
+  return Promise.race([
+    promise,
+    new Promise((resolve) => setTimeout(() => {
+      console.warn(`[notion-schedule] mirror ${label} timed out after ${ms}ms`);
+      resolve(null);
+    }, ms)),
+  ]);
+}
+
 async function mirrorScheduleCreate(payload, supabaseId) {
-  try {
-    const n = getNotion("NOTION_SCHEDULE_DATABASE_ID");
-    if (!n) return;
-    const service = createScheduleService();
-    const created = await service.create(payload);
-    const notionPageId = created?.id;
-    if (notionPageId) await setScheduleNotionPageId(supabaseId, notionPageId);
-  } catch (e) {
-    console.warn("[notion-schedule] mirror create failed:", e?.message || e);
-  }
+  await withTimeout((async () => {
+    try {
+      const n = getNotion("NOTION_SCHEDULE_DATABASE_ID");
+      if (!n) return;
+      const service = createScheduleService();
+      const created = await service.create(payload);
+      const notionPageId = created?.id;
+      if (notionPageId) await setScheduleNotionPageId(supabaseId, notionPageId);
+    } catch (e) {
+      console.warn("[notion-schedule] mirror create failed:", e?.message || e);
+    }
+  })(), NOTION_MIRROR_TIMEOUT_MS, "create");
 }
 
 async function mirrorScheduleUpdate(notionPageId, patch) {
   if (!notionPageId) return;
-  try {
-    const n = getNotion("NOTION_SCHEDULE_DATABASE_ID");
-    if (!n) return;
-    const service = createScheduleService();
-    await service.update(notionPageId, patch);
-  } catch (e) {
-    console.warn("[notion-schedule] mirror update failed:", e?.message || e);
-  }
+  await withTimeout((async () => {
+    try {
+      const n = getNotion("NOTION_SCHEDULE_DATABASE_ID");
+      if (!n) return;
+      const service = createScheduleService();
+      await service.update(notionPageId, patch);
+    } catch (e) {
+      console.warn("[notion-schedule] mirror update failed:", e?.message || e);
+    }
+  })(), NOTION_MIRROR_TIMEOUT_MS, "update");
 }
 
 async function resolveCanonicalScheduleId(reqId) {
@@ -130,7 +147,7 @@ export async function POST(request) {
   if (isCanonicalEnabled()) {
     try {
       const created = await createScheduleCanonical(body);
-      mirrorScheduleCreate(payload, created.id);
+      await mirrorScheduleCreate(payload, created.id);
       return NextResponse.json(created, { status: 201 });
     } catch (err) {
       console.error("[notion-schedule] canonical POST error:", err.message);
@@ -182,7 +199,7 @@ export async function PATCH(request) {
         return NextResponse.json({ error: "not_found", message: "日程不存在" }, { status: 404 });
       }
       const updated = await updateScheduleCanonical(resolved.id, body);
-      mirrorScheduleUpdate(resolved.notion_page_id, payload);
+      await mirrorScheduleUpdate(resolved.notion_page_id, payload);
       return NextResponse.json(updated);
     } catch (err) {
       console.error("[notion-schedule] canonical PATCH error:", err.message, "id:", reqId);
