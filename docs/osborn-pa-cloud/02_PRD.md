@@ -136,7 +136,10 @@ Requirements:
 - Task support: a side panel similar to Google Tasks, with task creation from
   the calendar surface and task visibility on relevant dates.
 - Interaction: click empty time slot to create; drag to reschedule; resize to
-  change duration; drag external goal/action cards into time slots.
+  change duration; drag external goal/action cards into time slots. Drag must
+  feel "card sticks to cursor": the cursor's relative position inside the card
+  at pointer-down must be preserved as the card follows the pointer; the card
+  must not jump so that its top snaps to the cursor Y.
 - Baseline reference: Google Calendar for density, scanning, event editing,
   keyboard/mouse ergonomics, and task side panel. The product goal is to exceed
   Google Calendar where personal AI and goal linkage create leverage.
