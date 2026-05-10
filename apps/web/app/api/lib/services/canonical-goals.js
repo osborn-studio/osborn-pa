@@ -1,0 +1,146 @@
+// app/api/lib/services/canonical-goals.js
+// Phase C — Supabase-backed Goal service. Used by both:
+//   * /api/life/goals (canonical entry point)
+//   * /api/notion-goals (legacy compatibility shim, when LOCAL_FIRST_CANONICAL=enabled)
+//
+// Wire format mirrors the existing /api/notion-goals output exactly so the
+// web UI sees identical shapes regardless of which route serves the request.
+
+import { getSupabase } from "../knowledge/supabase.js";
+
+/**
+ * Trim env-var pollution (trailing whitespace / `\n`) that vercel env pull
+ * sometimes leaves on values. The Supabase client otherwise accepts a URL
+ * with a stray newline and silently fails.
+ */
+function getSupabaseClient() {
+  return getSupabase();
+}
+
+/** Map a goals row from Supabase to the wire format the web UI expects. */
+export function rowToWireFormat(row) {
+  return {
+    id: row.id,
+    text: row.title,
+    column: row.column_name || "today",
+    done: !!row.done,
+    doneAt: row.done_at,
+    archived: !!row.archived,
+    archivedAt: row.archived_at,
+    status: row.status || "todo",
+    note: row.notes || "",
+    color: null,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    notionPageId: row.notion_page_id || null,
+  };
+}
+
+/** GET — list all goals ordered by updated_at desc. */
+export async function listGoals() {
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from("goals")
+    .select("*")
+    .order("updated_at", { ascending: false });
+  if (error) throw new Error(`supabase: ${error.message}`);
+  return (data || []).map(rowToWireFormat);
+}
+
+/** POST — create a new goal. Returns the wire-format row. */
+export async function createGoal(payload) {
+  if (!payload?.text) {
+    const err = new Error("text is required");
+    err.statusCode = 400;
+    throw err;
+  }
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from("goals")
+    .insert({
+      title: payload.text,
+      column_name: payload.column || "today",
+      status: payload.status || "todo",
+      source_channel: payload.source || "web",
+      notes: payload.note || null,
+    })
+    .select("*")
+    .single();
+  if (error) throw new Error(`supabase: ${error.message}`);
+  return rowToWireFormat(data);
+}
+
+/** PATCH — update a goal by id. Returns the wire-format row. */
+export async function updateGoal(id, patch) {
+  if (!id) {
+    const err = new Error("id required");
+    err.statusCode = 400;
+    throw err;
+  }
+  const row = {};
+  if (patch.text !== undefined) row.title = patch.text;
+  if (patch.column !== undefined) row.column_name = patch.column;
+  if (patch.done !== undefined) {
+    row.done = !!patch.done;
+    // Mirror the Notion behavior — auto-stamp done_at when toggling.
+    if (patch.done && patch.doneAt === undefined) {
+      row.done_at = new Date().toISOString().slice(0, 10);
+    }
+    if (!patch.done && patch.doneAt === undefined) {
+      row.done_at = null;
+    }
+  }
+  if (patch.doneAt !== undefined) row.done_at = patch.doneAt;
+  if (patch.archived !== undefined) {
+    row.archived = !!patch.archived;
+    if (patch.archived && patch.archivedAt === undefined) {
+      row.archived_at = new Date().toISOString().slice(0, 10);
+    }
+    if (!patch.archived && patch.archivedAt === undefined) {
+      row.archived_at = null;
+    }
+  }
+  if (patch.archivedAt !== undefined) row.archived_at = patch.archivedAt;
+  if (patch.status !== undefined) row.status = patch.status;
+  if (patch.note !== undefined) row.notes = patch.note;
+
+  if (Object.keys(row).length === 0) {
+    const err = new Error("no recognized fields to update");
+    err.statusCode = 400;
+    throw err;
+  }
+
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from("goals")
+    .update(row)
+    .eq("id", id)
+    .select("*")
+    .single();
+  if (error) throw new Error(`supabase: ${error.message}`);
+  if (!data) {
+    const err = new Error("not found");
+    err.statusCode = 404;
+    throw err;
+  }
+  return rowToWireFormat(data);
+}
+
+/** Read the notion_page_id for a goal (used by the Notion mirror worker). */
+export async function getGoalNotionPageId(id) {
+  if (!id) return null;
+  try {
+    const sb = getSupabaseClient();
+    const { data } = await sb.from("goals").select("notion_page_id").eq("id", id).single();
+    return data?.notion_page_id || null;
+  } catch { return null; }
+}
+
+/** Update only the notion_page_id field — used after a Notion-side create. */
+export async function setGoalNotionPageId(id, notionPageId) {
+  if (!id || !notionPageId) return;
+  try {
+    const sb = getSupabaseClient();
+    await sb.from("goals").update({ notion_page_id: notionPageId }).eq("id", id);
+  } catch { /* best-effort */ }
+}
