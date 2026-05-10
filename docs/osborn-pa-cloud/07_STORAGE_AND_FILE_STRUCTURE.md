@@ -32,7 +32,8 @@ archive/            Historical mirrors and prototypes
   `~/Documents/osborn-vault`. The previous `~/obsidian-vault` path is treated
   as legacy — operators should symlink or migrate during Phase D.
 - Vault sync across Mac Pro / iPad / iPhone is delegated to **Obsidian Sync
-  (paid)**. Do not place the vault under `~/Library/Mobile Documents/` (iCloud)
+  (paid)**. Subscription provisioned 2026-05-10 (annual, 100 GB / 10 vault
+  slots). Do not place the vault under `~/Library/Mobile Documents/` (iCloud)
   to avoid double-sync conflicts. See ADR-016.
 - A daily cron pushes the vault to a private GitHub repo as cold backup. This
   is a fallback for Sync outages and a corpus for AI retrieval, not the

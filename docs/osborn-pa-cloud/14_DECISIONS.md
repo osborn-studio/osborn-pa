@@ -248,9 +248,12 @@ Mapping: user-requested "ADR-008 Vault 同步" decision in
 `16_LOCAL_FIRST_ARCHITECTURE.md` §10.
 
 The Obsidian vault root moves to `~/Documents/osborn-vault/` (not iCloud) and
-multi-device sync is delegated to the official Obsidian Sync paid service
-(~US$8/month). A daily cron pushes the vault to a private GitHub repo as cold
-backup and as an AI retrieval corpus.
+multi-device sync is delegated to the official Obsidian Sync paid service.
+Subscription tier provisioned 2026-05-10: **annual plan with 100 GB storage
+and 10 vault slots** — well above near-term Knowledge / Goal / Schedule
+materialization needs and leaves room for additional Brain / Reader / Diary
+vaults without re-tiering. A daily cron pushes the canonical vault to a
+private GitHub repo as cold backup and as an AI retrieval corpus.
 
 Consequences:
 
@@ -260,6 +263,9 @@ Consequences:
   large-vault propagation delays and cross-platform reachability issues.
 - `OBSIDIAN_VAULT_PATH` operators on Mac mini must point to the new path; a
   short migration window may run with both paths symlinked.
+- The 10-vault budget allows separate vaults for sensitive surfaces (e.g. a
+  finance vault distinct from the main Knowledge vault) without paying twice.
+  Adopt new vault slots only when the data domain is actually distinct.
 - Cold backup gives us a recovery path when Obsidian Sync has an outage and
   doubles as input to future RAG pipelines.
 
