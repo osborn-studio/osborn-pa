@@ -1,41 +1,57 @@
 # apps/web/scripts/powersync/sync-rules.yaml
-# Phase E sync rules for PowerSync Cloud Free tier.
-# Paste into PowerSync Dashboard → Instance → Sync Rules → Save.
+# Phase E sync streams for PowerSync Cloud (new compiler, 2026-03+).
+# Paste into PowerSync Dashboard → Instance → Sync Streams → Save.
+#
+# Migration note (2026-05-10):
+#   The previous file used the legacy `bucket_definitions:` syntax. The
+#   new PowerSync compiler requires `streams:` — buckets/parameters are
+#   implicit. See https://docs.powersync.com/sync/streams/overview
 #
 # Rationale: humaner.me is a single-user app, so we sync EVERYTHING the
-# logged-in user has. PowerSync's bucket model is overkill for this scope,
-# but we still partition by entity so dataset growth on Knowledge does
-# not bloat client storage for Goals/Schedule.
+# logged-in user has. All streams use auto_subscribe: true so clients
+# pull data on connect without explicit subscribe calls.
 #
-# Authentication: PowerSync verifies a Supabase-signed JWT. The bucket
-# `parameters: ` clause is empty here because there is only one user;
-# we do not parameterise by `request.user_id`. When/if multi-user lands,
-# add `parameters: { user_id: request.user_id() }` and a `user_id`
-# column on every table.
+# Empty tables (tasks / goal_event_links / goal_task_links) are
+# commented out below — re-enable them after at least one row exists,
+# or PowerSync's schema discovery may complain.
+#
+# Authentication: PowerSync verifies a Supabase-signed JWT. No per-user
+# filtering is needed (single user); when multi-user lands, add
+# `WHERE user_id = auth.user_id()` to every query.
 
-bucket_definitions:
+config:
+  edition: 3
+
+streams:
+  # All clipped articles (saved_urls).
   knowledge:
-    # All articles the user has saved.
-    data:
-      - SELECT * FROM saved_urls
+    auto_subscribe: true
+    query: SELECT * FROM saved_urls
 
+  # All goals (Phase C canonical table; 269 rows backfilled from Notion).
   goals:
-    data:
-      - SELECT * FROM goals
+    auto_subscribe: true
+    query: SELECT * FROM goals
 
+  # All schedule events (Phase C canonical table; 82 rows backfilled).
   schedule:
-    data:
-      - SELECT * FROM calendar_events
-      - SELECT * FROM tasks
+    auto_subscribe: true
+    query: SELECT * FROM calendar_events
 
-  links:
-    data:
-      - SELECT * FROM goal_event_links
-      - SELECT * FROM goal_task_links
+  # ── Pending tables — re-enable after first row inserted ──────────────
+  # tasks:
+  #   auto_subscribe: true
+  #   query: SELECT * FROM tasks
+  #
+  # links:
+  #   auto_subscribe: true
+  #   queries:
+  #     - SELECT * FROM goal_event_links
+  #     - SELECT * FROM goal_task_links
 
 # Notes:
-# - articles_queue is intentionally NOT synced — it is a server-internal
-#   queue consumed by the Mac mini worker; clients have no reason to see it.
+# - articles_queue is intentionally NOT synced — server-internal queue
+#   consumed by the Mac mini worker; clients have no reason to see it.
 # - sync_log is intentionally NOT synced — clients learn about changes
-#   via the buckets themselves; sync_log is only used by Phase A's
-#   /api/sync/changes? endpoint (server-side).
+#   via the streams themselves; sync_log is only used by Phase A's
+#   /api/sync/changes endpoint (server-side).
