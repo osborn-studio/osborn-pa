@@ -1,5 +1,32 @@
 # 15 Changelog
 
+## 2026-05-10 (Phase E — powersync_role provisioned, 3 fields away from live)
+
+- Osborn's PowerSync setup wizard hit
+  `ERROR: 42501: must be able to SET ROLE "powersync_role"`. Fixed at the
+  Supabase end by creating the role with the right attributes:
+  * `REPLICATION` — attach to the WAL stream.
+  * `BYPASSRLS` — see every row (PowerSync filters via Sync Rules, not RLS).
+  * `LOGIN` + a strong random password (32 chars).
+  * `SELECT` on every public table + default-privilege so future tables are
+    auto-granted.
+  * `GRANT powersync_role TO postgres` so the setup wizard's `SET ROLE`
+    succeeds without superuser.
+- DDL captured as a re-runnable migration at
+  `apps/web/scripts/migrations/0010-powersync-role.sql` (already applied).
+- Password persisted encrypted in Vercel as `POWERSYNC_DB_PASSWORD`.
+  Surface it for the PowerSync dashboard via
+  `bash apps/web/scripts/powersync/print-onboarding.sh` — the script also
+  prints the full Postgres connection URI, JWT-secret location, and the
+  next-step env-var flip.
+- Remaining work is 4 dashboard clicks (Instance create, Source DB connection
+  paste, JWT secret paste, Sync Rules paste). Onboarding script prints them
+  verbatim in copy-paste form. Once the Instance turns Green and
+  `NEXT_PUBLIC_POWERSYNC_URL` is set, a follow-up commit will ship
+  `apps/web/lib/local/powersync.js` to swap Dexie for `@powersync/web` on
+  the read path. Until then the live system keeps running on Phase A
+  Dexie + Phase C Supabase canonical — both green right now on humaner.me.
+
 ## 2026-05-10 (Local-First Phase E — Half-Wired)
 
 - Osborn registered a PowerSync Cloud Free account (per 16 doc §8.E.1).
