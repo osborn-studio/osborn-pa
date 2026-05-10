@@ -27,10 +27,52 @@ archive/            Historical mirrors and prototypes
 
 ## Local Storage
 
-- Obsidian vault root comes from `OBSIDIAN_VAULT_PATH`, defaulting to
-  `~/obsidian-vault`.
+- Obsidian vault root comes from `OBSIDIAN_VAULT_PATH`. Effective 2026-05-10
+  (Local-First v0.2.0), the canonical default moves to
+  `~/Documents/osborn-vault`. The previous `~/obsidian-vault` path is treated
+  as legacy — operators should symlink or migrate during Phase D.
+- Vault sync across Mac Pro / iPad / iPhone is delegated to **Obsidian Sync
+  (paid)**. Do not place the vault under `~/Library/Mobile Documents/` (iCloud)
+  to avoid double-sync conflicts. See ADR-016.
+- A daily cron pushes the vault to a private GitHub repo as cold backup. This
+  is a fallback for Sync outages and a corpus for AI retrieval, not the
+  primary sync channel.
 - Materialized knowledge notes use cloud-owned `canonical_path`.
 - Local image attachments may live under `_attachments`.
+
+### Canonical Vault Folder Layout
+
+```text
+~/Documents/osborn-vault/
+  02-goals/
+    <year>/
+      <quarter>/
+        <slug>-<id>.md          # Phase D: goal mirror
+  03-schedule/
+    <YYYY-MM-DD>/
+      <slug>-<id>.md            # Phase D: calendar event mirror
+  05-knowledge/
+    <folder>/...                # Existing materializer output (Phase 1+)
+  _attachments/                 # Image and binary attachments
+  _system/                      # Vault-internal automation, MEMORY.md, etc.
+```
+
+The 02-goals and 03-schedule directories are reserved by Phase D and remain
+empty until the Phase D materializer extension ships.
+
+### IndexedDB (Web L1)
+
+Operational store inside the browser. Owned by `apps/web/lib/local/db.js`
+(Phase A). It is **not durable** across browser-data resets and must always be
+treated as a cache reconstructable from L2.
+
+| Table | Phase | Purpose |
+|---|---|---|
+| `knowledge` | A | Article list/content cache for `/knowledge` |
+| `goals` | A | Goal Board cache |
+| `schedule` | A | Calendar event cache |
+| `outbox` | B | Pending write replays (created in A schema, populated in B) |
+| `sync_state` | A | Per-entity `last_pulled_at` cursor |
 
 ## Public Assets
 

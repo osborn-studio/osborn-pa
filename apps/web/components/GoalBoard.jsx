@@ -1,5 +1,8 @@
 'use client';
 // app-board.jsx — 目标看板：8列、拖拽、卡片、完成/归档/状态扩展
+// L1 缓存路径：本组件不直接 fetch；goals 由父组件 TideCalendar 透传，TideCalendar
+// 内部接入了 lib/local/repos/goal.js（先读 IDB 缓存 → 后台拉 /api/notion-goals →
+// 网络成功后 goalRepo.replaceGoals 回写缓存）。本文件保持 props-driven 渲染。
 import { useState, useEffect } from "react";
 import { I, S, COLS, COL_IDS, todayStr, enrichTitle } from "./lib";
 import { extractGoalDueDate, formatGoalDueDate } from "./goal-metadata";

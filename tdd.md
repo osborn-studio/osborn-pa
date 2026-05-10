@@ -1,10 +1,39 @@
 # TDD: OSBORN PA Canonical Knowledge Pipeline
 
-**Version:** 0.1.0  
-**Date:** 2026-04-20  
-**Status:** Active
+**Version:** 0.2.0
+**Date:** 2026-05-10
+**Status:** Active (Local-First v0.2.0 adopted)
 
 ## Architecture
+
+OSBORN PA owns three data layers. Reads/writes happen at L1 first; L2 is the
+canonical authority; L3 is the durable surface humans read in Obsidian. See
+`docs/osborn-pa-cloud/16_LOCAL_FIRST_ARCHITECTURE.md` for the full rationale.
+
+```text
+┌──────────────────────────────────────────────────────────────────┐
+│  L3  Obsidian Vault Markdown                                     │
+│      ~/Documents/osborn-vault                                    │
+│      Multi-device via Obsidian Sync + daily git cold backup      │
+│      Folders: 02-goals, 03-schedule, 05-knowledge                │
+└─────────────────────────▲────────────────────────────────────────┘
+                          │ scripts/sync-queue.mjs (extended)
+                          │ Markdown materializer + frontmatter
+┌─────────────────────────┴────────────────────────────────────────┐
+│  L2  PA Cloud — Supabase Postgres + Storage                      │
+│      Canonical authority: stable IDs, dedupe, schema, history    │
+│      Notion = downstream read-only mirror only (Phase C+)        │
+└─────────────▲──────────────────────────────▲─────────────────────┘
+              │ PowerSync (Phase E+)         │ REST + Background Sync
+              │                              │ Phase A/B custom outbox
+┌─────────────┴──────────────────────────────┴─────────────────────┐
+│  L1  Local Operational Store                                     │
+│      Web : IndexedDB (Dexie) + Service Worker cache              │
+│      Desktop : SQLite (Tauri / osborn-brain)                     │
+│      Mobile : SQLite (Capacitor) — Phase G, deferred             │
+│      All UI reads/writes hit here first → 0ms responsiveness     │
+└──────────────────────────────────────────────────────────────────┘
+```
 
 ```text
 Capture clients
@@ -26,6 +55,17 @@ PA Cloud canonical ingest
         |
         +--> future llm-wiki-compatible materialization
 ```
+
+### Layer Ownership Cheatsheet
+
+| Concern | L1 (Local IDB) | L2 (Supabase) | L3 (Obsidian) |
+|---|---|---|---|
+| Canonical truth | ❌ | ✅ | ❌ |
+| First read in browser | ✅ | ❌ (background revalidate) | ❌ |
+| Optimistic write | ✅ (Phase B+) | confirms | ❌ |
+| Multi-device durability | ❌ (per-device) | ✅ | ✅ via Obsidian Sync |
+| Human-readable archive | ❌ | partial | ✅ |
+| Conflict authority | last-writer-wins → outbox | server timestamp wins | passive read |
 
 ## Current Base
 - `apps/web/app/api/lib/services/knowledge-save.js` owns save orchestration.

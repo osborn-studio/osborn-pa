@@ -17,6 +17,7 @@ import HumanerDiary from "./HumanerDiary";
 import MorningView from "./MorningView";
 import EveningView from "./EveningView";
 import { upsertGoalDueDateNote } from "./goal-metadata";
+import goalRepo from "../lib/local/repos/goal";
 
 // --- 演示数据 ---
 const DEMO_G = [
@@ -160,6 +161,9 @@ export default function TideCalendar({ surface = "shell" }) {
   const notionHeaders = inboxToken ? { "Content-Type": "application/json", Authorization: `Bearer ${inboxToken}` } : {};
 
   // ── Notion 全量拉取 ───────────────────────────────────────────────────────
+  // 拉取成功时同时写两份缓存：
+  //   1. localStorage（同步快路径，下次首屏可立即渲染）
+  //   2. goalRepo IDB（离线/弱网持久层，跨浏览器会话）
   const fetchNotionGoals = useCallback(async (silent = false) => {
     if (!inboxToken) return null;
     try {
@@ -171,6 +175,7 @@ export default function TideCalendar({ surface = "shell" }) {
       }
       const all = await res.json();
       writeCache(all);
+      goalRepo.replaceGoals(all || []).catch(() => {});
       return splitGoals(all);
     } catch {
       if (!silent) setNotionToast({ type: "error", msg: "Notion 连接失败，显示缓存" });
@@ -200,17 +205,27 @@ export default function TideCalendar({ surface = "shell" }) {
       setTzState(savedTz);
       setTimeMode(getTimeMode(savedTz));
 
-      // 立即显示缓存（零延迟）
+      // 立即显示缓存（零延迟）— localStorage 同步快路径
       const cached = readCache();
       if (cached) {
         const { active, archived: arch } = splitGoals(cached);
         setGoals(active);
         setArchived(arch);
+        setLoaded(true);
+        setTimeout(() => setAnimIn(true), 30);
       } else {
-        setGoals(DEMO_G);
+        // localStorage 没缓存（新浏览器/清过缓存）→ 试 IDB；都没有再用 DEMO
+        const idb = await goalRepo.getCachedGoals();
+        if (idb && idb.length > 0) {
+          const { active, archived: arch } = splitGoals(idb);
+          setGoals(active);
+          setArchived(arch);
+        } else {
+          setGoals(DEMO_G);
+        }
+        setLoaded(true);
+        setTimeout(() => setAnimIn(true), 30);
       }
-      setLoaded(true);
-      setTimeout(() => setAnimIn(true), 30);
 
       // 后台拉取 Notion，静默更新
       const result = await fetchNotionGoals(!!cached);

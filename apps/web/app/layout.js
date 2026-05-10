@@ -1,5 +1,7 @@
 import "./globals.css";
 import VoiceCommandFAB from "../components/VoiceCommandFAB";
+import SwRegister from "../components/SwRegister";
+import SyncStatus from "../components/SyncStatus";
 
 export const metadata = {
   title: 'OSBORN PA',
@@ -32,6 +34,8 @@ export default function RootLayout({ children }) {
       <body style={{ margin: 0, padding: 0 }}>
         {children}
         <VoiceCommandFAB />
+        <SyncStatus />
+        <SwRegister />
       </body>
     </html>
   );

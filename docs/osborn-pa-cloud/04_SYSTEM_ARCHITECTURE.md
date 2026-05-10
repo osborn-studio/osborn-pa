@@ -1,6 +1,81 @@
 # 04 System Architecture
 
-## Full-Stack Map
+## Three-Layer Ownership Model (Local-First v0.2.0)
+
+Adopted 2026-05-10 per `16_LOCAL_FIRST_ARCHITECTURE.md`. Read/write goes
+**L1 first**, syncs to **L2 in the background**, materializes into **L3** for
+human-durable Obsidian reading on Mac Pro / iPad / iPhone.
+
+```mermaid
+flowchart TB
+  subgraph L3["L3 · Durable Surface — Obsidian Vault"]
+    VaultRoot["~/Documents/osborn-vault (Obsidian Sync)"]
+    Goals3["02-goals/<year>/<quarter>/*.md"]
+    Sched3["03-schedule/<date>/*.md"]
+    Know3["05-knowledge/*.md"]
+    GitBackup["daily git push (cold backup)"]
+  end
+
+  subgraph L2["L2 · Canonical Authority — PA Cloud (Supabase)"]
+    Saved2["saved_urls / articles_queue"]
+    Life2["goals / calendar_events / tasks / links / sync_log"]
+    StorageL2["Supabase Storage: article-images"]
+    APIL2["Next.js API Routes (humaner.me)"]
+    NotionMirror["Notion (read-only mirror, Phase C+)"]
+  end
+
+  subgraph L1["L1 · Operational Store — Browser / Desktop / Mobile"]
+    IDB["Web: IndexedDB (Dexie)"]
+    SW["Service Worker (App Shell + API SWR fallback)"]
+    Outbox["outbox table (Phase B+, write queue)"]
+    DesktopSqlite["Desktop: SQLite via Tauri / osborn-brain"]
+    MobileSqlite["Mobile: SQLite via Capacitor (Phase G, deferred)"]
+  end
+
+  subgraph Clients["Capture Clients"]
+    Web["humaner.me Web"]
+    Chrome["Chrome Clipper"]
+    Safari["Safari Clipper"]
+    Telegram["Telegram Bot"]
+    WeChat["WeChat / OpenClaw"]
+    Voice["OSBORN Voice FAB"]
+  end
+
+  subgraph External["External Services"]
+    OpenAI["OpenAI"]
+    MiniMax["MiniMax TTS"]
+    Jina["JINA Reader"]
+    Vercel["Vercel Cron"]
+  end
+
+  Web --> SW
+  SW --> IDB
+  IDB -- "stale-while-revalidate" --> APIL2
+  APIL2 -- "background fetch" --> IDB
+  Outbox -- "Phase B replay" --> APIL2
+  Chrome --> APIL2
+  Safari --> APIL2
+  Telegram --> APIL2
+  WeChat --> APIL2
+  Voice --> APIL2
+  APIL2 --> Saved2
+  APIL2 --> Life2
+  APIL2 --> StorageL2
+  APIL2 -- "Phase C unidirectional" --> NotionMirror
+  Saved2 --> SyncQueue["scripts/sync-queue.mjs (Mac mini)"]
+  Life2 --> SyncQueue
+  SyncQueue --> Goals3
+  SyncQueue --> Sched3
+  SyncQueue --> Know3
+  Goals3 --> GitBackup
+  Sched3 --> GitBackup
+  Know3 --> GitBackup
+  APIL2 --> External
+  DesktopSqlite -. "future PowerSync replication (Phase E)" .- Life2
+  MobileSqlite -. "Phase G — only if triggered" .- Life2
+```
+
+## Legacy Full-Stack Map (pre-Local-First, kept for reference)
 
 ```mermaid
 flowchart TB
@@ -52,19 +127,19 @@ flowchart TB
     Storage["Supabase Storage: article-images"]
   end
 
-  subgraph Local["Local Materialization"]
+  subgraph LocalLegacy["Local Materialization (legacy diagram)"]
     Worker["Mac mini worker: scripts/sync-queue.mjs"]
     Browser["Playwright for WeChat"]
     Vault["Obsidian Vault Markdown"]
     Attachments["_attachments"]
   end
 
-  subgraph External["External Services"]
-    OpenAI["OpenAI"]
-    MiniMax["MiniMax TTS"]
-    Jina["JINA Reader"]
+  subgraph ExternalLegacy["External Services"]
+    OpenAILeg["OpenAI"]
+    MiniMaxLeg["MiniMax TTS"]
+    JinaLeg["JINA Reader"]
     Notion["Notion"]
-    Vercel["Vercel Cron"]
+    VercelLeg["Vercel Cron"]
     TelegramPush["Telegram Push"]
     Feishu["Feishu Bot"]
   end
@@ -82,10 +157,10 @@ flowchart TB
   App --> API
   API --> Services
   Services --> State
-  State --> Local
-  Local --> State
-  Services --> External
-  API --> External
+  State --> LocalLegacy
+  LocalLegacy --> State
+  Services --> ExternalLegacy
+  API --> ExternalLegacy
 ```
 
 ## Life OS Architecture Notes

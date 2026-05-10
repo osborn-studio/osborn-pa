@@ -53,3 +53,46 @@
 2. Phase 2: standardized frontmatter across save/sync/import
 3. Phase 3: local materializer state and deep-link support
 4. Phase 4: llm-wiki-aligned derived notes and indexes
+
+## Local-First 离线优先
+
+Adopted 2026-05-10 per `docs/osborn-pa-cloud/16_LOCAL_FIRST_ARCHITECTURE.md` v0.2.0.
+The product evolves from "Cloud as truth, Local as projection" to a three-layer
+ownership model: **Local as Operational Truth, Cloud as Canonical Authority,
+Obsidian as Durable Surface.**
+
+### Goals
+- humaner.me must render Knowledge / Goal Board / Schedule **immediately on
+  open**, even when the network is offline or signal is weak.
+- All UI mutations (drag, check, mark-read) must feel instant: optimistic local
+  write first, background sync second.
+- Mac Pro / iPad / iPhone Obsidian apps must read the same Knowledge / Goals /
+  Schedule via Markdown mirrors, no humaner.me browser required.
+
+### Approved Decisions
+1. **Sync engine — A → C 渐进**: Phase A/B build a custom IndexedDB +
+   Service Worker + outbox queue; Phase C upgrades to PowerSync once
+   Goal/Schedule have migrated off Notion. Not CRDT.
+2. **Notion downgrade — read-only mirror**: Notion stays as a permanent one-way
+   output mirror (Supabase → Notion worker). The web frontend stops writing to
+   Notion. Phone Notion app remains a fallback read surface.
+3. **Vault sync — Obsidian Sync paid + git cold backup**: vault root moves to
+   `~/Documents/osborn-vault/`; Obsidian official Sync handles multi-device;
+   daily git push to a private repo provides cold backup.
+4. **Capacitor — deferred**: PWA + Add-to-Home-Screen + Obsidian Sync covers
+   80% of mobile cases. Capacitor is a Phase G project, only triggered by
+   explicit signals (iOS background sync delays, push notifications, biometric
+   auth, App Store distribution, native sensors).
+5. **Phase A — three boards in parallel**: Knowledge, Goal, Schedule local-read
+   cache ships together, not sequentially.
+
+### Roadmap Anchor
+Phases A → G are tracked in
+`docs/osborn-pa-cloud/09_IMPLEMENTATION_PLAN.md`. Phase A is the current
+milestone and ships read-side IndexedDB caching across the three boards.
+
+### Non-Goals (this round)
+- No CRDT runtime.
+- No Capacitor mobile shell unless trigger signals appear.
+- No removal of Notion routes during Phase A; Phase C handles the migration.
+- No new write paths (outbox + Background Sync are Phase B).
