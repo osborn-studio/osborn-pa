@@ -8,7 +8,7 @@
 // Env: SUPABASE_URL, SUPABASE_ANON_KEY (reads from .env.local)
 
 import { createClient } from "@supabase/supabase-js";
-import { writeFile, mkdir } from "node:fs/promises";
+import { writeFile, mkdir, readFile } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -16,6 +16,7 @@ import { createHash } from "node:crypto";
 import dns from "node:dns";
 import { fileURLToPath } from "node:url";
 import { buildKnowledgeMarkdown } from "../app/api/lib/knowledge/markdown.js";
+import { buildGoalNote, buildScheduleNote, shouldRewriteNote } from "../lib/local/materializers.js";
 
 dns.setDefaultResultOrder("ipv4first");
 
@@ -37,7 +38,11 @@ function loadScriptEnv() {
 function getContext() {
   if (_ctx) return _ctx;
   loadScriptEnv();
-  const VAULT = process.env.OBSIDIAN_VAULT_PATH || resolve(process.env.HOME, "obsidian-vault");
+  // Vault path default — Local-First v0.2.0 ADR-016: ~/Documents/osborn-vault.
+  // OBSIDIAN_VAULT_PATH still wins when set so legacy Mac mini deployments
+  // can keep ~/obsidian-vault for the migration window.
+  const VAULT = process.env.OBSIDIAN_VAULT_PATH
+    || resolve(process.env.HOME || "~", "Documents", "osborn-vault");
   const SB_URL = process.env.SUPABASE_URL;
   const SB_KEY = process.env.SUPABASE_ANON_KEY;
   if (!SB_URL || !SB_KEY) {
@@ -394,12 +399,107 @@ function buildVaultMarkdown({ id, url, title, summary, content, tags, channel, s
   });
 }
 
+// ── Phase D: Goal/Schedule Markdown materializers ──────────────────────────
+// Reads canonical goal + schedule lists via the same in-process services that
+// /api/notion-goals and /api/notion-schedule use, builds Markdown via
+// lib/local/materializers, and writes idempotently into the vault.
+//
+// Idempotency: we only rewrite a file when the new content's body bytes
+// differ from the on-disk bytes (frontmatter `updated:` aside). This keeps
+// Obsidian Sync churn minimal even when the worker runs every 5 minutes.
+
+async function readFileOrNull(absPath) {
+  if (!existsSync(absPath)) return null;
+  try { return await readFile(absPath, "utf-8"); } catch { return null; }
+}
+
+async function writeNoteIdempotent({ canonical_path, content }) {
+  const { VAULT } = getContext();
+  const filePath = resolve(VAULT, canonical_path);
+  if (!filePath.startsWith(VAULT)) return { written: false, reason: "path_escape" };
+  const existing = await readFileOrNull(filePath);
+  if (!shouldRewriteNote(existing, content)) return { written: false, reason: "unchanged" };
+  await mkdir(dirname(filePath), { recursive: true });
+  await writeFile(filePath, content);
+  return { written: true, path: filePath };
+}
+
+async function materializeGoals() {
+  let createGoalService;
+  try { ({ createGoalService } = await import("../app/api/lib/runtime/composition.js")); }
+  catch (e) { console.warn("[sync-queue] goal materializer skipped:", e.message); return; }
+
+  let goals = [];
+  try {
+    const svc = createGoalService();
+    goals = await svc.list();
+  } catch (e) {
+    console.warn("[sync-queue] goal list failed:", e.message);
+    return;
+  }
+  if (!Array.isArray(goals) || goals.length === 0) return;
+
+  let written = 0;
+  for (const goal of goals) {
+    try {
+      const note = buildGoalNote(goal);
+      const result = await writeNoteIdempotent(note);
+      if (result.written) written += 1;
+    } catch (e) {
+      console.warn(`[sync-queue] goal ${goal?.id} skipped:`, e.message);
+    }
+  }
+  if (written > 0) console.log(`Goals materialized: ${written}/${goals.length}`);
+}
+
+async function materializeSchedule({ daysBack = 30, daysAhead = 60 } = {}) {
+  let createScheduleService;
+  try { ({ createScheduleService } = await import("../app/api/lib/runtime/composition.js")); }
+  catch (e) { console.warn("[sync-queue] schedule materializer skipped:", e.message); return; }
+
+  // Window: rolling daysBack...daysAhead around Asia/Shanghai today so the
+  // worker doesn't try to materialize the entire calendar history each tick.
+  const today = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
+  const fmt = (d) => {
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  };
+  const from = new Date(today); from.setDate(from.getDate() - daysBack);
+  const to = new Date(today); to.setDate(to.getDate() + daysAhead);
+
+  let events = [];
+  try {
+    const svc = createScheduleService();
+    events = await svc.list({ from: fmt(from), to: fmt(to) });
+  } catch (e) {
+    console.warn("[sync-queue] schedule list failed:", e.message);
+    return;
+  }
+  if (!Array.isArray(events) || events.length === 0) return;
+
+  let written = 0;
+  for (const event of events) {
+    try {
+      const note = buildScheduleNote(event);
+      const result = await writeNoteIdempotent(note);
+      if (result.written) written += 1;
+    } catch (e) {
+      console.warn(`[sync-queue] event ${event?.id} skipped:`, e.message);
+    }
+  }
+  if (written > 0) console.log(`Schedule events materialized: ${written}/${events.length}`);
+}
+
 // ── Main ──
 async function main() {
   const { sb } = getContext();
   await syncQueue();
   await extractPending();
   await fixBrokenImages();
+  await materializeGoals();
+  await materializeSchedule();
 
   // Silent if nothing to do
   const { count: qC } = await sb.from("articles_queue").select("*", { count: "exact", head: true }).eq("status", "pending");

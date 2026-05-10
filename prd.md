@@ -77,8 +77,10 @@ Obsidian as Durable Surface.**
    output mirror (Supabase → Notion worker). The web frontend stops writing to
    Notion. Phone Notion app remains a fallback read surface.
 3. **Vault sync — Obsidian Sync paid + git cold backup**: vault root moves to
-   `~/Documents/osborn-vault/`; Obsidian official Sync handles multi-device;
-   daily git push to a private repo provides cold backup.
+   `~/Documents/osborn-vault/`; Obsidian official Sync handles multi-device.
+   Subscription provisioned 2026-05-10 (annual, **100 GB / 10 vault slots**).
+   Daily git push to a private repo provides cold backup and an AI retrieval
+   corpus.
 4. **Capacitor — deferred**: PWA + Add-to-Home-Screen + Obsidian Sync covers
    80% of mobile cases. Capacitor is a Phase G project, only triggered by
    explicit signals (iOS background sync delays, push notifications, biometric

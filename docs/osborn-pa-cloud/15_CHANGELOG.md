@@ -1,5 +1,26 @@
 # 15 Changelog
 
+## 2026-05-10 (Local-First Phase D — Markdown Mirror)
+
+- Extended `apps/web/scripts/sync-queue.mjs` with two materializers:
+  `materializeGoals` and `materializeSchedule`. Each tick (5min cron) now
+  also writes goal cards and schedule events into the vault as
+  `02-goals/<year>/<quarter>/<slug>-<id>.md` and
+  `03-schedule/<YYYY-MM-DD>/<slug>-<id>.md` per
+  `16_LOCAL_FIRST_ARCHITECTURE.md` §4.3.
+- Default `OBSIDIAN_VAULT_PATH` changed from `~/obsidian-vault` to
+  `~/Documents/osborn-vault` per ADR-016. Explicit env var overrides for
+  legacy Mac mini deployments during the migration window.
+- Added `apps/web/lib/local/materializers.js`: pure helpers for slug,
+  short id, quarter label, canonical path, and frontmatter generation.
+  Idempotency guard `shouldRewriteNote` strips the `updated:` line so the
+  worker doesn't churn Obsidian Sync when nothing actually changed.
+- Recorded Obsidian Sync subscription tier (annual, 100 GB / 10 vault
+  slots) in ADR-016, prd.md, and 07_STORAGE_AND_FILE_STRUCTURE.md.
+- 28 vitest cases for slug rules, quarter mapping, anchor priority, path
+  policy, frontmatter shape, idempotency, and CRLF/LF normalization.
+  Total suite 245/245 green.
+
 ## 2026-05-10 (Local-First Phase B)
 
 - Shipped Phase B offline write queue per `16_LOCAL_FIRST_ARCHITECTURE.md` §8.

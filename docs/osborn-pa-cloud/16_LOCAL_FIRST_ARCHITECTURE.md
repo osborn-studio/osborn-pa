@@ -335,24 +335,44 @@ source: humaner.me
 
 用户诉求：**Mac Pro / iPad / iPhone 三端 Obsidian 都能离线读 humaner.me 的 Knowledge / Goals / Schedule。**
 
-### 6.1 决议：Obsidian Sync 付费版
+### 6.1 决议：Obsidian Sync 付费版（已购买）
 
-**决议（2026-05-10）**：使用 Obsidian 官方付费 Sync 服务（约 8 美金/月或年付折扣）。
+**决议（2026-05-10）**：使用 Obsidian 官方付费 Sync 服务。
+**实际购买（2026-05-10）**：年付方案，**100 GB 总容量 + 最多 10 个 Vault**。
 
 理由：
 - 多端最稳，端到端加密，移动端体验最好（无 Working Copy 折腾）
 - 冲突处理 / 选择性同步 / 版本回滚都是官方一等公民
-- 8 美金/月 对一个核心生产力工具是值得的投入
 - 排除 iCloud 的"大 vault 偶发延迟"和"非 Apple 设备不可达"风险
 
-### 6.2 配置约定
+### 6.2 容量规划与 Vault 组织策略
 
-- Obsidian Vault 主目录：`~/Documents/osborn-vault/`（不放 iCloud 路径，由 Obsidian Sync 接管同步）
+**100 GB 容量评估**：
+- Knowledge 物化预估：单篇文章 Markdown ≤ 100 KB，配图 ≤ 5 MB；按 10 万篇上限估算约 50 GB，**头部 5-10 年都用不完**
+- Goal/Schedule 物化：Markdown 极小（每条 < 5 KB），10 万条不到 500 MB
+- 结论：100 GB 远超需求，可以放心把所有附件（含原图）落本地，不必做"按需下载"妥协
+
+**10 个 Vault 配额的用法**：
+推荐**单 vault 为主**（`osborn-vault`），保持知识/目标/日程的跨链接能力。剩余 9 个 Vault 配额可以这样规划：
+
+| Vault | 用途 | 是否启用 |
+|---|---|---|
+| `osborn-vault`（主） | Knowledge + Goals + Schedule + 个人笔记 | ✅ Phase A 启用 |
+| `osborn-archive` | 已归档/低频 Knowledge（按年滚动归档，避免主 Vault 过大影响搜索） | 视情况启用 |
+| `osborn-team`（备用） | 未来若有协作场景 | 暂不启用 |
+| 其他 7 个 | 战略机动配额（不主动占用） | — |
+
+> 单 Vault 的最大优势是 Wiki 双向链接、Dataview 跨集合查询都可用；过早分 Vault 会切断这些能力。
+
+### 6.3 配置约定
+
+- 主 Vault 路径：`~/Documents/osborn-vault/`（不放 iCloud 路径，由 Obsidian Sync 接管同步）
 - Mac mini 上 `sync-queue.mjs` 写入这一路径（设置 `OBSIDIAN_VAULT_PATH=~/Documents/osborn-vault`）
 - iPhone / iPad 上的 Obsidian App 加入同一 Vault Sync，自动获取最新内容
-- **冷备**：保留 daily cron 把 vault `git push` 到 GitHub 私有 repo（可选但推荐，作为 Sync 服务故障兜底 + AI 检索语料）
+- **冷备**：保留 daily cron 把 vault `git push` 到 GitHub 私有 repo（作为 Sync 服务故障兜底 + AI 检索语料）
+- **容量监控**：每月初 cron 跑 `du -sh ~/Documents/osborn-vault` 写入运维日志，到 80 GB 时告警，触发归档讨论
 
-### 6.3 反向回流（远期）
+### 6.4 反向回流（远期）
 
 osborn-brain（Tauri）已经能跑本地 :7888 HTTP 服务。扩展它：
 - 用 `chokidar` 监听 vault 变更
