@@ -457,12 +457,80 @@ osborn-brain（Tauri）已经能跑本地 :7888 HTTP 服务。扩展它：
 ### Phase E · 升级到 PowerSync（既定，6-8 周）
 
 **决议（2026-05-10）**：Phase C 完成后既定升级，不再是评估项。
+**部署模式（2026-05-10）**：**PowerSync Cloud Free 档**，不自建 Open Edition。理由见下文 §8.E.1。
 
-动作：
-- [ ] 部署 PowerSync Service（Supabase 官方 Docker 集成方式）
-- [ ] 客户端切到 `@powersync/web` + SQLite WASM 替代 Dexie
-- [ ] 保留 outbox 模式作为 PowerSync 不可用时的故障兜底层
-- [ ] 验收：iPad Safari 上拖三条日程，断网 5 分钟后再连，数据自动汇聚到 Mac Pro 浏览器
+#### 8.E.1 部署模式选择
+
+| 模式 | 成本 | 复杂度 | 是否选 |
+|---|---|---|---|
+| PowerSync Cloud Free | 0 元 | 极低（注册即用） | ✅ 选这个 |
+| PowerSync Open Edition（自建 Docker） | 服务器成本 | 中（Docker + 域名 + TLS + 监控） | ❌ 单人不划算 |
+
+#### 8.E.2 启动手册（Phase E 启动时使用）
+
+**前置条件**：Phase D 已完成（Goal/Schedule 已在 Supabase canonical 表，Notion 已降为只读镜像）。
+
+**步骤 1：注册账号**（任何时候都可以做，零成本占坑）
+- 访问 https://www.powersync.com → Sign up（GitHub/Google 登录，无需信用卡）
+- 创建 Organization：`osborn-pa`
+
+**步骤 2：在 Supabase 开启 Logical Replication**
+```sql
+-- Supabase Dashboard → SQL Editor
+CREATE PUBLICATION powersync FOR TABLE knowledge, goals, calendar_events, tasks;
+ALTER PUBLICATION powersync SET (publish_via_partition_root = true);
+```
+
+**步骤 3：在 PowerSync Dashboard 连接 Source DB**
+- Region：Singapore（对国内延迟最低）
+- Source：Postgres → 粘 Supabase Direct Connection URI（Settings → Database → Connection string → URI）
+- 测试连接 → 通过
+
+**步骤 4：开启 Supabase Auth**
+- Instance → Client Auth → 勾选 "Use Supabase Auth"
+- 粘贴 Supabase JWT Secret（Settings → API → JWT Settings）
+
+**步骤 5：定义 Sync Rules**
+```yaml
+# PowerSync Dashboard → Sync Rules
+bucket_definitions:
+  user_data:
+    parameters: SELECT request.user_id() as user_id
+    data:
+      - SELECT * FROM knowledge WHERE user_id = bucket.user_id
+      - SELECT * FROM goals WHERE user_id = bucket.user_id
+      - SELECT * FROM calendar_events WHERE user_id = bucket.user_id
+      - SELECT * FROM tasks WHERE user_id = bucket.user_id
+```
+
+**步骤 6：客户端 SDK 接入**
+```bash
+cd apps/web
+npm install @powersync/web @journeyapps/wa-sqlite
+# 把 lib/local/db.js 从 Dexie 改写为 PowerSync SDK
+# 保留 outbox 表作为故障兜底层
+```
+
+**步骤 7：环境变量**
+```
+NEXT_PUBLIC_POWERSYNC_URL=https://<instance-id>.powersync.journeyapps.com
+```
+
+**步骤 8：验收**
+- iPad Safari 上拖三条日程，断网 5 分钟后再连
+- 数据自动汇聚到 Mac Pro 浏览器，无需手动刷新
+
+#### 8.E.3 替代路径（不做但留档）
+
+若未来 PowerSync Cloud 不可用或政策变化，可切换到 [PowerSync Open Edition Docker 自建](https://github.com/powersync-ja/powersync-service)。客户端 SDK 与 Sync Rules 完全兼容，只需改 `NEXT_PUBLIC_POWERSYNC_URL`。
+
+#### 8.E.4 任务清单
+- [ ] 注册 PowerSync Cloud 账号（可立即执行，占坑）
+- [ ] Phase D 验收通过
+- [ ] 跑步骤 2-5 完成 Cloud 端配置
+- [ ] 客户端代码改造（SDK 替换 Dexie）
+- [ ] 保留 outbox 作为兜底
+- [ ] 验收 iPad ↔ Mac Pro 跨端同步
 
 ### Phase F · Obsidian 反向回流（4 周）
 
