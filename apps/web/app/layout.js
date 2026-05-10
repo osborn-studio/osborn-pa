@@ -2,6 +2,7 @@ import "./globals.css";
 import VoiceCommandFAB from "../components/VoiceCommandFAB";
 import SwRegister from "../components/SwRegister";
 import SyncStatus from "../components/SyncStatus";
+import OutboxReplay from "../components/OutboxReplay";
 
 export const metadata = {
   title: 'OSBORN PA',
@@ -36,6 +37,7 @@ export default function RootLayout({ children }) {
         <VoiceCommandFAB />
         <SyncStatus />
         <SwRegister />
+        <OutboxReplay />
       </body>
     </html>
   );

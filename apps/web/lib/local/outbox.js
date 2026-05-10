@@ -1,0 +1,315 @@
+// apps/web/lib/local/outbox.js
+// Phase B — offline write queue.
+//
+// Design:
+//   - Mutations enqueued before the network attempt. UI never blocks on the
+//     wire; optimistic IDB writes via the existing repos give 0ms feedback.
+//   - Each entry carries its own request shape: { url, method, headers, body }.
+//     The replay loop just executes that request — the queue does not know
+//     about Notion vs Supabase, so the Phase C migration won't need to
+//     rewrite outbox semantics.
+//   - Dedupe key = `${entity}:${op}:${ref_id || ''}:${dedupeBucket || ''}`.
+//     If a queued entry with the same dedupeKey is still pending, we MERGE
+//     payloads (last-writer-wins on overlapping fields). This collapses
+//     drag-then-drag-again and quick toggles into a single round-trip.
+//   - Statuses: 'pending' (waiting for network), 'in_flight' (replay running),
+//     'synced' (done — kept for a short audit tail then GC'd), 'dead' (gave
+//     up after MAX_ATTEMPTS — surfaced in the dead-letter inspector).
+//   - Backoff: linear initially (1s, 5s, 30s), then we mark dead. We keep it
+//     simple — Phase E PowerSync will subsume this.
+//   - Hooks: subscribers get notified on enqueue / status change so the
+//     SyncStatus badge can update without polling.
+
+import { getDb } from './db.js';
+import { safeRead, safeWrite } from './repos/_helpers.js';
+
+export const OUTBOX_STATUS = Object.freeze({
+  pending: 'pending',
+  inFlight: 'in_flight',
+  synced: 'synced',
+  dead: 'dead',
+});
+
+export const MAX_ATTEMPTS = 3;
+const BACKOFF_MS = [1_000, 5_000, 30_000];
+const SYNCED_TTL_MS = 30 * 60_000; // keep last 30min of synced rows for audit
+
+const subscribers = new Set();
+
+/** Subscribe to outbox state changes. Returns an unsubscribe function. */
+export function subscribe(fn) {
+  subscribers.add(fn);
+  return () => subscribers.delete(fn);
+}
+
+function notify() {
+  for (const fn of subscribers) {
+    try { fn(); } catch (e) { /* ignore subscriber errors */ }
+  }
+}
+
+function makeDedupeKey({ entity, op, ref_id, dedupeBucket }) {
+  return `${entity}:${op}:${ref_id || ''}:${dedupeBucket || ''}`;
+}
+
+function shallowMergePayload(prev, next) {
+  if (!prev || typeof prev !== 'object') return next;
+  if (!next || typeof next !== 'object') return prev;
+  // For HTTP body merge — last-writer-wins per field, payloads are flat patches.
+  const prevBody = parseBody(prev.body);
+  const nextBody = parseBody(next.body);
+  const merged = { ...prevBody, ...nextBody };
+  return { ...prev, ...next, body: stringifyBody(merged) };
+}
+
+function parseBody(body) {
+  if (body == null) return {};
+  if (typeof body === 'object') return body;
+  try { return JSON.parse(body); } catch { return {}; }
+}
+
+function stringifyBody(obj) {
+  if (obj == null) return null;
+  return typeof obj === 'string' ? obj : JSON.stringify(obj);
+}
+
+/**
+ * Enqueue a mutation. If an existing pending entry has the same dedupe key,
+ * its payload is merged (last-writer-wins on overlapping body fields) and the
+ * existing seq is reused. Returns the seq of the queued entry.
+ *
+ * Shape:
+ *   {
+ *     entity:        'schedule' | 'goals' | 'knowledge',
+ *     op:            'patch' | 'create' | 'delete',
+ *     ref_id:        canonical id (string | null for create),
+ *     request:       { url, method, headers?, body? },
+ *     dedupeBucket?: optional extra key (e.g. for content fields),
+ *     onApplied?:    fn(response) — called when the entry transitions to synced
+ *   }
+ */
+export async function enqueue({ entity, op, ref_id = null, request, dedupeBucket = null }) {
+  if (!entity || !op || !request || !request.url || !request.method) {
+    throw new Error('outbox.enqueue: entity, op, and request{url, method} are required');
+  }
+  const db = getDb();
+  if (!db) return null; // SSR / no IDB — caller should have already attempted optimistic UI
+
+  const dedupeKey = makeDedupeKey({ entity, op, ref_id, dedupeBucket });
+  const now = new Date().toISOString();
+
+  let resultSeq = null;
+  await safeWrite(async (db2) => {
+    const existing = await db2
+      .table('outbox')
+      .filter((row) => row.status === OUTBOX_STATUS.pending && row.dedupe_key === dedupeKey)
+      .first();
+
+    if (existing) {
+      const merged = {
+        ...existing,
+        request: shallowMergePayload(existing.request, request),
+        last_attempt_at: null,
+        last_error: null,
+        updated_at: now,
+      };
+      await db2.table('outbox').put(merged);
+      resultSeq = existing.seq;
+      return;
+    }
+
+    const inserted = {
+      entity,
+      op,
+      ref_id,
+      dedupe_key: dedupeKey,
+      request: { ...request, body: stringifyBody(request.body) },
+      status: OUTBOX_STATUS.pending,
+      attempts: 0,
+      last_attempt_at: null,
+      last_error: null,
+      created_at: now,
+      updated_at: now,
+    };
+    resultSeq = await db2.table('outbox').add(inserted);
+  });
+
+  notify();
+  return resultSeq;
+}
+
+/** List pending entries (status='pending') sorted by seq ASC. */
+export async function listPending() {
+  return safeRead(async (db) => {
+    const rows = await db.table('outbox').filter((r) => r.status === OUTBOX_STATUS.pending).toArray();
+    rows.sort((a, b) => a.seq - b.seq);
+    return rows;
+  }, []);
+}
+
+/** List dead-letter entries — caller drives the inspector UI from this. */
+export async function listDead() {
+  return safeRead(async (db) => {
+    const rows = await db.table('outbox').filter((r) => r.status === OUTBOX_STATUS.dead).toArray();
+    rows.sort((a, b) => b.seq - a.seq);
+    return rows;
+  }, []);
+}
+
+/** Count of entries waiting on the wire. */
+export async function pendingCount() {
+  return safeRead(async (db) => db.table('outbox').filter((r) => r.status === OUTBOX_STATUS.pending).count(), 0);
+}
+
+/** Count dead-letter entries — surfaced in SyncStatus badge. */
+export async function deadCount() {
+  return safeRead(async (db) => db.table('outbox').filter((r) => r.status === OUTBOX_STATUS.dead).count(), 0);
+}
+
+async function markStatus(seq, patch, nowMs) {
+  await safeWrite(async (db) => {
+    const cur = await db.table('outbox').get(seq);
+    if (!cur) return;
+    const stamp = (typeof nowMs === 'number' ? new Date(nowMs) : new Date()).toISOString();
+    await db.table('outbox').put({ ...cur, ...patch, updated_at: stamp });
+  });
+}
+
+/**
+ * Drop a dead-letter entry (user clicked discard).
+ */
+export async function discard(seq) {
+  await safeWrite(async (db) => {
+    await db.table('outbox').delete(seq);
+  });
+  notify();
+}
+
+/**
+ * Move a dead-letter entry back to pending (user clicked retry).
+ */
+export async function retry(seq) {
+  await safeWrite(async (db) => {
+    const cur = await db.table('outbox').get(seq);
+    if (!cur) return;
+    await db.table('outbox').put({
+      ...cur,
+      status: OUTBOX_STATUS.pending,
+      attempts: 0,
+      last_error: null,
+      last_attempt_at: null,
+      updated_at: new Date().toISOString(),
+    });
+  });
+  notify();
+}
+
+/**
+ * Garbage-collect 'synced' rows older than SYNCED_TTL_MS. Cheap; runs at the
+ * end of every replay cycle.
+ */
+export async function gcSynced(now = Date.now()) {
+  await safeWrite(async (db) => {
+    const cutoff = new Date(now - SYNCED_TTL_MS).toISOString();
+    const stale = await db
+      .table('outbox')
+      .filter((r) => r.status === OUTBOX_STATUS.synced && (r.updated_at || '') < cutoff)
+      .primaryKeys();
+    if (stale.length) await db.table('outbox').bulkDelete(stale);
+  });
+}
+
+/**
+ * Decide if an entry is allowed to attempt right now. Honors backoff so a
+ * just-failed entry doesn't get retried on the very next tick.
+ */
+function isReady(entry, now) {
+  if (entry.status !== OUTBOX_STATUS.pending) return false;
+  if (!entry.last_attempt_at) return true;
+  const wait = BACKOFF_MS[Math.min(entry.attempts - 1, BACKOFF_MS.length - 1)] || BACKOFF_MS[BACKOFF_MS.length - 1];
+  return now - new Date(entry.last_attempt_at).getTime() >= wait;
+}
+
+/**
+ * Replay all eligible pending entries serially. Caller injects a fetcher for
+ * test isolation; default uses globalThis.fetch.
+ *
+ * Returns a summary `{ attempted, synced, failed, dead }`.
+ */
+export async function replay({ fetcher = (typeof fetch !== 'undefined' ? fetch : null), now = Date.now() } = {}) {
+  if (!fetcher) return { attempted: 0, synced: 0, failed: 0, dead: 0 };
+  const db = getDb();
+  if (!db) return { attempted: 0, synced: 0, failed: 0, dead: 0 };
+
+  const pending = await listPending();
+  const summary = { attempted: 0, synced: 0, failed: 0, dead: 0 };
+
+  for (const entry of pending) {
+    if (!isReady(entry, now)) continue;
+    summary.attempted += 1;
+
+    await markStatus(entry.seq, { status: OUTBOX_STATUS.inFlight }, now);
+    notify();
+
+    let ok = false;
+    let error = null;
+    let res = null;
+    try {
+      const { url, method, headers, body } = entry.request;
+      res = await fetcher(url, { method, headers, body: body ?? undefined });
+      ok = res && res.ok;
+      if (!ok) {
+        error = `HTTP ${res?.status ?? 'unknown'}`;
+      }
+    } catch (e) {
+      ok = false;
+      error = e?.message || 'fetch failed';
+    }
+
+    const stamp = new Date(now).toISOString();
+    if (ok) {
+      await markStatus(entry.seq, {
+        status: OUTBOX_STATUS.synced,
+        last_attempt_at: stamp,
+        last_error: null,
+      }, now);
+      summary.synced += 1;
+      // Notify any per-entry callback the caller registered out-of-band.
+    } else {
+      const nextAttempts = (entry.attempts || 0) + 1;
+      const next = nextAttempts >= MAX_ATTEMPTS
+        ? { status: OUTBOX_STATUS.dead, attempts: nextAttempts, last_attempt_at: stamp, last_error: error }
+        : { status: OUTBOX_STATUS.pending, attempts: nextAttempts, last_attempt_at: stamp, last_error: error };
+      await markStatus(entry.seq, next, now);
+      if (next.status === OUTBOX_STATUS.dead) summary.dead += 1;
+      else summary.failed += 1;
+    }
+    notify();
+  }
+
+  await gcSynced(now);
+  notify();
+  return summary;
+}
+
+/** Test helper: drop everything. */
+export async function _resetForTests() {
+  await safeWrite(async (db) => { await db.table('outbox').clear(); });
+}
+
+const outbox = {
+  enqueue,
+  listPending,
+  listDead,
+  pendingCount,
+  deadCount,
+  retry,
+  discard,
+  replay,
+  subscribe,
+  gcSynced,
+  OUTBOX_STATUS,
+  MAX_ATTEMPTS,
+};
+
+export default outbox;

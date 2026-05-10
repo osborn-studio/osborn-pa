@@ -18,6 +18,7 @@ import MorningView from "./MorningView";
 import EveningView from "./EveningView";
 import { upsertGoalDueDateNote } from "./goal-metadata";
 import goalRepo from "../lib/local/repos/goal";
+import outbox from "../lib/local/outbox";
 
 // --- 演示数据 ---
 const DEMO_G = [
@@ -184,18 +185,33 @@ export default function TideCalendar({ surface = "shell" }) {
   }, [inboxToken]);
 
   // ── PATCH 单个目标 ────────────────────────────────────────────────────────
+  // Phase B: 走 outbox 队列。乐观更新 IDB，立即入队，由 outbox 负责 fetch；
+  // 失败/离线时保留在队列里，下次 OutboxReplay 触发自动重放。
   const patchGoal = useCallback(async (id, fields) => {
     if (!inboxToken) return;
+    goalRepo.patchGoalCache(id, fields).catch(() => {});
     try {
-      await fetch(`/api/notion-goals?id=${encodeURIComponent(id)}`, {
-        method: "PATCH", headers: notionHeaders, body: JSON.stringify(fields),
+      await outbox.enqueue({
+        entity: "goals",
+        op: "patch",
+        ref_id: id,
+        request: {
+          url: `/api/notion-goals?id=${encodeURIComponent(id)}`,
+          method: "PATCH",
+          headers: notionHeaders,
+          body: fields,
+        },
       });
+      const summary = await outbox.replay({ fetcher: fetch });
+      // 网络成功 → refresh 全量目标，让 UI 反映服务端权威状态
+      if (summary?.synced > 0) {
+        const result = await fetchNotionGoals(true);
+        if (result) { setGoals(result.active); setArchived(result.archived); }
+      }
     } catch (err) {
-      console.error("[TideCalendar] patchGoal error:", err.message);
+      console.error("[TideCalendar] patchGoal enqueue error:", err.message);
     }
-    const result = await fetchNotionGoals(true);
-    if (result) { setGoals(result.active); setArchived(result.archived); }
-  }, [inboxToken, fetchNotionGoals]);
+  }, [inboxToken, fetchNotionGoals, notionHeaders]);
 
   // ── 初始加载：stale-while-revalidate ─────────────────────────────────────
   useEffect(() => {

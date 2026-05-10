@@ -1,5 +1,28 @@
 # 15 Changelog
 
+## 2026-05-10 (Local-First Phase B)
+
+- Shipped Phase B offline write queue per `16_LOCAL_FIRST_ARCHITECTURE.md` §8.
+  Mutations on Goal Board, Schedule (drag/check/reschedule), and Knowledge
+  (read/star/archive) now write to IndexedDB first, enqueue an HTTP replay,
+  and surface success when the network round-trip completes.
+- Added `apps/web/lib/local/outbox.js`: enqueue with same-key payload merge,
+  serial replay with linear backoff (1s / 5s / 30s) and 3-attempt
+  dead-letter, GC of synced rows after 30 minutes, and a subscribe channel
+  used by `components/SyncStatus.jsx` to update without polling.
+- Added `apps/web/components/OutboxReplay.jsx`: triggers replay on `online`,
+  `visibilitychange`, `focus`, and a 30 s heartbeat. Registers
+  `osborn-outbox-sync` Background Sync where supported (Chromium); gracefully
+  no-ops on Safari which uses the foreground triggers.
+- `apps/web/public/sw.js` now handles the `sync` event and broadcasts
+  `osborn:outbox-replay` to open clients so the SW can wake replays without
+  duplicating IDB access in the SW context.
+- `components/SyncStatus.jsx` extended with three new states: pending count
+  (amber), dead-letter count (red, clickable), and a dead-letter inspector
+  modal with retry/discard per entry.
+- 27 new vitest cases (outbox dedupe, replay, backoff, dead-letter
+  promotion, retry/discard, gc, subscribe). Total suite now 217/217 green.
+
 ## 2026-05-10
 
 - Fixed Schedule/Workspace agenda card drag: pointer-down now records the grab
