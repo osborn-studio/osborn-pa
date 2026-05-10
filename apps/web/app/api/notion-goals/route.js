@@ -1,25 +1,87 @@
 // app/api/notion-goals/route.js
-// humaner.me Alpha 0.9 — Notion Goals API
+// humaner.me — Goal Board API
 //
-// GET  /api/notion-goals           — 返回所有目标（含已归档）
-// POST /api/notion-goals           — 新增目标
-// PATCH /api/notion-goals?id=xxx   — 部分更新目标
+// Phase C compatibility shim. When LOCAL_FIRST_CANONICAL=enabled, this route
+// reads/writes Supabase canonical tables (Phase C) and best-effort mirrors
+// every write into the Notion read-only mirror (ADR-015). When the flag is
+// off, the original Notion-only path runs unchanged.
 //
-// 认证：所有请求需带 Authorization: Bearer <INBOX_TOKEN>
-// Notion Schema 字段：
-//   Name(title), Column(select), Done(checkbox), DoneAt(date),
-//   Archived(checkbox), ArchivedAt(date), Source(select), Note(rich_text),
-//   Status(select), Color(select)
+// GET  /api/notion-goals           — return all goals (incl. archived)
+// POST /api/notion-goals           — create a goal
+// PATCH /api/notion-goals?id=xxx   — partial update (id may be Supabase
+//                                    uuid OR notion page id)
+//
+// Auth: Bearer <INBOX_TOKEN>.
 
 import { NextResponse } from "next/server";
 import { auth, getNotion, validateSchema, unauthorized, notionUnavailable } from "../lib/notion";
 import { createGoalPatchPayload, createGoalPayload } from "@osborn-pa/sdk";
 import { GOALS_REQUIRED_SCHEMA } from "../lib/repositories/notion-goals.js";
 import { createGoalService } from "../lib/runtime/composition.js";
+import {
+  listGoals as listGoalsCanonical,
+  createGoal as createGoalCanonical,
+  updateGoal as updateGoalCanonical,
+  setGoalNotionPageId,
+} from "../lib/services/canonical-goals.js";
+import { getSupabase } from "../lib/knowledge/supabase.js";
+import { isCanonicalEnabled } from "../life/_canonical-flag.js";
 
-// ── GET — 拉取所有目标 ─────────────────────────────────────────────────────────
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// ── Notion mirror (best-effort, never blocks the user-facing response) ──────
+async function mirrorToNotionCreate(payload, supabaseId) {
+  try {
+    const n = getNotion("NOTION_GOALS_DATABASE_ID");
+    if (!n) return;
+    const service = createGoalService();
+    const created = await service.create(payload);
+    const notionPageId = created?.id;
+    if (notionPageId) await setGoalNotionPageId(supabaseId, notionPageId);
+  } catch (e) {
+    console.warn("[notion-goals] mirror create failed:", e?.message || e);
+  }
+}
+
+async function mirrorToNotionUpdate(notionPageId, patch) {
+  if (!notionPageId) return;
+  try {
+    const n = getNotion("NOTION_GOALS_DATABASE_ID");
+    if (!n) return;
+    const service = createGoalService();
+    await service.update(notionPageId, patch);
+  } catch (e) {
+    console.warn("[notion-goals] mirror update failed:", e?.message || e);
+  }
+}
+
+// Resolve a request id (which may be Supabase UUID or Notion page ID) into
+// the Supabase row's `id` and `notion_page_id`.
+async function resolveCanonicalId(reqId) {
+  if (!reqId) return null;
+  const sb = getSupabase();
+  if (UUID_RE.test(reqId)) {
+    const { data } = await sb.from("goals").select("id, notion_page_id").eq("id", reqId).maybeSingle();
+    if (data) return data;
+  }
+  // Fall back to lookup by notion_page_id (covers stale frontends still
+  // using Notion ids cached pre-cutover).
+  const { data } = await sb.from("goals").select("id, notion_page_id").eq("notion_page_id", reqId).maybeSingle();
+  return data || null;
+}
+
+// ── GET ─────────────────────────────────────────────────────────────────────
 export async function GET(request) {
   if (!auth(request)) return unauthorized();
+
+  if (isCanonicalEnabled()) {
+    try {
+      return NextResponse.json(await listGoalsCanonical());
+    } catch (err) {
+      console.error("[notion-goals] canonical GET error:", err.message);
+      return NextResponse.json({ error: "internal_error", message: err.message }, { status: 500 });
+    }
+  }
 
   const n = getNotion("NOTION_GOALS_DATABASE_ID");
   if (!n) return notionUnavailable("Notion 未配置，请检查环境变量");
@@ -45,13 +107,9 @@ export async function GET(request) {
   }
 }
 
-// ── POST — 新增目标 ────────────────────────────────────────────────────────────
+// ── POST ────────────────────────────────────────────────────────────────────
 export async function POST(request) {
   if (!auth(request)) return unauthorized();
-
-  const n = getNotion("NOTION_GOALS_DATABASE_ID");
-  if (!n) return notionUnavailable("Notion 未配置，请检查环境变量");
-  const service = createGoalService();
 
   let body;
   try { body = await request.json(); } catch {
@@ -65,6 +123,27 @@ export async function POST(request) {
     return NextResponse.json({ error: "validation_error", message: err.message }, { status: 400 });
   }
 
+  if (isCanonicalEnabled()) {
+    try {
+      const wire = { text: body.text, column: body.column, status: body.status, source: body.source, note: body.note };
+      const created = await createGoalCanonical(wire);
+      // Best-effort Notion mirror (ADR-015 — keep Notion as a read-only mirror).
+      mirrorToNotionCreate(payload, created.id);
+      return NextResponse.json(created, { status: 201 });
+    } catch (err) {
+      console.error("[notion-goals] canonical POST error:", err.message);
+      return NextResponse.json(
+        { error: "internal_error", message: err.message },
+        { status: err.statusCode || 500 },
+      );
+    }
+  }
+
+  // Legacy Notion-only path.
+  const n = getNotion("NOTION_GOALS_DATABASE_ID");
+  if (!n) return notionUnavailable("Notion 未配置，请检查环境变量");
+  const service = createGoalService();
+
   try {
     return NextResponse.json(await service.create(payload), { status: 201 });
   } catch (err) {
@@ -73,18 +152,13 @@ export async function POST(request) {
   }
 }
 
-// ── PATCH — 更新目标（部分更新）─────────────────────────────────────────────────
-// id 通过 query param 传递：PATCH /api/notion-goals?id=notion-page-id
+// ── PATCH ───────────────────────────────────────────────────────────────────
 export async function PATCH(request) {
   if (!auth(request)) return unauthorized();
 
-  const n = getNotion("NOTION_GOALS_DATABASE_ID");
-  if (!n) return notionUnavailable("Notion 未配置，请检查环境变量");
-  const service = createGoalService();
-
   const { searchParams } = new URL(request.url);
-  const pageId = searchParams.get("id");
-  if (!pageId) {
+  const reqId = searchParams.get("id");
+  if (!reqId) {
     return NextResponse.json({ error: "validation_error", message: "缺少 id 参数" }, { status: 400 });
   }
 
@@ -100,14 +174,38 @@ export async function PATCH(request) {
     return NextResponse.json({ error: "validation_error", message: err.message }, { status: 400 });
   }
 
+  if (isCanonicalEnabled()) {
+    try {
+      const resolved = await resolveCanonicalId(reqId);
+      if (!resolved) {
+        return NextResponse.json({ error: "not_found", message: "目标不存在" }, { status: 404 });
+      }
+      const updated = await updateGoalCanonical(resolved.id, body);
+      // Best-effort Notion mirror.
+      mirrorToNotionUpdate(resolved.notion_page_id, payload);
+      return NextResponse.json(updated);
+    } catch (err) {
+      console.error("[notion-goals] canonical PATCH error:", err.message, "id:", reqId);
+      return NextResponse.json(
+        { error: "internal_error", message: err.message },
+        { status: err.statusCode || 500 },
+      );
+    }
+  }
+
+  // Legacy Notion-only path.
+  const n = getNotion("NOTION_GOALS_DATABASE_ID");
+  if (!n) return notionUnavailable("Notion 未配置，请检查环境变量");
+  const service = createGoalService();
+
   try {
-    const result = await service.update(pageId, payload);
+    const result = await service.update(reqId, payload);
     if (result?.statusCode === 400) {
       return NextResponse.json({ error: "validation_error", message: result.error }, { status: 400 });
     }
     return NextResponse.json(result);
   } catch (err) {
-    console.error("[notion-goals] PATCH error:", err.message, "pageId:", pageId);
+    console.error("[notion-goals] PATCH error:", err.message, "pageId:", reqId);
     if (err.status === 404) {
       return NextResponse.json({ error: "not_found", message: "目标不存在" }, { status: 404 });
     }

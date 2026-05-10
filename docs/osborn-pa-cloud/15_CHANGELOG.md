@@ -1,5 +1,39 @@
 # 15 Changelog
 
+## 2026-05-10 (Local-First Phase C — Live)
+
+- **Phase C is shipped.** Goal Board and Schedule canonical truth now lives
+  in Supabase Postgres (per ADR-014 / ADR-015). Notion stays attached as a
+  read-only mirror that receives best-effort write-through updates from the
+  compatibility shim — no UI change required.
+- Applied `apps/web/scripts/migrations/0009-local-first-canonical.sql` to
+  Supabase project `pmdexudremfmsanuvnze` (Osborn PA). All six tables
+  (`goals`, `calendar_events`, `tasks`, `goal_event_links`,
+  `goal_task_links`, `sync_log`) created with idempotent triggers.
+- Ran `apps/web/scripts/notion-to-supabase-backfill.mjs`: 269/269 goal rows
+  + 82/82 calendar_event rows upserted, keyed by `notion_page_id`. Sample
+  smoke test (POST → PATCH → DB verify → cleanup) passed end-to-end.
+- Set `LOCAL_FIRST_CANONICAL=enabled` on Vercel Production and redeployed
+  https://humaner.me. `GET /api/life/goals` returns 269 rows; `GET
+  /api/life/calendar?from=...&to=...` returns events from Supabase.
+- Added shared services `apps/web/app/api/lib/services/canonical-goals.js`
+  and `canonical-schedule.js`. The legacy `/api/notion-goals` and
+  `/api/notion-schedule` routes are now compatibility shims:
+  * Flag enabled → read/write Supabase + best-effort mirror to Notion
+    (using the existing Notion service so the schema mapping stays in one
+    place). `id` may be either a Supabase uuid OR a legacy Notion page id;
+    the shim resolves both.
+  * Flag disabled → original Notion-only path, unchanged.
+- `/api/life/goals` and `/api/life/calendar` refactored to call the same
+  shared services so there is one canonical CRUD path, two URLs.
+- 6 new vitest cases in `__tests__/canonical-services.test.js` covering
+  the goal + schedule wire-format mappers (boolean coercion, fallbacks,
+  null timezone defaulting, time-clock split). Suite 31 files / 260 tests
+  green.
+- Frontend deliberately unchanged: components keep calling
+  `/api/notion-goals` and `/api/notion-schedule`. The shim makes the
+  cutover invisible.
+
 ## 2026-05-10 (Phase A/B/D shipped to humaner.me)
 
 - All four Local-First commits (Phase A read cache, Phase B offline write

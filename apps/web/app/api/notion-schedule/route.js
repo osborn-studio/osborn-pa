@@ -1,26 +1,94 @@
 // app/api/notion-schedule/route.js
-// humaner.me Alpha 0.9 — 原生日程 API（替代 Google Calendar）
+// humaner.me — Schedule API
 //
-// GET  /api/notion-schedule?date=YYYY-MM-DD  — 拉取指定日期的日程
-// POST /api/notion-schedule                  — 新增日程
-// PATCH /api/notion-schedule?id=xxx          — 更新日程（标记完成等）
+// Phase C compatibility shim. When LOCAL_FIRST_CANONICAL=enabled, this route
+// reads/writes Supabase canonical `calendar_events` and best-effort mirrors
+// every write into the Notion read-only mirror (ADR-015). When the flag is
+// off, the original Notion-only path runs unchanged.
 //
-// 认证：Authorization: Bearer <INBOX_TOKEN>
-// Notion Schedule DB Schema:
-//   Title(title), Date(date), TimeStart(rich_text), TimeEnd(rich_text),
-//   Category(select: Work/Event/Family), Done(checkbox), Notes(rich_text)
+// GET   /api/notion-schedule?date=YYYY-MM-DD
+// GET   /api/notion-schedule?from=YYYY-MM-DD&to=YYYY-MM-DD
+// POST  /api/notion-schedule
+// PATCH /api/notion-schedule?id=xxx  — id may be Supabase uuid OR Notion page id
+//
+// Auth: Bearer <INBOX_TOKEN>.
 
 import { NextResponse } from "next/server";
 import { auth, getNotion, validateSchema, unauthorized, notionUnavailable } from "../lib/notion";
 import { createSchedulePatchPayload, createSchedulePayload } from "@osborn-pa/sdk";
 import { SCHEDULE_REQUIRED_SCHEMA } from "../lib/repositories/notion-schedule.js";
 import { createScheduleService } from "../lib/runtime/composition.js";
+import {
+  listScheduleItems as listScheduleCanonical,
+  createScheduleItem as createScheduleCanonical,
+  updateScheduleItem as updateScheduleCanonical,
+  setScheduleNotionPageId,
+} from "../lib/services/canonical-schedule.js";
+import { getSupabase } from "../lib/knowledge/supabase.js";
+import { isCanonicalEnabled } from "../life/_canonical-flag.js";
 
-// ── GET — 拉取日程 ────────────────────────────────────────────────────────────
-// ?date=YYYY-MM-DD                    单日（默认今日）
-// ?from=YYYY-MM-DD&to=YYYY-MM-DD      日期范围（周视图用）
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function mirrorScheduleCreate(payload, supabaseId) {
+  try {
+    const n = getNotion("NOTION_SCHEDULE_DATABASE_ID");
+    if (!n) return;
+    const service = createScheduleService();
+    const created = await service.create(payload);
+    const notionPageId = created?.id;
+    if (notionPageId) await setScheduleNotionPageId(supabaseId, notionPageId);
+  } catch (e) {
+    console.warn("[notion-schedule] mirror create failed:", e?.message || e);
+  }
+}
+
+async function mirrorScheduleUpdate(notionPageId, patch) {
+  if (!notionPageId) return;
+  try {
+    const n = getNotion("NOTION_SCHEDULE_DATABASE_ID");
+    if (!n) return;
+    const service = createScheduleService();
+    await service.update(notionPageId, patch);
+  } catch (e) {
+    console.warn("[notion-schedule] mirror update failed:", e?.message || e);
+  }
+}
+
+async function resolveCanonicalScheduleId(reqId) {
+  if (!reqId) return null;
+  const sb = getSupabase();
+  if (UUID_RE.test(reqId)) {
+    const { data } = await sb
+      .from("calendar_events")
+      .select("id, notion_page_id")
+      .eq("id", reqId)
+      .maybeSingle();
+    if (data) return data;
+  }
+  const { data } = await sb
+    .from("calendar_events")
+    .select("id, notion_page_id")
+    .eq("notion_page_id", reqId)
+    .maybeSingle();
+  return data || null;
+}
+
+// ── GET ─────────────────────────────────────────────────────────────────────
 export async function GET(request) {
   if (!auth(request)) return unauthorized();
+  const { searchParams } = new URL(request.url);
+  const from = searchParams.get("from");
+  const to = searchParams.get("to");
+  const date = searchParams.get("date");
+
+  if (isCanonicalEnabled()) {
+    try {
+      return NextResponse.json(await listScheduleCanonical({ date, from, to }));
+    } catch (err) {
+      console.error("[notion-schedule] canonical GET error:", err.message);
+      return NextResponse.json({ error: "internal_error", message: err.message }, { status: 500 });
+    }
+  }
 
   const n = getNotion("NOTION_SCHEDULE_DATABASE_ID");
   if (!n) return notionUnavailable("Notion Schedule DB 未配置，请检查 NOTION_SCHEDULE_DATABASE_ID");
@@ -35,11 +103,6 @@ export async function GET(request) {
     );
   }
 
-  const { searchParams } = new URL(request.url);
-  const from = searchParams.get("from");
-  const to   = searchParams.get("to");
-  const date = searchParams.get("date");
-
   try {
     return NextResponse.json(await service.list({ date, from, to }));
   } catch (err) {
@@ -48,13 +111,9 @@ export async function GET(request) {
   }
 }
 
-// ── POST — 新增日程 ────────────────────────────────────────────────────────────
+// ── POST ────────────────────────────────────────────────────────────────────
 export async function POST(request) {
   if (!auth(request)) return unauthorized();
-
-  const n = getNotion("NOTION_SCHEDULE_DATABASE_ID");
-  if (!n) return notionUnavailable("Notion Schedule DB 未配置");
-  const service = createScheduleService();
 
   let body;
   try { body = await request.json(); } catch {
@@ -68,6 +127,24 @@ export async function POST(request) {
     return NextResponse.json({ error: "validation_error", message: err.message }, { status: 400 });
   }
 
+  if (isCanonicalEnabled()) {
+    try {
+      const created = await createScheduleCanonical(body);
+      mirrorScheduleCreate(payload, created.id);
+      return NextResponse.json(created, { status: 201 });
+    } catch (err) {
+      console.error("[notion-schedule] canonical POST error:", err.message);
+      return NextResponse.json(
+        { error: "internal_error", message: err.message },
+        { status: err.statusCode || 500 },
+      );
+    }
+  }
+
+  const n = getNotion("NOTION_SCHEDULE_DATABASE_ID");
+  if (!n) return notionUnavailable("Notion Schedule DB 未配置");
+  const service = createScheduleService();
+
   try {
     return NextResponse.json(await service.create(payload), { status: 201 });
   } catch (err) {
@@ -76,17 +153,13 @@ export async function POST(request) {
   }
 }
 
-// ── PATCH — 更新日程 ───────────────────────────────────────────────────────────
+// ── PATCH ───────────────────────────────────────────────────────────────────
 export async function PATCH(request) {
   if (!auth(request)) return unauthorized();
 
-  const n = getNotion("NOTION_SCHEDULE_DATABASE_ID");
-  if (!n) return notionUnavailable("Notion Schedule DB 未配置");
-  const service = createScheduleService();
-
   const { searchParams } = new URL(request.url);
-  const pageId = searchParams.get("id");
-  if (!pageId) {
+  const reqId = searchParams.get("id");
+  if (!reqId) {
     return NextResponse.json({ error: "validation_error", message: "缺少 id 参数" }, { status: 400 });
   }
 
@@ -102,14 +175,36 @@ export async function PATCH(request) {
     return NextResponse.json({ error: "validation_error", message: err.message }, { status: 400 });
   }
 
+  if (isCanonicalEnabled()) {
+    try {
+      const resolved = await resolveCanonicalScheduleId(reqId);
+      if (!resolved) {
+        return NextResponse.json({ error: "not_found", message: "日程不存在" }, { status: 404 });
+      }
+      const updated = await updateScheduleCanonical(resolved.id, body);
+      mirrorScheduleUpdate(resolved.notion_page_id, payload);
+      return NextResponse.json(updated);
+    } catch (err) {
+      console.error("[notion-schedule] canonical PATCH error:", err.message, "id:", reqId);
+      return NextResponse.json(
+        { error: "internal_error", message: err.message },
+        { status: err.statusCode || 500 },
+      );
+    }
+  }
+
+  const n = getNotion("NOTION_SCHEDULE_DATABASE_ID");
+  if (!n) return notionUnavailable("Notion Schedule DB 未配置");
+  const service = createScheduleService();
+
   try {
-    const result = await service.update(pageId, payload);
+    const result = await service.update(reqId, payload);
     if (result?.statusCode === 400) {
       return NextResponse.json({ error: "validation_error", message: result.error }, { status: 400 });
     }
     return NextResponse.json(result);
   } catch (err) {
-    console.error("[notion-schedule] PATCH error:", err.message, "pageId:", pageId);
+    console.error("[notion-schedule] PATCH error:", err.message, "pageId:", reqId);
     if (err.status === 404) {
       return NextResponse.json({ error: "not_found", message: "日程不存在" }, { status: 404 });
     }
