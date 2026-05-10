@@ -1,5 +1,15 @@
 # 15 Changelog
 
+## 2026-05-10
+
+- Fixed Schedule/Workspace agenda card drag: pointer-down now records the grab
+  offset between the cursor and the card top, so the card stays anchored to the
+  initial click point as it follows the pointer instead of jumping its top to
+  the cursor Y on the first move. Symptom before fix: clicking a card on the
+  Week Grid view caused it to "disappear" — for tall events the card snapped
+  far below the visible viewport (and `addHours` could wrap end time past
+  midnight), making it look gone.
+
 ## 2026-04-26
 
 - Added Morning Focus architecture: shared Priority Resolver, today/tomorrow/

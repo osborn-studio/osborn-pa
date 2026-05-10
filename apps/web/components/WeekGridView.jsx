@@ -282,11 +282,27 @@ export default function WeekGridView({ inboxToken }) {
     e.stopPropagation();
     measureCols();
     dragPosRef.current = { x: e.clientX, y: e.clientY };
+
+    // 记录指针落点相对于卡片顶部的偏移（仅 move 模式有意义）
+    // 没有该偏移时，applyDragMove 会把光标 Y 直接当作卡片顶部 → 卡片瞬间"跳走"
+    let grabOffsetY = 0;
+    if (mode === "move") {
+      const gridEl = gridRef.current;
+      if (gridEl) {
+        const gridRect = gridEl.getBoundingClientRect();
+        const scrollTop = gridEl.scrollTop;
+        const relY = e.clientY - gridRect.top + scrollTop - HEADER_H;
+        const cardTopY = timeToY(ev.timeStart) ?? 0;
+        grabOffsetY = relY - cardTopY;
+      }
+    }
+
     setDrag({
       id: ev.id, mode,
       origDate: ev.date, origTs: ev.timeStart, origTe: ev.timeEnd,
       curDate: ev.date,  curTs:  ev.timeStart,  curTe:  ev.timeEnd,
       startClientY: e.clientY, startClientX: e.clientX,
+      grabOffsetY,
     });
     e.target.setPointerCapture?.(e.pointerId);
   }, [measureCols]);
@@ -316,8 +332,10 @@ export default function WeekGridView({ inboxToken }) {
       if (startMin !== null && endMin <= startMin + 14) return;
       setDrag(d => d ? { ...d, curTs: drag.origTs, curTe: newTe, curDate: drag.origDate } : null);
     } else {
-      // Move mode: original logic — Y → new timeStart, duration preserved
-      const newTs = yToTime(relY, 30);
+      // Move mode: Y → new timeStart, duration preserved
+      // 用 grabOffsetY 把"光标在卡片内的相对落点"钉住，避免卡片瞬移到光标位置
+      const anchoredY = relY - (drag.grabOffsetY || 0);
+      const newTs = yToTime(anchoredY, 30);
       let newTe = drag.origTs && drag.origTe
         ? addHours(newTs, durationH(drag.origTs, drag.origTe))
         : null;
