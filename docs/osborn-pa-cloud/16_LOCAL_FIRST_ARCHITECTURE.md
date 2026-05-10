@@ -473,6 +473,7 @@ osborn-brain（Tauri）已经能跑本地 :7888 HTTP 服务。扩展它：
 **步骤 1：注册账号**（任何时候都可以做，零成本占坑）
 - 访问 https://www.powersync.com → Sign up（GitHub/Google 登录，无需信用卡）
 - 创建 Organization：`osborn-pa`
+- **状态（2026-05-10）**：✅ 账号已注册完成，等待 Phase D 验收后启动步骤 2-8
 
 **步骤 2：在 Supabase 开启 Logical Replication**
 ```sql
