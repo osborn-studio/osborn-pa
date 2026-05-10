@@ -1,5 +1,26 @@
 # 15 Changelog
 
+## 2026-05-10 (Local-First Phase C — Prep)
+
+- Wrote `apps/web/scripts/migrations/0009-local-first-canonical.sql` — DDL
+  for goals / calendar_events / tasks / goal_event_links / goal_task_links /
+  sync_log per 16 doc §4.1 and 05 data model. **Marked NOT YET APPLIED**;
+  Osborn reviews before running in Supabase. No data backfill in this
+  migration — that ships as a separate `notion-to-supabase-backfill.mjs` in
+  the Phase C execution sprint.
+- Added `apps/web/app/api/life/goals/route.js` and
+  `apps/web/app/api/life/calendar/route.js` — feature-flagged canonical
+  routes that read from Supabase when `LOCAL_FIRST_CANONICAL=enabled`.
+  Until the flag flips, both routes return a 503 with a clear pointer to
+  the migration. The legacy `/api/notion-*` routes remain authoritative.
+- Added `apps/web/app/api/life/_canonical-flag.js` shared helper plus
+  9 vitest cases verifying flag semantics, 503 envelope shape, and that
+  GET/POST/PATCH all short-circuit before any Supabase call when the
+  flag is off. Total suite 254/254 green.
+- Wire format on the new routes mirrors the existing /api/notion-* shape
+  ({ id, text/title, column, done, archived, ... }) so the web UI can be
+  retargeted by env-var alone — no further frontend changes required.
+
 ## 2026-05-10 (Local-First Phase D — Markdown Mirror)
 
 - Extended `apps/web/scripts/sync-queue.mjs` with two materializers:

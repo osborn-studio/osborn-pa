@@ -517,23 +517,69 @@ osborn-brain（Tauri）已经能跑本地 :7888 HTTP 服务。扩展它：
 
 ---
 
-## 11. 与现有文档的关系
+## 11. 中国大陆可达性与韧性
 
-本提案被采纳后，需要联动更新：
+### 11.1 各组件在大陆直连风险
+
+| 组件 | 直连可用性 | 风险 | 备注 |
+|---|---|---|---|
+| Vercel（humaner.me） | 能通但不稳 | **高** | Edge IP 落到被墙节点是常态；体验抖动主要来源 |
+| Supabase（AWS） | 能通 | 中 | 200-600ms 延迟；TLS 偶抖 |
+| Notion | 多数能通 | 中 | 2024 起断续可用，不可靠 |
+| Obsidian Sync | 能通 | 低 | 自建服务器，稳定 |
+| GitHub | 能通但慢 | 中 | clone/push 慢，偶 timeout |
+
+### 11.2 Local-First 对中国大陆体验的关键意义
+
+对中国大陆用户，local-first 的价值**不仅仅**是"离线优先"，更是**对抗弱网/被墙的根本方案**。
+
+| 场景 | 现状 | Phase A 后 | Phase D 后 |
+|---|---|---|---|
+| Vercel 抽风时打开 humaner.me | ❌ 转圈 | ✅ IDB 立即出内容 | ✅ + iPad Obsidian |
+| Notion API 抖动 | ❌ 黑屏 | ✅ 本地缓存正常 | ✅ + Obsidian |
+| 飞机 / 地铁 / 山区 | ❌ 打不开 | ✅ 三 tab 全可读 | ✅ + Obsidian 多端 |
+
+**结论**：对中国大陆使用者，"是否必须 VPN"的答案：
+- 现状：**偶尔需要**（取决于 Vercel 当时的 Edge IP 运气）
+- Phase A 后：**大幅降低**，只在主动同步刷新时才偶发
+- Phase D 后：**纯阅读场景几乎不需要**——Mac Pro / iPad Obsidian 都有完整本地副本
+
+### 11.3 韧性增强分档（按需启用）
+
+#### 档位 1：什么都不做（Phase A 后默认）
+local-first + PWA 加主屏 + Obsidian Sync 三件套已经覆盖 90% 日常。**单人使用不建议升级。**
+
+#### 档位 2：CDN 国内加速（如确需"秒开 humaner.me"）
+- Cloudflare China Network（需 ICP 备案 + 月费几百到几千）
+- 腾讯云 EdgeOne / 阿里云 DCDN（月几十到几百，门槛较低）
+- 自建 Mac mini 反代国内边缘（几乎免费但运维成本高）
+
+#### 档位 3：彻底国内化部署（不推荐现阶段执行）
+参考 iHiking 国内化迁移方案。工作量 10-15 人天起步。**单人产品无合规压力，不值得做。**
+
+### 11.4 Phase A 工程不需要应对国内化
+
+Phase A 的代码改动**不依赖任何国内化基础设施**——它只是在浏览器/客户端侧加缓存层。即便最终走档位 2 或 3，Phase A 的代码也无需重写，只是换部署目标而已。
+
+---
+
+## 12. 与现有文档的关系
+
+本提案 v0.2.0 拍板后，需要联动更新：
 
 - `prd.md` → 新增"Local-First 离线优先"章节
 - `tdd.md` → §Architecture 加入三层模型
 - `04_SYSTEM_ARCHITECTURE.md` → 重画系统图，加入 L1/L2/L3 三层
 - `05_DATA_MODEL_AND_KNOWLEDGE_SCHEMA.md` → goals / calendar_events / sync_log 落库
-- `07_STORAGE_AND_FILE_STRUCTURE.md` → vault 路径策略（iCloud）+ 03-schedule、02-goals 目录约定
-- `09_IMPLEMENTATION_PLAN.md` → 排入 Phase A-F
-- `14_DECISIONS.md` → 新增 ADR：选 PowerSync 而非 CRDT；Notion 降级为适配器
+- `07_STORAGE_AND_FILE_STRUCTURE.md` → vault 路径切到 `~/Documents/osborn-vault`（Obsidian Sync 接管）+ 03-schedule、02-goals 目录约定
+- `09_IMPLEMENTATION_PLAN.md` → 排入 Phase A-G
+- `14_DECISIONS.md` → 新增 ADR-006/007/008/009（同步引擎渐进、Notion 降级、Vault 同步、暂不上 Capacitor）
 
-提案审阅通过前，**不修改**上述文件。
+将由 Phase A 的 CLI 命令第一步统一处理。
 
 ---
 
-## 12. 参考资料
+## 13. 参考资料
 
 - [Architecture of Local-First Web Development — Smashing Magazine, May 2026](https://www.smashingmagazine.com/2026/05/architecture-local-first-web-development/)
 - [ElectricSQL vs PowerSync vs Zero — BuildPilot 2026](https://trybuildpilot.com/648-electric-sql-vs-powersync-vs-zero-2026)
