@@ -1,5 +1,61 @@
 # 15 Changelog
 
+## 2026-05-10 (Phase E-4 — @powersync/web client wired in shadow mode)
+
+- Osborn finished the four PowerSync Dashboard clicks on the **Development**
+  instance: Source DB connection, Supabase Auth (JWT secret), and the sync
+  rules (translated to the new `streams:` compiler syntax in
+  `be57aaa`). Dev instance URL is now live; production instance not yet
+  created.
+- This commit ships the client-side wiring that Phase E has been waiting
+  for, **but in shadow mode** rather than a full repo swap:
+  * `apps/web/lib/local/powersync.js` — `PowerSyncDatabase` singleton with
+    a `Schema` mirroring `saved_urls`, `goals`, and `calendar_events`,
+    plus a `HumanerConnector` whose `fetchCredentials()` hits the new
+    `/api/powersync-token` endpoint. `uploadData()` is intentionally a
+    no-op for now — Phase E-4 is read-only shadow mode.
+  * `apps/web/lib/local/powersync-config.js` — feature flag
+    (`NEXT_PUBLIC_POWERSYNC_ENABLED`) + URL resolver. Default OFF so
+    production keeps reading Dexie until Osborn explicitly opts in.
+  * `apps/web/app/api/powersync-token/route.js` — mints a 1-hour
+    Supabase-compatible JWT (HS256, signed with `SUPABASE_JWT_SECRET`,
+    issuer = `${SUPABASE_URL}/auth/v1`, aud = `authenticated`,
+    sub = `osborn`). Accepts either a `humaner_session` cookie or
+    `Bearer INBOX_TOKEN`. `Cache-Control: no-store` so proxies never
+    cache a stale token.
+  * `apps/web/components/PowerSyncBoot.jsx` — client component mounted
+    in `app/layout.js` that calls `ensurePowerSyncConnected()` once on
+    page load when the flag is on. Renders nothing; logs the result so
+    we can diagnose from DevTools.
+- Why shadow mode (not a swap): the existing repos (`lib/local/repos/*`)
+  still read from Dexie, so UI behaviour is unchanged. Once we verify
+  that PowerSync's local SQLite mirror (`osborn_pa_powersync.db` in OPFS)
+  fills up with the expected rows from the dev instance, Phase E-5 will
+  swap repo reads from Dexie to PowerSync's SQLite. Phase E-6 will route
+  writes through PowerSync's CRUD queue instead of the outbox.
+- Dependencies added to `apps/web`: `@powersync/web`,
+  `@journeyapps/wa-sqlite`, `jose`.
+- New env vars in `.env.example`: `NEXT_PUBLIC_POWERSYNC_URL`,
+  `NEXT_PUBLIC_POWERSYNC_ENABLED`, `SUPABASE_JWT_SECRET`.
+- 18 new vitest cases across `__tests__/powersync-token.test.js` and
+  `__tests__/powersync-config.test.js` covering 401/503 paths, JWT
+  signature + claims verification, flag parsing, and URL resolution.
+- **Not in this commit (deliberately)**:
+  * Production PowerSync instance — still on Osborn to create when
+    convenient. Dev validates the wiring is sound.
+  * `/api/sync/upload` write-back path — Phase E-6.
+  * Repo swap to read from PowerSync SQLite — Phase E-5.
+  * RLS rules on `saved_urls`/`goals`/`calendar_events` — single-user app
+    relies on the JWT `sub` claim being trusted; multi-user lands later.
+- Activation steps for local dev (after merging this PR):
+  1. `cp .env.example .env.local`
+  2. Fill `NEXT_PUBLIC_POWERSYNC_URL=https://6a00f8778d064eb85ee9f9ee.powersync.journeyapps.com`
+  3. Fill `SUPABASE_JWT_SECRET=<copy from Supabase → Settings → API → JWT Settings>`
+  4. Set `NEXT_PUBLIC_POWERSYNC_ENABLED=true`
+  5. `npm run dev` → DevTools console should show
+     `[powersync-boot] connected …`. DevTools → Application → IndexedDB
+     should show `osborn_pa_powersync.db` populating.
+
 ## 2026-05-10 (Phase E — powersync_role provisioned, 3 fields away from live)
 
 - Osborn's PowerSync setup wizard hit

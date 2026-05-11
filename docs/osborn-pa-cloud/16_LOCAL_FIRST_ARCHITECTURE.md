@@ -505,12 +505,19 @@ bucket_definitions:
 ```
 
 **步骤 6：客户端 SDK 接入**
+
+**E-4 状态（2026-05-10）**：✅ 已落地（shadow mode）。`apps/web/lib/local/powersync.js` + `/api/powersync-token` + `PowerSyncBoot.jsx` 全部就绪，藏在 `NEXT_PUBLIC_POWERSYNC_ENABLED` 后默认关闭。Dev 实例 URL 已配，prod 实例待 Osborn 创建。
+
 ```bash
 cd apps/web
-npm install @powersync/web @journeyapps/wa-sqlite
-# 把 lib/local/db.js 从 Dexie 改写为 PowerSync SDK
-# 保留 outbox 表作为故障兜底层
+# 依赖已装：@powersync/web @journeyapps/wa-sqlite jose
+# Dexie 仍是当前真相源，PowerSync 在 shadow mode 并行运行；
+# Phase E-5 才把 repos 读路径切到 PowerSync 的 SQLite。
 ```
+
+**E-5 待办（独立 PR）**：repos 读路径从 Dexie 切到 PowerSync 的 SQLite。验证标准：DevTools → Application → IndexedDB 看到 `osborn_pa_powersync.db` 有数据后再做。
+
+**E-6 待办（独立 PR）**：写路径走 PowerSync 的 CRUD 队列，替代 outbox。outbox 保留作为 PowerSync 不可用时的兜底层。
 
 **步骤 7：环境变量**
 ```

@@ -3,6 +3,7 @@ import VoiceCommandFAB from "../components/VoiceCommandFAB";
 import SwRegister from "../components/SwRegister";
 import SyncStatus from "../components/SyncStatus";
 import OutboxReplay from "../components/OutboxReplay";
+import PowerSyncBoot from "../components/PowerSyncBoot";
 
 export const metadata = {
   title: 'OSBORN PA',
@@ -38,6 +39,7 @@ export default function RootLayout({ children }) {
         <SyncStatus />
         <SwRegister />
         <OutboxReplay />
+        <PowerSyncBoot />
       </body>
     </html>
   );
