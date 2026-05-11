@@ -95,4 +95,46 @@ describe('canonical-schedule.rowToWireFormat', () => {
     const wire = scheduleRow({ id: 'e', title: 't', timezone: null });
     expect(wire.timezone).toBe('Asia/Shanghai');
   });
+
+  // ─── Regression: Postgres timestamptz returns UTC; UI needs Shanghai ────
+  it('converts UTC start_at to Beijing wall-clock (not the literal +00:00 hours)', () => {
+    // 06:30 UTC == 14:30 Asia/Shanghai
+    const wire = scheduleRow({
+      id: 'e', title: 't', date: '2026-04-08',
+      start_at: '2026-04-08T06:30:00+00:00',
+      end_at:   '2026-04-08T08:00:00+00:00',
+    });
+    expect(wire.timeStart).toBe('14:30');
+    expect(wire.timeEnd).toBe('16:00');
+  });
+
+  it('handles UTC across midnight — late-night Beijing event reads correctly', () => {
+    // SH 23:30 on 2026-05-10  ==  UTC 15:30 on 2026-05-10
+    const wire = scheduleRow({
+      id: 'e', title: 't', date: '2026-05-10',
+      start_at: '2026-05-10T15:30:00+00:00',
+      end_at:   '2026-05-10T16:30:00+00:00',
+    });
+    expect(wire.timeStart).toBe('23:30');
+    expect(wire.timeEnd).toBe('00:30');
+  });
+
+  it('handles UTC pre-midnight that rolls forward into next SH day', () => {
+    // SH 00:30 on 2026-05-10  ==  UTC 16:30 on 2026-05-09
+    const wire = scheduleRow({
+      id: 'e', title: 't', date: '2026-05-10',
+      start_at: '2026-05-09T16:30:00+00:00',
+    });
+    expect(wire.timeStart).toBe('00:30');
+  });
+
+  it('also accepts +08:00 offsets passed straight through', () => {
+    // If start_at is already in SH offset, Date parses it correctly and
+    // we still emit the SH wall-clock — round-trip stable.
+    const wire = scheduleRow({
+      id: 'e', title: 't', date: '2026-05-10',
+      start_at: '2026-05-10T09:00:00+08:00',
+    });
+    expect(wire.timeStart).toBe('09:00');
+  });
 });

@@ -9,11 +9,35 @@ function getSupabaseClient() {
   return getSupabase();
 }
 
-/** "2026-05-10T09:00:00+08:00" → "09:00" so the UI sees the existing { timeStart } shape. */
+const SH_TZ = "Asia/Shanghai";
+
+// Reuse a single formatter — Intl objects are expensive to construct in a
+// hot path (every event row).
+const SH_HHMM_FORMATTER = new Intl.DateTimeFormat("en-GB", {
+  timeZone: SH_TZ,
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+/**
+ * Convert any ISO timestamp (Postgres returns UTC: "...T05:00:00+00:00")
+ * into a Beijing-time wall clock string "HH:MM".
+ *
+ * Bug fixed 2026-05-10: the original regex pulled HH:MM from whatever
+ * offset the string had, which for Supabase-stored timestamptz is always
+ * +00:00 / UTC. The UI then rendered events 8 hours earlier than reality
+ * and drag-to-reschedule could not round-trip correctly.
+ */
 function toClockTime(iso) {
   if (!iso) return null;
-  const m = String(iso).match(/T(\d{2}):(\d{2})/);
-  return m ? `${m[1]}:${m[2]}` : null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const parts = SH_HHMM_FORMATTER.formatToParts(d);
+  const hh = parts.find((p) => p.type === "hour")?.value || "00";
+  const mm = parts.find((p) => p.type === "minute")?.value || "00";
+  // Intl emits "24" for midnight on some runtimes — normalize to "00".
+  return `${hh === "24" ? "00" : hh}:${mm}`;
 }
 
 function composeIso(date, clockTime) {
