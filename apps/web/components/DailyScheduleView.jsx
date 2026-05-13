@@ -12,6 +12,8 @@ import { S, I, todayStr, enrichTitle } from "./lib";
 import MicButton from "./MicButton";
 import scheduleRepo from "../lib/local/repos/schedule";
 import outbox from "../lib/local/outbox";
+import EventActionMenu from "./schedule/EventActionMenu";
+import AddLinkedGoalModal from "./schedule/AddLinkedGoalModal";
 
 const CATEGORY_COLORS = {
   Work:   "#4285F4",
@@ -174,7 +176,13 @@ function EditSchModal({ event, onSave, onClose }) {
 }
 
 // ── 日程色块 ──────────────────────────────────────────────────────────────────
-function EventBlock({ event, onToggleDone, onReschedule, onEdit }) {
+// 2026-05-13 layout swap (design doc 19_SCHEDULE_EVENT_MENU.md):
+//   ✓ button moved from the right to BETWEEN the color strip and the
+//     content. ✓ semantics = "event executed" — does NOT mark any linked
+//     goal as done; goal achievement happens in Goal Skill.
+//   `…` button NEW on the right, opens the EventActionMenu portal with
+//     Mark Complete / Add Linked Goal / Edit / Delete items.
+function EventBlock({ event, onToggleDone, onReschedule, onEdit, onMenuOpen, menuOpen, menuTriggerRef }) {
   const color = CATEGORY_COLORS[event.category] || CATEGORY_COLORS.Work;
   const timeLabel = event.timeStart ? `${event.timeStart}${event.timeEnd ? " – " + event.timeEnd : ""}` : "全天";
   const [rescheduling, setRescheduling] = useState(false);
@@ -196,7 +204,18 @@ function EventBlock({ event, onToggleDone, onReschedule, onEdit }) {
         {/* 左侧色条 */}
         <div style={{ width: 3, alignSelf: "stretch", borderRadius: 2, background: color, flexShrink: 0 }} />
 
-        {/* 内容 — Bug #3 (2026-05-13) 整块可点击进入编辑弹窗 */}
+        {/* ✓ 按钮 — 2026-05-13 moved to the LEFT. Means "event executed"
+            only; does NOT mark a linked goal as done. */}
+        <button
+          onClick={(e) => { e.stopPropagation(); onToggleDone(event); }}
+          aria-label={event.done ? "取消完成" : "标记完成"}
+          title={event.done ? "取消完成" : "标记完成（仅事件执行）"}
+          style={{ width: 22, height: 22, borderRadius: "50%", border: `1.5px solid ${event.done ? color : "rgba(255,255,255,.18)"}`, background: event.done ? color : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0, color: event.done ? "#fff" : "rgba(255,255,255,.3)", transition: "all .15s", padding: 0 }}
+        >
+          {event.done && <I.Check />}
+        </button>
+
+        {/* 内容 — 整块可点击进入编辑弹窗 (Bug #3 fix 2026-05-13) */}
         <div
           style={{ flex: 1, minWidth: 0, cursor: typeof onEdit === "function" ? "pointer" : "default" }}
           onClick={() => { if (typeof onEdit === "function") onEdit(event); }}
@@ -220,13 +239,17 @@ function EventBlock({ event, onToggleDone, onReschedule, onEdit }) {
           title="语音改期"
         />
 
-        {/* ✓ 按钮 */}
+        {/* `…` 更多操作 — 2026-05-13 (design doc 19). Anchor for the
+            portal-rendered EventActionMenu. */}
         <button
-          onClick={() => onToggleDone(event)}
-          title={event.done ? "标记未完成" : "标记完成"}
-          style={{ width: 26, height: 26, borderRadius: "50%", border: `1.5px solid ${event.done ? color : "rgba(255,255,255,.15)"}`, background: event.done ? color : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", flexShrink: 0, color: event.done ? "#fff" : "rgba(255,255,255,.3)", transition: "all .15s" }}>
-          <I.Check />
-        </button>
+          ref={menuTriggerRef}
+          onClick={(e) => { e.stopPropagation(); onMenuOpen && onMenuOpen(event); }}
+          aria-label="更多操作"
+          aria-haspopup="menu"
+          aria-expanded={!!menuOpen}
+          title="更多操作"
+          style={{ width: 26, height: 26, borderRadius: 7, border: "1px solid rgba(255,255,255,.1)", background: menuOpen ? "rgba(255,255,255,.08)" : "transparent", color: "rgba(232,230,225,.6)", fontSize: 16, lineHeight: 1, cursor: "pointer", flexShrink: 0, padding: 0 }}
+        >⋯</button>
       </div>
 
       {/* 改期状态提示 */}
@@ -241,13 +264,17 @@ function EventBlock({ event, onToggleDone, onReschedule, onEdit }) {
 
 // ── 主组件 ────────────────────────────────────────────────────────────────────
 // initialEvents: 周视图已拉取时直接传入，避免重复请求
-export default function DailyScheduleView({ date = null, inboxToken, compact = false, initialEvents = null }) {
+export default function DailyScheduleView({ date = null, inboxToken, compact = false, initialEvents = null, onAddLinkedGoal }) {
   const targetDate = date || todayStr();
   const [events, setEvents] = useState(initialEvents || []);
   const [loading, setLoading] = useState(initialEvents === null);
   const [showAdd, setShowAdd] = useState(false);
   // Bug #3 (2026-05-13) — click on an event opens this edit modal.
   const [editTarget, setEditTarget] = useState(null);
+  // 2026-05-13 overflow menu state (design doc 19_SCHEDULE_EVENT_MENU.md).
+  const [menuOpenId, setMenuOpenId] = useState(null);
+  const [addGoalEvent, setAddGoalEvent] = useState(null);
+  const menuTriggerRefs = useRef({}); // { [eventId]: HTMLButtonElement }
   const debounceTimers = useRef({});
 
   const headers = inboxToken
@@ -326,6 +353,28 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
       }
     }, 2000);
   }, [headers]);
+
+  // ── 删除日程 (2026-05-13, design doc 19_SCHEDULE_EVENT_MENU.md) ───────────
+  // Online-only in v1: outbox does not yet model destructive ops. On
+  // failure we refetch so the optimistic local removal reverts.
+  const deleteEvent = useCallback(async (event) => {
+    if (typeof window !== "undefined" && !window.confirm(`删除「${event.title}」？此操作无法撤销。`)) return;
+    setEvents(prev => prev.filter(e => e.id !== event.id));
+    scheduleRepo.deleteEvent?.(event.id).catch(() => {});
+    try {
+      const res = await fetch(`/api/notion-schedule?id=${encodeURIComponent(event.id)}`, {
+        method: "DELETE",
+        headers,
+      });
+      if (!res.ok) {
+        console.error("[DailyScheduleView] delete failed:", res.status);
+        fetchEvents();
+      }
+    } catch (err) {
+      console.error("[DailyScheduleView] delete error:", err.message);
+      fetchEvents();
+    }
+  }, [headers, fetchEvents]);
 
   // ── 语音改期 ─────────────────────────────────────────────────────────────────
   const rescheduleEvent = useCallback(async (event, transcript) => {
@@ -431,7 +480,18 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
           暂无日程
         </div>
       ) : (
-        events.map(ev => <EventBlock key={ev.id} event={ev} onToggleDone={toggleDone} onReschedule={rescheduleEvent} onEdit={setEditTarget} />)
+        events.map(ev => (
+          <EventBlock
+            key={ev.id}
+            event={ev}
+            onToggleDone={toggleDone}
+            onReschedule={rescheduleEvent}
+            onEdit={setEditTarget}
+            onMenuOpen={() => setMenuOpenId(prev => prev === ev.id ? null : ev.id)}
+            menuOpen={menuOpenId === ev.id}
+            menuTriggerRef={(el) => { if (el) menuTriggerRefs.current[ev.id] = el; else delete menuTriggerRefs.current[ev.id]; }}
+          />
+        ))
       )}
 
       {/* 添加按钮 */}
@@ -445,6 +505,36 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
 
       {showAdd && <AddSchModal onSave={addEvent} onClose={() => setShowAdd(false)} />}
       {editTarget && <EditSchModal event={editTarget} onSave={saveEdit} onClose={() => setEditTarget(null)} />}
+      {/* 2026-05-13 overflow menu (design doc 19_SCHEDULE_EVENT_MENU.md) */}
+      {(() => {
+        const ev = menuOpenId ? events.find(e => e.id === menuOpenId) : null;
+        if (!ev) return null;
+        return (
+          <EventActionMenu
+            open
+            anchorRef={{ current: menuTriggerRefs.current[ev.id] }}
+            onClose={() => setMenuOpenId(null)}
+            onMarkDone={() => toggleDone(ev)}
+            onAddGoal={() => setAddGoalEvent(ev)}
+            onEdit={() => setEditTarget(ev)}
+            onDelete={() => deleteEvent(ev)}
+            eventDone={ev.done}
+          />
+        );
+      })()}
+      {addGoalEvent && (
+        <AddLinkedGoalModal
+          event={addGoalEvent}
+          onClose={() => setAddGoalEvent(null)}
+          onSave={async ({ text, column }) => {
+            const ev = addGoalEvent;
+            setAddGoalEvent(null);
+            if (typeof onAddLinkedGoal === "function") {
+              await onAddLinkedGoal(ev, { text, column });
+            }
+          }}
+        />
+      )}
     </div>
   );
 }
