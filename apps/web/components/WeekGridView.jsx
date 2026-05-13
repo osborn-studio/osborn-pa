@@ -136,6 +136,69 @@ function AddModal({ defaultDate, defaultTime, onSave, onClose }) {
     </div>
   );
 }
+// ── EditModal (Bug #3, 2026-05-13) ────────────────────────────────────────
+// Edit an existing schedule event. Mirrors AddModal layout but prefilled
+// from the event and titled "编辑日程". Calls onSave(id, patch) where
+// patch contains only the changed fields (the caller routes through
+// patchEvent → outbox → PATCH /api/notion-schedule).
+function EditModal({ event, onSave, onClose }) {
+  const [f, setF] = useState({
+    title: event.title || "",
+    date: event.date || "",
+    timeStart: event.timeStart || "",
+    timeEnd: event.timeEnd || "",
+    category: event.category || "Work",
+  });
+  const save = () => {
+    if (!f.title.trim()) return;
+    const patch = {};
+    const cleanTitle = enrichTitle(f.title.trim());
+    if (cleanTitle !== event.title) patch.title = cleanTitle;
+    if (f.date !== event.date) patch.date = f.date;
+    if ((f.timeStart || null) !== (event.timeStart || null)) patch.timeStart = f.timeStart || null;
+    if ((f.timeEnd || null) !== (event.timeEnd || null)) patch.timeEnd = f.timeEnd || null;
+    if (f.category !== event.category) patch.category = f.category;
+    onSave(event.id, patch);
+  };
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", backdropFilter: "blur(4px)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 200 }}
+      onClick={onClose}>
+      <div style={{ width: "100%", maxWidth: 480, background: "#1a2a3a", borderTop: "1px solid rgba(255,255,255,.08)", borderRadius: "14px 14px 0 0", padding: "20px 16px 32px" }}
+        onClick={e => e.stopPropagation()}>
+        <h3 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 14px", color: "#e8e6e1" }}>编辑日程</h3>
+        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+          <input style={{ ...INP, flex: 1 }} placeholder="事件名称…" value={f.title}
+            onChange={e => setF({ ...f, title: e.target.value })}
+            onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); } }}
+            autoFocus />
+          <MicButton onTranscript={t => setF(p => ({ ...p, title: t }))} style={{ height: 32 }} />
+        </div>
+        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <div style={{ flex: 1 }}><LBL>日期</LBL><input style={INP} type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></div>
+          <div style={{ flex: 1 }}><LBL>开始</LBL><input style={INP} type="time" value={f.timeStart} onChange={e => setF({ ...f, timeStart: e.target.value })} /></div>
+          <div style={{ flex: 1 }}><LBL>结束</LBL><input style={INP} type="time" value={f.timeEnd} onChange={e => setF({ ...f, timeEnd: e.target.value })} /></div>
+        </div>
+        <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
+          {CATS.map(cat => (
+            <button key={cat} onClick={() => setF({ ...f, category: cat })}
+              style={{ flex: 1, padding: "6px 0", borderRadius: 6, fontSize: 12, cursor: "pointer",
+                border: `1px solid ${f.category === cat ? CATEGORY_COLORS[cat] : "rgba(255,255,255,.08)"}`,
+                background: f.category === cat ? `${CATEGORY_COLORS[cat]}22` : "transparent",
+                color: f.category === cat ? CATEGORY_COLORS[cat] : "rgba(232,230,225,.5)" }}>
+              {CATEGORY_LABELS[cat]}
+            </button>
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button style={{ flex: 1, padding: 8, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.5)", fontSize: 12, cursor: "pointer" }}
+            onClick={onClose}>取消</button>
+          <button style={{ flex: 2, padding: 8, background: "#5dafb8", border: "none", borderRadius: 7, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+            onClick={save}>保存</button>
+        </div>
+      </div>
+    </div>
+  );
+}
 const INP = { background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, color: "#e8e6e1", fontSize: 12, padding: "6px 8px", width: "100%", outline: "none", boxSizing: "border-box" };
 const LBL = ({ children }) => <div style={{ fontSize: 10, color: "rgba(232,230,225,.4)", marginBottom: 4 }}>{children}</div>;
 const NAV_BTN = { background: "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.18)", borderRadius: 6, color: "rgba(232,230,225,.7)", fontSize: 12, padding: "3px 8px", cursor: "pointer", lineHeight: 1.2 };
@@ -151,6 +214,9 @@ export default function WeekGridView({ inboxToken }) {
   const [events,   setEvents]   = useState([]);
   const [loading,  setLoading]  = useState(true);
   const [addModal, setAddModal] = useState(null); // { date, time }
+  // Bug #3 (2026-05-13) — click-without-drag on an event opens this edit
+  // modal. Mirrors the AddModal layout but prefilled from the event.
+  const [editModal, setEditModal] = useState(null); // event object or null
 
   // Drag state (mode: "move" | "resize-top" | "resize-bottom")
   const [drag, setDrag] = useState(null);
@@ -423,7 +489,7 @@ export default function WeekGridView({ inboxToken }) {
 
   const onPointerUp = useCallback(async () => {
     if (!drag) return;
-    const { id, origDate, origTs, origTe, curDate, curTs, curTe } = drag;
+    const { id, mode, origDate, origTs, origTe, curDate, curTs, curTe } = drag;
     setDrag(null);
 
     // 标记拖拽刚结束，防止 click 事件触发新增弹窗
@@ -431,7 +497,16 @@ export default function WeekGridView({ inboxToken }) {
     setTimeout(() => { dragJustEnded.current = false; }, 200);
 
     const changed = curDate !== origDate || curTs !== origTs || curTe !== origTe;
-    if (!changed) return;
+    if (!changed) {
+      // Bug #3 (2026-05-13) — pointerdown→pointerup without movement on
+      // an event card (mode === "move") is treated as a click → open the
+      // edit modal. Resize modes are ignored (they have dedicated handles).
+      if (mode === "move") {
+        const ev = events.find(e => e.id === id);
+        if (ev) setEditModal(ev);
+      }
+      return;
+    }
 
     // Optimistic update
     setEvents(prev => prev.map(e =>
@@ -441,7 +516,7 @@ export default function WeekGridView({ inboxToken }) {
     const patch = { date: curDate, timeStart: curTs };
     if (curTe) patch.timeEnd = curTe;
     await patchEvent(id, patch);
-  }, [drag, patchEvent]);
+  }, [drag, events, patchEvent]);
 
   // ── 点击空白区域新增 ────────────────────────────────────────────────────────
   const onGridClick = useCallback((e, date) => {
@@ -762,6 +837,20 @@ export default function WeekGridView({ inboxToken }) {
           defaultTime={addModal.time}
           onSave={addEvent}
           onClose={() => setAddModal(null)}
+        />
+      )}
+      {/* 编辑弹窗 — Bug #3 (2026-05-13) */}
+      {editModal && (
+        <EditModal
+          event={editModal}
+          onSave={(id, patch) => {
+            if (Object.keys(patch).length === 0) { setEditModal(null); return; }
+            // Optimistic local update so the user sees the change immediately.
+            setEvents(prev => prev.map(e => e.id === id ? { ...e, ...patch } : e));
+            patchEvent(id, patch);
+            setEditModal(null);
+          }}
+          onClose={() => setEditModal(null)}
         />
       )}
     </div>

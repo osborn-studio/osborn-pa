@@ -3,7 +3,8 @@
 // L1 缓存路径：本组件不直接 fetch；goals 由父组件 TideCalendar 透传，TideCalendar
 // 内部接入了 lib/local/repos/goal.js（先读 IDB 缓存 → 后台拉 /api/notion-goals →
 // 网络成功后 goalRepo.replaceGoals 回写缓存）。本文件保持 props-driven 渲染。
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useLayoutEffect } from "react";
+import { createPortal } from "react-dom";
 import { I, S, COLS, COL_IDS, todayStr, enrichTitle } from "./lib";
 import { extractGoalDueDate, formatGoalDueDate } from "./goal-metadata";
 import MicButton from "./MicButton";
@@ -133,7 +134,9 @@ function ToScheduleModal({ goal, onConfirm, onCancel }) {
 }
 
 // 目标看板（8列横向滚动）
-export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAdd,onStatus,onToSchedule}){
+// onRename(id, text) — 重命名目标卡片标题（Bug #1 fix 2026-05-13）。如果父组件
+// 未提供该 prop，编辑功能优雅退化为只读（按 Esc/Blur 还原原文）。
+export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAdd,onStatus,onToSchedule,onRename}){
   const [addCol,setAddCol]=useState(null);const [addTxt,setAddTxt]=useState("");
   const [menu,setMenu]=useState(null);const [dragId,setDragId]=useState(null);const [overCol,setOverCol]=useState(null);
   const [schGoal,setSchGoal]=useState(null); // goal being converted to schedule
@@ -148,7 +151,7 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
           onDragOver={e=>{e.preventDefault();setOverCol(col.id);}} onDrop={e=>{e.preventDefault();if(dragId)onMove(dragId,col.id);setDragId(null);setOverCol(null);}} onDragLeave={()=>setOverCol(null)}>
           <div style={S.colHdr}><div style={{display:"flex",alignItems:"center",gap:8}}><div style={{...S.colDot,background:col.color}}/><span style={S.colTitle}>{col.label}</span><span style={S.colCount}>{pend.length}</span></div></div>
           <div style={S.colBody}>
-            {items.map(g=><GCard key={g.id} g={g} col={col} onToggle={onToggle} onDelete={onDelete} onArchive={onArchive} onMove={onMove} onStatus={onStatus} onSchedule={setSchGoal} menu={menu} setMenu={setMenu} setDragId={setDragId} dragId={dragId}/>)}
+            {items.map(g=><GCard key={g.id} g={g} col={col} onToggle={onToggle} onDelete={onDelete} onArchive={onArchive} onMove={onMove} onStatus={onStatus} onSchedule={setSchGoal} onRename={onRename} menu={menu} setMenu={setMenu} setDragId={setDragId} dragId={dragId}/>)}
             {addCol===col.id
               ?(<div style={{display:"flex",flexDirection:"column",gap:6}}>
                   <textarea style={S.addInp} placeholder="输入目标，或点麦克风说话…" value={addTxt} onChange={e=>setAddTxt(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sub();}}} autoFocus rows={2}/>
@@ -262,8 +265,139 @@ function GoalBoardMicroStyles(){
   );
 }
 
-// 单张目标卡片（含拖拽、菜单、完成/归档/删除/状态标记）
-function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,menu,setMenu,setDragId,dragId}){
+// ── Bug #1 (2026-05-13) Inline editable goal title ────────────────────────
+// Click the title text to enter edit mode. Enter (no shift) saves via
+// onRename; Esc / outside-click cancels and reverts. While editing, the
+// parent card disables HTML5 drag so accidental drag-start cannot fire.
+function EditableTitle({ value, done, cancelled, onRename, editing, onStartEdit, onFinishEdit }) {
+  const ref = useRef(null);
+  const [draft, setDraft] = useState(value);
+  // Reset draft whenever we enter edit mode or the upstream value changes.
+  useEffect(() => { if (editing) setDraft(value); }, [editing, value]);
+  // Autofocus + caret at end on open.
+  useEffect(() => {
+    if (editing && ref.current) {
+      ref.current.focus();
+      const len = ref.current.value.length;
+      ref.current.setSelectionRange(len, len);
+    }
+  }, [editing]);
+  const commit = () => {
+    const trimmed = (draft || "").trim();
+    if (trimmed && trimmed !== value && typeof onRename === "function") {
+      onRename(trimmed);
+    }
+    onFinishEdit();
+  };
+  const cancel = () => { setDraft(value); onFinishEdit(); };
+  const baseTextStyle = { ...S.cardText, textDecoration: done || cancelled ? "line-through" : "none" };
+  if (!editing) {
+    return (
+      <p
+        style={{ ...baseTextStyle, cursor: typeof onRename === "function" ? "text" : "default", margin: 0 }}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (typeof onRename === "function") onStartEdit();
+        }}
+        title={typeof onRename === "function" ? "点击编辑标题" : undefined}
+      >
+        {value}
+      </p>
+    );
+  }
+  return (
+    <textarea
+      ref={ref}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commit(); }
+        else if (e.key === "Escape") { e.preventDefault(); cancel(); }
+      }}
+      onBlur={commit}
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      rows={Math.max(1, Math.min(4, (draft || "").split("\n").length))}
+      style={{
+        ...baseTextStyle,
+        width: "100%",
+        background: "rgba(13,20,32,.65)",
+        border: "1px solid rgba(93,175,184,.45)",
+        borderRadius: 5,
+        padding: "3px 6px",
+        margin: 0,
+        outline: "none",
+        resize: "none",
+        fontFamily: "inherit",
+        boxSizing: "border-box",
+      }}
+    />
+  );
+}
+
+// ── Bug #2 (2026-05-13) GCard `…` menu via React Portal ───────────────────
+// Renders the menu panel as a child of document.body so it escapes the
+// column's overflow-clip and any sibling-card stacking context. Position
+// computed from the trigger button's bounding rect; flips upward when the
+// menu would overflow the viewport bottom. Closes on any scroll (capture
+// phase catches column-body scrolls too) or outside-click via data-cm.
+function CardMenuPortal({ open, anchorRef, children, onRequestClose }) {
+  const [coords, setCoords] = useState(null);
+  const measure = () => {
+    if (!anchorRef.current) return;
+    const r = anchorRef.current.getBoundingClientRect();
+    const MENU_W = 155;
+    const MENU_H = 280;
+    const BUFFER = 4;
+    const fitsBelow = r.bottom + MENU_H + BUFFER < window.innerHeight;
+    setCoords({
+      top: fitsBelow ? r.bottom + BUFFER : Math.max(8, r.top - MENU_H - BUFFER),
+      right: window.innerWidth - r.right,
+      width: MENU_W,
+    });
+  };
+  useLayoutEffect(() => { if (open) measure(); }, [open]);
+  useEffect(() => {
+    if (!open) return;
+    const close = () => onRequestClose && onRequestClose();
+    // capture phase catches scroll on any ancestor (including the column
+    // body which is the actual scrolling element).
+    window.addEventListener("scroll", close, { capture: true, passive: true });
+    window.addEventListener("resize", close, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", close, { capture: true });
+      window.removeEventListener("resize", close);
+    };
+  }, [open, onRequestClose]);
+  if (!open || !coords || typeof document === "undefined") return null;
+  return createPortal(
+    <div
+      data-cm
+      role="menu"
+      style={{
+        position: "fixed",
+        top: coords.top,
+        right: coords.right,
+        width: coords.width,
+        background: "var(--bg-3)",
+        border: "1px solid var(--border-glow)",
+        borderRadius: "var(--radius-md)",
+        padding: "3px 0",
+        zIndex: 9999,
+        boxShadow: "0 6px 20px rgba(0,0,0,.5), 0 0 1px rgba(78,205,196,0.15)",
+        maxHeight: 280,
+        overflowY: "auto",
+      }}
+    >
+      {children}
+    </div>,
+    document.body,
+  );
+}
+
+// 单张目标卡片（含拖拽、菜单、完成/归档/删除/状态标记 + 内联标题编辑）
+function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,onRename,menu,setMenu,setDragId,dragId}){
   const open=menu===g.id;const ci=COL_IDS.indexOf(g.column);
   const st=g.status||"todo";const sc=STATUS_CFG[st]||STATUS_CFG.todo;
   const dueDate=extractGoalDueDate(g);
@@ -272,6 +406,8 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,men
   const canToggleDone=st!=="cancelled"&&typeof onToggle==="function";
   const canArchiveDone=g.done&&st!=="cancelled"&&typeof onArchive==="function";
   const hasCardActions=st!=="cancelled"||typeof onDelete==="function";
+  const [editing,setEditing]=useState(false);
+  const triggerRef=useRef(null);
   const completeGoal=e=>{e.stopPropagation();if(canToggleDone)onToggle(g.id);};
   const achieveGoal=e=>{
     e.stopPropagation();
@@ -279,6 +415,7 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,men
     setMenu(null);
   };
   const startDrag=e=>{
+    if (editing) { e.preventDefault(); return; }
     setDragId(g.id);
     e.dataTransfer?.setData("text/plain", g.text);
     e.dataTransfer?.setData("application/x-osborn-goal", JSON.stringify({
@@ -289,9 +426,9 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,men
     if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
   };
   return(
-    <div draggable onDragStart={startDrag} onDragEnd={()=>setDragId(null)}
-      className={`goal-card-shell${hasCardActions?" goal-card-actionable":""}${g.done?" goal-card-done":""}${open?" goal-card-menu-open":""}`}
-      style={{...S.card,borderLeftColor:g.color||col.color,minHeight:78,padding:"26px 30px 30px 25px",boxSizing:"border-box",opacity:dragId===g.id?0.4:st==="cancelled"?0.5:1,cursor:"grab"}}>
+    <div draggable={!editing} onDragStart={startDrag} onDragEnd={()=>setDragId(null)}
+      className={`goal-card-shell${hasCardActions?" goal-card-actionable":""}${g.done?" goal-card-done":""}${open?" goal-card-menu-open":""}${editing?" goal-card-editing":""}`}
+      style={{...S.card,borderLeftColor:g.color||col.color,minHeight:78,padding:"26px 30px 30px 25px",boxSizing:"border-box",opacity:dragId===g.id?0.4:st==="cancelled"?0.5:1,cursor:editing?"text":"grab"}}>
       {canToggleDone&&(
         <button
           className="goal-card-hover-complete"
@@ -319,7 +456,15 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,men
       <div className="goal-card-drag-handle" aria-hidden="true"><I.Grip/></div>
       <div style={S.cardTop}>
         <div className="goal-card-text-wrap">
-          <p style={{...S.cardText,textDecoration:g.done||st==="cancelled"?"line-through":"none"}}>{g.text}</p>
+          <EditableTitle
+            value={g.text}
+            done={g.done}
+            cancelled={st==="cancelled"}
+            onRename={typeof onRename==="function" ? (text)=>onRename(g.id,text) : null}
+            editing={editing}
+            onStartEdit={()=>setEditing(true)}
+            onFinishEdit={()=>setEditing(false)}
+          />
           <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginTop:!g.done&&st!=="todo"?5:0}}>
             {!g.done&&st!=="todo"&&<span style={{fontSize:9,color:sc.color,fontWeight:600}}>{sc.emoji} {sc.label}</span>}
           </div>
@@ -329,8 +474,17 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,men
           style={{right:5,bottom:4,position:"absolute"}}
           data-cm
         >
-          <button style={{...S.dotBtn,width:22,height:20,alignItems:"center",justifyContent:"center",background:open?"rgba(255,255,255,.08)":"rgba(13,20,32,.55)"}} aria-label="更多目标操作" title="更多操作" onMouseDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();setMenu(open?null:g.id);}}><I.Dots/></button>
-          {open&&(<div style={S.cardMenu}>
+          <button
+            ref={triggerRef}
+            style={{...S.dotBtn,width:22,height:20,alignItems:"center",justifyContent:"center",background:open?"rgba(255,255,255,.08)":"rgba(13,20,32,.55)"}}
+            aria-label="更多目标操作"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            title="更多操作"
+            onMouseDown={e=>e.stopPropagation()}
+            onClick={e=>{e.stopPropagation();setMenu(open?null:g.id);}}
+          ><I.Dots/></button>
+          <CardMenuPortal open={open} anchorRef={triggerRef} onRequestClose={()=>setMenu(null)}>
             {/* 1. 移到日程（最高优先级） */}
             {!g.done&&<button style={{...S.mi,color:"#5dafb8"}} onClick={()=>{onSchedule(g);setMenu(null);}}><I.Cal/> 移到日程</button>}
             {/* 2. 列移动（仅手机端 — 桌面端用拖拽） */}
@@ -349,7 +503,7 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,men
             <div style={S.mdiv}/>
             {typeof onArchive==="function"&&<button style={{...S.mi,color:"#34A853"}} onClick={()=>{onArchive(g.id);setMenu(null);}}><I.Archive/> 归档</button>}
             <button style={{...S.mi,color:"#e85d5d"}} onClick={()=>{onDelete(g.id);setMenu(null);}}><I.Trash/> 删除</button>
-          </div>)}
+          </CardMenuPortal>
         </div>
       </div>
       {dueLabel&&(

@@ -86,8 +86,95 @@ function AddSchModal({ onSave, onClose }) {
   );
 }
 
+// ── 编辑日程弹窗 (Bug #3, 2026-05-13) ─────────────────────────────────────────
+// Mirror AddSchModal layout but prefilled from `event` and titled "编辑日程".
+// onSave(id, patch) sends only the changed fields; caller routes via
+// scheduleRepo.patchEvent → outbox → PATCH /api/notion-schedule.
+function EditSchModal({ event, onSave, onClose }) {
+  const [f, setF] = useState({
+    title: event.title || "",
+    date: event.date || todayStr(),
+    timeStart: event.timeStart || "",
+    timeEnd: event.timeEnd || "",
+    category: event.category || "Work",
+    notes: event.notes || "",
+  });
+  const save = () => {
+    if (!f.title.trim()) return;
+    const cleanTitle = enrichTitle(f.title.trim());
+    const patch = {};
+    if (cleanTitle !== event.title) patch.title = cleanTitle;
+    if (f.date !== event.date) patch.date = f.date;
+    if ((f.timeStart || null) !== (event.timeStart || null)) patch.timeStart = f.timeStart || null;
+    if ((f.timeEnd || null) !== (event.timeEnd || null)) patch.timeEnd = f.timeEnd || null;
+    if (f.category !== event.category) patch.category = f.category;
+    if ((f.notes || "") !== (event.notes || "")) patch.notes = f.notes;
+    onSave(event.id, patch);
+  };
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.55)", backdropFilter: "blur(3px)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 100 }}
+      onClick={onClose}>
+      <div style={{ width: "100%", maxWidth: 460, background: "#1a2a3a", borderTop: "1px solid rgba(255,255,255,.08)", borderRadius: "14px 14px 0 0", padding: "20px 16px 32px" }}
+        onClick={e => e.stopPropagation()}>
+        <h3 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 14px", color: "#e8e6e1" }}>编辑日程</h3>
+        <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
+          <input
+            style={{ background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, color: "#e8e6e1", fontSize: 12, padding: "6px 8px", flex: 1, outline: "none", boxSizing: "border-box" }}
+            placeholder="事件名称…"
+            value={f.title}
+            onChange={e => setF({ ...f, title: e.target.value })}
+            onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); save(); } }}
+            autoFocus
+          />
+          <MicButton onTranscript={t => setF(p => ({ ...p, title: t }))} style={{ height: 32 }} />
+        </div>
+        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 10, color: "rgba(232,230,225,.4)", marginBottom: 4 }}>日期</div>
+            <input type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} style={{ background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, color: "#e8e6e1", fontSize: 12, padding: "6px 8px", width: "100%", outline: "none", boxSizing: "border-box" }} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 10, color: "rgba(232,230,225,.4)", marginBottom: 4 }}>开始</div>
+            <input type="time" value={f.timeStart} onChange={e => setF({ ...f, timeStart: e.target.value })} style={{ background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, color: "#e8e6e1", fontSize: 12, padding: "6px 8px", width: "100%", outline: "none", boxSizing: "border-box" }} />
+          </div>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: 10, color: "rgba(232,230,225,.4)", marginBottom: 4 }}>结束</div>
+            <input type="time" value={f.timeEnd} onChange={e => setF({ ...f, timeEnd: e.target.value })} style={{ background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, color: "#e8e6e1", fontSize: 12, padding: "6px 8px", width: "100%", outline: "none", boxSizing: "border-box" }} />
+          </div>
+        </div>
+        <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
+          {CATEGORIES.map(cat => (
+            <button
+              key={cat}
+              onClick={() => setF({ ...f, category: cat })}
+              style={{
+                flex: 1, padding: "6px 0", borderRadius: 6, fontSize: 12, cursor: "pointer",
+                border: `1px solid ${f.category === cat ? CATEGORY_COLORS[cat] : "rgba(255,255,255,.08)"}`,
+                background: f.category === cat ? `${CATEGORY_COLORS[cat]}22` : "transparent",
+                color: f.category === cat ? CATEGORY_COLORS[cat] : "rgba(232,230,225,.5)",
+              }}
+            >
+              {CATEGORY_LABELS[cat]}
+            </button>
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: 8 }}>
+          <button
+            style={{ flex: 1, padding: 8, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.5)", fontSize: 12, cursor: "pointer" }}
+            onClick={onClose}
+          >取消</button>
+          <button
+            style={{ flex: 2, padding: 8, background: "#5dafb8", border: "none", borderRadius: 7, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+            onClick={save}
+          >保存</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── 日程色块 ──────────────────────────────────────────────────────────────────
-function EventBlock({ event, onToggleDone, onReschedule }) {
+function EventBlock({ event, onToggleDone, onReschedule, onEdit }) {
   const color = CATEGORY_COLORS[event.category] || CATEGORY_COLORS.Work;
   const timeLabel = event.timeStart ? `${event.timeStart}${event.timeEnd ? " – " + event.timeEnd : ""}` : "全天";
   const [rescheduling, setRescheduling] = useState(false);
@@ -109,8 +196,12 @@ function EventBlock({ event, onToggleDone, onReschedule }) {
         {/* 左侧色条 */}
         <div style={{ width: 3, alignSelf: "stretch", borderRadius: 2, background: color, flexShrink: 0 }} />
 
-        {/* 内容 */}
-        <div style={{ flex: 1, minWidth: 0 }}>
+        {/* 内容 — Bug #3 (2026-05-13) 整块可点击进入编辑弹窗 */}
+        <div
+          style={{ flex: 1, minWidth: 0, cursor: typeof onEdit === "function" ? "pointer" : "default" }}
+          onClick={() => { if (typeof onEdit === "function") onEdit(event); }}
+          title={typeof onEdit === "function" ? "点击编辑日程" : undefined}
+        >
           <p style={{ margin: 0, fontSize: 13, fontWeight: 500, color: "#e8e6e1", textDecoration: event.done ? "line-through" : "none", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
             {event.title}
           </p>
@@ -155,6 +246,8 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
   const [events, setEvents] = useState(initialEvents || []);
   const [loading, setLoading] = useState(initialEvents === null);
   const [showAdd, setShowAdd] = useState(false);
+  // Bug #3 (2026-05-13) — click on an event opens this edit modal.
+  const [editTarget, setEditTarget] = useState(null);
   const debounceTimers = useRef({});
 
   const headers = inboxToken
@@ -301,6 +394,32 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
     }
   }, [inboxToken, fetchEvents]);
 
+  // ── 编辑日程 (Bug #3, 2026-05-13) ───────────────────────────────────────────
+  // Save only diffed fields. Optimistic UI + IDB + outbox replay so offline
+  // edits queue and the daily view stays consistent.
+  const saveEdit = useCallback(async (id, patch) => {
+    setEditTarget(null);
+    if (Object.keys(patch).length === 0) return;
+    setEvents(prev => prev.map(e => e.id === id ? { ...e, ...patch } : e));
+    scheduleRepo.patchEvent(id, patch).catch(() => {});
+    try {
+      await outbox.enqueue({
+        entity: "schedule",
+        op: "patch",
+        ref_id: id,
+        request: {
+          url: `/api/notion-schedule?id=${encodeURIComponent(id)}`,
+          method: "PATCH",
+          headers,
+          body: patch,
+        },
+      });
+      outbox.replay({ fetcher: fetch }).catch(() => {});
+    } catch (err) {
+      console.error("[DailyScheduleView] edit enqueue error:", err.message);
+    }
+  }, [headers]);
+
   if (loading) {
     return <div style={{ padding: "20px 0", textAlign: "center", color: "rgba(232,230,225,.3)", fontSize: 12 }}>加载日程…</div>;
   }
@@ -312,7 +431,7 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
           暂无日程
         </div>
       ) : (
-        events.map(ev => <EventBlock key={ev.id} event={ev} onToggleDone={toggleDone} onReschedule={rescheduleEvent} />)
+        events.map(ev => <EventBlock key={ev.id} event={ev} onToggleDone={toggleDone} onReschedule={rescheduleEvent} onEdit={setEditTarget} />)
       )}
 
       {/* 添加按钮 */}
@@ -325,6 +444,7 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
       )}
 
       {showAdd && <AddSchModal onSave={addEvent} onClose={() => setShowAdd(false)} />}
+      {editTarget && <EditSchModal event={editTarget} onSave={saveEdit} onClose={() => setEditTarget(null)} />}
     </div>
   );
 }

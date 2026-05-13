@@ -367,8 +367,13 @@ export default function TideCalendar({ surface = "shell" }) {
   const isMorning = isShellSurface && timeMode === "morning";
   const isEvening = isShellSurface && timeMode === "evening";
   const surfaceLabel = isGoalSurface ? "Goal Skill" : isCalendarSurface ? "Calendar Skill" : isMorningSurface ? "晨间曜市" : "PA Shell";
+  const renameGoal = useCallback((id, text) => {
+    const trimmed = (text || "").trim();
+    if (!trimmed) return;
+    patchGoal(id, { text: trimmed });
+  }, [patchGoal]);
   const renderGoalBoard = () => (
-    <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} />
+    <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} onRename={renameGoal} />
   );
   const renderSchedule = () => (
     <>
