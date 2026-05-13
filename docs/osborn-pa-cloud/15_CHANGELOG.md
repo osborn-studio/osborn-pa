@@ -1,5 +1,40 @@
 # 15 Changelog
 
+## 2026-05-13 (Bugfix — Workbench height alignment)
+
+- **Symptom**: Inside the 工作台 (Workbench) tab the Calendar Skill on the
+  left displayed its full 06:00-24:00 hour grid (`TOTAL_HOURS × SLOT_H`
+  = 18 × 52 = 936px container) while the Goal Skill on the right only
+  extended to roughly the height of its tallest column's cards
+  (~520px), leaving a visible ~44-400px gap below the goal cards and
+  making the two panes look misaligned.
+- **Root cause**: `renderWorkspace` in `TideCalendar.jsx` used
+  `minHeight: "calc(100vh - 106px)"` on the parent grid, which left the
+  grid row auto-sized to the tallest content. The right `<section>` was
+  not a flex column, so GoalBoard's default `column { maxHeight:
+  calc(100vh - 150px) }` cap held — columns rendered at content height
+  with no stretch.
+- **Fix** (single-file, surgical):
+  * Grid container switched from `minHeight` → `height: "calc(100vh -
+    106px)"` so percentages can cascade.
+  * Goal `<section>` now `display: flex; flexDirection: column` and
+    carries class `life-os-workspace-goal-section`.
+  * Scoped CSS in the same `<style>` block stretches the boardScroll →
+    boardTrack → column chain via `flex: 1 1 0; min-height: 0; max-height:
+    none !important`. The ToScheduleModal (position:fixed) is not
+    matched because we target `> div:last-of-type` — GoalBoard's
+    fragment renders boardScroll last among `<div>` siblings.
+  * Mobile media query relaxes both `grid-template-columns` AND the
+    fixed height back to `auto` so the stacked layout below 900px does
+    not vertically clip.
+- **Regression guard**: new `apps/web/__tests__/workbench-height-align.test.js`
+  reads `TideCalendar.jsx`, extracts the `renderWorkspace` body via
+  paren-balance (JSX `{{ }}` confuses brace tracking), and asserts the
+  four structural invariants. 4/4 green.
+- **No behaviour change** outside the Workbench tab. Goal Skill standalone
+  (`view === "board"`) still uses GoalBoard's original viewport cap;
+  Calendar Skill standalone (`view === "schedule"`) is untouched.
+
 ## 2026-05-10 (Phase E — powersync_role provisioned, 3 fields away from live)
 
 - Osborn's PowerSync setup wizard hit
