@@ -152,6 +152,34 @@ export async function updateScheduleItem(id, patch) {
   return rowToWireFormat(data);
 }
 
+/**
+ * Bug fix 2026-05-13 — hard-delete a schedule event from the Supabase
+ * canonical table. Returns { ok: true } on success; throws with
+ * err.statusCode = 404 when no row matched. The caller is responsible
+ * for the Notion mirror archive (DELETE route does both).
+ */
+export async function deleteScheduleItem(id) {
+  if (!id) {
+    const err = new Error("id required");
+    err.statusCode = 400;
+    throw err;
+  }
+  const sb = getSupabaseClient();
+  const { data, error } = await sb
+    .from("calendar_events")
+    .delete()
+    .eq("id", id)
+    .select("id")
+    .maybeSingle();
+  if (error) throw new Error(`supabase: ${error.message}`);
+  if (!data) {
+    const err = new Error("not found");
+    err.statusCode = 404;
+    throw err;
+  }
+  return { ok: true };
+}
+
 export async function getScheduleNotionPageId(id) {
   if (!id) return null;
   try {

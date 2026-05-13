@@ -1,5 +1,119 @@
 # 15 Changelog
 
+## 2026-05-13 (Feature — Schedule event overflow menu + Schedule→Goal link)
+
+Big interaction redesign on the 日程 surface — see
+`19_SCHEDULE_EVENT_MENU_DESIGN.md` for the full design rationale.
+
+### Why
+
+The bottom-right `✓` circle on schedule cards was conflating two
+semantically different states:
+- *"event executed"* (I attended the meeting), and
+- *"goal achieved"* (the underlying intention is complete).
+
+Conflating them meant the user had no way to express "the meeting
+happened but the follow-up goal is still open", and no way to add a
+linked goal to an event without leaving the schedule surface.
+
+### Layout swap
+
+Symmetric with the Goal Skill card pattern (Bug #2 fix earlier today):
+
+| Position | Before | After |
+|---|---|---|
+| Bottom-left of grid card | (empty) | `✓` Mark Event Executed |
+| Bottom-right of grid card | `✓` (conflated) | `…` overflow menu |
+| Daily strip — between color strip & content | (empty) | `✓` |
+| Daily strip — far right | `✓` | `…` overflow menu |
+
+The `✓` button title now explicitly reads "标记完成（仅事件执行）" so
+users know it does NOT mark any linked goal as done.
+
+### Overflow menu (`…`)
+
+Renders via React Portal anchored to its trigger button — same pattern
+as `CardMenuPortal` in GoalBoard.jsx. Closes on any ancestor scroll
+(capture phase) and on resize. `z-index: 9999`. Items:
+
+1. **标记完成 / 取消完成** — same as the existing `✓` toggle
+2. **🎯 添加关联目标** *(NEW)* — opens `AddLinkedGoalModal`
+3. **─────**
+4. **✎ 编辑** — opens the existing edit modal
+5. **🗑 删除** *(NEW, destructive, red)* — confirm dialog → DELETE
+
+### `🎯 添加关联目标` — the core new feature
+
+- Modal pre-fills the title from `event.title`
+- Column chips show all 8 horizons; default smart-picked from `event.date`
+  - same day → today; +1d → tomorrow; ≤6d → this_week;
+    ≤30d → this_month; ≤90d → this_year; else lifetime
+- Save creates a Goal Skill goal via `POST /api/notion-goals` with:
+  - `source: "schedule_link"`
+  - `note: "关联日程: <title> | <date> <time> | <event_id>"` for the back-ref
+- Best-effort mirror back-ref: PATCH the event's `notes` field to
+  include `"关联目标: <text> | <goal_id>"` so the schedule side also
+  shows the linkage
+- Goal Board re-fetches so the new card appears in the chosen column
+- Toast: "🎯 已添加关联目标到「{text}」"
+
+This is the **inverse** of the existing Goal→Schedule flow
+(`goalToSchedule` in TideCalendar). Together the two flows let the user
+move freely between intent (goal) and execution (event).
+
+### `🗑 删除`
+
+- `window.confirm(...)` dialog with the event title
+- Optimistic local removal + `scheduleRepo.deleteEvent?.()` IDB cleanup
+- `DELETE /api/notion-schedule?id=…` (NEW backend method)
+  - **Canonical path** (`LOCAL_FIRST_CANONICAL=enabled`): hard-delete
+    from Supabase `calendar_events`, then best-effort archive the Notion
+    mirror page via `notion_page_id`. 2-second timeout on the mirror so
+    Notion outages cannot block the user.
+  - **Notion-only fallback**: archive directly via
+    `pages.update({ archived: true })`.
+  - Returns 400 (`missing_id`), 404 (`not_found`), or 500 (`internal_error`).
+- Failure auto-refetches the week/day so the optimistic removal reverts.
+
+### Backend additions
+
+| File | Change |
+|---|---|
+| `apps/web/app/api/notion-schedule/route.js` | New `DELETE` export (~50 lines) |
+| `apps/web/app/api/lib/services/canonical-schedule.js` | New `deleteScheduleItem(id)` export (~25 lines) |
+
+No schema changes, no new tables, no new env vars.
+
+### Frontend additions
+
+| File | Status | Why |
+|---|---|---|
+| `apps/web/components/schedule/EventActionMenu.jsx` | NEW | Portal-rendered overflow menu shared by both views |
+| `apps/web/components/schedule/AddLinkedGoalModal.jsx` | NEW | Modal for the Schedule→Goal flow |
+| `apps/web/components/WeekGridView.jsx` | edited | Layout swap, deleteEvent, menu/modal wiring, onAddLinkedGoal prop |
+| `apps/web/components/DailyScheduleView.jsx` | edited | Same, plus EventBlock prop additions |
+| `apps/web/components/WeekScheduleView.jsx` | edited | Pass-through prop |
+| `apps/web/components/TideCalendar.jsx` | edited | `addLinkedGoalForEvent` callback + plumbing |
+
+### Regression guards
+
+- New `apps/web/__tests__/schedule-event-menu.test.js` — **33 structural
+  assertions** across portal pattern, layout swap, ARIA semantics, menu
+  items, modal shape, backend exports, callback plumbing.
+- Full vitest suite: **320/320 green** (33 new + 287 existing).
+
+### Rollback
+
+Single PR. No schema or env changes; pure additive code + one new HTTP
+verb. `git revert <merge>` cleanly undoes everything.
+
+### Out of scope (deferred)
+
+- Formal `goal_event_links` table row (Phase E task)
+- Outbox `op: "delete"` support — delete is online-only in v1
+- Recurring event delete semantics
+- AI-suggested goal text from event ("looks like this maps to your Q2 goal X")
+
 ## 2026-05-13 (Bugfix trio — Edit affordances: goal title, card menu, schedule event)
 
 Three independent UI bugs in the Life OS surface, all fixed in one PR.

@@ -23,6 +23,8 @@ import {
   createScheduleItem as createScheduleCanonical,
   updateScheduleItem as updateScheduleCanonical,
   setScheduleNotionPageId,
+  deleteScheduleItem as deleteScheduleCanonical,
+  getScheduleNotionPageId,
 } from "../lib/services/canonical-schedule.js";
 import { getSupabase } from "../lib/knowledge/supabase.js";
 import { isCanonicalEnabled } from "../life/_canonical-flag.js";
@@ -226,5 +228,66 @@ export async function PATCH(request) {
       return NextResponse.json({ error: "not_found", message: "日程不存在" }, { status: 404 });
     }
     return notionUnavailable("更新失败，请重试");
+  }
+}
+
+// ── DELETE — 2026-05-13 added for the "schedule event overflow menu" ─────────
+// Behaviour:
+//   * If LOCAL_FIRST_CANONICAL=enabled → hard-delete from Supabase
+//     calendar_events, then best-effort archive the Notion mirror page.
+//   * Otherwise → archive the Notion page directly via repo.remove().
+//   * Returns 404 when the row/page is unknown.
+//   * Auth: Bearer INBOX_TOKEN (same as the rest of the route).
+export async function DELETE(request) {
+  if (!auth(request)) return unauthorized();
+  const { searchParams } = new URL(request.url);
+  const reqId = searchParams.get("id");
+  if (!reqId) {
+    return NextResponse.json({ error: "missing_id" }, { status: 400 });
+  }
+
+  if (isCanonicalEnabled()) {
+    try {
+      const resolved = await resolveCanonicalScheduleId(reqId);
+      const supabaseId = resolved?.id || (UUID_RE.test(reqId) ? reqId : null);
+      if (!supabaseId) {
+        return NextResponse.json({ error: "not_found" }, { status: 404 });
+      }
+      const notionPageId = resolved?.notion_page_id
+        || (UUID_RE.test(reqId) ? await getScheduleNotionPageId(supabaseId) : reqId);
+      await deleteScheduleCanonical(supabaseId);
+      if (notionPageId) {
+        await withTimeout((async () => {
+          try {
+            const n = getNotion("NOTION_SCHEDULE_DATABASE_ID");
+            if (!n) return;
+            await n.client.pages.update({ page_id: notionPageId, archived: true });
+          } catch (e) {
+            console.warn("[notion-schedule] mirror archive failed:", e?.message || e);
+          }
+        })(), NOTION_MIRROR_TIMEOUT_MS, "archive");
+      }
+      return NextResponse.json({ ok: true });
+    } catch (err) {
+      console.error("[notion-schedule] canonical DELETE error:", err.message, "id:", reqId);
+      return NextResponse.json(
+        { error: "internal_error", message: err.message },
+        { status: err.statusCode || 500 },
+      );
+    }
+  }
+
+  // Notion-only fallback path (flag off).
+  const n = getNotion("NOTION_SCHEDULE_DATABASE_ID");
+  if (!n) return notionUnavailable("Notion Schedule DB 未配置");
+  try {
+    await n.client.pages.update({ page_id: reqId, archived: true });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("[notion-schedule] DELETE error:", err.message, "pageId:", reqId);
+    if (err.status === 404) {
+      return NextResponse.json({ error: "not_found", message: "日程不存在" }, { status: 404 });
+    }
+    return notionUnavailable("删除失败，请重试");
   }
 }
