@@ -9,6 +9,8 @@ import MicButton from "./MicButton";
 import { collectGoalDueDatesFromEvents } from "./goal-metadata";
 import scheduleRepo from "../lib/local/repos/schedule";
 import outbox from "../lib/local/outbox";
+import EventActionMenu from "./schedule/EventActionMenu";
+import AddLinkedGoalModal from "./schedule/AddLinkedGoalModal";
 
 // ── 常量 ──────────────────────────────────────────────────────────────────────
 const HOUR_START  = 6;      // 显示起始小时（06:00）
@@ -204,7 +206,7 @@ const LBL = ({ children }) => <div style={{ fontSize: 10, color: "rgba(232,230,2
 const NAV_BTN = { background: "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.18)", borderRadius: 6, color: "rgba(232,230,225,.7)", fontSize: 12, padding: "3px 8px", cursor: "pointer", lineHeight: 1.2 };
 
 // ── 主组件 ────────────────────────────────────────────────────────────────────
-export default function WeekGridView({ inboxToken }) {
+export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
   const todayISO = useMemo(todaySh, []);
 
   const [weekOffset, setWeekOffset] = useState(0);
@@ -217,6 +219,11 @@ export default function WeekGridView({ inboxToken }) {
   // Bug #3 (2026-05-13) — click-without-drag on an event opens this edit
   // modal. Mirrors the AddModal layout but prefilled from the event.
   const [editModal, setEditModal] = useState(null); // event object or null
+
+  // 2026-05-13 schedule overflow menu (design doc 19_SCHEDULE_EVENT_MENU.md)
+  const [menuOpenId, setMenuOpenId] = useState(null); // event.id whose `…` panel is open
+  const [addGoalEvent, setAddGoalEvent] = useState(null); // event to seed an AddLinkedGoalModal from
+  const menuTriggerRefs = useRef({}); // { [eventId]: HTMLButtonElement }
 
   // Drag state (mode: "move" | "resize-top" | "resize-bottom")
   const [drag, setDrag] = useState(null);
@@ -371,6 +378,28 @@ export default function WeekGridView({ inboxToken }) {
     setEvents(prev => prev.map(e => e.id === ev.id ? { ...e, done: !e.done } : e));
     await patchEvent(ev.id, { done: !ev.done });
   }, [patchEvent]);
+
+  // 2026-05-13 — hard-delete an event from the menu. Online-only; the
+  // outbox does not yet model destructive ops. On failure we re-fetch
+  // the week so the optimistic removal is reverted automatically.
+  const deleteEvent = useCallback(async (ev) => {
+    if (typeof window !== "undefined" && !window.confirm(`删除「${ev.title}」？此操作无法撤销。`)) return;
+    setEvents(prev => prev.filter(e => e.id !== ev.id));
+    scheduleRepo.deleteEvent?.(ev.id).catch(() => {});
+    try {
+      const res = await fetch(`/api/notion-schedule?id=${encodeURIComponent(ev.id)}`, {
+        method: "DELETE",
+        headers: authHdr,
+      });
+      if (!res.ok) {
+        console.error("[WeekGridView] delete failed:", res.status);
+        fetchWeek();
+      }
+    } catch (err) {
+      console.error("[WeekGridView] delete error:", err.message);
+      fetchWeek();
+    }
+  }, [authHdr, fetchWeek]);
 
   // ── 拖拽逻辑 ────────────────────────────────────────────────────────────────
   const onPointerDown = useCallback((e, ev, mode = "move") => {
@@ -660,12 +689,31 @@ export default function WeekGridView({ inboxToken }) {
             </p>
           )}
           {height > 50 && (
-            <button
-              onPointerDown={e => e.stopPropagation()}
-              onClick={e => { e.stopPropagation(); toggleDone(ev); }}
-              style={{ position: "absolute", bottom: 8, right: 3, width: 16, height: 16, borderRadius: "50%", border: `1px solid ${color}88`, background: ev.done ? color : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0 }}>
-              {ev.done && <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>}
-            </button>
+            <>
+              {/* 2026-05-13: ✓ moved from right-bottom to left-bottom.
+                  ✓ means "event executed" — does NOT mark any linked goal as done. */}
+              <button
+                onPointerDown={e => e.stopPropagation()}
+                onClick={e => { e.stopPropagation(); toggleDone(ev); }}
+                aria-label={ev.done ? "取消完成" : "标记完成"}
+                title={ev.done ? "取消完成" : "标记完成（仅事件执行）"}
+                style={{ position: "absolute", bottom: 6, left: 4, width: 16, height: 16, borderRadius: "50%", border: `1px solid ${color}88`, background: ev.done ? color : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, zIndex: 3 }}>
+                {ev.done && <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>}
+              </button>
+              {/* 2026-05-13: NEW `…` overflow menu trigger. Panel renders via
+                  portal in EventActionMenu (single instance below, outside the
+                  per-event loop). Anchored to this button via menuTriggerRefs. */}
+              <button
+                ref={(el) => { if (el) menuTriggerRefs.current[ev.id] = el; else delete menuTriggerRefs.current[ev.id]; }}
+                onPointerDown={e => e.stopPropagation()}
+                onClick={e => { e.stopPropagation(); setMenuOpenId(prev => prev === ev.id ? null : ev.id); }}
+                aria-label="更多操作"
+                aria-haspopup="menu"
+                aria-expanded={menuOpenId === ev.id}
+                title="更多操作"
+                style={{ position: "absolute", bottom: 6, right: 4, width: 16, height: 16, borderRadius: 4, border: `1px solid ${color}55`, background: menuOpenId === ev.id ? `${color}33` : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, color, fontSize: 13, lineHeight: 1, zIndex: 3 }}
+              >⋯</button>
+            </>
           )}
           {/* Bottom resize handle */}
           <div
@@ -851,6 +899,39 @@ export default function WeekGridView({ inboxToken }) {
             setEditModal(null);
           }}
           onClose={() => setEditModal(null)}
+        />
+      )}
+      {/* 2026-05-13 schedule overflow menu (portal-rendered, anchored to
+          the `…` trigger of whichever card has menuOpenId set). */}
+      {(() => {
+        const ev = menuOpenId ? events.find(e => e.id === menuOpenId) : null;
+        if (!ev) return null;
+        return (
+          <EventActionMenu
+            open={true}
+            anchorRef={{ current: menuTriggerRefs.current[ev.id] }}
+            onClose={() => setMenuOpenId(null)}
+            onMarkDone={() => toggleDone(ev)}
+            onAddGoal={() => setAddGoalEvent(ev)}
+            onEdit={() => setEditModal(ev)}
+            onDelete={() => deleteEvent(ev)}
+            eventDone={ev.done}
+          />
+        );
+      })()}
+      {/* 2026-05-13 add-linked-goal modal — creates a Goal Skill goal
+          seeded from this event and POSTs via the parent's onAddLinkedGoal. */}
+      {addGoalEvent && (
+        <AddLinkedGoalModal
+          event={addGoalEvent}
+          onClose={() => setAddGoalEvent(null)}
+          onSave={async ({ text, column }) => {
+            const ev = addGoalEvent;
+            setAddGoalEvent(null);
+            if (typeof onAddLinkedGoal === "function") {
+              await onAddLinkedGoal(ev, { text, column });
+            }
+          }}
         />
       )}
     </div>

@@ -372,6 +372,62 @@ export default function TideCalendar({ surface = "shell" }) {
     if (!trimmed) return;
     patchGoal(id, { text: trimmed });
   }, [patchGoal]);
+
+  // 2026-05-13 — Schedule → Goal soft link (design doc 19_SCHEDULE_EVENT_MENU.md).
+  // Creates a new goal in Goal Skill seeded from the schedule event. The
+  // goal carries a `note` back-reference; we also best-effort append a
+  // mirror reference into the event's `notes` so both surfaces show the
+  // linkage even before Phase E formalises goal_event_links.
+  const addLinkedGoalForEvent = useCallback(async (event, { text, column }) => {
+    if (!inboxToken) return;
+    const trimmed = (text || "").trim();
+    if (!trimmed) return;
+    const evRef = event?.id
+      ? `关联日程: ${event.title || ""} | ${event.date || ""}${event.timeStart ? " " + event.timeStart : ""} | ${event.id}`
+      : "";
+    try {
+      const goalRes = await fetch("/api/notion-goals", {
+        method: "POST",
+        headers: notionHeaders,
+        body: JSON.stringify({
+          text: trimmed,
+          column,
+          source: "schedule_link",
+          note: evRef,
+        }),
+      });
+      if (!goalRes.ok) {
+        setNotionToast({ type: "error", msg: "目标创建失败" });
+        setTimeout(() => setNotionToast(null), 3000);
+        return;
+      }
+      const created = await goalRes.json().catch(() => null);
+
+      // Best-effort: mirror back-ref onto the event's notes so the link is
+      // visible from the schedule side too. Errors silently swallowed —
+      // failure here does NOT roll back the goal create.
+      try {
+        const goalId = created?.id || created?.data?.id || "";
+        const backref = `关联目标: ${trimmed}${goalId ? " | " + goalId : ""}`;
+        const newNotes = (event.notes ? event.notes + "\n" : "") + backref;
+        await fetch(`/api/notion-schedule?id=${encodeURIComponent(event.id)}`, {
+          method: "PATCH",
+          headers: notionHeaders,
+          body: JSON.stringify({ notes: newNotes }),
+        });
+      } catch { /* silent */ }
+
+      // Refresh Goal Board so the new goal appears in the chosen column.
+      const result = await fetchNotionGoals(true);
+      if (result) { setGoals(result.active); setArchived(result.archived); }
+      setNotionToast({ type: "ok", msg: `🎯 已添加关联目标到「${trimmed.slice(0, 20)}」` });
+      setTimeout(() => setNotionToast(null), 3000);
+    } catch (err) {
+      console.error("[TideCalendar] addLinkedGoalForEvent error:", err.message);
+      setNotionToast({ type: "error", msg: "目标创建失败" });
+      setTimeout(() => setNotionToast(null), 3000);
+    }
+  }, [inboxToken, notionHeaders, fetchNotionGoals]);
   const renderGoalBoard = () => (
     <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} onRename={renameGoal} />
   );
@@ -396,7 +452,9 @@ export default function TideCalendar({ surface = "shell" }) {
           </button>
         </div>
       </div>
-      {scheduleView === "strip" ? <WeekScheduleView inboxToken={inboxToken} /> : <WeekGridView inboxToken={inboxToken} />}
+      {scheduleView === "strip"
+        ? <WeekScheduleView inboxToken={inboxToken} onAddLinkedGoal={addLinkedGoalForEvent} />
+        : <WeekGridView inboxToken={inboxToken} onAddLinkedGoal={addLinkedGoalForEvent} />}
     </>
   );
   const renderWorkspace = () => (

@@ -43,7 +43,7 @@ function broadcastGoalDueDates(events) {
   }));
 }
 
-export default function WeekScheduleView({ inboxToken }) {
+export default function WeekScheduleView({ inboxToken, onAddLinkedGoal }) {
   const todayISO = useMemo(() => localeToISO(
     new Date().toLocaleString("en-US", { timeZone: "Asia/Shanghai" }).split(",")[0]
   ), []);
@@ -212,6 +212,7 @@ export default function WeekScheduleView({ inboxToken }) {
         date={selectedDate}
         inboxToken={inboxToken}
         initialEvents={weekEvents[selectedDate]}
+        onAddLinkedGoal={onAddLinkedGoal}
       />
     </div>
   );
