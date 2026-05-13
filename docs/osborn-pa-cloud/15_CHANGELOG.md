@@ -1,5 +1,85 @@
 # 15 Changelog
 
+## 2026-05-13 (Bugfix trio — Edit affordances: goal title, card menu, schedule event)
+
+Three independent UI bugs in the Life OS surface, all fixed in one PR.
+See `18_EDIT_AFFORDANCES_DESIGN.md` for the design rationale.
+
+### Bug #1 — Goal Skill card title is now editable
+
+- Click the goal title text inside a card → it morphs into a `<textarea>`
+  prefilled with the current title; Enter saves, Esc cancels, blur saves.
+- New `EditableTitle` sub-component in `apps/web/components/GoalBoard.jsx`.
+- `<GoalBoard>` now accepts an `onRename(id, text)` prop. `TideCalendar`
+  wires it to `(id, text) => patchGoal(id, { text: text.trim() })`,
+  which routes through the existing outbox so the rename queues offline
+  and replays on reconnect.
+- Drag interlock: while editing, the parent `<div>` toggles
+  `draggable={false}` so HTML5 drag-start cannot fire mid-edit.
+
+### Bug #2 — Goal card `…` menu via React Portal
+
+- **Symptom**: the bottom-right `…` context menu (`移到日程 / 移动 / 状态
+  / 归档 / 删除`) was clipped by the column's `overflow: auto` scroll
+  container and visually covered by sibling cards below it.
+- **Root cause**: the menu used `position: absolute` with `z-index: 50`,
+  scoped to the card's own stacking context. `z-index: 50` is local to
+  the parent stacking context; later sibling cards painted on top, and
+  the column's `overflow: auto` clipped the menu when it extended past
+  the column box.
+- **Fix**: rendered the menu via `ReactDOM.createPortal(panel, document.body)`,
+  with `position: fixed` coordinates computed from
+  `triggerRef.current.getBoundingClientRect()`. The panel:
+  - flips upward when it would overflow the viewport bottom
+    (`fitsBelow = r.bottom + MENU_H + BUFFER < window.innerHeight`)
+  - sits at `z-index: 9999`, above every card
+  - closes on **any** ancestor scroll (capture-phase scroll listener,
+    catches column-body scrolls too) and on `resize`
+  - keeps the existing outside-click handler via the `data-cm` attribute
+- Trigger button now exposes `aria-haspopup="menu"` and `aria-expanded={open}`
+  for screen readers; panel renders with `role="menu"`.
+
+### Bug #3 — Schedule events are now editable
+
+- **Symptom**: events in 日程 (both `WeekGridView` grid view and
+  `DailyScheduleView` strip view) had no way to edit title, category, or
+  date/time. The only existing affordances were drag-to-reschedule,
+  voice reschedule, and `✓` toggle. Title and category were essentially
+  immutable post-creation.
+- **Fix in `WeekGridView`**: `onPointerUp` already computes a `changed`
+  flag based on `curDate/curTs/curTe` vs `origDate/origTs/origTe`. When
+  `!changed && drag.mode === "move"` we now treat the gesture as a
+  click and open a new `EditModal` prefilled from the event. The modal
+  mirrors `AddModal` layout (title + date + start + end + 3 category
+  buttons) and saves via the existing `patchEvent` with only the diffed
+  fields. Resize gestures are unaffected — they use `mode === "resize-top"`
+  or `"resize-bottom"` so the click-detection branch ignores them.
+- **Fix in `DailyScheduleView`**: `EventBlock` content area gets an
+  `onClick` that opens a new `EditSchModal`. The `✓` button and voice
+  mic button keep their own handlers (already use `e.stopPropagation()`),
+  so the click-to-edit only fires when the user clicks the title/time
+  area. Save routes through `scheduleRepo.patchEvent` + `outbox.enqueue`
+  → `PATCH /api/notion-schedule` so offline edits queue and replay.
+- Backend untouched: `createSchedulePatchPayload` in `@osborn-pa/sdk`
+  already validates `title / date / timeStart / timeEnd / category`.
+
+### Regression guards
+
+- New `apps/web/__tests__/edit-affordances.test.js` — 19 structural
+  assertions across the 3 bugs (source-level pattern, same style as the
+  earlier 2026-05-13 workbench-height-align guard).
+- Full vitest suite: **287/287 green** (19 new + 268 existing).
+
+### Rollback
+
+Single PR. Each fix lives in 1-2 files:
+- Bug #1 → `GoalBoard.jsx` + 1-line `renameGoal` in `TideCalendar.jsx`.
+- Bug #2 → `GoalBoard.jsx` only.
+- Bug #3 → `WeekGridView.jsx` + `DailyScheduleView.jsx`.
+
+No API, schema, or repo changes. `git revert <merge>` cleanly undoes all
+three. Outbox queue (Phase B) handles every new write.
+
 ## 2026-05-13 (Bugfix — Workbench height alignment)
 
 - **Symptom**: Inside the 工作台 (Workbench) tab the Calendar Skill on the
