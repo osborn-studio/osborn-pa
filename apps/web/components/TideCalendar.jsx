@@ -432,8 +432,14 @@ export default function TideCalendar({ surface = "shell" }) {
     <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} onRename={renameGoal} />
   );
   const renderSchedule = () => (
-    <>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, padding: "4px 12px 0" }}>
+    // 2026-05-13 — wrap Schedule in an explicit-height flex column so the
+    // WeekGridView inside gets a finite parent to size its 0:00-24:00 grid
+    // against. Without this, the standalone /schedule tab let the grid
+    // expand the page (because <main> has no height), and the 24h grid
+    // could not "single-page fit". Workbench got the same effect via its
+    // grid row's `height: calc(100vh - 106px)`.
+    <div className="life-os-schedule-surface" style={{ height: "calc(100vh - 106px)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, padding: "4px 12px 0", flexShrink: 0 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
           <span style={{ fontSize: 10, color: "rgba(232,230,225,.35)", fontFamily: "var(--font-mono)", textTransform: "uppercase" }}>Calendar</span>
         </div>
@@ -452,10 +458,12 @@ export default function TideCalendar({ surface = "shell" }) {
           </button>
         </div>
       </div>
+      <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
       {scheduleView === "strip"
         ? <WeekScheduleView inboxToken={inboxToken} onAddLinkedGoal={addLinkedGoalForEvent} />
         : <WeekGridView inboxToken={inboxToken} onAddLinkedGoal={addLinkedGoalForEvent} />}
-    </>
+      </div>
+    </div>
   );
   const renderWorkspace = () => (
     // Workbench split: Calendar Skill (left, 06:00-24:00 hour grid, fixed
