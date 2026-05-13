@@ -395,18 +395,52 @@ export default function TideCalendar({ surface = "shell" }) {
     </>
   );
   const renderWorkspace = () => (
-    <div className="life-os-workspace-stack" style={{ display: "grid", gridTemplateColumns: "minmax(340px, 0.95fr) minmax(360px, 1.05fr)", gap: 0, minHeight: "calc(100vh - 106px)", overflow: "hidden" }}>
+    // Workbench split: Calendar Skill (left, 06:00-24:00 hour grid, fixed
+    // pixel-per-hour internal scroll) + Goal Skill (right). Pre-2026-05-13
+    // bug: grid used `minHeight` and the goal section had no flex chain, so
+    // GoalBoard's columns capped at `calc(100vh - 150px)` and showed content-
+    // height, leaving ~44px of empty space below the cards. The Calendar's
+    // hour grid kept its full 18×52=936px container, producing visibly
+    // mismatched heights. Fix: give the grid row explicit `height`, make
+    // the right section a flex column, and override the GoalBoard tree's
+    // height caps via scoped CSS so the columns stretch to match.
+    <div className="life-os-workspace-stack" style={{ display: "grid", gridTemplateColumns: "minmax(340px, 0.95fr) minmax(360px, 1.05fr)", gap: 0, height: "calc(100vh - 106px)", overflow: "hidden" }}>
       <section style={{ minWidth: 0, borderRight: "1px solid var(--border)", overflow: "hidden" }} aria-label="Calendar Skill">
         {renderSchedule()}
       </section>
-      <section style={{ minWidth: 0, overflow: "hidden" }} aria-label="Goal Skill">
+      <section className="life-os-workspace-goal-section" style={{ minWidth: 0, overflow: "hidden", display: "flex", flexDirection: "column" }} aria-label="Goal Skill">
         {renderGoalBoard()}
       </section>
       <style>{`
         @media (max-width: 900px) {
           .life-os-workspace-stack {
             grid-template-columns: 1fr !important;
+            height: auto !important;
           }
+        }
+        /* Workbench height alignment (Bug 2026-05-13).
+           Stretch the GoalBoard's boardScroll → boardTrack → column chain
+           so each column matches the Calendar's full grid row height
+           rather than its content-natural height. We target :last-of-type
+           on the section's direct div children because the GoalBoard
+           fragment renders <style> + optional modal + boardScroll, and
+           boardScroll is always the last <div>. The modal (when shown)
+           uses position:fixed inset:0 so it ignores the flex chain. */
+        .life-os-workspace-goal-section > div:last-of-type {
+          flex: 1 1 0;
+          min-height: 0;
+          max-height: none !important;
+          height: auto !important;
+          display: flex;
+          flex-direction: column;
+        }
+        .life-os-workspace-goal-section > div:last-of-type > div {
+          flex: 1 1 0;
+          min-height: 0;
+          align-items: stretch;
+        }
+        .life-os-workspace-goal-section > div:last-of-type > div > div {
+          max-height: none !important;
         }
       `}</style>
     </div>
