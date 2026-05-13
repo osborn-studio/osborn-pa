@@ -3,7 +3,7 @@
 // 数据来自 /api/notion-schedule?from=&to=
 // 拖拽落地 → PATCH /api/notion-schedule?id=
 
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "react";
 import { enrichTitle, getWeekDays, formatWeekRange } from "./lib";
 import MicButton from "./MicButton";
 import { collectGoalDueDatesFromEvents } from "./goal-metadata";
@@ -13,10 +13,16 @@ import EventActionMenu from "./schedule/EventActionMenu";
 import AddLinkedGoalModal from "./schedule/AddLinkedGoalModal";
 
 // ── 常量 ──────────────────────────────────────────────────────────────────────
-const HOUR_START  = 6;      // 显示起始小时（06:00）
+// 2026-05-13 — show the full 0:00-24:00 day so the user can see the whole
+// timeline on one screen. SLOT_H is no longer a module-level constant; it
+// becomes responsive state inside the component (slotH) so 24 rows of hour
+// labels exactly fill the available scroll area instead of overflowing.
+const HOUR_START  = 0;      // 显示起始小时（00:00）
 const HOUR_END    = 24;     // 显示结束小时（24:00 / 次日 00:00）
-const TOTAL_HOURS = HOUR_END - HOUR_START;
-const SLOT_H      = 52;     // px / hour
+const TOTAL_HOURS = HOUR_END - HOUR_START; // = 24
+const NATURAL_SLOT_H = 52;  // 自然像素高度；当容器够大时使用
+const MIN_SLOT_H     = 18;  // 最小像素高度；低于此值会显示滚动条而非压缩到不可读
+const MAX_SLOT_H     = 80;  // 防止超大屏上小时格被过度拉伸
 const HEADER_H    = 44;     // 顶部日期头高度
 const TIME_W      = 36;     // 时间轴宽度
 const MIN_EV_H    = 20;     // 最小事件块高度
@@ -28,14 +34,16 @@ const CATEGORY_LABELS = { Work: "工作", Event: "事件", Family: "家庭" };
 const DAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"];
 
 // ── 时间工具 ──────────────────────────────────────────────────────────────────
-function timeToY(t) {
+// 2026-05-13: factored so slotH is passed in. The component owns the
+// responsive slotH state; helpers below stay pure for testability.
+function timeToY(t, slotH) {
   if (!t) return null;
   const [h, m] = t.split(":").map(Number);
-  return (h + m / 60 - HOUR_START) * SLOT_H;
+  return (h + m / 60 - HOUR_START) * slotH;
 }
 
-function yToTime(y, snap = 30, allowEnd = false) {
-  const totalMin = Math.round((y / SLOT_H + HOUR_START) * 60 / snap) * snap;
+function yToTime(y, slotH, snap = 30, allowEnd = false) {
+  const totalMin = Math.round((y / slotH + HOUR_START) * 60 / snap) * snap;
   // allowEnd=true: 终止时间允许等于 HOUR_END（即 24:00）；否则起始时间最多到 HOUR_END - snap
   const maxMin = allowEnd ? HOUR_END * 60 : HOUR_END * 60 - snap;
   const clamped = Math.max(HOUR_START * 60, Math.min(maxMin, totalMin));
@@ -233,6 +241,45 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
   const colRefs   = useRef({});   // date → DOM element
   const headers   = useRef({});   // date → { left, width }
   const dragJustEnded = useRef(false); // 防止拖拽结束后触发新增弹窗
+
+  // ── Responsive slotH (2026-05-13) ────────────────────────────────────────
+  // 24 hours × NATURAL_SLOT_H (52) = 1248px, which overflows most laptops
+  // when the day grid lives inside `calc(100vh - 106px - <chrome>)`. To
+  // honour the user's "single page 0-24" requirement we measure the grid
+  // container after layout and shrink each hour cell so the full 24h
+  // exactly fills the available height. Clamped to [MIN_SLOT_H, MAX_SLOT_H]
+  // so very small viewports gracefully fall back to internal scroll and
+  // very large viewports do not stretch each row to absurd heights.
+  const [slotH, setSlotH] = useState(NATURAL_SLOT_H);
+  // Keep a ref mirror so the rAF auto-scroll loop reads the latest value
+  // without re-binding the callback every time slotH changes.
+  const slotHRef = useRef(NATURAL_SLOT_H);
+  useEffect(() => { slotHRef.current = slotH; }, [slotH]);
+
+  useLayoutEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const measure = () => {
+      const gridEl = gridRef.current;
+      if (!gridEl) return;
+      const available = gridEl.clientHeight - HEADER_H;
+      if (available <= 0) return;
+      const fitted = available / TOTAL_HOURS;
+      const next = Math.max(MIN_SLOT_H, Math.min(MAX_SLOT_H, fitted));
+      // Avoid sub-pixel thrash; only update if it actually moves > 0.5px.
+      setSlotH((prev) => (Math.abs(prev - next) > 0.5 ? next : prev));
+    };
+    measure();
+    let ro;
+    if (typeof ResizeObserver !== "undefined" && gridRef.current) {
+      ro = new ResizeObserver(measure);
+      ro.observe(gridRef.current);
+    }
+    window.addEventListener("resize", measure);
+    return () => {
+      if (ro) ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, []);
   const dragPosRef    = useRef({ x: 0, y: 0 }); // 最后一次指针位置（用于 rAF 自动滚动）
   const fetchSeqRef   = useRef(0); // 请求序列号（防快速切换周次时的竞态）
 
@@ -418,7 +465,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
         const gridRect = gridEl.getBoundingClientRect();
         const scrollTop = gridEl.scrollTop;
         const relY = e.clientY - gridRect.top + scrollTop - HEADER_H;
-        const cardTopY = timeToY(ev.timeStart) ?? 0;
+        const cardTopY = timeToY(ev.timeStart, slotH) ?? 0;
         grabOffsetY = relY - cardTopY;
       }
     }
@@ -431,7 +478,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
       grabOffsetY,
     });
     e.target.setPointerCapture?.(e.pointerId);
-  }, [measureCols]);
+  }, [measureCols, slotH]);
 
   // 根据指针位置计算并应用拖拽更新（拆出来以便 rAF 自动滚动复用）
   const applyDragMove = useCallback((clientX, clientY) => {
@@ -444,7 +491,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
 
     if (drag.mode === "resize-top") {
       // Resize top: change start time, keep end time fixed
-      const newTs = yToTime(relY, 15);
+      const newTs = yToTime(relY, slotH, 15);
       // Prevent start from going past end (minimum 15 min)
       const endMin = drag.origTe ? (parseInt(drag.origTe.split(":")[0]) * 60 + parseInt(drag.origTe.split(":")[1])) : null;
       const startMin = parseInt(newTs.split(":")[0]) * 60 + parseInt(newTs.split(":")[1]);
@@ -452,7 +499,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
       setDrag(d => d ? { ...d, curTs: newTs, curTe: drag.origTe, curDate: drag.origDate } : null);
     } else if (drag.mode === "resize-bottom") {
       // Resize bottom: change end time, keep start time fixed (允许扩展到 24:00)
-      const newTe = yToTime(relY, 15, true);
+      const newTe = yToTime(relY, slotH, 15, true);
       const startMin = drag.origTs ? (parseInt(drag.origTs.split(":")[0]) * 60 + parseInt(drag.origTs.split(":")[1])) : null;
       const endMin = parseInt(newTe.split(":")[0]) * 60 + parseInt(newTe.split(":")[1]);
       if (startMin !== null && endMin <= startMin + 14) return;
@@ -461,7 +508,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
       // Move mode: Y → new timeStart, duration preserved
       // 用 grabOffsetY 把"光标在卡片内的相对落点"钉住，避免卡片瞬移到光标位置
       const anchoredY = relY - (drag.grabOffsetY || 0);
-      const newTs = yToTime(anchoredY, 30);
+      const newTs = yToTime(anchoredY, slotH, 30);
       let newTe = drag.origTs && drag.origTe
         ? addHours(newTs, durationH(drag.origTs, drag.origTe))
         : null;
@@ -476,7 +523,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
       }
       setDrag(d => d ? { ...d, curDate: newDate, curTs: newTs, curTe: newTe } : null);
     }
-  }, [drag]);
+  }, [drag, slotH]);
 
   const onPointerMove = useCallback((e) => {
     if (!drag) return;
@@ -557,9 +604,9 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
     if (!gridEl) return;
     const gridRect = gridEl.getBoundingClientRect();
     const relY = e.clientY - gridRect.top + gridEl.scrollTop - HEADER_H;
-    const time = yToTime(relY, 60);
+    const time = yToTime(relY, slotH, 60);
     setAddModal({ date, time });
-  }, [drag]);
+  }, [drag, slotH]);
 
   const onGoalDrop = useCallback((e, date) => {
     const goal = readGoalDragPayload(e.dataTransfer);
@@ -574,10 +621,10 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
     if (!gridEl) return;
     const gridRect = gridEl.getBoundingClientRect();
     const relY = e.clientY - gridRect.top + gridEl.scrollTop - HEADER_H;
-    const timeStart = yToTime(relY, 30);
+    const timeStart = yToTime(relY, slotH, 30);
     const timeEnd = addHours(timeStart, 1);
     linkGoalAsEvent(goal, { date, timeStart, timeEnd });
-  }, [linkGoalAsEvent]);
+  }, [linkGoalAsEvent, slotH]);
 
   // ── 重叠检测（Google Calendar 风格横向排列，上限 MAX_OVERLAP）──────────────
   const MAX_OVERLAP = 3; // 同一时段最多显示 3 个事件
@@ -589,15 +636,15 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
     const layout = new Map(); // ev.id → { col, totalCols }
 
     for (const ev of sorted) {
-      const evStart = timeToY(ev.timeStart) ?? 0;
-      const evEnd = evStart + Math.max(MIN_EV_H, durationH(ev.timeStart, ev.timeEnd) * SLOT_H);
+      const evStart = timeToY(ev.timeStart, slotH) ?? 0;
+      const evEnd = evStart + Math.max(MIN_EV_H, durationH(ev.timeStart, ev.timeEnd) * slotH);
 
       // 找到第一个不冲突的列（最多 MAX_OVERLAP 列）
       let placed = false;
       for (let c = 0; c < Math.min(columns.length, MAX_OVERLAP); c++) {
         const lastInCol = columns[c][columns[c].length - 1];
-        const lastEnd = (timeToY(lastInCol.timeStart) ?? 0) +
-          Math.max(MIN_EV_H, durationH(lastInCol.timeStart, lastInCol.timeEnd) * SLOT_H);
+        const lastEnd = (timeToY(lastInCol.timeStart, slotH) ?? 0) +
+          Math.max(MIN_EV_H, durationH(lastInCol.timeStart, lastInCol.timeEnd) * slotH);
         if (evStart >= lastEnd - 1) { // -1 容差
           columns[c].push(ev);
           placed = true;
@@ -633,9 +680,9 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
 
       const ts    = isDragging ? drag.curTs : ev.timeStart;
       const te    = isDragging ? drag.curTe : ev.timeEnd;
-      const top   = timeToY(ts) ?? 0;
+      const top   = timeToY(ts, slotH) ?? 0;
       const durH  = te ? durationH(ts, te) : 1;
-      const height = Math.max(MIN_EV_H, durH * SLOT_H - 2);
+      const height = Math.max(MIN_EV_H, durH * slotH - 2);
       const color  = CATEGORY_COLORS[ev.category] || CATEGORY_COLORS.Work;
 
       // 重叠布局：按列横向排列
@@ -733,7 +780,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
     events.filter(ev => ev.date === date && !ev.timeStart);
 
   // ── 渲染 ──────────────────────────────────────────────────────────────────
-  const gridH = TOTAL_HOURS * SLOT_H;
+  const gridH = TOTAL_HOURS * slotH;
 
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%", userSelect: "none" }}>
@@ -777,7 +824,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
           {/* 时间轴 */}
           <div style={{ width: TIME_W, flexShrink: 0, paddingTop: HEADER_H }}>
             {Array.from({ length: TOTAL_HOURS }, (_, i) => (
-              <div key={i} style={{ height: SLOT_H, display: "flex", alignItems: "flex-start", justifyContent: "flex-end", paddingRight: 6, boxSizing: "border-box" }}>
+              <div key={i} style={{ height: slotH, display: "flex", alignItems: "flex-start", justifyContent: "flex-end", paddingRight: 6, boxSizing: "border-box" }}>
                 <span style={{ fontSize: 9, color: "rgba(232,230,225,.25)", lineHeight: 1, marginTop: -5 }}>
                   {String(HOUR_START + i).padStart(2, "0")}
                 </span>
@@ -794,7 +841,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
             // Today vertical line position
             const now = new Date();
             const shNow = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
-            const nowY = isToday ? (shNow.getHours() + shNow.getMinutes() / 60 - HOUR_START) * SLOT_H : null;
+            const nowY = isToday ? (shNow.getHours() + shNow.getMinutes() / 60 - HOUR_START) * slotH : null;
 
             return (
               <div
@@ -849,7 +896,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
                   {/* 小时分割线 */}
                   {Array.from({ length: TOTAL_HOURS }, (_, i) => (
                     <div key={i} style={{
-                      position: "absolute", top: i * SLOT_H, left: 0, right: 0,
+                      position: "absolute", top: i * slotH, left: 0, right: 0,
                       borderTop: i === 0 ? "none" : "1px solid rgba(255,255,255,.04)",
                     }} />
                   ))}
@@ -857,7 +904,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
                   {/* 半小时虚线 */}
                   {Array.from({ length: TOTAL_HOURS }, (_, i) => (
                     <div key={`h${i}`} style={{
-                      position: "absolute", top: i * SLOT_H + SLOT_H / 2, left: 0, right: 0,
+                      position: "absolute", top: i * slotH + slotH / 2, left: 0, right: 0,
                       borderTop: "1px dashed rgba(255,255,255,.02)",
                     }} />
                   ))}

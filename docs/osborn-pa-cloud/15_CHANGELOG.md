@@ -1,5 +1,79 @@
 # 15 Changelog
 
+## 2026-05-13 (Feature — Full-day 0:00-24:00 single-page grid)
+
+User wanted the **entire 0:00–24:00 day visible on one screen** in 日程,
+and ideally also in 工作台 — but previously the calendar grid was fixed
+at `06:00–24:00` × `SLOT_H = 52px = 936px` and forced internal scroll on
+most laptops. Full design rationale in
+`20_SCHEDULE_FULL_DAY_GRID_DESIGN.md`.
+
+### What changed
+
+| Surface | Before | After |
+|---|---|---|
+| Hour range | 06:00–24:00 (18 rows) | **00:00–24:00 (24 rows)** |
+| Row height | fixed 52 px | **responsive**, measured from container |
+| Total grid | 936 px (overflows most laptops) | `24 × slotH` (fits container) |
+| Schedule tab parent | content-height `<main>` (no constraint → expands) | wrapped in `height: calc(100vh - 106px)` (same as Workbench) |
+
+### Implementation
+
+1. **`HOUR_START = 0`**, `HOUR_END = 24`, `TOTAL_HOURS = 24` —
+   module-level constants in `WeekGridView.jsx`.
+2. **`SLOT_H` removed as module constant**; replaced by `slotH` React
+   state inside the component. `useLayoutEffect` + `ResizeObserver` +
+   `window.resize` listener measures `gridRef.current.clientHeight - HEADER_H`,
+   divides by 24, clamps to `[MIN_SLOT_H=18, MAX_SLOT_H=80]`, updates
+   state with a 0.5-px hysteresis to avoid sub-pixel re-render thrash.
+3. **Helper signatures**: `timeToY(t, slotH)` and
+   `yToTime(y, slotH, snap?, allowEnd?)` — pure functions now take slotH
+   explicitly. Every in-component call site updated.
+4. **Drag/click callbacks** (`onPointerDown` / `applyDragMove` /
+   `onGridClick` / `onGoalDrop`) gain `slotH` in their useCallback deps
+   so they re-bind when slotH changes. Re-bind happens only on resize
+   (not mid-drag), so steady-state perf is unaffected.
+5. **Schedule tab wrapper** in `TideCalendar.renderSchedule`: outer
+   `<div>` at `height: calc(100vh - 106px); display: flex;
+   flex-direction: column; overflow: hidden`. Toolbar row is
+   `flexShrink: 0`; inner wrapper around WeekGridView is
+   `flex: 1; min-height: 0`. The fixed-height calc matches the
+   Workbench grid row's calc, so the same Calendar component fits
+   identically in both surfaces.
+
+### slotH derivation table
+
+Assuming chrome (106) + toolbar (32) + day-header (44) = 182 px reserved:
+
+| Viewport height | Available | slotH | Behaviour |
+|---|---|---|---|
+| 1440 px | 1258 | 52 (natural) | Single page |
+| 1200 px | 1018 | 42 | Single page |
+| 1080 px | 898 | 37 | Single page |
+| 900 px | 718 | 30 | Single page |
+| 810 px (iPad portrait) | 628 | 26 | Single page |
+| 640 px | 458 | 19 | Just above MIN, single page |
+| 480 px (small phone) | 298 | clamped to 18 → 432 total | Falls back to internal scroll |
+
+### Regression guards
+
+- New `__tests__/schedule-full-day-grid.test.js` — 20 structural
+  assertions on constants, state, ResizeObserver wiring, helper
+  signatures, callback deps, and the schedule-tab height wrapper.
+- Full vitest suite: **340/340 green** (20 new + 320 existing).
+
+### Rollback
+
+Single PR, no schema or env changes. `git revert <merge>` cleanly
+restores `HOUR_START=6` and the fixed `SLOT_H=52`.
+
+### Out of scope (deferred)
+
+- Per-user preferred density preference
+- Show/hide nighttime hours toggle (user explicitly wants full day)
+- Variable slot density (small for 0–6am, large daytime)
+- Print/export view
+
 ## 2026-05-13 (Feature — Schedule event overflow menu + Schedule→Goal link)
 
 Big interaction redesign on the 日程 surface — see
