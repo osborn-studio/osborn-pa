@@ -1,5 +1,61 @@
 # 15 Changelog
 
+## 2026-05-13 (Hotfix — React #310 in TideCalendar: hooks after early return)
+
+### Symptom
+
+Production crash with React error #310 — "Rendered more hooks than during
+the previous render" — visible in browser console as soon as a user landed
+on `humaner.me/` after the goal data finished loading.
+
+### Root cause
+
+`TideCalendar.jsx` has an `if (!loaded) return …` early return at the
+loading-state guard. Two useCallbacks added in earlier PRs this same day
+landed **after** that early return:
+
+- `renameGoal` (added by PR #5 — Bug #1 inline title editing)
+- `addLinkedGoalForEvent` (added by PR #6 — Schedule→Goal soft link)
+
+On the **first render** (`loaded === false`), the early return fires and
+React records N hooks for the component. On the **second render**
+(`loaded === true` after the initial Notion fetch resolves), the early
+return is skipped and React executes N+2 hooks. The hook-count delta
+violates the rules-of-hooks and React throws #310.
+
+This is the classic shape of #310: it does not surface in the build, it
+does not surface in vitest's source-level tests, and it only fires when
+the runtime sees both render paths. The bug ran undetected through PR #5
+and PR #6.
+
+### Fix
+
+Move both `renameGoal` and `addLinkedGoalForEvent` useCallbacks
+**above** the `if (!loaded) return …` line so they're called on every
+render, regardless of loaded state. No behavioural change to the
+callbacks themselves.
+
+### Regression guard
+
+New `apps/web/__tests__/hooks-before-early-return.test.js` — 8
+assertions:
+
+1. Scans the 5 top-level components in `components/` for the pattern
+   `if (…) return (` followed by a hook call further down in the same
+   function body. Fails loudly with the offending hook + surrounding
+   source context if found. Guards against this class of bug across
+   the whole component layer.
+2. Three targeted positional assertions on TideCalendar:
+   `goalToSchedule`, `renameGoal`, `addLinkedGoalForEvent` must each
+   appear before the `if (!loaded) return` line.
+
+### Drive-by cleanup
+
+Removed unused `slotHRef` / `useEffect(slotHRef.current = slotH)`
+from `WeekGridView.jsx` (introduced in the 0-24h PR but never read).
+
+Full suite: **348/348 green** (8 new + 340 existing).
+
 ## 2026-05-13 (Feature — Full-day 0:00-24:00 single-page grid)
 
 User wanted the **entire 0:00–24:00 day visible on one screen** in 日程,
