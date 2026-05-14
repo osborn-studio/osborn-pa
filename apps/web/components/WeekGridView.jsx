@@ -251,11 +251,6 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
   // so very small viewports gracefully fall back to internal scroll and
   // very large viewports do not stretch each row to absurd heights.
   const [slotH, setSlotH] = useState(NATURAL_SLOT_H);
-  // Keep a ref mirror so the rAF auto-scroll loop reads the latest value
-  // without re-binding the callback every time slotH changes.
-  const slotHRef = useRef(NATURAL_SLOT_H);
-  useEffect(() => { slotHRef.current = slotH; }, [slotH]);
-
   useLayoutEffect(() => {
     if (typeof window === "undefined") return undefined;
     const measure = () => {

@@ -359,14 +359,13 @@ export default function TideCalendar({ surface = "shell" }) {
     }
   }, [inboxToken, patchGoal, fetchNotionGoals]);
 
-  if (!loaded) return (
-    <div style={S.loadWrap}><div style={{ color: "#5dafb8" }}><I.Wave /></div><p style={S.loadText}>OSBORN 加载中…</p></div>
-  );
-
-  // ── 当前显示内容 ──────────────────────────────────────────────────────────
-  const isMorning = isShellSurface && timeMode === "morning";
-  const isEvening = isShellSurface && timeMode === "evening";
-  const surfaceLabel = isGoalSurface ? "Goal Skill" : isCalendarSurface ? "Calendar Skill" : isMorningSurface ? "晨间曜市" : "PA Shell";
+  // ── Hooks must run on every render (React rules-of-hooks).
+  //    These useCallbacks were originally placed AFTER the `if (!loaded)
+  //    return …` early return below — which silently violated #310 because
+  //    the first render (loaded=false) called fewer hooks than subsequent
+  //    renders (loaded=true). Moving them above the early-return restores
+  //    a constant hook count and fixes the production "Rendered more
+  //    hooks than during the previous render" crash (2026-05-13).
   const renameGoal = useCallback((id, text) => {
     const trimmed = (text || "").trim();
     if (!trimmed) return;
@@ -428,6 +427,15 @@ export default function TideCalendar({ surface = "shell" }) {
       setTimeout(() => setNotionToast(null), 3000);
     }
   }, [inboxToken, notionHeaders, fetchNotionGoals]);
+
+  if (!loaded) return (
+    <div style={S.loadWrap}><div style={{ color: "#5dafb8" }}><I.Wave /></div><p style={S.loadText}>OSBORN 加载中…</p></div>
+  );
+
+  // ── 当前显示内容 ──────────────────────────────────────────────────────────
+  const isMorning = isShellSurface && timeMode === "morning";
+  const isEvening = isShellSurface && timeMode === "evening";
+  const surfaceLabel = isGoalSurface ? "Goal Skill" : isCalendarSurface ? "Calendar Skill" : isMorningSurface ? "晨间曜市" : "PA Shell";
   const renderGoalBoard = () => (
     <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} onRename={renameGoal} />
   );
