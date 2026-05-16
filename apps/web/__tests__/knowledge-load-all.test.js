@@ -319,10 +319,19 @@ describe('LoadAllButton — UI source contract', () => {
     expect(countIdx).toBeGreaterThan(buttonIdx);
   });
 
-  it('the LoadAllButton receives inboxToken={TOKEN} and onComplete to refresh', () => {
+  it('the LoadAllButton receives inboxToken={TOKEN} and isMobile={isMobile}', () => {
     const headerBlock = KNOWLEDGE_SRC.match(/<div style=\{S\.listHeaderTop\}>[\s\S]*?<\/div>/)?.[0] || '';
     expect(headerBlock).toMatch(/<LoadAllButton[^>]*inboxToken=\{TOKEN\}/);
-    expect(headerBlock).toMatch(/<LoadAllButton[^>]*onComplete=\{fetchArticles\}/);
+    expect(headerBlock).toMatch(/<LoadAllButton[^>]*isMobile=\{isMobile\}/);
+  });
+
+  // 2026-05-16 — design doc 30, bug-2 fix.
+  // The old onComplete={fetchArticles} caused a "加载中…" flicker in the
+  // list area after every successful load-all. The list metadata didn't
+  // change anyway — bodies live in IDB and ReadingPanel reads from cache.
+  it('does NOT pass onComplete={fetchArticles} (would flicker the list)', () => {
+    const headerBlock = KNOWLEDGE_SRC.match(/<div style=\{S\.listHeaderTop\}>[\s\S]*?<\/div>/)?.[0] || '';
+    expect(headerBlock).not.toMatch(/<LoadAllButton[^>]*onComplete=\{fetchArticles\}/);
   });
 
   it('LoadAllButton exposes "全部载入" idle label', () => {
@@ -331,6 +340,11 @@ describe('LoadAllButton — UI source contract', () => {
 
   it('LoadAllButton surfaces aria-label="全部载入" for screen readers', () => {
     expect(KNOWLEDGE_SRC).toMatch(/aria-label=["']全部载入["']/);
+  });
+
+  it('LoadAllButton uses aria-live="polite" so progress labels are announced', () => {
+    const block = KNOWLEDGE_SRC.match(/function LoadAllButton[\s\S]*?\n\}\n/)?.[0] || '';
+    expect(block).toMatch(/aria-live=["']polite["']/);
   });
 
   it('I.Download icon is defined (used inside the button)', () => {
@@ -344,5 +358,43 @@ describe('LoadAllButton — UI source contract', () => {
     expect(KNOWLEDGE_SRC).toMatch(/已载入/);
     expect(KNOWLEDGE_SRC).toMatch(/已最新/);
     expect(KNOWLEDGE_SRC).toMatch(/重试/);
+  });
+
+  // 2026-05-16 — design doc 30, bug-3 fix.
+  // The 3 s teal flash was easy to miss. Bump to >=5 s with a stronger
+  // visual (solid teal bg + white text) AND lock the button during done
+  // so users can actually register completion before re-clicking.
+  it('done-state flash duration is >= 5000ms (was 3000)', () => {
+    const block = KNOWLEDGE_SRC.match(/function LoadAllButton[\s\S]*?\n\}\n/)?.[0] || '';
+    const match = block.match(/DONE_FLASH_MS\s*=\s*(\d+)/) || KNOWLEDGE_SRC.match(/DONE_FLASH_MS\s*=\s*(\d+)/);
+    expect(match).toBeTruthy();
+    expect(Number(match[1])).toBeGreaterThanOrEqual(5000);
+  });
+
+  it('done state renders solid teal #5dafb8 background + white text inside LoadAllButton', () => {
+    const block = KNOWLEDGE_SRC.match(/function LoadAllButton[\s\S]*?\n\}\n/)?.[0] || '';
+    // The done branch must use the literal hex (not a low-alpha overlay).
+    expect(block).toMatch(/done\s*\?\s*['"]#5dafb8['"]/);
+    expect(block).toMatch(/done\s*\?\s*['"]#fff['"]/);
+  });
+
+  it('button is disabled while in done state (so user has time to register)', () => {
+    const block = KNOWLEDGE_SRC.match(/function LoadAllButton[\s\S]*?\n\}\n/)?.[0] || '';
+    // Either `busy || done` directly, or an equivalent `disabled` prop
+    // that references done.
+    expect(block).toMatch(/disabled=\{[^}]*done[^}]*\}/);
+  });
+
+  // 2026-05-16 — design doc 30, bug-4 fix. Mobile icon-only variant.
+  it('LoadAllButton accepts isMobile prop', () => {
+    expect(KNOWLEDGE_SRC).toMatch(/function LoadAllButton\(\{[^}]*isMobile/);
+  });
+
+  it('mobile branch renders icon-only with 36×36 tap target', () => {
+    const block = KNOWLEDGE_SRC.match(/function LoadAllButton[\s\S]*?\n\}\n/)?.[0] || '';
+    // There must be an `if (isMobile)` early return that uses a 36×36 box.
+    expect(block).toMatch(/if\s*\(\s*isMobile\s*\)/);
+    expect(block).toMatch(/width:\s*36/);
+    expect(block).toMatch(/height:\s*36/);
   });
 });
