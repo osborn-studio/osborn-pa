@@ -87,6 +87,10 @@ const I = {
   Ext: () => <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>,
   Left: () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><polyline points="15 18 9 12 15 6"/></svg>,
   Right: () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><polyline points="9 18 15 12 9 6"/></svg>,
+  // 2026-05-16 — chevrons-left / chevrons-right for First / Last page buttons
+  // (design doc 25). Lucide convention: two stacked single chevrons in the same direction.
+  First: () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg>,
+  Last:  () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/></svg>,
   Home: () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>,
   Play: () => <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21"/></svg>,
   Back: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><polyline points="19 12 5 12"/><polyline points="12 19 5 12 12 5"/></svg>,
@@ -1021,12 +1025,14 @@ export default function KnowledgePage() {
             ))
           )}
 
-          {/* Pagination */}
+          {/* Pagination — 2026-05-16 added First/Last buttons (design doc 25) */}
           {pages > 1 && (
             <div style={S.pager}>
-              <button style={{ ...S.pgBtn, opacity: page <= 1 ? .3 : 1 }} disabled={page <= 1} onClick={() => setPage(p => Math.max(1, p-1))}><I.Left /></button>
+              <button aria-label="首页" title="首页" style={{ ...S.pgBtn, opacity: page <= 1 ? .3 : 1 }} disabled={page <= 1} onClick={() => setPage(1)}><I.First /></button>
+              <button aria-label="上一页" title="上一页" style={{ ...S.pgBtn, opacity: page <= 1 ? .3 : 1 }} disabled={page <= 1} onClick={() => setPage(p => Math.max(1, p-1))}><I.Left /></button>
               <span style={S.pgInfo}>{page}/{pages}</span>
-              <button style={{ ...S.pgBtn, opacity: page >= pages ? .3 : 1 }} disabled={page >= pages} onClick={() => setPage(p => Math.min(pages, p+1))}><I.Right /></button>
+              <button aria-label="下一页" title="下一页" style={{ ...S.pgBtn, opacity: page >= pages ? .3 : 1 }} disabled={page >= pages} onClick={() => setPage(p => Math.min(pages, p+1))}><I.Right /></button>
+              <button aria-label="末页" title="末页" style={{ ...S.pgBtn, opacity: page >= pages ? .3 : 1 }} disabled={page >= pages} onClick={() => setPage(pages)}><I.Last /></button>
             </div>
           )}
         </div>
