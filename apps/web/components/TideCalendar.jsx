@@ -84,12 +84,43 @@ function SummaryPanel({ goals, onClose }) {
   );
 }
 
+// Four iCalendar subscription feeds — design doc §4 / §3.2.
+// `key` matches the API's `?category=…` query param (omit for "all").
+// `chip` is the suggested chip color shown in the Settings panel; it is
+// only a visual nudge — actual color enforcement happens in the user's
+// external calendar app via COLOR / X-APPLE-CALENDAR-COLOR hints.
+const CALENDAR_FEEDS = [
+  { key: "all",    label: "全部 (合并)", chip: "#5dafb8", suggested: "teal · 默认" },
+  { key: "work",   label: "工作 Work",   chip: "#F4A03F", suggested: "orange · 橙色" },
+  { key: "family", label: "家庭 Family", chip: "#34A853", suggested: "green · 绿色" },
+  { key: "event",  label: "事件 Event",  chip: "#F4C430", suggested: "yellow · 黄色" },
+];
+
+function buildFeedUrl(origin, inboxToken, key) {
+  const tokenPart = inboxToken
+    ? `token=${encodeURIComponent(inboxToken)}`
+    : "token=INBOX_TOKEN";
+  const catPart = key === "all" ? "" : `&category=${key}`;
+  return `${origin}/api/calendar.ics?${tokenPart}${catPart}`;
+}
+
 function SettingsPanel({ tz, inboxToken, onTzChange, onClose }) {
   const [tzVal, setTzVal] = useState(tz);
+  const [copiedKey, setCopiedKey] = useState(null);
   const origin = typeof window !== "undefined" ? window.location.origin : "https://humaner.me";
-  const calendarSubscriptionUrl = inboxToken
-    ? `${origin}/api/calendar.ics?token=${encodeURIComponent(inboxToken)}`
-    : `${origin}/api/calendar.ics?token=INBOX_TOKEN`;
+
+  const copy = async (key, url) => {
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard) {
+        await navigator.clipboard.writeText(url);
+        setCopiedKey(key);
+        setTimeout(() => setCopiedKey((k) => (k === key ? null : k)), 2000);
+      }
+    } catch {
+      /* clipboard write blocked — silently no-op */
+    }
+  };
+
   return (
     <div style={S.panel}>
       <div style={S.panelHead}><h3 style={S.panelTitle}><I.Gear /> 设置</h3><button style={S.xBtn} onClick={onClose}><I.X /></button></div>
@@ -99,13 +130,64 @@ function SettingsPanel({ tz, inboxToken, onTzChange, onClose }) {
           {TIMEZONES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
         </select>
       </div>
-      {/* iCal 订阅说明 */}
-      <div style={{ padding: "10px", background: "rgba(93,175,184,.06)", border: "1px solid rgba(93,175,184,.12)", borderRadius: 7, marginBottom: 10 }}>
+      {/* iCal 订阅说明 — 2026-05-14 重做为 4 链接列表（design doc 21） */}
+      <div style={{ padding: "10px 10px 8px", background: "rgba(93,175,184,.06)", border: "1px solid rgba(93,175,184,.12)", borderRadius: 7, marginBottom: 10 }}>
         <p style={{ margin: "0 0 4px", fontSize: 11, fontWeight: 600, color: "rgba(93,175,184,.7)" }}>📅 日历订阅</p>
-        <p style={{ margin: 0, fontSize: 11, color: "rgba(232,230,225,.45)", lineHeight: 1.5 }}>
-          GCal / Apple Calendar / 钉钉可订阅 humaner.me 日程：<br />
-          <code style={{ fontSize: 10, color: "#5dafb8", wordBreak: "break-all" }}>{calendarSubscriptionUrl}</code>
+        <p style={{ margin: "0 0 8px", fontSize: 10, color: "rgba(232,230,225,.4)", lineHeight: 1.5 }}>
+          GCal / Apple Calendar / 钉钉 / 飞书 都可订阅。建议给每条链接配建议色，方便外部日历一眼区分。
         </p>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          {CALENDAR_FEEDS.map((feed) => {
+            const url = buildFeedUrl(origin, inboxToken, feed.key);
+            const isCopied = copiedKey === feed.key;
+            return (
+              <div
+                key={feed.key}
+                data-calendar-feed={feed.key}
+                style={{
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 3,
+                  padding: "6px 8px",
+                  background: "rgba(13,20,32,.45)",
+                  border: "1px solid rgba(255,255,255,.04)",
+                  borderRadius: 6,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: "50%", background: feed.chip, flexShrink: 0, boxShadow: `0 0 4px ${feed.chip}66` }} />
+                    <span style={{ fontSize: 11, fontWeight: 600, color: "rgba(232,230,225,.75)" }}>{feed.label}</span>
+                    <span style={{ fontSize: 9.5, color: "rgba(232,230,225,.35)", fontFamily: "var(--font-mono)" }}>{feed.suggested}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copy(feed.key, url)}
+                    disabled={!inboxToken}
+                    title={inboxToken ? "复制订阅 URL" : "未登录无法复制 token"}
+                    style={{
+                      flexShrink: 0,
+                      padding: "2px 8px",
+                      fontSize: 10,
+                      fontWeight: 600,
+                      borderRadius: 4,
+                      border: `1px solid ${isCopied ? feed.chip : "rgba(255,255,255,.08)"}`,
+                      background: isCopied ? `${feed.chip}22` : "transparent",
+                      color: isCopied ? feed.chip : (inboxToken ? "rgba(232,230,225,.55)" : "rgba(232,230,225,.25)"),
+                      cursor: inboxToken ? "pointer" : "not-allowed",
+                      transition: "all .15s",
+                    }}
+                  >
+                    {isCopied ? "已复制" : "复制"}
+                  </button>
+                </div>
+                <code style={{ fontSize: 9.5, color: feed.chip, wordBreak: "break-all", lineHeight: 1.4, fontFamily: "var(--font-mono)" }}>
+                  {url}
+                </code>
+              </div>
+            );
+          })}
+        </div>
       </div>
       <button style={S.saveBtn} onClick={() => { onTzChange(tzVal); onClose(); }}>保存</button>
     </div>
