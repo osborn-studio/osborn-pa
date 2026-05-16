@@ -1,0 +1,153 @@
+// __tests__/header-nav-cleanup.test.js
+// Coverage for the 2026-05-16 header navigation cleanup
+// (design doc 27_HEADER_NAV_CLEANUP_DESIGN.md).
+//
+// Two slices:
+//   1. Shared I.Home icon exists in lib.js
+//   2. TideCalendar / /summary / /portal all use a house icon for
+//      "return to home" and TideCalendar shows Sun/Board/Cal regardless
+//      of which surface the user is on.
+
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { resolve, dirname } from 'node:path';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const read = (rel) => readFileSync(resolve(__dirname, '..', rel), 'utf-8');
+
+const LIB = read('components/lib.js');
+const TIDE = read('components/TideCalendar.jsx');
+const SUMMARY = read('app/summary/page.js');
+const PORTAL = read('app/portal/page.js');
+const KNOWLEDGE = read('app/knowledge/page.js');
+
+const HOUSE_PATH = 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z';
+
+describe('Shared I.Home icon in lib.js', () => {
+  it('I.Home is defined as a JSX function', () => {
+    expect(LIB).toMatch(/Home\s*:\s*\(\)\s*=>\s*<svg/);
+  });
+
+  it('uses the canonical house SVG path', () => {
+    expect(LIB).toContain(HOUSE_PATH);
+  });
+
+  it('renders at 16×16 with strokeWidth 2 (parity with sibling icons like Sun/Board/Cal)', () => {
+    const homeBlock = LIB.match(/Home\s*:\s*\(\)\s*=>\s*<svg[^>]+>/)?.[0] || '';
+    expect(homeBlock).toMatch(/width="16"[\s\S]*height="16"[\s\S]*strokeWidth="2"/);
+  });
+});
+
+describe('TideCalendar — top-LEFT persistent home link', () => {
+  it('has <a href="/"><I.Home /></a> with aria-label="主页" in the header', () => {
+    expect(TIDE).toMatch(/<a href=["']\/["'][^>]*title=["']主页["'][^>]*aria-label=["']主页["'][^>]*>\s*<I\.Home\s*\/>\s*<\/a>/);
+  });
+
+  it('the home link is placed BEFORE the avatar (top-left first child)', () => {
+    const homeIdx = TIDE.indexOf('<I.Home');
+    const avatarIdx = TIDE.indexOf('avatars/osborn.png');
+    expect(homeIdx).toBeGreaterThan(-1);
+    expect(avatarIdx).toBeGreaterThan(-1);
+    expect(homeIdx).toBeLessThan(avatarIdx);
+  });
+
+  it('avatar still links to /portal (no regression)', () => {
+    expect(TIDE).toMatch(/<a href=["']\/portal["'][^>]*>\s*<img[^>]*avatars\/osborn\.png/);
+  });
+});
+
+describe('TideCalendar — top-RIGHT quick-nav always visible', () => {
+  it('NO more `isShellSurface ?` ternary wrapping Sun/Board/Cal links', () => {
+    // Match the OLD problem pattern: `isShellSurface ? ( ... <I.Sun ... ) : ( ... <I.Wave ... )`
+    expect(TIDE).not.toMatch(/isShellSurface\s*\?\s*\(\s*<>\s*\n[\s\S]*?<I\.Sun/);
+  });
+
+  it('Sun / Board / Cal links are present unconditionally', () => {
+    expect(TIDE).toMatch(/<a href=["']\/morning["'][^>]*>\s*<I\.Sun\s*\/>\s*<\/a>/);
+    expect(TIDE).toMatch(/<a href=["']\/goal["'][^>]*>\s*<I\.Board\s*\/>\s*<\/a>/);
+    expect(TIDE).toMatch(/<a href=["']\/calendar["'][^>]*>\s*<I\.Cal\s*\/>\s*<\/a>/);
+  });
+
+  it('the I.Wave back-fallback link is gone (top-left house replaces it)', () => {
+    expect(TIDE).not.toMatch(/<a href=["']\/["'][^>]*title=["']OSBORN PA Shell["']/);
+  });
+
+  it('every quick-nav anchor carries aria-label for screen readers', () => {
+    // Sun + Board + Cal — three labelled anchors in the header.
+    const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
+    expect(headerBlock).toMatch(/aria-label=["']晨间曜市["']/);
+    expect(headerBlock).toMatch(/aria-label=["']Goal Skill["']/);
+    expect(headerBlock).toMatch(/aria-label=["']Calendar Skill["']/);
+  });
+});
+
+describe('/summary uses I.Home instead of I.Wave', () => {
+  it('top-left back link uses I.Home', () => {
+    expect(SUMMARY).toMatch(/<a href=["']\/["'][^>]*>\s*[\s\S]*?<I\.Home\s*\/>/);
+  });
+
+  it('no I.Wave remaining in /summary (clean migration)', () => {
+    expect(SUMMARY).not.toMatch(/<I\.Wave\s*\/>/);
+  });
+
+  it('back link still carries title="主页" and aria-label="主页"', () => {
+    expect(SUMMARY).toMatch(/title=["']主页["']/);
+    expect(SUMMARY).toMatch(/aria-label=["']主页["']/);
+  });
+});
+
+describe('/portal uses house SVG instead of ← arrow', () => {
+  it('the inline ← arrow text node is gone', () => {
+    // The PR replaced `title="返回首页">←</a>` with an svg house. The ← must
+    // no longer appear inside an anchor pointing to "/".
+    expect(PORTAL).not.toMatch(/href=["']\/["'][^>]*>←</);
+  });
+
+  it('contains the canonical house SVG path', () => {
+    expect(PORTAL).toContain(HOUSE_PATH);
+  });
+
+  it('the new home link carries title="主页" + aria-label', () => {
+    expect(PORTAL).toMatch(/title=["']主页["']/);
+    expect(PORTAL).toMatch(/aria-label=["']主页["']/);
+  });
+
+  it('portal stays free of cross-imports from components/lib.js (preserves the page-isolation stance)', () => {
+    // The fix uses an inline <svg> rather than importing I.Home. Don't
+    // add a `from "../../components/lib"` import in this PR.
+    expect(PORTAL).not.toMatch(/from\s+['"]\.\.\/\.\.\/components\/lib/);
+  });
+});
+
+describe('Knowledge page — its local I.Home definition is preserved (no regression)', () => {
+  it('app/knowledge/page.js still defines its own Home icon locally', () => {
+    expect(KNOWLEDGE).toMatch(/Home\s*:\s*\(\)\s*=>\s*<svg/);
+  });
+
+  it('Knowledge still renders an <I.Home /> in its header', () => {
+    expect(KNOWLEDGE).toMatch(/<I\.Home\s*\/>/);
+  });
+
+  it('Knowledge\'s house icon uses the same canonical SVG path as lib.js (visual consistency)', () => {
+    expect(KNOWLEDGE).toContain(HOUSE_PATH);
+  });
+});
+
+describe('Cross-page consistency — every home link points to "/"', () => {
+  it('TideCalendar home anchor points to "/"', () => {
+    expect(TIDE).toMatch(/<a href=["']\/["'][^>]*>\s*<I\.Home/);
+  });
+
+  it('/summary home anchor points to "/"', () => {
+    expect(SUMMARY).toMatch(/<a href=["']\/["'][^>]*>\s*[\s\S]*?<I\.Home/);
+  });
+
+  it('/portal home anchor points to "/"', () => {
+    expect(PORTAL).toMatch(/<a href=["']\/["'][^>]*>\s*<svg/);
+  });
+
+  it('/knowledge home anchor points to "/"', () => {
+    expect(KNOWLEDGE).toMatch(/<a href=["']\/["']\s+style=\{S\.homeLink\}><I\.Home\s*\/><\/a>/);
+  });
+});
