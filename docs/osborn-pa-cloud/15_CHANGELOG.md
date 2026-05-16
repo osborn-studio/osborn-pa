@@ -1,5 +1,73 @@
 # 15 Changelog
 
+## 2026-05-16 (UX — Knowledge pagination: First / Last buttons)
+
+### Why
+
+The Knowledge list pager had only `‹  3/12  ›`. Jumping to the start
+or end of a long library required N clicks. Every modern app (Google
+results, GitHub PRs, Notion tables) ships a "first / last" pair next
+to prev/next.
+
+Design rationale: `25_KNOWLEDGE_PAGINATION_FIRST_LAST_DESIGN.md`.
+
+### What ships
+
+**New pager layout:**
+```
+[«]   [‹]   3/12   [›]   [»]
+```
+
+| Button | Icon | Action | Disabled when |
+|---|---|---|---|
+| « First (NEW) | chevrons-left (2 stacked) | `setPage(1)` | `page <= 1` |
+| ‹ Prev | single chevron-left (unchanged) | `setPage(p-1)` | `page <= 1` |
+| › Next | single chevron-right (unchanged) | `setPage(p+1)` | `page >= pages` |
+| » Last (NEW) | chevrons-right (2 stacked) | `setPage(pages)` | `page >= pages` |
+
+### Icon design
+
+`I.First` and `I.Last` follow the Lucide / Feather convention
+(`chevrons-left` / `chevrons-right`) — **two** `<polyline>` chevrons
+side-by-side in the same direction. Same `16×16`, `strokeWidth: 2`,
+`currentColor` as the existing `I.Left` / `I.Right`.
+
+### Accessibility
+
+All four pager buttons gain `aria-label` + `title` attributes (首页 /
+上一页 / 下一页 / 末页) so screen readers and hover tooltips both
+work.
+
+### Regression guards
+
+New `apps/web/__tests__/knowledge-pagination-first-last.test.js` — **18
+structural assertions** covering:
+- `I.First` and `I.Last` defined as JSX functions with two `<polyline>` each
+- Icon size + stroke parity with existing `I.Left` / `I.Right`
+- Pager renders all 4 buttons in correct left-to-right order
+- First button: `setPage(1)` + `disabled={page <= 1}` on the same line
+- Last button: `setPage(pages)` + `disabled={page >= pages}` on the same line
+- Prev/Next handlers (`Math.max(1, p-1)` / `Math.min(pages, p+1)`) preserved
+- ARIA labels + hover titles present
+- Page indicator `<span>{page}/{pages}</span>` intact
+- Disabled rule counts (≥2 buttons on each gate)
+- Backward compat: `I.Left` / `I.Right` still defined, opacity `.3`
+  dim pattern intact, all 4 buttons spread `S.pgBtn`
+
+Suite total: **467/467 green** (18 new + 449 existing).
+
+### Rollback
+
+`git revert <merge>` — 4 changed lines in one file (icons + pager
+markup), zero state, zero schema, zero API.
+
+### Out of scope
+
+- Keyboard shortcuts (Home/End to jump)
+- "Jump to page N" input
+- Smart page-window pagination (`1 … 4 5 6 … 12`)
+- Infinite scroll
+
 ## 2026-05-16 (Fix — iPhone offline PWA hardening)
 
 ### Why
