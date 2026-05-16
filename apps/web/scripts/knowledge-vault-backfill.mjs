@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 // scripts/knowledge-vault-backfill.mjs
-// One-shot OSBORN Knowledge → Obsidian vault exporter (2026-05-14, design doc 23).
+// One-shot OSBORN Knowledge → Obsidian vault exporter
+//   v1: design doc 23 (2026-05-14) — shared osborn-vault/05-knowledge/.
+//   v2: design doc 29 (2026-05-16) — optional dedicated KNOWLEDGE_VAULT_PATH
+//                                     for OSBORN/Knowledge/ as its own vault.
 //
 // Usage:
 //   node scripts/knowledge-vault-backfill.mjs [flags]
@@ -15,8 +18,14 @@
 //   --with-images         Re-download referenced images into _attachments.
 //   --concurrency=N       Parallel row processing (default 4).
 //   --report=<path>       Write JSON summary to <path>.
-//   --vault=<path>        Override OBSIDIAN_VAULT_PATH for this run.
+//   --vault=<path>        Explicit vault root for this run. Implies dedicated mode.
 //   --quiet               Suppress per-row stdout (only summary).
+//
+// Vault resolution (highest precedence first):
+//   1. --vault=<path>          → dedicated (no 05-knowledge/ prefix)
+//   2. KNOWLEDGE_VAULT_PATH    → dedicated
+//   3. OBSIDIAN_VAULT_PATH     → shared (keeps 05-knowledge/ prefix)
+//   4. ~/Documents/osborn-vault → shared fallback
 //
 // Exits non-zero on fatal failure (env missing, vault unreachable). Per-row
 // failures are counted in the summary but don't fail the whole run.
@@ -85,11 +94,25 @@ function parseArgs(argv) {
 }
 
 // ── context ─────────────────────────────────────────────────────────────────
+// 2026-05-16 (design doc 29) — vault resolution precedence:
+//   1. --vault=<path>            (explicit per-run override; assumes dedicated)
+//   2. KNOWLEDGE_VAULT_PATH      (dedicated Knowledge vault)
+//   3. OBSIDIAN_VAULT_PATH       (legacy: writes to <vault>/05-knowledge/)
+//   4. ~/Documents/osborn-vault  (final default; legacy mode)
+//
+// vaultMode follows the same logic: 'dedicated' when (1) or (2), 'shared'
+// when (3) or (4). `buildKnowledgeNote` uses the mode to strip or keep
+// the `05-knowledge/` folder prefix.
 function getContext(flags) {
   loadScriptEnv();
-  const VAULT = flags.vault
-    || process.env.OBSIDIAN_VAULT_PATH
+  const explicit = flags.vault || null;
+  const dedicatedEnv = process.env.KNOWLEDGE_VAULT_PATH || null;
+  const sharedEnv = process.env.OBSIDIAN_VAULT_PATH || null;
+  const VAULT = explicit
+    || dedicatedEnv
+    || sharedEnv
     || resolve(process.env.HOME || '~', 'Documents', 'osborn-vault');
+  const vaultMode = (explicit || dedicatedEnv) ? 'dedicated' : 'shared';
   const SB_URL = process.env.SUPABASE_URL;
   const SB_KEY = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!SB_URL || !SB_KEY) {
@@ -100,6 +123,7 @@ function getContext(flags) {
   }
   return {
     VAULT,
+    vaultMode,
     ATTACH_DIR: resolve(VAULT, '_attachments'),
     SB_URL,
     SB_KEY,
@@ -153,7 +177,7 @@ async function* iterateSavedUrls({ sb, since, until, ids, limit }) {
 async function processRow(row, ctx, flags) {
   let note;
   try {
-    note = buildKnowledgeNote(row);
+    note = buildKnowledgeNote(row, { vault: ctx.vaultMode });
   } catch (err) {
     return { id: row.id, status: 'failed', reason: `build: ${err.message}` };
   }
@@ -252,6 +276,7 @@ async function main(argv) {
 
   log(`📚 Knowledge vault backfill`);
   log(`   vault     : ${ctx.VAULT}`);
+  log(`   mode      : ${ctx.vaultMode}${ctx.vaultMode === 'dedicated' ? ' (paths stripped of `05-knowledge/` prefix)' : ' (legacy multi-folder)'}`);
   log(`   filters   : since=${flags.since || '-'} until=${flags.until || '-'} limit=${flags.limit || '-'} ids=${flags.ids.length}`);
   log(`   options   : dry-run=${flags.dryRun} force=${flags.force} with-images=${flags.withImages} concurrency=${flags.concurrency}`);
 

@@ -1,5 +1,91 @@
 # 15 Changelog
 
+## 2026-05-16 (Feature — Dedicated Knowledge vault, separate from osborn-vault)
+
+### Why
+
+Knowledge articles were materialised inside the **shared** `osborn-vault`
+under a `05-knowledge/` subfolder, mixed in with goals/schedule notes.
+The user (per Obsidian Sync 100 GB / 10-vault plan) wants Knowledge
+to live in **its own Vault** under `~/Documents/OSBORN/Knowledge`,
+so it can be opened independently, synced separately, and shared
+with mobile devices without dragging the entire PA workspace along.
+
+Design rationale: `29_DEDICATED_KNOWLEDGE_VAULT_DESIGN.md`.
+
+### What ships
+
+| File | Purpose |
+|---|---|
+| `docs/osborn-pa-cloud/29_DEDICATED_KNOWLEDGE_VAULT_DESIGN.md` (NEW) | Full design — env routing, path policy, Mac mini runbook, risks, rollback |
+| `apps/web/lib/local/materializers.js` (edit) | New exported helper `stripKnowledgeFolderPrefix(p)`; `buildKnowledgeNote(row, { vault })` now accepts `'shared'` (default, legacy) or `'dedicated'` (strips `05-knowledge/` prefix) |
+| `apps/web/scripts/sync-queue.mjs` (edit) | `getContext()` reads new `KNOWLEDGE_VAULT_PATH` env; `writeNoteIdempotent(note, { vaultOverride })` enables per-call routing; `materializeKnowledge()` picks target vault + mode and routes writes + manifest through it. Goals/schedule paths untouched. |
+| `apps/web/scripts/knowledge-vault-backfill.mjs` (edit) | Same precedence chain (`--vault` > `KNOWLEDGE_VAULT_PATH` > `OBSIDIAN_VAULT_PATH` > default); summary surfaces mode |
+| `apps/web/__tests__/dedicated-knowledge-vault.test.js` (NEW) | 27 assertions covering helper, builder mode option, sync-queue routing, backfill routing |
+
+### Env-var contract
+
+| Env | Purpose | Default |
+|---|---|---|
+| `OBSIDIAN_VAULT_PATH` | Shared vault root (goals/schedule + legacy knowledge) | `~/Documents/osborn-vault` |
+| `KNOWLEDGE_VAULT_PATH` (NEW) | Dedicated Knowledge vault root. **If set**, knowledge cron writes here and strips the `05-knowledge/` folder prefix. **If unset**, behaviour is identical to before this PR. | unset → shared mode |
+
+### Backward compatibility
+
+`buildKnowledgeNote(row)` with no options is unchanged. Cron runs without
+`KNOWLEDGE_VAULT_PATH` produce byte-identical output to before this PR.
+Existing `05-knowledge/` files in `osborn-vault` are not touched — they
+can be deleted manually once the dedicated vault is verified populated.
+
+### Mac mini setup runbook (one-time)
+
+Run on the cron-host Mac (mac-mini) **after this PR is deployed and the
+new sync-queue.mjs is on disk**:
+
+```bash
+# 1. Create the new vault directory
+mkdir -p ~/Documents/OSBORN/Knowledge
+
+# 2. Open Obsidian → "Open another vault" → "Open folder as vault"
+#    → select ~/Documents/OSBORN/Knowledge → name it "Knowledge"
+
+# 3. In Obsidian Settings → Sync, enable sync for the new "Knowledge"
+#    vault (counts toward your 10-vault quota; ~200 MB initially)
+
+# 4. Edit ~/Library/LaunchAgents/com.osborn.sync-queue.plist  (or
+#    wherever your cron envvars live) and add:
+#       KNOWLEDGE_VAULT_PATH=/Users/osborn/Documents/OSBORN/Knowledge
+#    Leave OBSIDIAN_VAULT_PATH pointing at osborn-vault (unchanged).
+
+# 5. Reload the launchd job:
+launchctl unload ~/Library/LaunchAgents/com.osborn.sync-queue.plist
+launchctl load   ~/Library/LaunchAgents/com.osborn.sync-queue.plist
+
+# 6. Run the backfill ONCE to seed all 174 articles into the new vault:
+cd ~/path/to/osborn-pa/apps/web
+node scripts/knowledge-vault-backfill.mjs
+
+# 7. Verify count matches cloud:
+find ~/Documents/OSBORN/Knowledge -name "*.md" -not -path "*/\.*" | wc -l
+# expected: 174 (or whatever the current cloud count is)
+
+# 8. Watch the next cron run log line for:
+#    "Knowledge materialized: N/M (window …, vault=dedicated=/Users/.../Knowledge)"
+```
+
+### Rollback
+
+Remove `KNOWLEDGE_VAULT_PATH` from the launchd env, reload the job, and
+the cron returns to writing into `osborn-vault/05-knowledge/` — no code
+change required.
+
+### Tests
+
+- 27 new assertions in `dedicated-knowledge-vault.test.js`
+- Full suite: **580 / 580 passing** (was 553 before this PR)
+
+---
+
 ## 2026-05-16 (Feature — Knowledge "全部载入" one-shot browser bulk cache)
 
 ### Why
