@@ -1,5 +1,89 @@
 # 15 Changelog
 
+## 2026-05-16 (UX — Header navigation cleanup: persistent home + always-on quick-nav)
+
+### Why
+
+Two concerns from Osborn:
+
+1. **Sun / Board / Cal quick-nav vanished on sub-routes.** TideCalendar
+   gated `<I.Sun> <I.Board> <I.Cal>` behind `isShellSurface`. On
+   `/morning`, `/goal`, `/calendar` only an `<I.Wave>` "back-home" arrow
+   showed, dropping the peer-jump links.
+2. **Back-to-home affordance was inconsistent.** `/knowledge` had a
+   house icon top-LEFT; `/portal` had a `←` arrow; `/summary` had
+   `<I.Wave>`; TideCalendar non-shell had `<I.Wave>` top-RIGHT. Five
+   entries, four different idioms.
+
+Design rationale: `27_HEADER_NAV_CLEANUP_DESIGN.md`.
+
+### What ships
+
+| Change | Detail |
+|---|---|
+| **NEW `I.Home`** in `lib.js` | Shared house SVG (same path Knowledge has used locally since launch) |
+| **TideCalendar top-LEFT** | Persistent `<a href="/"><I.Home /></a>` before the avatar, on EVERY surface; aria-label="主页" |
+| **TideCalendar top-RIGHT** | `Sun / Board / Cal` no longer gated by `isShellSurface` — visible on `/`, `/morning`, `/goal`, `/calendar`; the redundant `<I.Wave>` fallback is removed |
+| **`/summary`** | `<I.Wave />` → `<I.Home />` (same position, top-left back link) |
+| **`/portal`** | `←` text arrow → inline house `<svg>` (same path as `I.Home`; kept inline so portal stays free of cross-imports from `components/lib.js`) |
+| **`/knowledge`** | Unchanged — its local `I.Home` already used the same SVG path |
+
+### After this PR
+
+| Surface | Top-LEFT | Top-RIGHT quick-nav |
+|---|---|---|
+| `/` (shell) | 🏠 + avatar | ☀️ 📋 📅 📊 📚 (+ Gantt/Diary/Search/Gear) |
+| `/morning` | 🏠 + avatar | ☀️ 📋 📅 📊 📚 … (same as shell now) |
+| `/goal` | 🏠 + avatar | ☀️ 📋 📅 📊 📚 … |
+| `/calendar` | 🏠 + avatar | ☀️ 📋 📅 📊 📚 … |
+| `/summary` | 🏠 | (own briefing layout) |
+| `/portal` | 🏠 | (own portal layout) |
+| `/knowledge` | 🏠 | (own reader layout) |
+
+User can jump Morning ↔ Goal ↔ Calendar from anywhere; clicking 🏠
+always returns to `/`; avatar continues to mean "Portal".
+
+### Tests
+
+New `apps/web/__tests__/header-nav-cleanup.test.js` — **24 assertions**:
+
+- `I.Home` defined in `lib.js` as JSX function with canonical house path,
+  16×16 + strokeWidth 2 (parity with Sun/Board/Cal)
+- TideCalendar: `<I.Home>` link is the **first** top-left child (before
+  avatar), with `aria-label="主页"`; avatar still links to `/portal`
+- TideCalendar: NO `isShellSurface ?` ternary wrapping the quick-nav
+  links; all three (`/morning`, `/goal`, `/calendar`) render
+  unconditionally; the OLD `title="OSBORN PA Shell"` `<I.Wave>` fallback
+  is gone; each quick-nav anchor has `aria-label`
+- `/summary` uses `<I.Home />`, no `<I.Wave />` remaining, retains
+  `title` + `aria-label`
+- `/portal` no longer has `>←</a>` inside the home anchor; contains the
+  canonical house SVG path; gains `title` + `aria-label`; **does NOT**
+  import from `components/lib.js` (preserves page-isolation stance)
+- `/knowledge` still has its local `I.Home` (no regression)
+- Cross-page consistency: every page's home link points to `"/"`
+
+**Suite: 513/513 green** (24 new + 489 existing).
+
+### Backward compatibility
+
+- All previous links still work; only icons changed
+- `/knowledge` page unchanged in behaviour
+- Avatar still navigates to `/portal`
+- TideCalendar shell-internal tabs (Gantt, Diary) unchanged
+- No schema, env, or data changes
+
+### Rollback
+
+`git revert <merge>` — pure JSX rearrangement + one new shared icon.
+
+### Out of scope (deferred to future PR)
+
+- Converting Gantt + Diary to standalone routes (`/projects`, `/diary`)
+- Current-page visual highlight (`aria-current="page"` + filled icon variant)
+- Mobile-specific nav redesign (hamburger / bottom-tab)
+- Hiding Search on surfaces where it doesn't apply
+
 ## 2026-05-16 (UX — Daily Summary becomes a standalone page, no goal-list nesting)
 
 ### Why

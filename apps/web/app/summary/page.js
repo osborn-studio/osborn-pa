@@ -77,8 +77,10 @@ export default function SummaryPage() {
   return (
     <main style={{ ...S.root, padding: '24px 20px 32px', maxWidth: 540, margin: '0 auto' }} aria-label="每日摘要">
       <header style={{ marginBottom: 18 }}>
-        <a href="/" style={{ ...S.hBtn, textDecoration: 'none', display: 'inline-flex', marginBottom: 14 }} title="返回主页">
-          <I.Wave />
+        {/* 2026-05-16 — Unified home affordance (design doc 27). Same house
+            icon every page uses, replacing the legacy I.Wave wave glyph. */}
+        <a href="/" style={{ ...S.hBtn, textDecoration: 'none', display: 'inline-flex', marginBottom: 14 }} title="主页" aria-label="主页">
+          <I.Home />
         </a>
         <h1 style={{ ...S.title, fontSize: 22, display: 'flex', alignItems: 'center', gap: 8 }}>
           <I.Summary /> OSBORN · 每日摘要
