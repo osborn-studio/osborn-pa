@@ -111,7 +111,16 @@ export default function PortalPage() {
       {showList && <div style={{ width: isMobile ? '100%' : 320, borderRight: isMobile ? 'none' : '1px solid var(--bg-3)', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
         <div style={{ padding: '16px', borderBottom: '1px solid var(--bg-3)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <a href="/" style={{ color: 'var(--text-dim)', textDecoration: 'none', fontSize: 16, display: 'flex', alignItems: 'center', padding: '4px', borderRadius: 6, transition: 'color 0.15s' }} title="返回首页">←</a>
+            {/* 2026-05-16 — Unified house icon (design doc 27). Same SVG path
+                used by lib.js's I.Home and knowledge/page.js's local I.Home,
+                kept inline here so portal/page.js stays free of cross-page
+                imports from components/lib.js (a stance worth preserving). */}
+            <a href="/" style={{ color: 'var(--text-dim)', textDecoration: 'none', display: 'flex', alignItems: 'center', padding: '4px', borderRadius: 6, transition: 'color 0.15s' }} title="主页" aria-label="主页">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
+                <polyline points="9 22 9 12 15 12 15 22"/>
+              </svg>
+            </a>
             <div>
               <h1 style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>OSBORN Portal</h1>
               <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>{agents.length} agents</p>

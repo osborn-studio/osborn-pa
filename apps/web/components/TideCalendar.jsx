@@ -677,6 +677,11 @@ export default function TideCalendar({ surface = "shell" }) {
       <div style={S.bgTex} />
       <header style={S.header} className="humaner-header">
         <div style={S.hLeft}>
+          {/* 2026-05-16 — Persistent top-left home icon (design doc 27).
+              Mirrors the same "back to home" affordance Knowledge has had
+              from launch; replaces the inconsistent `I.Wave` fallback that
+              used to sit on the top-RIGHT when off-shell. */}
+          <a href="/" style={{ ...S.hBtn, textDecoration: "none" }} title="主页" aria-label="主页"><I.Home /></a>
           <a href="/portal" style={{ textDecoration: 'none', position: 'relative' }} title="OSBORN Portal">
             <img src="/avatars/osborn.png" alt="OSBORN" style={{ width: 34, height: 34, borderRadius: 9, objectFit: 'cover', display: 'block', border: '1.5px solid rgba(78,205,196,0.35)', boxShadow: '0 0 12px rgba(78,205,196,0.15)' }} />
             <span style={{ position: 'absolute', bottom: -1, right: -1, width: 8, height: 8, borderRadius: '50%', background: 'var(--green)', border: '2px solid var(--bg-0)', boxShadow: '0 0 6px rgba(74,222,128,0.4)', animation: 'jarvis-pulse 2s ease-in-out infinite' }} />
@@ -687,15 +692,13 @@ export default function TideCalendar({ surface = "shell" }) {
           </div>
         </div>
         <div style={{ display: "flex", gap: 5 }}>
-          {isShellSurface ? (
-            <>
-              <a href="/morning" style={{ ...S.hBtn, textDecoration: "none" }} title="晨间曜市" aria-label="晨间曜市"><I.Sun /></a>
-              <a href="/goal" style={{ ...S.hBtn, textDecoration: "none" }} title="Goal Skill"><I.Board /></a>
-              <a href="/calendar" style={{ ...S.hBtn, textDecoration: "none" }} title="Calendar Skill"><I.Cal /></a>
-            </>
-          ) : (
-            <a href="/" style={{ ...S.hBtn, textDecoration: "none" }} title="OSBORN PA Shell"><I.Wave /></a>
-          )}
+          {/* 2026-05-16 — Quick-nav is now always visible (design doc 27).
+              Previously these were gated behind `isShellSurface`, so on
+              /morning / /goal / /calendar the user lost the ability to
+              jump between the three peer surfaces directly. */}
+          <a href="/morning" style={{ ...S.hBtn, textDecoration: "none" }} title="晨间曜市" aria-label="晨间曜市"><I.Sun /></a>
+          <a href="/goal" style={{ ...S.hBtn, textDecoration: "none" }} title="Goal Skill" aria-label="Goal Skill"><I.Board /></a>
+          <a href="/calendar" style={{ ...S.hBtn, textDecoration: "none" }} title="Calendar Skill" aria-label="Calendar Skill"><I.Cal /></a>
           <button style={S.hBtn} onClick={() => setView("gantt")} title="项目"><I.Gantt /></button>
           <button style={S.hBtn} onClick={() => setView("diary")} title="日记"><I.Archive /></button>
           <a href="/summary" style={{ ...S.hBtn, textDecoration: "none" }} title="每日摘要" aria-label="每日摘要"><I.Summary /></a>
