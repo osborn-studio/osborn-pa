@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import knowledgeRepo from '../../lib/local/repos/knowledge';
 import outbox from '../../lib/local/outbox';
+import { loadAllArticles } from '../../lib/knowledge-load-all';
 
 const TOKEN = process.env.NEXT_PUBLIC_INBOX_TOKEN;
 const hdrs = TOKEN ? { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` } : {};
@@ -92,6 +93,8 @@ const I = {
   First: () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="11 17 6 12 11 7"/><polyline points="18 17 13 12 18 7"/></svg>,
   Last:  () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="13 17 18 12 13 7"/><polyline points="6 17 11 12 6 7"/></svg>,
   Home: () => <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>,
+  // 2026-05-16 — "全部载入" download arrow (design doc 28).
+  Download: () => <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>,
   Play: () => <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21"/></svg>,
   Back: () => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><polyline points="19 12 5 12"/><polyline points="12 19 5 12 12 5"/></svg>,
   Sparkle: () => <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" opacity="0.7"><path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"/></svg>,
@@ -725,6 +728,96 @@ function ListItem({ article, active, onClick, onToggleRead, onToggleStar }) {
   );
 }
 
+// ── 全部载入 button (2026-05-16, design doc 28) ─────────────────────────────
+// One click → IDB bulk-populates every cloud article. Idempotent: rows
+// whose `_content` is already cached are skipped silently. Re-clicking
+// after a partial run only fetches what's still missing.
+function LoadAllButton({ inboxToken, onComplete }) {
+  const [state, setState] = useState({ phase: 'idle', label: '全部载入' });
+  const [tip, setTip] = useState('把云端所有文章一次性缓存到本地浏览器');
+  const flashTimer = useRef(null);
+
+  useEffect(() => () => { if (flashTimer.current) clearTimeout(flashTimer.current); }, []);
+
+  const flashDone = (label) => {
+    setState({ phase: 'done', label });
+    if (flashTimer.current) clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => {
+      setState({ phase: 'idle', label: '全部载入' });
+    }, 3000);
+  };
+
+  const click = async () => {
+    if (state.phase !== 'idle' && state.phase !== 'done' && state.phase !== 'error') return;
+    if (!inboxToken) {
+      setState({ phase: 'error', label: '未登录' });
+      setTip('缺少 INBOX_TOKEN，无法访问云端 API');
+      return;
+    }
+    setState({ phase: 'enumerate', label: '枚举中…' });
+    setTip('正在从云端获取文章清单');
+    try {
+      const result = await loadAllArticles({
+        inboxToken,
+        onProgress: (p) => {
+          if (p.phase === 'enumerate') {
+            const t = p.total ?? '?';
+            setState({ phase: 'enumerate', label: `枚举 ${p.loaded} / ${t}` });
+          } else if (p.phase === 'content') {
+            setState({ phase: 'content', label: `载入 ${p.loaded} / ${p.total}` });
+            setTip(`已跳过本地命中 ${p.cached} 篇 · 正在补全缺失`);
+          }
+        },
+      });
+      if (result.errors > 0) {
+        setState({ phase: 'error', label: `部分失败 (${result.fetched}/${result.fetched + result.errors})` });
+        setTip(result.lastError || '部分文章载入失败，请重试');
+      } else if (result.fetched === 0) {
+        flashDone('✓ 本地已最新');
+        setTip(`所有 ${result.total} 篇文章已在本地缓存中`);
+      } else {
+        flashDone(`✓ 已载入 ${result.fetched} 篇`);
+        setTip(`本次新增缓存 ${result.fetched} 篇，跳过 ${result.cached} 篇`);
+      }
+      try { onComplete && onComplete(); } catch { /* ignore */ }
+    } catch (err) {
+      setState({ phase: 'error', label: '载入失败 (重试)' });
+      setTip(err?.message || '网络错误，请稍后重试');
+    }
+  };
+
+  const busy = state.phase === 'enumerate' || state.phase === 'content';
+  const color = state.phase === 'done'  ? '#5dafb8'
+              : state.phase === 'error' ? '#e85d5d'
+              : 'rgba(232,230,225,0.7)';
+
+  return (
+    <button
+      type="button"
+      onClick={click}
+      disabled={busy}
+      aria-label="全部载入"
+      title={tip}
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: 5,
+        padding: '4px 9px',
+        fontSize: 11,
+        fontWeight: 600,
+        background: busy ? 'rgba(93,175,184,0.10)' : 'rgba(255,255,255,0.04)',
+        border: `1px solid ${busy ? 'rgba(93,175,184,0.25)' : 'rgba(255,255,255,0.08)'}`,
+        borderRadius: 6,
+        color,
+        cursor: busy ? 'wait' : 'pointer',
+        fontFamily: 'var(--font-body)',
+        transition: 'all .15s',
+      }}
+    >
+      <I.Download />
+      <span>{state.label}</span>
+    </button>
+  );
+}
+
 // ── Main ──
 export default function KnowledgePage() {
   const [articles, setArticles] = useState([]);
@@ -978,6 +1071,7 @@ export default function KnowledgePage() {
           <div style={S.listHeaderTop}>
             <a href="/" style={S.homeLink}><I.Home /></a>
             <h1 style={S.listTitle}><I.Book width={16} height={16} /> 知识库</h1>
+            <LoadAllButton inboxToken={TOKEN} onComplete={fetchArticles} />
             <span style={S.listCount}>{total}</span>
           </div>
 
