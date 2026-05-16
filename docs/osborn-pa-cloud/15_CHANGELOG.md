@@ -1,5 +1,131 @@
 # 15 Changelog
 
+## 2026-05-16 (Feature — Knowledge "全部载入" one-shot browser bulk cache)
+
+### Why
+
+Knowledge articles live in three layers (L1 browser IDB, L2 Supabase
+cloud, L3 Mac mini Obsidian vault). When the user opens
+`humaner.me/knowledge` on a **fresh browser or device**, L1 is empty
+and articles populate one at a time as the user clicks them. Filling
+174 articles by hand is painful.
+
+Add a one-click **"全部载入"** button on the Knowledge page (top-left,
+right of the 📚 知识库 title) that:
+- Enumerates every active article in cloud
+- Bulk-upserts metadata into IDB
+- Fetches body content for any article not already in IDB
+- Skips already-cached items silently → fully idempotent
+
+Design rationale: `28_KNOWLEDGE_LOAD_ALL_DESIGN.md`.
+
+### What ships
+
+| File | Purpose |
+|---|---|
+| `apps/web/lib/knowledge-load-all.js` (NEW) | Pure-ish helper `loadAllArticles({ inboxToken, onProgress, fetchImpl?, repoImpl? })` — testable via fetch/repo injection |
+| `apps/web/app/knowledge/page.js` (edit) | New `<LoadAllButton>` component rendered between the title and the article-count badge; new `I.Download` icon |
+| `apps/web/__tests__/knowledge-load-all.test.js` (NEW) | 22 functional + structural assertions |
+
+### Button states
+
+| State | Label | Behaviour |
+|---|---|---|
+| idle | `📥 全部载入` | clickable; tooltip explains intent |
+| enumerate | `枚举 N / total` | disabled, cursor=wait |
+| content | `载入 N / missing` | disabled, tooltip shows cached + missing counts |
+| done (fetched) | `✓ 已载入 N 篇` | flashes 3s, returns to idle |
+| done (already cached) | `✓ 本地已最新` | flashes 3s, returns to idle |
+| error | `载入失败 (重试)` | tooltip shows last error |
+
+### Implementation guarantees
+
+- **Idempotent**: re-clicking after a partial run only fetches what's
+  still missing. Articles whose `_content` is present in IDB are
+  skipped without a network call.
+- **Concurrency cap 4**: keeps Supabase + Vercel under sane load.
+  Configurable for tests via `concurrency` option.
+- **Per-article error tolerance**: a single 500 from
+  `/api/knowledge-content` is counted as an error and reported in the
+  result but does NOT abort the run. Other articles continue.
+- **Bearer auth**: every outgoing request carries
+  `Authorization: Bearer <INBOX_TOKEN>`.
+- **Active rows only**: never requests `?status=archived` rows — the
+  bulk cache mirrors what the list view shows by default.
+- **List endpoint failure DOES abort**: an HTTP error on pagination
+  bubbles up since there's no useful partial state to commit.
+
+### Three-layer cache picture (after this PR)
+
+| Layer | Where | Populated by |
+|---|---|---|
+| L1 Browser IDB | Per-browser, per-device | NEW: this button, OR existing per-article on-click |
+| L2 Supabase | Cloud canonical | Existing capture pipeline |
+| L3 Mac mini Obsidian | `~/Documents/osborn-vault/05-knowledge/*.md` | Existing `materializeKnowledge()` every 5 min + on-demand `knowledge-vault-backfill.mjs` (PR #11) |
+
+The new button addresses L1 only. L3 is handled independently by the
+Mac mini cron — verifiable via:
+
+```bash
+cat ~/Documents/osborn-vault/.knowledge-manifest.json | jq '.stats'
+ls ~/Documents/osborn-vault/05-knowledge/*.md | wc -l
+```
+
+### No backend change
+
+No new API endpoint. The button uses the existing
+`/api/knowledge-list` (paginated, cap 50/page) and
+`/api/knowledge-content` (per-id). A bulk download endpoint was
+considered + rejected — per-id storage in IDB requires per-id writes
+anyway, and per-id fetches benefit from Vercel edge caching.
+
+### Tests
+
+- **22 new** assertions in `knowledge-load-all.test.js`:
+  - Happy path: 174 articles, 0 cached → all 174 fetched
+  - Pagination correctness (174 / 50 = 4 pages; custom pageSize works)
+  - **Idempotency**: 50 already-cached → 0 fetches, 0 setArticleContent calls
+  - **Partial cache**: 7/10 cached → only 3 fetched
+  - **Concurrency cap**: max in-flight ≤ 4 (default) or custom limit
+  - Progress events: `enumerate` + `content` + `done` phases; loaded
+    monotonically increases
+  - Listener errors do NOT abort the run
+  - Per-article 500 counted but doesn't abort
+  - List endpoint failure throws (no partial state)
+  - Missing `inboxToken` → throws `inboxToken required`
+  - Bearer auth on every request
+  - Never requests `?status=archived`
+  - UI source contract: import path, component definition, button order
+    (title → button → count), aria-label="全部载入", I.Download icon
+    defined, all 5 state labels present (枚举/载入/已载入/已最新/重试)
+- Suite total: **553/553 green** (22 new + 531 existing).
+
+### Backward compatibility
+
+- Existing per-article lazy-load flow unchanged — opening a single
+  article still works as before
+- Existing `knowledgeRepo` API unchanged; the helper consumes only
+  its existing public methods (`replaceArticles`,
+  `getCachedArticleContent`, `setArticleContent`)
+- After successful load, the helper triggers `onComplete` → page calls
+  `fetchArticles()` so the visible list reflects any newly-synced rows
+
+### Rollback
+
+`git revert <merge>` removes the button + helper. Existing per-article
+lazy loading remains. No schema, no env, no data churn.
+
+### Out of scope
+
+- Pre-downloading article images / attachments (Mac mini `--with-images`
+  flag handles this on the vault side)
+- Background incremental top-up when new articles are saved (would
+  hook `osborn:article-saved` CustomEvent — future feature)
+- Mac mini sync-status indicator inside this browser button (separate
+  audit page; the manifest CLI commands above suffice)
+- Bulk download server endpoint (rejected, see §4.4 of the design doc)
+- Mobile-specific iconography (single 📥 icon at narrow widths)
+
 ## 2026-05-16 (Bugfix follow-up to PR #14 — restore Workspace / Projects / Diary entries)
 
 ### Why
