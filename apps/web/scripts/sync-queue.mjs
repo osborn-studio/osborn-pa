@@ -54,6 +54,11 @@ function getContext() {
   // can keep ~/obsidian-vault for the migration window.
   const VAULT = process.env.OBSIDIAN_VAULT_PATH
     || resolve(process.env.HOME || "~", "Documents", "osborn-vault");
+  // 2026-05-16 (design doc 29) — optional dedicated Knowledge vault.
+  // When set, materializeKnowledge() + the backfill script route
+  // Knowledge articles into this vault (no `05-knowledge/` prefix).
+  // Goals + schedule keep using VAULT regardless.
+  const KNOWLEDGE_VAULT = process.env.KNOWLEDGE_VAULT_PATH || null;
   const SB_URL = process.env.SUPABASE_URL;
   const SB_KEY = process.env.SUPABASE_ANON_KEY;
   if (!SB_URL || !SB_KEY) {
@@ -61,6 +66,7 @@ function getContext() {
   }
   _ctx = {
     VAULT,
+    KNOWLEDGE_VAULT,
     ATTACH_DIR: resolve(VAULT, "_attachments"),
     SB_URL,
     SB_KEY,
@@ -424,10 +430,14 @@ async function readFileOrNull(absPath) {
   try { return await readFile(absPath, "utf-8"); } catch { return null; }
 }
 
-async function writeNoteIdempotent({ canonical_path, content }) {
-  const { VAULT } = getContext();
-  const filePath = resolve(VAULT, canonical_path);
-  if (!filePath.startsWith(VAULT)) return { written: false, reason: "path_escape" };
+// 2026-05-16 (design doc 29) — `vaultOverride` lets Knowledge writes
+// target a dedicated vault (KNOWLEDGE_VAULT) while goals/schedule keep
+// the default VAULT. Path-escape guard adapts to whichever root applies.
+async function writeNoteIdempotent({ canonical_path, content }, { vaultOverride } = {}) {
+  const ctx = getContext();
+  const vaultRoot = vaultOverride || ctx.VAULT;
+  const filePath = resolve(vaultRoot, canonical_path);
+  if (!filePath.startsWith(vaultRoot)) return { written: false, reason: "path_escape" };
   const existing = await readFileOrNull(filePath);
   if (!shouldRewriteNote(existing, content)) return { written: false, reason: "unchanged" };
   await mkdir(dirname(filePath), { recursive: true });
@@ -512,7 +522,12 @@ async function materializeSchedule({ daysBack = 30, daysAhead = 60 } = {}) {
 //
 // Window default 90 days; override via env KNOWLEDGE_MATERIALIZE_DAYS_BACK.
 async function materializeKnowledge() {
-  const { sb, VAULT } = getContext();
+  const { sb, VAULT, KNOWLEDGE_VAULT } = getContext();
+  // 2026-05-16 (design doc 29) — choose target vault + mode based on env.
+  // KNOWLEDGE_VAULT_PATH set → dedicated vault, strip `05-knowledge/` prefix.
+  // Unset → legacy behaviour: shared osborn-vault, keep prefix.
+  const targetVault = KNOWLEDGE_VAULT || VAULT;
+  const vaultMode = KNOWLEDGE_VAULT ? "dedicated" : "shared";
   const daysBack = parseInt(process.env.KNOWLEDGE_MATERIALIZE_DAYS_BACK || "90", 10) || 90;
   const since = new Date();
   since.setDate(since.getDate() - daysBack);
@@ -534,13 +549,13 @@ async function materializeKnowledge() {
   }
   if (rows.length === 0) return;
 
-  const manifest = loadManifest(VAULT);
+  const manifest = loadManifest(targetVault);
   let written = 0;
   let touched = 0;
   for (const row of rows) {
     try {
-      const note = buildKnowledgeNote(row);
-      const result = await writeNoteIdempotent(note);
+      const note = buildKnowledgeNote(row, { vault: vaultMode });
+      const result = await writeNoteIdempotent(note, { vaultOverride: targetVault });
       if (result.written) {
         written += 1;
         upsertItem(manifest, row.id, { hash: contentHash(note.content), path: note.canonical_path });
@@ -558,9 +573,9 @@ async function materializeKnowledge() {
   }
   if (touched > 0) {
     manifest.stats.rows_in_cloud = Math.max(manifest.stats?.rows_in_cloud || 0, rows.length);
-    saveManifest(VAULT, manifest);
+    saveManifest(targetVault, manifest);
   }
-  if (written > 0) console.log(`Knowledge materialized: ${written}/${rows.length} (window ${daysBack}d)`);
+  if (written > 0) console.log(`Knowledge materialized: ${written}/${rows.length} (window ${daysBack}d, vault=${vaultMode}=${targetVault})`);
 }
 
 // ── Main ──
