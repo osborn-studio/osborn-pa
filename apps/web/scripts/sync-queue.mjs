@@ -16,7 +16,18 @@ import { createHash } from "node:crypto";
 import dns from "node:dns";
 import { fileURLToPath } from "node:url";
 import { buildKnowledgeMarkdown } from "../app/api/lib/knowledge/markdown.js";
-import { buildGoalNote, buildScheduleNote, shouldRewriteNote } from "../lib/local/materializers.js";
+import {
+  buildGoalNote,
+  buildScheduleNote,
+  buildKnowledgeNote,
+  shouldRewriteNote,
+} from "../lib/local/materializers.js";
+import {
+  loadManifest,
+  saveManifest,
+  contentHash,
+  upsertItem,
+} from "../lib/local/vault-manifest.js";
 
 dns.setDefaultResultOrder("ipv4first");
 
@@ -492,6 +503,66 @@ async function materializeSchedule({ daysBack = 30, daysAhead = 60 } = {}) {
   if (written > 0) console.log(`Schedule events materialized: ${written}/${events.length}`);
 }
 
+// ── Phase D-extension: Knowledge drift sync (2026-05-14, design doc 23) ────
+// Catches saved_urls rows that were never queue-materialized AND rows whose
+// vault file drifted (deleted, hand-edited beyond canonical fields, or whose
+// canonical content changed in cloud since last write). Window-based — older
+// rows are stable and the one-shot scripts/knowledge-vault-backfill.mjs is
+// the right tool for "audit the entire history" instead of every-5-min cron.
+//
+// Window default 90 days; override via env KNOWLEDGE_MATERIALIZE_DAYS_BACK.
+async function materializeKnowledge() {
+  const { sb, VAULT } = getContext();
+  const daysBack = parseInt(process.env.KNOWLEDGE_MATERIALIZE_DAYS_BACK || "90", 10) || 90;
+  const since = new Date();
+  since.setDate(since.getDate() - daysBack);
+  const sinceIso = since.toISOString();
+
+  let rows = [];
+  try {
+    const { data, error } = await sb
+      .from("saved_urls")
+      .select("id, url, title, summary, content, tags, obsidian_path, channel, source_type, created_at, read_at")
+      .gte("created_at", sinceIso)
+      .order("created_at", { ascending: false })
+      .limit(500);
+    if (error) throw new Error(error.message);
+    rows = data || [];
+  } catch (e) {
+    console.warn("[sync-queue] knowledge list failed:", e.message);
+    return;
+  }
+  if (rows.length === 0) return;
+
+  const manifest = loadManifest(VAULT);
+  let written = 0;
+  let touched = 0;
+  for (const row of rows) {
+    try {
+      const note = buildKnowledgeNote(row);
+      const result = await writeNoteIdempotent(note);
+      if (result.written) {
+        written += 1;
+        upsertItem(manifest, row.id, { hash: contentHash(note.content), path: note.canonical_path });
+      } else if (result.reason === "unchanged") {
+        // Still bump last_seen so the manifest reflects the audit pass.
+        upsertItem(manifest, row.id, {
+          hash: manifest.items?.[row.id]?.hash || contentHash(note.content),
+          path: note.canonical_path,
+        });
+      }
+      touched += 1;
+    } catch (e) {
+      console.warn(`[sync-queue] knowledge ${row?.id} skipped:`, e.message);
+    }
+  }
+  if (touched > 0) {
+    manifest.stats.rows_in_cloud = Math.max(manifest.stats?.rows_in_cloud || 0, rows.length);
+    saveManifest(VAULT, manifest);
+  }
+  if (written > 0) console.log(`Knowledge materialized: ${written}/${rows.length} (window ${daysBack}d)`);
+}
+
 // ── Main ──
 async function main() {
   const { sb } = getContext();
@@ -500,6 +571,7 @@ async function main() {
   await fixBrokenImages();
   await materializeGoals();
   await materializeSchedule();
+  await materializeKnowledge();
 
   // Silent if nothing to do
   const { count: qC } = await sb.from("articles_queue").select("*", { count: "exact", head: true }).eq("status", "pending");
@@ -512,3 +584,12 @@ const isDirectRun = process.argv[1] && resolve(process.argv[1]) === fileURLToPat
 if (isDirectRun) {
   main().catch(console.error);
 }
+
+// Exported for tests so we can assert the cron tick wires the knowledge
+// drift sync into the main loop alongside goals/schedule.
+export {
+  syncQueue,
+  materializeGoals,
+  materializeSchedule,
+  materializeKnowledge,
+};

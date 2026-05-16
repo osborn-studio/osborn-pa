@@ -1,5 +1,143 @@
 # 15 Changelog
 
+## 2026-05-14 (Feature — Knowledge vault backup: full local offline mirror)
+
+### Why
+
+OSBORN Knowledge (`humaner.me/knowledge`) currently lives in Supabase
+Postgres. Newly clipped articles flow through `articles_queue` →
+`sync-queue.mjs` → vault every 5 min. But **historical articles already
+in `saved_urls`** (imported, backfilled, queue-consumed long ago) had
+no guaranteed local copy, and **vault files that got deleted manually**
+(or by an iCloud / Obsidian Sync hiccup) never re-materialized.
+
+Result: the user couldn't trust that "everything in cloud is also on my
+Mac mini, available offline". Closing this gap was Osborn's explicit
+request 2026-05-14.
+
+Full design rationale + risk register + manual verification plan in
+`docs/osborn-pa-cloud/23_KNOWLEDGE_VAULT_BACKUP_DESIGN.md`.
+
+### What ships
+
+Two coordinated additions sharing one helper:
+
+1. **`scripts/knowledge-vault-backfill.mjs` (NEW)** — one-shot
+   exporter. Walks every `saved_urls` row (or filtered subset), builds
+   the canonical Markdown via `buildKnowledgeMarkdown`, writes any
+   missing or drifted file into the vault. Idempotent. Atomic write
+   (tmp + rename). Path-traversal guard.
+
+   Flags:
+   - `--dry-run` — preview only
+   - `--since=YYYY-MM-DD` / `--until=YYYY-MM-DD` — date window
+   - `--limit=N`, `--id=<uuid>` (repeatable)
+   - `--force` — rewrite even when content matches
+   - `--with-images` — also re-download images to `_attachments/`
+   - `--concurrency=N` (default 4)
+   - `--report=<path>` — JSON summary
+   - `--vault=<path>` — override `OBSIDIAN_VAULT_PATH`
+   - `--quiet` — only summary
+
+2. **`materializeKnowledge()` in `sync-queue.mjs`** — continuous drift
+   sync. Runs every 5 min alongside `materializeGoals()` and
+   `materializeSchedule()`. Walks the last 90 days of `saved_urls`
+   (configurable via `KNOWLEDGE_MATERIALIZE_DAYS_BACK`), rewrites any
+   file that's missing or drifted. Updates the manifest.
+
+3. **Shared helper `buildKnowledgeNote(row)`** in
+   `apps/web/lib/local/materializers.js` — single source of truth for
+   "saved_urls row → vault path + markdown". Used by both the backfill
+   script and the cron loop.
+
+4. **Vault manifest** (`apps/web/lib/local/vault-manifest.js`) — tracks
+   per-row content hash + last-seen timestamp at
+   `~/Documents/osborn-vault/.knowledge-manifest.json`. Dot-prefixed so
+   Obsidian hides it. Atomic write (tmp + rename). Drift detection +
+   audit answer for "what % is mirrored?".
+
+### End-to-end flow
+
+```
+Cloud (Supabase saved_urls)
+  ├─ articles_queue stream ──→ syncQueue()              (per-clip, real-time)
+  └─ historical / drift   ──→ materializeKnowledge()   (every 5 min)
+                                ↓
+                      writeNoteIdempotent()
+                                ↓
+            ~/Documents/osborn-vault/05-knowledge/*.md
+                                ↓
+                       Obsidian Sync (paid)
+                                ↓
+                Mac Pro / iPad / iPhone (offline-ready)
+```
+
+The backfill script sits parallel as a one-shot bootstrap / repair
+tool, sharing the same writer + formatter.
+
+### Backward compatibility
+
+- Phase D `materializeGoals` and `materializeSchedule` unchanged
+- Existing `articles_queue` → `syncQueue()` flow unchanged (it remains
+  the fast path for new clips)
+- `buildKnowledgeMarkdown` signature unchanged
+- New manifest is purely additive; no existing format breaks
+
+### One-time bootstrap (after merge, on Mac mini)
+
+```bash
+cd ~/path/to/osborn-pa/apps/web
+
+# Dry-run first
+node scripts/knowledge-vault-backfill.mjs --dry-run --limit=10
+
+# Real run, full backfill
+node scripts/knowledge-vault-backfill.mjs
+
+# Audit: how complete is local mirror?
+cat ~/Documents/osborn-vault/.knowledge-manifest.json | jq '.stats'
+```
+
+After this, the every-5-min cron's new `materializeKnowledge()` keeps
+drift in check. Re-run the backfill any time as a full audit.
+
+### Tests
+
+- New `apps/web/__tests__/knowledge-vault-mirror.test.js` — **36
+  assertions** covering:
+  - `buildKnowledgeNote` happy path + legacy fallback + status mapping
+    + CJK title preservation + missing-id guard + empty-title fallback
+  - `sanitizeVaultRelPath` path traversal protection (`../`, leading
+    slashes, junk input, CJK preservation)
+  - `vault-manifest` — emptyManifest, load/save roundtrip, atomic write,
+    contentHash determinism, manifestSummary, dot-prefix filename,
+    corruption-graceful loading, removeItem
+  - Backfill CLI flag parsing — defaults, every documented flag,
+    concurrency clamping, unknown-flag forward-compat
+  - sync-queue.mjs structural — buildKnowledgeNote import,
+    materializeKnowledge function exists + is wired AFTER goals/schedule
+    in `main()`, reads `KNOWLEDGE_MATERIALIZE_DAYS_BACK` env, exports
+    function for tests, never bypasses `writeNoteIdempotent` (no bare
+    `writeFile` to vault)
+  - shouldRewriteNote sanity (knowledge-aware idempotency)
+- Suite total: **442/442 green** (36 new + 406 existing)
+
+### Out of scope (deferred)
+
+- Bulk delete (cloud delete → vault delete) — explicitly NOT
+  implemented. Vault files persist; user can purge manually
+- Multi-vault layouts — single vault per spec
+- Per-article encryption-at-rest — separate concern
+- Real-time push (5-min cron is acceptable for drift; instant flow
+  exists for new clips via `articles_queue`)
+
+### Rollback
+
+`git revert <merge>` cleanly removes the new script + the new
+`materializeKnowledge` call + the helper. Vault files written so far
+stay (Obsidian keeps them); user can re-run after revert if desired.
+No schema changes, no env vars beyond optional `KNOWLEDGE_MATERIALIZE_DAYS_BACK`.
+
 ## 2026-05-14 (UX — Settings becomes a dropdown menu)
 
 ### Symptom
