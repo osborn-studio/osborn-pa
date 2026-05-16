@@ -1,5 +1,48 @@
 # 15 Changelog
 
+## 2026-05-16 (Fix — "全部载入" button UX: flicker, weak done-state, mobile invisible)
+
+### Why
+
+Field-testing PR #16 surfaced four concrete UX problems:
+
+1. **首次载入时会自动执行** — feels auto-fired on first page open (perception triggered by the unrelated mount-time `fetchArticles()` showing "加载中…" right next to the button)
+2. **左侧目录区会出现闪动现象** — list area flickers after click (real bug: `onComplete={fetchArticles}` re-painted "加载中…" for 200-500 ms)
+3. **按钮仍保持可点击状态，未显示任何完成状态的视觉反馈** — completion state hard to see (3 s low-contrast teal text on transparent bg, button stayed clickable so users re-clicked through the flash)
+4. **手机 App 端，我并未看到该按钮** — invisible on mobile (icon + label + count + title + home all flexed into the same row, button got squeezed off-screen on narrow viewports)
+
+Design rationale: `30_LOAD_ALL_BUTTON_UX_FIXES.md`.
+
+### What ships
+
+| File | Purpose |
+|---|---|
+| `apps/web/app/knowledge/page.js` (edit) | `LoadAllButton` rewritten: drops the post-success `fetchArticles()` refetch; done state holds 6 s with **solid `#5dafb8` background + white text + ✓**; button **disabled** during done; new mobile icon-only variant with **36×36** tap target |
+| `apps/web/__tests__/knowledge-load-all.test.js` (edit) | +7 new structural assertions guard each fix (no onComplete, ≥5000 ms flash, solid teal hex, disabled-on-done, isMobile prop, 36×36 box, aria-live="polite") |
+| `docs/osborn-pa-cloud/30_LOAD_ALL_BUTTON_UX_FIXES.md` (NEW) | Full design — root-cause analysis, new visual state table, rollback |
+
+### Visual state table
+
+| Phase | Desktop label | Mobile (icon-only) | Background | Disabled? |
+|---|---|---|---|---|
+| idle | `📥 全部载入` | `📥` | translucent white | no |
+| enumerate/content | `枚举/载入 N / total` | `📥` (busy) | translucent teal | yes |
+| **done** | **`✓ 已载入 N 篇`** | **`✓`** | **solid `#5dafb8`** | **yes (6 s)** |
+| error | `载入失败 (重试)` | `⚠` | translucent red | no |
+
+### Backward compatibility
+
+`lib/knowledge-load-all.js` is **byte-identical**. The fix is purely in
+the button shell — IDB upsert semantics, idempotency, concurrency cap,
+and Bearer-auth behaviour are all unchanged.
+
+### Tests
+
+- 7 new assertions in `knowledge-load-all.test.js`
+- Full suite: **587 / 587 passing** (was 580 before this PR)
+
+---
+
 ## 2026-05-16 (Feature — Dedicated Knowledge vault, separate from osborn-vault)
 
 ### Why
