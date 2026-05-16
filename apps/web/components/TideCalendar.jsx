@@ -283,13 +283,42 @@ function splitGoals(all) {
 }
 
 // --- 主应用 ---
+
+// 2026-05-16 (bugfix follow-up to PR #14): allow the shell's view to be
+// driven by `?view=` in the URL. The /goal /calendar /morning sub-routes
+// could not toggle into gantt/diary previously because those buttons
+// invoked setView('gantt'/'diary') with no matching render branch outside
+// the shell. The fix is to convert those buttons to <a href="/?view=…">
+// links that route through the shell, where the view-switching machinery
+// already exists. Reading the param here preserves the chosen tab on
+// arrival without needing extra hooks.
+const SHELL_VIEW_VALUES = new Set(["workspace", "board", "schedule", "gantt", "diary"]);
+function readShellViewFromUrl() {
+  if (typeof window === "undefined") return null;
+  try {
+    const v = new URLSearchParams(window.location.search).get("view");
+    return v && SHELL_VIEW_VALUES.has(v) ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function TideCalendar({ surface = "shell" }) {
   const isGoalSurface = surface === "goal";
   const isCalendarSurface = surface === "calendar";
   const isMorningSurface = surface === "morning";
   const isShellSurface = !isGoalSurface && !isCalendarSurface && !isMorningSurface;
   const initMode = getTimeMode("Asia/Shanghai");
-  const initialView = isGoalSurface ? "board" : isCalendarSurface ? "schedule" : isMorningSurface ? "_morning" : "workspace";
+  // On the shell, prefer ?view=<x> from the URL (set by header links like
+  // <a href="/?view=gantt">). Sub-surfaces ignore the query param so their
+  // own initial view stays authoritative.
+  const initialView = isGoalSurface
+    ? "board"
+    : isCalendarSurface
+      ? "schedule"
+      : isMorningSurface
+        ? "_morning"
+        : (readShellViewFromUrl() || "workspace");
   const [view, setView] = useState(initialView);
   const [goals, setGoals] = useState([]);
   const [archived, setArchived] = useState([]);
@@ -695,12 +724,21 @@ export default function TideCalendar({ surface = "shell" }) {
           {/* 2026-05-16 — Quick-nav is now always visible (design doc 27).
               Previously these were gated behind `isShellSurface`, so on
               /morning / /goal / /calendar the user lost the ability to
-              jump between the three peer surfaces directly. */}
+              jump between the three peer surfaces directly.
+
+              2026-05-16 bugfix #2: re-added the Workspace icon (<I.Wave />
+              → /) as the FIRST quick-nav slot. The 工作台 tab is reachable
+              via the bottom-nav once on shell, but the previous cleanup
+              left no header-level entry for it. Gantt + Diary now use
+              `?view=` URL params so they work from every surface, not
+              just shell — clicking them from /morning navigates to / with
+              the right initialView already populated. */}
+          <a href="/" style={{ ...S.hBtn, textDecoration: "none" }} title="工作台" aria-label="工作台"><I.Wave /></a>
           <a href="/morning" style={{ ...S.hBtn, textDecoration: "none" }} title="晨间曜市" aria-label="晨间曜市"><I.Sun /></a>
           <a href="/goal" style={{ ...S.hBtn, textDecoration: "none" }} title="Goal Skill" aria-label="Goal Skill"><I.Board /></a>
           <a href="/calendar" style={{ ...S.hBtn, textDecoration: "none" }} title="Calendar Skill" aria-label="Calendar Skill"><I.Cal /></a>
-          <button style={S.hBtn} onClick={() => setView("gantt")} title="项目"><I.Gantt /></button>
-          <button style={S.hBtn} onClick={() => setView("diary")} title="日记"><I.Archive /></button>
+          <a href="/?view=gantt" style={{ ...S.hBtn, textDecoration: "none" }} title="项目" aria-label="项目"><I.Gantt /></a>
+          <a href="/?view=diary" style={{ ...S.hBtn, textDecoration: "none" }} title="日记" aria-label="日记"><I.Archive /></a>
           <a href="/summary" style={{ ...S.hBtn, textDecoration: "none" }} title="每日摘要" aria-label="每日摘要"><I.Summary /></a>
           <a href="/knowledge" style={{ ...S.hBtn, textDecoration: "none" }} title="知识库"><I.Book /></a>
           <button style={S.hBtn} onClick={() => setShowSearch(!showSearch)} title="搜索"><I.Search /></button>
