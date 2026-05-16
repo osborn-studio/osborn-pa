@@ -232,17 +232,52 @@ export function sanitizeVaultRelPath(p) {
   return segments.join('/');
 }
 
-export function buildKnowledgeNote(row) {
+/**
+ * 2026-05-16 (design doc 29) — when writing into a dedicated Knowledge
+ * vault (OBSIDIAN_VAULT vs. KNOWLEDGE_VAULT_PATH), the entire vault IS
+ * the knowledge surface, so the `05-knowledge/` folder prefix becomes
+ * redundant. This helper strips it; non-prefixed paths pass through
+ * unchanged.
+ */
+export function stripKnowledgeFolderPrefix(p) {
+  if (!p || typeof p !== 'string') return p;
+  return p.replace(/^05-knowledge\//, '');
+}
+
+/**
+ * Build a vault-bound Knowledge note from a saved_urls row.
+ *
+ * @param {Object} row — saved_urls Supabase row
+ * @param {Object} [opts]
+ * @param {'shared'|'dedicated'} [opts.vault='shared']
+ *   - 'shared'    → canonical_path keeps the `05-knowledge/` folder prefix
+ *                   so it co-habits with goals/schedule inside osborn-vault
+ *   - 'dedicated' → the prefix is stripped; the article lives at the root
+ *                   of a dedicated Knowledge vault (design doc 29)
+ *
+ * Backward-compat: omitting `opts` keeps today's behaviour exactly.
+ */
+export function buildKnowledgeNote(row, opts = {}) {
   if (!row || !row.id) {
     throw new Error('buildKnowledgeNote: row.id is required');
   }
+  const vault = opts.vault === 'dedicated' ? 'dedicated' : 'shared';
   const id = row.id;
   const title = row.title || '(无标题)';
   const slug = slugify(title);
   const sid = shortId(id);
 
-  const fallback = `05-knowledge/${slug}-${sid}.md`;
-  const canonical_path = sanitizeVaultRelPath(row.obsidian_path) || fallback;
+  // Path policy split:
+  //   shared    → 05-knowledge/<slug>-<id>.md   (or obsidian_path verbatim)
+  //   dedicated → <slug>-<id>.md                (or obsidian_path with prefix stripped)
+  const sharedFallback = `05-knowledge/${slug}-${sid}.md`;
+  const dedicatedFallback = `${slug}-${sid}.md`;
+  const fallback = vault === 'dedicated' ? dedicatedFallback : sharedFallback;
+  const fromDb = sanitizeVaultRelPath(row.obsidian_path);
+  const canonical_path =
+    vault === 'dedicated'
+      ? (stripKnowledgeFolderPrefix(fromDb) || fallback)
+      : (fromDb || fallback);
 
   const status = row.read_at ? 'read' : 'unread';
   const saved = row.created_at
