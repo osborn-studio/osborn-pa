@@ -6,7 +6,8 @@
 //   - MorningView / EveningView 进入对应仪式界面
 //   - ScheduleView → DailyScheduleView（Notion 后端）
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
+import { createPortal } from "react-dom";
 import { SK, ld, sv, todayStr, todayLabel, I, S, COLS, TIMEZONES, setTZ, getTZ } from "./lib";
 import GoalBoard from "./GoalBoard";
 import WeekScheduleView from "./WeekScheduleView";
@@ -104,10 +105,65 @@ function buildFeedUrl(origin, inboxToken, key) {
   return `${origin}/api/calendar.ics?${tokenPart}${catPart}`;
 }
 
-function SettingsPanel({ tz, inboxToken, onTzChange, onClose }) {
+// 2026-05-14 — Settings UI shifted from "accordion that pushes content
+// down" to "dropdown menu anchored to the gear button", to align with
+// the same React-Portal pattern already used by GoalBoard's CardMenuPortal
+// and schedule/EventActionMenu. Design rationale: 22_SETTINGS_DROPDOWN_MENU.md.
+function SettingsDropdown({ tz, inboxToken, onTzChange, onClose, anchorRef }) {
   const [tzVal, setTzVal] = useState(tz);
   const [copiedKey, setCopiedKey] = useState(null);
+  const [coords, setCoords] = useState(null);
+  const dropdownRef = useRef(null);
   const origin = typeof window !== "undefined" ? window.location.origin : "https://humaner.me";
+
+  // Anchor math — mirrors CardMenuPortal §3.2 of the design doc. Right-aligned
+  // to the gear button, flipped upward if the menu would overflow the viewport.
+  useLayoutEffect(() => {
+    if (!anchorRef?.current) return;
+    const r = anchorRef.current.getBoundingClientRect();
+    const MENU_W = 360;
+    const MENU_MAX_H = Math.min(window.innerHeight * 0.7, 540);
+    const BUFFER = 6;
+    const fitsBelow = r.bottom + MENU_MAX_H + BUFFER < window.innerHeight;
+    setCoords({
+      top: fitsBelow ? r.bottom + BUFFER : Math.max(8, r.top - MENU_MAX_H - BUFFER),
+      right: Math.max(8, window.innerWidth - r.right),
+      width: MENU_W,
+      maxH: MENU_MAX_H,
+    });
+  }, [anchorRef]);
+
+  // Close triggers — §3.3. Outside-click in capture phase so the listener
+  // sees the event before stopPropagation in nested children. Scroll +
+  // resize also close (avoids the floating menu drifting away from the
+  // anchor button mid-interaction).
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const handlePointer = (e) => {
+      const panel = dropdownRef.current;
+      const trigger = anchorRef?.current;
+      if (!panel) return;
+      // If the click is on either the trigger button (toggle) or inside
+      // the dropdown body, leave it alone; otherwise close.
+      if (panel.contains(e.target)) return;
+      if (trigger && trigger.contains(e.target)) return;
+      onClose && onClose();
+    };
+    const handleKey = (e) => {
+      if (e.key === "Escape") onClose && onClose();
+    };
+    const handleEnv = () => onClose && onClose();
+    document.addEventListener("mousedown", handlePointer, true);
+    document.addEventListener("keydown", handleKey);
+    window.addEventListener("scroll", handleEnv, { capture: true, passive: true });
+    window.addEventListener("resize", handleEnv, { passive: true });
+    return () => {
+      document.removeEventListener("mousedown", handlePointer, true);
+      document.removeEventListener("keydown", handleKey);
+      window.removeEventListener("scroll", handleEnv, { capture: true });
+      window.removeEventListener("resize", handleEnv);
+    };
+  }, [onClose, anchorRef]);
 
   const copy = async (key, url) => {
     try {
@@ -121,8 +177,28 @@ function SettingsPanel({ tz, inboxToken, onTzChange, onClose }) {
     }
   };
 
-  return (
-    <div style={S.panel}>
+  if (!coords || typeof document === "undefined") return null;
+
+  return createPortal(
+    <div
+      ref={dropdownRef}
+      role="menu"
+      data-settings-dropdown
+      style={{
+        position: "fixed",
+        top: coords.top,
+        right: coords.right,
+        width: coords.width,
+        maxHeight: coords.maxH,
+        overflowY: "auto",
+        background: "var(--bg-2)",
+        border: "1px solid var(--border-glow)",
+        borderRadius: "var(--radius-lg)",
+        padding: "12px 14px",
+        zIndex: 9999,
+        boxShadow: "0 8px 24px rgba(0,0,0,.5), 0 0 1px rgba(78,205,196,.15)",
+      }}
+    >
       <div style={S.panelHead}><h3 style={S.panelTitle}><I.Gear /> 设置</h3><button style={S.xBtn} onClick={onClose}><I.X /></button></div>
       <div style={{ marginBottom: 14, padding: "10px", background: "rgba(255,255,255,.02)", border: "1px solid rgba(255,255,255,.04)", borderRadius: 7 }}>
         <label style={{ ...S.lbl, marginBottom: 6, fontSize: 11, color: "rgba(232,230,225,.6)" }}>🌐 时区</label>
@@ -190,7 +266,8 @@ function SettingsPanel({ tz, inboxToken, onTzChange, onClose }) {
         </div>
       </div>
       <button style={S.saveBtn} onClick={() => { onTzChange(tzVal); onClose(); }}>保存</button>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -231,6 +308,8 @@ export default function TideCalendar({ surface = "shell" }) {
   const [goals, setGoals] = useState([]);
   const [archived, setArchived] = useState([]);
   const [showSettings, setShowSettings] = useState(false);
+  // Anchor for the SettingsDropdown portal (2026-05-14, design doc 22).
+  const gearRef = useRef(null);
   const [showSearch, setShowSearch] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -636,7 +715,15 @@ export default function TideCalendar({ surface = "shell" }) {
           <button style={S.hBtn} onClick={() => setShowSummary(!showSummary)} title="每日摘要"><I.Summary /></button>
           <a href="/knowledge" style={{ ...S.hBtn, textDecoration: "none" }} title="知识库"><I.Book /></a>
           <button style={S.hBtn} onClick={() => setShowSearch(!showSearch)} title="搜索"><I.Search /></button>
-          <button style={S.hBtn} onClick={() => setShowSettings(!showSettings)}><I.Gear /></button>
+          <button
+            ref={gearRef}
+            style={S.hBtn}
+            onClick={() => setShowSettings(!showSettings)}
+            aria-haspopup="menu"
+            aria-expanded={showSettings}
+            aria-label="设置"
+            title="设置"
+          ><I.Gear /></button>
         </div>
       </header>
 
@@ -651,7 +738,7 @@ export default function TideCalendar({ surface = "shell" }) {
       {/* 面板 */}
       {showSearch && <SearchPanel goals={goals} archived={archived} onRestore={restoreGoal} onClose={() => setShowSearch(false)} />}
       {showSummary && <SummaryPanel goals={goals} onClose={() => setShowSummary(false)} />}
-      {showSettings && <SettingsPanel tz={tz} inboxToken={inboxToken} onTzChange={handleTzChange} onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsDropdown anchorRef={gearRef} tz={tz} inboxToken={inboxToken} onTzChange={handleTzChange} onClose={() => setShowSettings(false)} />}
 
       {isGoalSurface && (
         <main style={S.main} className="humaner-main">
