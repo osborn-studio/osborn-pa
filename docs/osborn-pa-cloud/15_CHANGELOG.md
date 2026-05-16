@@ -1,5 +1,101 @@
 # 15 Changelog
 
+## 2026-05-16 (Bugfix follow-up to PR #14 — restore Workspace / Projects / Diary entries)
+
+### Why
+
+PR #14's header cleanup introduced two regressions:
+
+1. **Workspace entry vanished** from the header. The 工作台 tab is
+   reachable via the bottom-nav once the user is on shell, but the
+   cleanup removed the only header-level `<I.Wave>` entry, leaving
+   no top-RIGHT icon to navigate to Workspace directly.
+2. **Projects (项目) + Diary (日记) buttons did nothing on sub-routes.**
+   Both used `<button onClick={() => setView('gantt'|'diary')}>`. The
+   `setView` only has a matching render branch inside the shell, so
+   clicking them from `/morning`, `/goal`, or `/calendar` set state
+   silently — page did not change.
+
+### What ships
+
+| Change | Detail |
+|---|---|
+| **Workspace icon restored** | `<a href="/" title="工作台"><I.Wave /></a>` reinstated as the FIRST quick-nav slot in top-RIGHT. Replaces the previously-deleted "OSBORN PA Shell" fallback but with the clearer 工作台 label. |
+| **Gantt → link** | `<button onClick={() => setView('gantt')}>` → `<a href="/?view=gantt">` — works from every surface |
+| **Diary → link** | `<button onClick={() => setView('diary')}>` → `<a href="/?view=diary">` — works from every surface |
+| **`?view=` URL param** | New `SHELL_VIEW_VALUES` whitelist + `readShellViewFromUrl()` helper. On shell mount, `?view=workspace|board|schedule|gantt|diary` overrides the default `"workspace"` initialView. Sub-surfaces (`/goal`, `/calendar`, `/morning`) ignore the param so their initial view stays authoritative. SSR-safe (`typeof window === "undefined"` guard). |
+
+### Header quick-nav order (top-RIGHT, after this fix)
+
+```
+🏠(主页, top-LEFT)  …  🌊 工作台  ☀️ 晨间  📋 目标  📅 日程  📊 项目  📦 日记  📈 摘要  📚 知识  🔍 搜索  ⚙️ 设置
+```
+
+7 quick-nav links + 2 buttons (Search, Gear) — every entry is now
+either a real navigation or a real action.
+
+### Behaviour matrix
+
+| User is on | Clicks Workspace 🌊 | Clicks 项目 📊 | Clicks 日记 📦 |
+|---|---|---|---|
+| `/` (shell) | navigate to `/` (no-op) | `/?view=gantt` → shell renders GanttView | `/?view=diary` → shell renders HumanerDiary |
+| `/morning` | navigate to `/` | `/?view=gantt` | `/?view=diary` |
+| `/goal` | navigate to `/` | `/?view=gantt` | `/?view=diary` |
+| `/calendar` | navigate to `/` | `/?view=gantt` | `/?view=diary` |
+| `/summary` | navigate to `/` | n/a (no header) | n/a |
+
+### Why URL-param routing instead of standalone `/projects` + `/diary`
+
+The standalone-route approach (rebuild GanttView + HumanerDiary as
+their own pages with their own data fetches) was the cleaner long-term
+fix but had higher blast radius. The `?view=` param is **surgical**:
+- The render branches `{view === "gantt" && …}` and `{view === "diary"
+  && …}` already exist in TideCalendar's shell render
+- All needed data (goals, archived, schedules) is already loaded
+  by TideCalendar's effects
+- Just five lines (whitelist + helper + ternary use) make every
+  cross-surface entry work
+
+Standalone routes can still ship later if needed — `27 §8` deferred
+that item, and this PR keeps the door open.
+
+### Tests
+
+New `apps/web/__tests__/workspace-projects-diary-entries.test.js` —
+**18 assertions**:
+
+- Workspace link: `<a href="/" title="工作台" aria-label="工作台"><I.Wave /></a>`
+  exists; appears BEFORE the Sun link in the header
+- Gantt: `<a href="/?view=gantt">` present; old `setView('gantt')`
+  button form gone; aria-label="项目"
+- Diary: `<a href="/?view=diary">` present; old `setView('diary')`
+  button form gone; aria-label="日记"
+- `SHELL_VIEW_VALUES` whitelist contains exactly `workspace board
+  schedule gantt diary`
+- `readShellViewFromUrl()` defined, reads
+  `URLSearchParams(window.location.search)`, SSR-guarded, only accepts
+  whitelisted values
+- Shell `initialView` ternary uses `readShellViewFromUrl() || "workspace"`
+- Backward compat: Sun/Board/Cal/Summary/Knowledge/Settings/Home all
+  unchanged
+
+**Suite: 531/531 green** (18 new + 513 existing).
+
+### Backward compatibility
+
+- No data, schema, env, or API change
+- Existing direct navigation to `/`, `/goal`, `/calendar`, `/morning`
+  unchanged
+- Bottom-nav tabs (workspace / board / schedule) still work the same
+  way on the shell
+- `setView` is still used internally by the bottom-nav tab clicks (no
+  reload needed when staying on shell)
+
+### Rollback
+
+`git revert <merge>` cleanly restores the prior header (which had the
+two bugs). No data churn.
+
 ## 2026-05-16 (UX — Header navigation cleanup: persistent home + always-on quick-nav)
 
 ### Why
