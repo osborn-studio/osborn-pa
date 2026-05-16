@@ -201,6 +201,47 @@ describe('outbox.replay — backoff and dead-letter', () => {
     expect(await pendingCount()).toBe(0);
   });
 
+  it('can ignore backoff for immediate replay after the browser comes online', async () => {
+    await enqueue({
+      entity: 'schedule', op: 'patch', ref_id: 'instant',
+      request: makeRequest(),
+    });
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 500 })
+      .mockResolvedValueOnce({ ok: true, status: 200 });
+    const t0 = 9_000_000;
+    await replay({ fetcher, now: t0 });
+    await replay({ fetcher, now: t0 + 100, ignoreBackoff: true });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    expect(await pendingCount()).toBe(0);
+  });
+
+  it('recovers interrupted in-flight entries before replaying', async () => {
+    const db = getDb();
+    await db.table('outbox').add({
+      entity: 'knowledge',
+      op: 'patch',
+      ref_id: 'article-1',
+      dedupe_key: 'knowledge:patch:article-1:read',
+      request: makeRequest({
+        url: '/api/knowledge-read',
+        method: 'PATCH',
+        body: { id: 'article-1', status: 'read' },
+      }),
+      status: OUTBOX_STATUS.inFlight,
+      attempts: 0,
+      last_attempt_at: null,
+      last_error: null,
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+
+    const fetcher = vi.fn(async () => ({ ok: true, status: 200 }));
+    const summary = await replay({ fetcher });
+    expect(summary).toEqual({ attempted: 1, synced: 1, failed: 0, dead: 0 });
+    expect(await pendingCount()).toBe(0);
+  });
+
   it('promotes to dead-letter after MAX_ATTEMPTS', async () => {
     await enqueue({
       entity: 'schedule', op: 'patch', ref_id: 'doomed',

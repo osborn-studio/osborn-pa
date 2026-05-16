@@ -11,10 +11,11 @@ export const metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: 'black-translucent',
-    title: 'OSBORN',
+    title: 'OSBORN PA',
   },
   other: {
     'mobile-web-app-capable': 'yes',
+    'apple-mobile-web-app-title': 'OSBORN PA',
   },
 };
 

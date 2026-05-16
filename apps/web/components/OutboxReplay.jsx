@@ -2,6 +2,7 @@
 // OutboxReplay.jsx — Phase B replay coordinator.
 // Mounted once from app/layout.js. Triggers outbox.replay() on:
 //   - 'online'            (network came back)
+//   - 'pageshow'          (iOS PWA restored from app switcher)
 //   - 'visibilitychange'  (user re-focused the tab)
 //   - 'focus'             (window got focus — fallback for Safari iOS PWA)
 //   - 30s heartbeat       (catches the case where everything else missed)
@@ -32,9 +33,9 @@ async function tryRegisterBackgroundSync() {
   }
 }
 
-function flushNow() {
+function flushNow(options = {}) {
   if (typeof window === 'undefined') return;
-  outbox.replay({ fetcher: fetch }).catch(() => {});
+  outbox.replay({ fetcher: fetch, ...options }).catch(() => {});
 }
 
 export default function OutboxReplay() {
@@ -43,11 +44,13 @@ export default function OutboxReplay() {
     if (window.__OSBORN_OUTBOX_REPLAY_BOUND__) return;
     window.__OSBORN_OUTBOX_REPLAY_BOUND__ = true;
 
-    const onOnline = () => flushNow();
+    const onOnline = () => flushNow({ ignoreBackoff: true });
+    const onPageShow = () => flushNow({ ignoreBackoff: true });
     const onVisible = () => { if (document.visibilityState === 'visible') flushNow(); };
     const onFocus = () => flushNow();
 
     window.addEventListener('online', onOnline);
+    window.addEventListener('pageshow', onPageShow);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onFocus);
 
@@ -56,7 +59,7 @@ export default function OutboxReplay() {
 
     // SW can ping us via postMessage (Background Sync handler).
     const onSwMessage = (event) => {
-      if (event?.data?.type === 'osborn:outbox-replay') flushNow();
+      if (event?.data?.type === 'osborn:outbox-replay') flushNow({ ignoreBackoff: true });
     };
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener?.('message', onSwMessage);
@@ -74,6 +77,7 @@ export default function OutboxReplay() {
 
     return () => {
       window.removeEventListener('online', onOnline);
+      window.removeEventListener('pageshow', onPageShow);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onFocus);
       clearInterval(heartbeat);

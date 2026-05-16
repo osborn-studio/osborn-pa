@@ -9,7 +9,7 @@
 // activation. We deliberately do NOT call skipWaiting() — users get the new
 // SW on next browser-tab restart, not silently mid-session.
 
-const SW_VERSION = 'osborn-pa-v1-2026-05-10';
+const SW_VERSION = 'osborn-pa-v2-2026-05-16';
 const SHELL_CACHE = `osborn-shell-${SW_VERSION}`;
 
 // Stable static URLs that are safe to precache. Next.js fingerprinted JS
@@ -17,17 +17,23 @@ const SHELL_CACHE = `osborn-shell-${SW_VERSION}`;
 // stale-while-revalidate fetch handler below.
 const SHELL_URLS = [
   '/',
+  '/knowledge',
+  '/calendar',
+  '/goal',
+  '/morning',
   '/manifest.json',
   '/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(SHELL_CACHE).then((cache) =>
-      cache.addAll(SHELL_URLS).catch(() => {
-        // Best-effort precache — don't fail install if a URL is missing.
-      }),
-    ),
+    caches.open(SHELL_CACHE).then((cache) => Promise.all(
+      SHELL_URLS.map((url) =>
+        cache.add(url).catch(() => {
+          // Best-effort precache — don't fail install if one URL is missing.
+        }),
+      ),
+    )),
   );
 });
 
@@ -54,16 +60,16 @@ self.addEventListener('fetch', (event) => {
   // Same-origin only — never proxy third-party fetches.
   if (url.origin !== self.location.origin) return;
 
+  // /vault-image/* and /api/vault-image — cache-first, content-addressed.
+  if (url.pathname.startsWith('/api/vault-image')) {
+    event.respondWith(cacheFirst(req));
+    return;
+  }
+
   // /api/* — network-first; do not fall back to cache. The IDB repo handles
   // offline. Caching API responses at SW would cause stale-data races with
   // the repo layer.
   if (url.pathname.startsWith('/api/')) {
-    return;
-  }
-
-  // /vault-image/* and /api/vault-image — cache-first, content-addressed.
-  if (url.pathname.startsWith('/api/vault-image')) {
-    event.respondWith(cacheFirst(req));
     return;
   }
 
@@ -73,7 +79,7 @@ self.addEventListener('fetch', (event) => {
 
 async function staleWhileRevalidate(req) {
   const cache = await caches.open(SHELL_CACHE);
-  const cached = await cache.match(req);
+  const cached = await cache.match(req, { ignoreSearch: true });
   const fetchPromise = fetch(req)
     .then((res) => {
       if (res && res.ok && res.type === 'basic') {
@@ -81,7 +87,11 @@ async function staleWhileRevalidate(req) {
       }
       return res;
     })
-    .catch(() => cached);
+    .catch(async () => (
+      cached
+      || (req.mode === 'navigate' ? cache.match('/') : null)
+      || new Response('', { status: 504, statusText: 'offline' })
+    ));
   return cached || fetchPromise;
 }
 

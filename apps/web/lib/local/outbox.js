@@ -176,6 +176,25 @@ async function markStatus(seq, patch, nowMs) {
 }
 
 /**
+ * A tab can be suspended or killed after an entry is marked in_flight but
+ * before it is marked synced/pending/dead. Recover those interrupted rows on
+ * every replay so reconnecting the iPhone does not leave mutations stranded.
+ */
+async function recoverInFlight() {
+  await safeWrite(async (db) => {
+    const rows = await db.table('outbox').filter((r) => r.status === OUTBOX_STATUS.inFlight).toArray();
+    if (!rows.length) return;
+    const now = new Date().toISOString();
+    await db.table('outbox').bulkPut(rows.map((row) => ({
+      ...row,
+      status: OUTBOX_STATUS.pending,
+      last_error: null,
+      updated_at: now,
+    })));
+  });
+}
+
+/**
  * Drop a dead-letter entry (user clicked discard).
  */
 export async function discard(seq) {
@@ -223,8 +242,9 @@ export async function gcSynced(now = Date.now()) {
  * Decide if an entry is allowed to attempt right now. Honors backoff so a
  * just-failed entry doesn't get retried on the very next tick.
  */
-function isReady(entry, now) {
+function isReady(entry, now, { ignoreBackoff = false } = {}) {
   if (entry.status !== OUTBOX_STATUS.pending) return false;
+  if (ignoreBackoff) return true;
   if (!entry.last_attempt_at) return true;
   const wait = BACKOFF_MS[Math.min(entry.attempts - 1, BACKOFF_MS.length - 1)] || BACKOFF_MS[BACKOFF_MS.length - 1];
   return now - new Date(entry.last_attempt_at).getTime() >= wait;
@@ -236,16 +256,21 @@ function isReady(entry, now) {
  *
  * Returns a summary `{ attempted, synced, failed, dead }`.
  */
-export async function replay({ fetcher = (typeof fetch !== 'undefined' ? fetch : null), now = Date.now() } = {}) {
+export async function replay({
+  fetcher = (typeof fetch !== 'undefined' ? fetch : null),
+  now = Date.now(),
+  ignoreBackoff = false,
+} = {}) {
   if (!fetcher) return { attempted: 0, synced: 0, failed: 0, dead: 0 };
   const db = getDb();
   if (!db) return { attempted: 0, synced: 0, failed: 0, dead: 0 };
 
+  await recoverInFlight();
   const pending = await listPending();
   const summary = { attempted: 0, synced: 0, failed: 0, dead: 0 };
 
   for (const entry of pending) {
-    if (!isReady(entry, now)) continue;
+    if (!isReady(entry, now, { ignoreBackoff })) continue;
     summary.attempted += 1;
 
     await markStatus(entry.seq, { status: OUTBOX_STATUS.inFlight }, now);
