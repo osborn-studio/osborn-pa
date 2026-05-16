@@ -1,5 +1,43 @@
 # 15 Changelog
 
+## 2026-05-16 (Fix — iPhone offline PWA hardening)
+
+### Why
+
+The user requested that OSBORN PA on iPhone 15 Pro Max work in airplane
+mode: articles and calendar should remain readable offline, and edits
+made offline should reverse-sync automatically as soon as the phone
+reconnects.
+
+The local-first foundation already existed in PR #11. This change
+hardens the PWA edge cases that matter most on iOS.
+
+Design note: `docs/osborn-pa-cloud/24_IPHONE_OFFLINE_PWA_HARDENING.md`.
+
+### What ships
+
+- Home Screen app name is consistently `OSBORN PA` via web manifest and
+  Apple Web App metadata.
+- Service Worker pre-caches `/`, `/knowledge`, `/calendar`, `/goal`,
+  and `/morning` so the app shell has real offline entrypoints.
+- `/api/vault-image` now reaches its cache-first branch before the
+  generic `/api/*` bypass, keeping cached article images readable
+  offline.
+- `OutboxReplay` forces replay on `online`, `pageshow`, and Service
+  Worker sync messages, bypassing retry backoff for the reconnect
+  moment.
+- `outbox.replay()` recovers interrupted `in_flight` rows to `pending`
+  before replaying, preventing iOS app suspension from stranding edits.
+
+### Tests
+
+- Added `__tests__/pwa-offline.test.js`
+- Extended `__tests__/outbox.test.js`
+
+### Rollback
+
+`git revert <merge-or-feature-commit>`. No schema migration is involved.
+
 ## 2026-05-14 (Feature — Knowledge vault backup: full local offline mirror)
 
 ### Why
