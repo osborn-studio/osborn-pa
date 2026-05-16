@@ -1,5 +1,47 @@
 # 15 Changelog
 
+## 2026-05-16 (Fix — Mobile bugfix batch: workbench order / projects boundary / Invalid Date)
+
+### Why
+
+User field-tested mobile (humaner.me) and reported 5 things — 2 work,
+3 need fixes. Design rationale: `31_MOBILE_BUGFIXES_BATCH.md`.
+
+| # | Reported | Status | Fix |
+|---|---|---|---|
+| 1 | 工作台 — calendar on top, goals on bottom on mobile; goals should be first | **Real bug** | CSS `order:` swap inside the existing `@media (max-width: 900px)` rule. DOM stays unchanged so desktop / focus order are untouched |
+| 2 | 晨间 / 今日钥匙 / 目标 / 日程 — all working | ✅ no-op | — |
+| 3 | 项目 — first click occasionally errors, then recovers | **Real bug** | Wrap `<GanttView /><MilestoneView />` in a new `ErrorBoundary` so first-render hydration glitches don't blank the surface (shows "重试" instead). Plus null-safe `t.owner.split(...)` |
+| 4 | 归档 — some tasks show "Invalid Date" and can't be archived | **Real bug** | New `toLocalDateString(d)` helper (in `lib/date-utils.js`) — normalises ISO datetimes to `YYYY-MM-DD` before parsing. Applied at every leak site: `HumanerDiary.dateLabel`, `HumanerDiary.dayMap` grouping, `MilestoneView.daysUntil`, `MilestoneView` card date display |
+| 5 | 每日摘要 + 知识库 列表 — working | ✅ no-op | — |
+
+### What ships
+
+| File | Purpose |
+|---|---|
+| `apps/web/lib/date-utils.js` (NEW) | JSX-free `toLocalDateString(d)` helper (vitest-importable, unlike `components/lib.js` which mixes in JSX icons) |
+| `apps/web/components/ErrorBoundary.jsx` (NEW) | Generic class-component boundary with `重试` button, `retryKey`-driven subtree remount, optional function-as-fallback |
+| `apps/web/components/lib.js` (edit) | Re-exports `toLocalDateString` from `lib/date-utils.js` for backward compat |
+| `apps/web/components/TideCalendar.jsx` (edit) | Calendar workspace section gets a className; `@media (max-width: 900px)` adds `order: 1` (goals) / `order: 2` (calendar); both `view === "gantt"` branches now wrap children in `<ErrorBoundary>` |
+| `apps/web/components/HumanerDiary.jsx` (edit) | `dateLabel(d)` + `dayMap` grouping go through `toLocalDateString()` first |
+| `apps/web/components/MilestoneView.jsx` (edit) | `daysUntil()` returns `null` on bad input; `CountdownBadge` hides on null; card date display uses helper |
+| `apps/web/components/GanttView.jsx` (edit) | `ownerOf` + `saveOwner` use `(t.owner \|\| "").split(...)` guard |
+| `apps/web/__tests__/mobile-bugfixes-batch.test.js` (NEW) | 26 assertions covering helper purity, structural source guards, ErrorBoundary contract |
+
+### Backward compatibility
+
+- `dateLabel("2026-05-16")` still returns "今天" / "昨天" / "5月16日 周六" exactly as before
+- `daysUntil("2026-05-16")` still returns the same integer offset
+- All workspace desktop CSS is byte-identical — order swap is mobile-only
+- ErrorBoundary is opt-in; nothing else in the codebase silently wraps anything new
+
+### Tests
+
+- 26 new assertions in `mobile-bugfixes-batch.test.js`
+- Full suite: **613 / 613 passing** (was 587 before this PR)
+
+---
+
 ## 2026-05-16 (Fix — "全部载入" button UX: flicker, weak done-state, mobile invisible)
 
 ### Why

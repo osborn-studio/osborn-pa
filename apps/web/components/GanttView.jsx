@@ -82,9 +82,13 @@ export default function GanttView() {
     return widths;
   }, [vis]);
 
-  const ownerOf = t => ownerEdits[t.id] || t.owner.split("/")[0];
+  // 2026-05-16 (design doc 31, bug-3) — defensive: tasks missing `owner`
+  // used to throw "Cannot read properties of undefined (reading 'split')".
+  // The ErrorBoundary around <GanttView /><MilestoneView /> would catch it
+  // but the cleaner fix is to never throw in the first place.
+  const ownerOf = t => ownerEdits[t.id] || (t.owner || "").split("/")[0] || "";
   const saveOwner = useCallback((id, val) => {
-    setOwnerEdits(p => ({ ...p, [id]: val.trim() || T_MAP[id]?.owner.split("/")[0] }));
+    setOwnerEdits(p => ({ ...p, [id]: val.trim() || (T_MAP[id]?.owner || "").split("/")[0] || "" }));
     setEditingOwner(null);
   }, []);
 

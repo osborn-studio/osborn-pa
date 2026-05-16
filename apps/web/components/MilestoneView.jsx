@@ -2,7 +2,7 @@
 // MilestoneView.jsx — 项目里程碑卡片 + 倒计时 (P2)
 // 替换 GanttView，数据存于 localStorage key: humaner_milestones
 import { useState, useEffect } from "react";
-import { I, S } from "./lib";
+import { I, S, toLocalDateString } from "./lib";
 
 const STORAGE_KEY = "humaner_milestones";
 
@@ -12,8 +12,13 @@ const STATUS_CFG = {
   done:     { label: "已完成", color: "#34a853", icon: "✅" },
 };
 
+// 2026-05-16 (design doc 31, bug-4) — return null for unparseable input
+// instead of NaN-based days. Callers must handle null (CountdownBadge
+// hides itself if so).
 function daysUntil(dateStr) {
-  const target = new Date(dateStr + "T00:00:00");
+  const norm = toLocalDateString(dateStr);
+  if (!norm) return null;
+  const target = new Date(norm + "T00:00:00");
   const now = new Date();
   now.setHours(0, 0, 0, 0);
   return Math.round((target - now) / 86400000);
@@ -22,6 +27,7 @@ function daysUntil(dateStr) {
 function CountdownBadge({ dateStr, status }) {
   if (status === "done") return null;
   const days = daysUntil(dateStr);
+  if (days === null) return null; // no valid date → no badge (don't render "NaN 天")
   let text, color;
   if (days < 0) {
     text = `逾期 ${Math.abs(days)} 天`;
@@ -209,7 +215,7 @@ export default function MilestoneView() {
                   }}>{m.name}</span>
                 </div>
                 <div style={{ display: "flex", align: "center", gap: 10, fontSize: 11, color: "rgba(232,230,225,.45)" }}>
-                  <span>📅 {m.date}</span>
+                  <span>📅 {toLocalDateString(m.date) || m.date || "—"}</span>
                   {m.note && <span>· {m.note}</span>}
                 </div>
               </div>
