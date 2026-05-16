@@ -203,6 +203,70 @@ export function buildScheduleNote(event, { now = new Date() } = {}) {
   return { canonical_path, content };
 }
 
+// ── Knowledge → vault note (2026-05-14, design doc 23) ─────────────────────
+// Mirror of the Goal/Schedule pattern above for OSBORN Knowledge rows
+// (saved_urls). Lifted out of sync-queue.mjs's inline buildVaultMarkdown so
+// the same path/frontmatter contract is shared by:
+//   * scripts/sync-queue.mjs       (every-5-min drift sync)
+//   * scripts/knowledge-vault-backfill.mjs (one-shot exporter)
+//   * any future API route that needs to pre-stage a note before write
+//
+// Pure: no side effects, no fs, no fetch — easy to unit test.
+//
+// Path convention:
+//   * row.obsidian_path wins when present (legacy + queue-written rows
+//     already carry it)
+//   * Fallback for legacy rows missing obsidian_path:
+//     `05-knowledge/<slug>-<shortid>.md`
+//   * Path traversal is sanitized (no leading /, no `../` segments)
+import { buildKnowledgeMarkdown } from '../../app/api/lib/knowledge/markdown.js';
+
+export function sanitizeVaultRelPath(p) {
+  if (!p || typeof p !== 'string') return null;
+  // Strip leading slashes + collapse `../` segments. We keep CJK + spaces.
+  const segments = p
+    .replace(/\\/g, '/')
+    .split('/')
+    .filter((seg) => seg && seg !== '.' && seg !== '..');
+  if (segments.length === 0) return null;
+  return segments.join('/');
+}
+
+export function buildKnowledgeNote(row) {
+  if (!row || !row.id) {
+    throw new Error('buildKnowledgeNote: row.id is required');
+  }
+  const id = row.id;
+  const title = row.title || '(无标题)';
+  const slug = slugify(title);
+  const sid = shortId(id);
+
+  const fallback = `05-knowledge/${slug}-${sid}.md`;
+  const canonical_path = sanitizeVaultRelPath(row.obsidian_path) || fallback;
+
+  const status = row.read_at ? 'read' : 'unread';
+  const saved = row.created_at
+    ? String(row.created_at).slice(0, 10)
+    : new Date().toISOString().slice(0, 10);
+
+  const content = buildKnowledgeMarkdown({
+    id,
+    type: 'knowledge-item',
+    title,
+    summary: row.summary || '',
+    content: row.content || '',
+    tags: row.tags || [],
+    source: row.url || null,
+    saved,
+    status,
+    channel: row.channel || null,
+    sourceType: row.source_type || null,
+    canonicalPath: canonical_path,
+  });
+
+  return { canonical_path, content };
+}
+
 /**
  * Decide whether a file on disk and a freshly-built note differ in any way
  * that should trigger a rewrite. We strip the `updated:` frontmatter line so
