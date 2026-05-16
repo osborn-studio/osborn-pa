@@ -8,16 +8,22 @@
 //   or write any "daily-summary" entry into the goals/archived/
 //   schedules feed.
 import { useState, useMemo } from "react";
-import { S, I, todayStr } from "./lib";
+import { S, I, todayStr, toLocalDateString } from "./lib";
 
 const COLS = { today:"今天", tomorrow:"明天", this_week:"本周", lifetime:"长期" };
 
 function dateLabel(d) {
+  // 2026-05-16 (design doc 31, bug-4) — normalise to YYYY-MM-DD before
+  // any parsing. Some entries come in as full ISO datetimes from Notion
+  // and used to render as "Invalid Date".
+  const norm = toLocalDateString(d);
+  if (!norm) return d || "";  // graceful: show raw input rather than "Invalid Date"
+
   const today = todayStr();
-  if (d === today) return "今天";
+  if (norm === today) return "今天";
   const yesterday = (() => { const dt = new Date(); dt.setDate(dt.getDate()-1); return dt.toLocaleDateString("sv",{timeZone:"Asia/Shanghai"}).slice(0,10); })();
-  if (d === yesterday) return "昨天";
-  return new Date(d+"T00:00:00").toLocaleDateString("zh-CN",{month:"long",day:"numeric",weekday:"short"});
+  if (norm === yesterday) return "昨天";
+  return new Date(norm+"T00:00:00").toLocaleDateString("zh-CN",{month:"long",day:"numeric",weekday:"short"});
 }
 
 function DayCard({ date, doneGoals, archivedGoals, pastSchedules }) {
@@ -123,21 +129,28 @@ export default function HumanerDiary({ goals, archived, schedules }) {
   const today = todayStr();
 
   // 收集所有出现过的日期（完成/归档/历史日程）
+  // 2026-05-16 (design doc 31, bug-4) — normalise every key through
+  // toLocalDateString() before grouping. Mixed YYYY-MM-DD and ISO
+  // datetime values used to fragment the day buckets AND surface
+  // "Invalid Date" headers in the diary view.
   const dayMap = useMemo(() => {
     const map = {};
     const ensure = d => { if (d && !map[d]) map[d] = { doneGoals:[], archivedGoals:[], pastSchedules:[] }; };
 
     goals.filter(g => g.done && g.doneAt).forEach(g => {
-      ensure(g.doneAt);
-      map[g.doneAt].doneGoals.push(g);
+      const k = toLocalDateString(g.doneAt) || g.doneAt;
+      ensure(k);
+      map[k].doneGoals.push(g);
     });
     archived.filter(g => g.archivedAt).forEach(g => {
-      ensure(g.archivedAt);
-      map[g.archivedAt].archivedGoals.push(g);
+      const k = toLocalDateString(g.archivedAt) || g.archivedAt;
+      ensure(k);
+      map[k].archivedGoals.push(g);
     });
     schedules.filter(s => s.date).forEach(s => {
-      ensure(s.date);
-      map[s.date].pastSchedules.push(s);
+      const k = toLocalDateString(s.date) || s.date;
+      ensure(k);
+      map[k].pastSchedules.push(s);
     });
 
     return map;
