@@ -1,5 +1,108 @@
 # 15 Changelog
 
+## 2026-05-16 (UX — Daily Summary becomes a standalone page, no goal-list nesting)
+
+### Why
+
+Osborn's report: the 每日摘要 (Daily Summary) header icon currently
+toggled an **accordion-style panel** showing individual goal titles
+under "today / tomorrow / this week". Three problems:
+
+1. The accordion pushes page content down — same UX failure mode we
+   already fixed for Settings (PR #10)
+2. Listing individual goals like "青绿间度假改造项目" inside the summary
+   blurs **summary-view** with **project-management** content
+3. Daily Summary could accidentally leak into archive history
+
+Design rationale: `26_DAILY_SUMMARY_STANDALONE_PAGE_DESIGN.md`.
+
+### What ships
+
+| Change | Detail |
+|---|---|
+| **New route** | `/summary` — standalone client page |
+| Header gear-icon | `<button onClick={toggle}>` → `<a href="/summary">` |
+| **SummaryPanel deleted** | The accordion component is removed from TideCalendar.jsx |
+| **`showSummary` state deleted** | No more local toggle |
+| **Content contract** | Counts only — never individual goal titles. Two CTAs (`→ 目标看板`, `→ 日程安排`) link out for detail |
+| **Archive guard** | HumanerDiary.jsx gains a scope-guard comment + vitest assertion that no summary symbol leaks in |
+| **Helper extracted** | `deriveCounts(goals)` lives in `apps/web/lib/summary.js` so vitest can import it without JSX transform |
+
+### Information hierarchy of the new page
+
+```
+📊 OSBORN · 每日摘要
+2026-05-16 周六
+
+🟢 今日    8 项待办 · 3 项已完成
+🟣 明日    5 项已安排
+🟡 本周    12 项规划中
+─────────────────
+[→ 目标看板]   [→ 日程安排]
+
+本页为实时摘要，不会归档到历史。
+```
+
+The page is a briefing — landscape at a glance. Individual goal cards,
+project-management actions, archive entries all live on their proper
+surfaces (`/goal`, `/calendar`, the diary).
+
+### Data freshness
+
+Same Local-First pipeline as TideCalendar:
+1. IDB cache via `goalRepo.getCachedGoals()` for instant first paint
+2. Background `/api/notion-goals` refresh
+3. Falls back gracefully when offline or unauthenticated (shows stale
+   cache + amber warning instead of crash)
+
+### Backward compatibility
+
+- The gear icon stays in the same position; click target unchanged
+- Goal Skill / Calendar / archive / settings — all untouched
+- No data migration; the summary writes nothing, reads everything
+- Bookmarks to the OLD accordion-style summary URL: none existed
+  (no URL surface in the old design)
+
+### Regression guards
+
+New `apps/web/__tests__/daily-summary-standalone.test.js` — **22
+assertions**:
+
+- `deriveCounts` pure helper (empty input, archived exclusion, today
+  pending vs done, tomorrow/this_week pending-only counting, other
+  columns ignored)
+- `/summary` page exists, is a "use client" default export, exports
+  `deriveCounts` re-export, uses `goalRepo` IDB cache + `/api/notion-goals`
+  background refresh
+- Page does NOT inline goal titles (`g.text` absent; no `.map(g => …)` →
+  prevents future regression to the old list pattern)
+- Page renders CTAs to `/goal` and `/calendar`
+- ARIA: main region + summary link both labelled
+- Footer documents "live view, not archived"
+- **TideCalendar.jsx**: no `function SummaryPanel(` remains; no
+  `<SummaryPanel>` JSX; no `[showSummary, setShowSummary]` state; new
+  `<a href="/summary">` link with `aria-label`; any leftover
+  `SummaryPanel` mentions must be inside comments (JSX `{/* */}` +
+  JS `//`)
+- **HumanerDiary.jsx**: no summary imports, has the explicit "SCOPE
+  GUARD" comment
+
+Suite total: **489/489 green** (22 new + 467 existing).
+
+### Rollback
+
+`git revert <merge>` cleanly restores the accordion. Pure UI/route
+change; no schema, no data, no env.
+
+### Out of scope (explicit non-goals)
+
+- Project management view for "青绿间改造项目" — Osborn explicitly
+  accepted "若尚未出现相关入口尚可接受" (missing entries OK)
+- AI-generated narrative summary
+- Per-week / per-month historical trend
+- Email / push digest
+- Embedding Daily Summary into HumanerDiary timeline
+
 ## 2026-05-16 (UX — Knowledge pagination: First / Last buttons)
 
 ### Why
