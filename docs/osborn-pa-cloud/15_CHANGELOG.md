@@ -1,5 +1,92 @@
 # 15 Changelog
 
+## 2026-05-14 (Feature — Per-category iCalendar subscriptions)
+
+Until today `humaner.me` exposed one iCalendar endpoint
+(`/api/calendar.ics?token=…`) that merged Work + Event + Family events
+into a single feed. Google Calendar / Apple Calendar / Feishu / 钉钉 all
+let the user pick one colour per subscription, so the single-URL design
+forced every category to share that colour — defeating the visual
+"Work / Event / Family" split baked into the in-app UI.
+
+Now four parallel URLs ship, each tagged with a suggested colour:
+
+| URL | Calendar name | Suggested colour |
+|---|---|---|
+| `/api/calendar.ics?token=…` | OSBORN 日程 | teal (default, unchanged) |
+| `/api/calendar.ics?token=…&category=work` | OSBORN · Work | 🟠 orange |
+| `/api/calendar.ics?token=…&category=family` | OSBORN · Family | 🟢 green |
+| `/api/calendar.ics?token=…&category=event` | OSBORN · Event | 🟡 yellow |
+
+Full design in `21_PER_CATEGORY_ICS_SUBSCRIPTIONS_DESIGN.md`.
+
+### Backend
+
+- New `VARIANTS` config object enumerates the four feeds, each with its
+  own KV cache key, calendar name, colour hints, and filename. Exported
+  for testability.
+- New `parseVariant(searchParams)` resolves `?category=` into a variant
+  config (case-insensitive, whitespace-tolerant). Unknown values → 400.
+- New `filterByCategory(events, key)` excludes uncategorised / unknown
+  events from filtered variants but keeps them in the combined feed so
+  the user can never lose an event by switching to a single-category URL.
+- New `buildIcsDocument(events, config)` emits the calendar header with
+  RFC 7986 `COLOR:` (Apple honours, GCal ignores) and the older
+  `X-APPLE-CALENDAR-COLOR:` extension for macOS / iOS compatibility.
+- Per-variant Vercel KV cache keys: the combined feed keeps the legacy
+  `humaner:ics:cache` for backward compat; filtered feeds get
+  `humaner:ics:cache:{work|family|event}`. Independent 1h TTLs.
+- Response carries new `X-Variant` header for debugging.
+
+### Frontend (SettingsPanel)
+
+- The single `<code>` URL line becomes a 4-row list. Each row:
+  - Color chip (matches the suggested colour for that feed)
+  - Bold label + suggested-colour name in mono ("orange · 橙色")
+  - Full URL in `<code>` (monospace, breakable)
+  - Copy button using `navigator.clipboard.writeText()` with a
+    2-second "已复制" feedback chip
+- Copy disables gracefully when `inboxToken` is absent (rare).
+
+### Backward compatibility
+
+- The legacy URL (no `category` param) returns **byte-identical**
+  content + cache shape as before. Existing GCal/Apple/Feishu
+  subscriptions don't see any drift.
+- `INBOX_TOKEN` is the single shared secret across all 4 URLs — no new
+  secret to rotate.
+
+### Tests
+
+- New `apps/web/__tests__/per-category-ics-subscriptions.test.js` —
+  **34 assertions** across:
+  - VARIANTS contract (4 keys, unique KV keys, correct colour spec)
+  - parseVariant happy + sad paths (case + whitespace + invalid)
+  - filterByCategory across all 4 variants + uncategorised + unknown
+  - buildIcsDocument header emission for each variant
+  - SettingsPanel UI source-level guards (CALENDAR_FEEDS shape, copy
+    handler wiring, disabled-state behaviour)
+- Suite total: **382/382 green** (34 new + 348 existing).
+
+### Manual verification (after deploy)
+
+1. `curl -I 'https://humaner.me/api/calendar.ics?token=…'` → 200, no
+   change vs before
+2. `curl 'https://humaner.me/api/calendar.ics?token=…&category=work' |
+   head -20` → contains `X-WR-CALNAME:OSBORN · Work` + `COLOR:orange`
+3. Same for `family` (`COLOR:green`) and `event` (`COLOR:yellow`)
+4. `?category=foo` → 400 with the valid list
+5. Open Settings panel → 4 rows visible; click each Copy → URL on
+   clipboard; "已复制" feedback for 2 seconds
+6. Subscribe each URL in GCal → 4 separate calendars; pick the
+   matching colour in GCal preferences
+
+### Rollback
+
+`git revert <merge>` cleanly undoes everything. No schema changes, no
+new env vars; combined-feed cache key unchanged means the legacy URL
+keeps the same KV entry.
+
 ## 2026-05-13 (Hotfix — React #310 in TideCalendar: hooks after early return)
 
 ### Symptom
