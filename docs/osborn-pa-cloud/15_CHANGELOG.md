@@ -1,5 +1,75 @@
 # 15 Changelog
 
+## 2026-05-14 (UX — Settings becomes a dropdown menu)
+
+### Symptom
+
+Clicking the ⚙️ gear button in the top-right header expanded an
+accordion that pushed the rest of the page **down by up to 45vh**.
+Closing it shifted everything back. The visual whiplash was disruptive
+on small laptops, and the pattern diverged from every modern app
+(GCal, Linear, Asana, GitHub) — all of which use a click-anchored
+floating dropdown for header settings.
+
+### Fix
+
+Convert the existing `SettingsPanel` into `SettingsDropdown` rendered
+via React Portal anchored to the gear button. Same content (timezone +
+4 calendar feeds + save button). Different rendering: floats over the
+page instead of inflating the layout.
+
+This is the **same proven pattern** already used by `CardMenuPortal`
+in `GoalBoard.jsx` (Bug #2 fix 2026-05-13) and `EventActionMenu` in
+`components/schedule/` (PR #6 2026-05-13). Consistency win across the
+whole app — gear menu now works exactly like the goal-card and event
+overflow menus the user already knows.
+
+### Design (22_SETTINGS_DROPDOWN_MENU_DESIGN.md)
+
+| Aspect | Detail |
+|---|---|
+| Anchor | `getBoundingClientRect()` from the gear button's `useRef` |
+| Position | `position: fixed`, right-aligned to button, drops below |
+| Flip | Up when `r.bottom + MENU_H + BUFFER > window.innerHeight` |
+| Width | 360px (more content than the card menus) |
+| Max height | `min(70vh, 540px)` with `overflowY: auto` |
+| z-index | 9999 (same stack as CardMenuPortal / EventActionMenu) |
+| Closes on | outside click (capture phase), Escape, scroll, resize |
+| ARIA | gear has `aria-haspopup="menu" + aria-expanded={open}`, panel has `role="menu"` |
+| Content | timezone selector + 4 calendar feeds + save — **unchanged** |
+
+### What did not change
+
+- The 4 calendar subscription URLs and their copy buttons (PR #9
+  feature) — preserved byte-for-byte
+- `SearchPanel` and `SummaryPanel` — still accordion-style; only the
+  gear/settings was explicitly requested for conversion
+- All API routes, env vars, schema — untouched
+
+### Regression guards
+
+- New `apps/web/__tests__/settings-dropdown.test.js` — **24
+  assertions** across:
+  - Component contract (renamed, accepts `anchorRef`, imports
+    `createPortal` + `useLayoutEffect`)
+  - Portal anchoring math (getBoundingClientRect, right-align, flip,
+    height cap)
+  - Close triggers (outside click, Escape, scroll, resize)
+  - Trigger button protections (clicking gear/dropdown body does NOT
+    auto-close)
+  - Gear button ARIA + ref wiring
+  - Panel `role="menu"` + `data-settings-dropdown`
+  - Hook order safety (no hooks after the early `return null` inside
+    SettingsDropdown — adjacent to the PR #8 React #310 hardening)
+  - Backward compat: 4 CALENDAR_FEEDS preserved, copy still works,
+    2-second "已复制" feedback intact
+- Suite total: **406/406 green** (24 new + 382 existing)
+
+### Rollback
+
+`git revert <merge>` cleanly restores the accordion style. The dropdown
+is purely a rendering refactor; no schema/env/data changes.
+
 ## 2026-05-14 (Feature — Per-category iCalendar subscriptions)
 
 Until today `humaner.me` exposed one iCalendar endpoint
