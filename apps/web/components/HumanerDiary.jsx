@@ -1,5 +1,12 @@
 'use client';
 // HumanerDiary.jsx — 很萌日记：历史归档区（已完成目标 + 历史日程）P4
+//
+// SCOPE GUARD (2026-05-16, design doc 26):
+//   This view shows historical goal + schedule entries ONLY. 每日摘要
+//   (/summary) is a LIVE briefing view; it has no persistent records
+//   and must NOT be surfaced here. Do not import any summary symbol
+//   or write any "daily-summary" entry into the goals/archived/
+//   schedules feed.
 import { useState, useMemo } from "react";
 import { S, I, todayStr } from "./lib";
 

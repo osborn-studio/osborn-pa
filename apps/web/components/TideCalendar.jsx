@@ -64,26 +64,12 @@ function SearchPanel({ goals, archived, onRestore, onClose }) {
   );
 }
 
-function SummaryPanel({ goals, onClose }) {
-  const tp = goals.filter(g => g.column === "today" && !g.done);
-  const td = goals.filter(g => g.column === "today" && g.done);
-  const tm = goals.filter(g => g.column === "tomorrow" && !g.done);
-  const wk = goals.filter(g => g.column === "this_week" && !g.done);
-  return (
-    <div style={S.panel}>
-      <div style={S.panelHead}><h3 style={S.panelTitle}><I.Summary /> 每日摘要</h3><button style={S.xBtn} onClick={onClose}><I.X /></button></div>
-      <div style={{ fontSize: 12, color: "rgba(232,230,225,.6)", lineHeight: 1.7 }}>
-        <p style={{ margin: "0 0 6px", fontWeight: 600, color: "#5dafb8" }}>今日 — {tp.length} 未完成 / {td.length} 已完成</p>
-        {tp.map(g => <div key={g.id} style={{ paddingLeft: 10 }}>• {g.text}</div>)}
-        <p style={{ margin: "10px 0 6px", fontWeight: 600, color: "#7c6fe0" }}>明日 — {tm.length} 项</p>
-        {tm.map(g => <div key={g.id} style={{ paddingLeft: 10 }}>• {g.text}</div>)}
-        <p style={{ margin: "10px 0 6px", fontWeight: 600, color: "#e8a93e" }}>本周 — {wk.length} 项</p>
-        {wk.slice(0, 5).map(g => <div key={g.id} style={{ paddingLeft: 10 }}>• {g.text}</div>)}
-        {wk.length > 5 && <div style={{ paddingLeft: 10, color: "rgba(232,230,225,.3)" }}>...还有 {wk.length - 5} 项</div>}
-      </div>
-    </div>
-  );
-}
+// 2026-05-16 — SummaryPanel deleted. 每日摘要 is now a standalone page
+// at /summary (design doc 26). The accordion-style panel was wrong UX
+// (pushed page content down, same problem we fixed for Settings in PR
+// #10), and listing individual goal titles inside it conflated summary
+// with project management. The header gear-icon now navigates to the
+// dedicated route instead of toggling local state.
 
 // Four iCalendar subscription feeds — design doc §4 / §3.2.
 // `key` matches the API's `?category=…` query param (omit for "all").
@@ -311,7 +297,7 @@ export default function TideCalendar({ surface = "shell" }) {
   // Anchor for the SettingsDropdown portal (2026-05-14, design doc 22).
   const gearRef = useRef(null);
   const [showSearch, setShowSearch] = useState(false);
-  const [showSummary, setShowSummary] = useState(false);
+  // 2026-05-16 — showSummary state removed; 每日摘要 is now a standalone page at /summary.
   const [loaded, setLoaded] = useState(false);
   const [animIn, setAnimIn] = useState(false);
   const [tz, setTzState] = useState("Asia/Shanghai");
@@ -712,7 +698,7 @@ export default function TideCalendar({ surface = "shell" }) {
           )}
           <button style={S.hBtn} onClick={() => setView("gantt")} title="项目"><I.Gantt /></button>
           <button style={S.hBtn} onClick={() => setView("diary")} title="日记"><I.Archive /></button>
-          <button style={S.hBtn} onClick={() => setShowSummary(!showSummary)} title="每日摘要"><I.Summary /></button>
+          <a href="/summary" style={{ ...S.hBtn, textDecoration: "none" }} title="每日摘要" aria-label="每日摘要"><I.Summary /></a>
           <a href="/knowledge" style={{ ...S.hBtn, textDecoration: "none" }} title="知识库"><I.Book /></a>
           <button style={S.hBtn} onClick={() => setShowSearch(!showSearch)} title="搜索"><I.Search /></button>
           <button
@@ -737,7 +723,7 @@ export default function TideCalendar({ surface = "shell" }) {
 
       {/* 面板 */}
       {showSearch && <SearchPanel goals={goals} archived={archived} onRestore={restoreGoal} onClose={() => setShowSearch(false)} />}
-      {showSummary && <SummaryPanel goals={goals} onClose={() => setShowSummary(false)} />}
+      {/* 2026-05-16 — SummaryPanel mount removed; 每日摘要 lives at /summary now (design doc 26). */}
       {showSettings && <SettingsDropdown anchorRef={gearRef} tz={tz} inboxToken={inboxToken} onTzChange={handleTzChange} onClose={() => setShowSettings(false)} />}
 
       {isGoalSurface && (
