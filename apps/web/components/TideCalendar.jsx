@@ -15,6 +15,7 @@ import WeekGridView from "./WeekGridView";
 import GanttView from "./GanttView";
 import MilestoneView from "./MilestoneView";
 import HumanerDiary from "./HumanerDiary";
+import ErrorBoundary from "./ErrorBoundary";
 import MorningView from "./MorningView";
 import EveningView from "./EveningView";
 import { upsertGoalDueDateNote } from "./goal-metadata";
@@ -660,18 +661,25 @@ export default function TideCalendar({ surface = "shell" }) {
     // the right section a flex column, and override the GoalBoard tree's
     // height caps via scoped CSS so the columns stretch to match.
     <div className="life-os-workspace-stack" style={{ display: "grid", gridTemplateColumns: "minmax(340px, 0.95fr) minmax(360px, 1.05fr)", gap: 0, height: "calc(100vh - 106px)", overflow: "hidden" }}>
-      <section style={{ minWidth: 0, borderRight: "1px solid var(--border)", overflow: "hidden" }} aria-label="Calendar Skill">
+      <section className="life-os-workspace-calendar-section" style={{ minWidth: 0, borderRight: "1px solid var(--border)", overflow: "hidden" }} aria-label="Calendar Skill">
         {renderSchedule()}
       </section>
       <section className="life-os-workspace-goal-section" style={{ minWidth: 0, overflow: "hidden", display: "flex", flexDirection: "column" }} aria-label="Goal Skill">
         {renderGoalBoard()}
       </section>
       <style>{`
+        /* 2026-05-16 — design doc 31, bug-1.
+           On mobile the user wants Goals first, Calendar below.
+           DOM order stays Calendar→Goal (preserves desktop side-by-side
+           and tab-focus order); we only swap the painted order via
+           `order:` inside this media query. */
         @media (max-width: 900px) {
           .life-os-workspace-stack {
             grid-template-columns: 1fr !important;
             height: auto !important;
           }
+          .life-os-workspace-goal-section     { order: 1; border-bottom: 1px solid var(--border); }
+          .life-os-workspace-calendar-section { order: 2; border-right: none; }
         }
         /* Workbench height alignment (Bug 2026-05-13).
            Stretch the GoalBoard's boardScroll → boardTrack → column chain
@@ -818,7 +826,17 @@ export default function TideCalendar({ surface = "shell" }) {
             {view === "workspace" && renderWorkspace()}
             {view === "board" && renderGoalBoard()}
             {view === "schedule" && renderSchedule()}
-            {view === "gantt" && <><GanttView /><MilestoneView /></>}
+            {view === "gantt" && (
+              // 2026-05-16 — design doc 31, bug-3.
+              // Wrap project surface in ErrorBoundary: the first-render
+              // hydration race in @chenglou/pretext SVG measurement
+              // occasionally throws on first click. Boundary catches it
+              // and offers a 重试 button; remount usually succeeds.
+              <ErrorBoundary label="项目视图加载失败">
+                <GanttView />
+                <MilestoneView />
+              </ErrorBoundary>
+            )}
             {view === "diary" && <HumanerDiary goals={goals} archived={archived} schedules={[]} />}
           </main>
         </>
@@ -842,7 +860,13 @@ export default function TideCalendar({ surface = "shell" }) {
             {view === "workspace" && renderWorkspace()}
             {view === "board"    && renderGoalBoard()}
             {view === "schedule" && renderSchedule()}
-            {view === "gantt"    && <><GanttView /><MilestoneView /></>}
+            {view === "gantt"    && (
+              // 2026-05-16 — design doc 31, bug-3 (see morning/evening branch above).
+              <ErrorBoundary label="项目视图加载失败">
+                <GanttView />
+                <MilestoneView />
+              </ErrorBoundary>
+            )}
             {view === "diary"    && <HumanerDiary goals={goals} archived={archived} schedules={[]} />}
           </main>
         </>

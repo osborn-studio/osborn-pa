@@ -32,6 +32,11 @@ export const todayStr=()=>{const{y,m,d}=_inTZ();return`${y}-${_p(m)}-${_p(d)}`;}
 export const todayLabel=()=>{const{y,m,d,wd}=_inTZ();const w=["日","一","二","三","四","五","六"];return`${y}年${m}月${d}日 星期${w[wd]}`;};
 export const DD={parse:s=>new Date(s+"T00:00:00+08:00"),fmt:d=>`${d.getFullYear()}-${_p(d.getMonth()+1)}-${_p(d.getDate())}`,add:(d,n)=>{const r=new Date(d);r.setDate(r.getDate()+n);return r;},diff:(a,b)=>Math.round((b-a)/864e5),short:d=>`${d.getMonth()+1}/${d.getDate()}`};
 
+// 2026-05-16 — Defensive date-string normaliser (design doc 31, bug-4).
+// Re-exported from ../lib/date-utils.js so vitest can import the helper
+// without choking on the JSX SVG icons that also live in this file.
+export { toLocalDateString } from "../lib/date-utils.js";
+
 // --- 看板列 ---
 export const COLS=[{id:"today",label:"今日目标",short:"今日",color:"var(--primary)"},{id:"tomorrow",label:"明日目标",short:"明日",color:"var(--accent)"},{id:"this_week",label:"本周目标",short:"本周",color:"#e8a93e"},{id:"next_week",label:"下周目标",short:"下周",color:"#6bbb6b"},{id:"this_month",label:"本月目标",short:"本月",color:"#e07c6f"},{id:"next_month",label:"下月目标",short:"下月",color:"#b86fd0"},{id:"this_year",label:"今年目标",short:"今年",color:"#4a9fd6"},{id:"lifetime",label:"终身目标",short:"终身",color:"#d4a96a"}];
 export const COL_IDS=COLS.map(c=>c.id);
