@@ -106,7 +106,7 @@ export const S={
   dateLabel:{margin:0,fontSize:11,color:"var(--text-dim)",marginTop:1,fontFamily:"var(--font-mono)"},
   hBtn:{background:"var(--glass)",backdropFilter:"blur(8px)",WebkitBackdropFilter:"blur(8px)",border:"1px solid var(--border)",borderRadius:8,padding:6,color:"var(--text-dim)",cursor:"pointer",display:"flex",transition:"all .15s"},
   nav:{display:"flex",padding:"0 12px",gap:2,borderBottom:"1px solid var(--border)"},
-  navBtn:{flex:1,padding:"9px 6px",background:"none",border:"none",borderBottom:"2px solid transparent",color:"var(--text-dim)",fontSize:12,fontWeight:500,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:5,transition:"all .2s",fontFamily:"var(--font-body)"},
+  navBtn:{flex:1,padding:"9px 6px",background:"none",border:"none",borderBottomWidth:2,borderBottomStyle:"solid",borderBottomColor:"transparent",color:"var(--text-dim)",fontSize:12,fontWeight:500,cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",gap:5,transition:"all .2s",fontFamily:"var(--font-body)"},
   navAct:{color:"var(--primary)",borderBottomColor:"var(--primary)"},
   main:{position:"relative"},
   panel:{padding:"12px 16px",background:"rgba(13,20,32,.6)",backdropFilter:"blur(8px)",WebkitBackdropFilter:"blur(8px)",borderBottom:"1px solid var(--border)",maxHeight:"45vh",overflowY:"auto"},

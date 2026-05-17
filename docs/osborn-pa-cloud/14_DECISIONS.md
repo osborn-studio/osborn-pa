@@ -320,3 +320,25 @@ Consequences:
   need tests.
 - Mobile keeps Goal Board and Schedule visible but hides the desktop Workspace
   tab until a mobile-native workspace exists.
+
+## ADR-018: Project Module Becomes a Priority Matrix
+
+Status: Proposed (2026-05-17)
+
+The project management module should move away from detailed task/Gantt
+management as its primary purpose. Its new first-class job is macro project
+portfolio and stakeholder priority judgment based on importance, urgency, and
+derived priority.
+
+Consequences:
+
+- The primary UI becomes a draggable importance/urgency matrix plus a generated
+  priority table.
+- Gantt/timeline details can remain as secondary or historical views, but should
+  not drive the module's product direction.
+- Dynamic priority scoring must preserve manual user placement and explain
+  derived urgency changes.
+- Detailed execution and code-level tracking belong to future specialist agents
+  or Goal/Calendar contracts, not this module.
+
+Reference: `25_PROJECT_PRIORITY_MATRIX_DESIGN.md`.

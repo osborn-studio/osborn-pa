@@ -12,8 +12,7 @@ import { SK, ld, sv, todayStr, todayLabel, I, S, COLS, TIMEZONES, setTZ, getTZ }
 import GoalBoard from "./GoalBoard";
 import WeekScheduleView from "./WeekScheduleView";
 import WeekGridView from "./WeekGridView";
-import GanttView from "./GanttView";
-import MilestoneView from "./MilestoneView";
+import ProjectPriorityMatrix from "./ProjectPriorityMatrix";
 import HumanerDiary from "./HumanerDiary";
 import ErrorBoundary from "./ErrorBoundary";
 import MorningView from "./MorningView";
@@ -671,8 +670,8 @@ export default function TideCalendar({ surface = "shell" }) {
         /* 2026-05-16 — design doc 31, bug-1.
            On mobile the user wants Goals first, Calendar below.
            DOM order stays Calendar→Goal (preserves desktop side-by-side
-           and tab-focus order); we only swap the painted order via
-           `order:` inside this media query. */
+           and tab-focus order); we only swap the painted order inside
+           this media query. */
         @media (max-width: 900px) {
           .life-os-workspace-stack {
             grid-template-columns: 1fr !important;
@@ -745,7 +744,7 @@ export default function TideCalendar({ surface = "shell" }) {
           <a href="/morning" style={{ ...S.hBtn, textDecoration: "none" }} title="晨间曜市" aria-label="晨间曜市"><I.Sun /></a>
           <a href="/goal" style={{ ...S.hBtn, textDecoration: "none" }} title="Goal Skill" aria-label="Goal Skill"><I.Board /></a>
           <a href="/calendar" style={{ ...S.hBtn, textDecoration: "none" }} title="Calendar Skill" aria-label="Calendar Skill"><I.Cal /></a>
-          <a href="/?view=gantt" style={{ ...S.hBtn, textDecoration: "none" }} title="项目" aria-label="项目"><I.Gantt /></a>
+          <a href="/?view=gantt" style={{ ...S.hBtn, textDecoration: "none" }} title="要事矩阵" aria-label="要事矩阵"><I.Gantt /></a>
           <a href="/?view=diary" style={{ ...S.hBtn, textDecoration: "none" }} title="日记" aria-label="日记"><I.Archive /></a>
           <a href="/summary" style={{ ...S.hBtn, textDecoration: "none" }} title="每日摘要" aria-label="每日摘要"><I.Summary /></a>
           <a href="/knowledge" style={{ ...S.hBtn, textDecoration: "none" }} title="知识库"><I.Book /></a>
@@ -827,14 +826,8 @@ export default function TideCalendar({ surface = "shell" }) {
             {view === "board" && renderGoalBoard()}
             {view === "schedule" && renderSchedule()}
             {view === "gantt" && (
-              // 2026-05-16 — design doc 31, bug-3.
-              // Wrap project surface in ErrorBoundary: the first-render
-              // hydration race in @chenglou/pretext SVG measurement
-              // occasionally throws on first click. Boundary catches it
-              // and offers a 重试 button; remount usually succeeds.
-              <ErrorBoundary label="项目视图加载失败">
-                <GanttView />
-                <MilestoneView />
+              <ErrorBoundary label="要事矩阵加载失败">
+                <ProjectPriorityMatrix />
               </ErrorBoundary>
             )}
             {view === "diary" && <HumanerDiary goals={goals} archived={archived} schedules={[]} />}
@@ -861,10 +854,8 @@ export default function TideCalendar({ surface = "shell" }) {
             {view === "board"    && renderGoalBoard()}
             {view === "schedule" && renderSchedule()}
             {view === "gantt"    && (
-              // 2026-05-16 — design doc 31, bug-3 (see morning/evening branch above).
-              <ErrorBoundary label="项目视图加载失败">
-                <GanttView />
-                <MilestoneView />
+              <ErrorBoundary label="要事矩阵加载失败">
+                <ProjectPriorityMatrix />
               </ErrorBoundary>
             )}
             {view === "diary"    && <HumanerDiary goals={goals} archived={archived} schedules={[]} />}
