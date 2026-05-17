@@ -1,6 +1,6 @@
 import PROJ_DATA from "../data/projects.json";
 
-export const PROJECT_PRIORITY_STORAGE_KEY = "tidecal:project-priority-v1";
+export const PROJECT_PRIORITY_STORAGE_KEY = "tidecal:project-priority-v2";
 
 export const QUADRANTS = {
   important_urgent: {

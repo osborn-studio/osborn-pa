@@ -8,11 +8,12 @@ import {
   PROJECT_PRIORITY_STORAGE_KEY,
   QUADRANTS,
   buildDefaultProjectPriorityItems,
-  enrichProjectPriorityItem,
+  clampPriorityValue,
   sortProjectPriorityItems,
 } from "./project-priority";
 
-const AXIS_PAD = 28;
+const AXIS_PAD = 34;
+const QINGLVJIAN_ID = "proj-qinglvjian";
 
 function tierColor(tier) {
   if (tier === "P0") return "#e07c6f";
@@ -21,41 +22,40 @@ function tierColor(tier) {
   return "#8b95a1";
 }
 
-function nextReviewLabel(value) {
-  if (!value) return "未设";
-  const d = new Date(`${value}T00:00:00+08:00`);
-  if (Number.isNaN(d.getTime())) return "未设";
-  return `${d.getMonth() + 1}/${d.getDate()}`;
+function coordinateFromPointer(event, rect) {
+  const usableW = Math.max(1, rect.width - AXIS_PAD * 2);
+  const usableH = Math.max(1, rect.height - AXIS_PAD * 2);
+  return {
+    urgencyManual: clampPriorityValue(((event.clientX - rect.left - AXIS_PAD) / usableW) * 100),
+    importanceManual: clampPriorityValue(100 - ((event.clientY - rect.top - AXIS_PAD) / usableH) * 100),
+  };
 }
 
-function coordinateFromPointer(event, rect) {
-  const x = ((event.clientX - rect.left - AXIS_PAD) / Math.max(1, rect.width - AXIS_PAD * 2)) * 100;
-  const y = 100 - ((event.clientY - rect.top - AXIS_PAD) / Math.max(1, rect.height - AXIS_PAD * 2)) * 100;
+function positionFor(item) {
   return {
-    urgencyManual: Math.max(0, Math.min(100, Math.round(x))),
-    importanceManual: Math.max(0, Math.min(100, Math.round(y))),
+    left: `${item.urgencyManual}%`,
+    top: `${100 - item.importanceManual}%`,
   };
 }
 
 function ProjectChip({ item, selected, onSelect, onPointerDown }) {
-  const left = `${AXIS_PAD + (item.urgencyManual / 100) * (100 - AXIS_PAD * 2 / 6)}%`;
-  const top = `${AXIS_PAD / 6 + ((100 - item.importanceManual) / 100) * (100 - AXIS_PAD * 2 / 6)}%`;
+  const pos = positionFor(item);
   return (
     <button
       type="button"
       onPointerDown={onPointerDown}
+      onMouseDown={onPointerDown}
       onClick={onSelect}
       style={{
         position: "absolute",
-        left,
-        top,
+        ...pos,
         transform: "translate(-50%, -50%)",
-        minWidth: 104,
-        maxWidth: 168,
+        minWidth: 108,
+        maxWidth: 172,
         padding: "7px 9px",
-        borderRadius: 8,
+        borderRadius: 7,
         border: selected ? "1px solid var(--primary)" : "1px solid rgba(255,255,255,.12)",
-        background: selected ? "rgba(93,175,184,.22)" : "rgba(18,28,42,.92)",
+        background: selected ? "rgba(93,175,184,.23)" : "rgba(18,28,42,.94)",
         color: "var(--text)",
         cursor: "grab",
         boxShadow: "0 10px 24px rgba(0,0,0,.24)",
@@ -71,21 +71,39 @@ function ProjectChip({ item, selected, onSelect, onPointerDown }) {
       </span>
       <span style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 4, fontSize: 9.5, color: "rgba(232,230,225,.48)" }}>
         <span>{item.priorityTier}</span>
-        <span>{item.priorityScore}</span>
+        <span>{item.importanceManual}/{item.dynamicUrgency}</span>
       </span>
     </button>
   );
 }
 
-function ProjectTable({ items, selectedId, onSelect }) {
+function EditableNumber({ value, onChange, ariaLabel }) {
   return (
-    <div style={{ overflowX: "auto", borderTop: "1px solid rgba(255,255,255,.06)" }}>
-      <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 760 }}>
+    <input
+      type="number"
+      min="0"
+      max="100"
+      value={value}
+      aria-label={ariaLabel}
+      onChange={e => onChange(clampPriorityValue(e.target.value))}
+      style={styles.numberInput}
+    />
+  );
+}
+
+function ProjectPriorityTable({ items, selectedId, onSelect, onUpdate, onArchive, onOpenLandscape }) {
+  return (
+    <div style={styles.tableWrap}>
+      <table style={styles.table}>
         <thead>
-          <tr style={{ color: "rgba(232,230,225,.42)", fontSize: 10, textTransform: "uppercase", letterSpacing: ".3px" }}>
-            {["项目", "重要性", "紧急性", "优先级", "象限", "下次复盘", "动作"].map(h => (
-              <th key={h} style={{ textAlign: "left", padding: "10px 12px", borderBottom: "1px solid rgba(255,255,255,.06)", fontWeight: 650 }}>{h}</th>
-            ))}
+          <tr style={styles.headRow}>
+            <th style={{ ...styles.th, minWidth: 170 }}>项目</th>
+            <th style={styles.th}>重要性</th>
+            <th style={styles.th}>紧急性</th>
+            <th style={styles.th}>优先级</th>
+            <th style={styles.th}>象限</th>
+            <th style={styles.th}>复盘</th>
+            <th style={styles.th}>操作</th>
           </tr>
         </thead>
         <tbody>
@@ -96,18 +114,52 @@ function ProjectTable({ items, selectedId, onSelect }) {
                 key={item.id}
                 onClick={() => onSelect(item.id)}
                 style={{
-                  background: item.id === selectedId ? "rgba(93,175,184,.08)" : "transparent",
-                  cursor: "pointer",
-                  borderBottom: "1px solid rgba(255,255,255,.035)",
+                  ...styles.bodyRow,
+                  background: item.id === selectedId ? "rgba(93,175,184,.1)" : "transparent",
+                  opacity: item.status === "archived" ? .46 : 1,
                 }}
               >
-                <td style={{ padding: "10px 12px", color: "var(--text)", fontSize: 12, fontWeight: 600 }}>{item.title}</td>
-                <td style={{ padding: "10px 12px", color: "rgba(232,230,225,.7)", fontSize: 12 }}>{item.importanceManual}</td>
-                <td style={{ padding: "10px 12px", color: "rgba(232,230,225,.7)", fontSize: 12 }}>{item.dynamicUrgency}</td>
-                <td style={{ padding: "10px 12px" }}><span style={{ color: tierColor(item.priorityTier), fontSize: 12, fontWeight: 750 }}>{item.priorityTier}</span></td>
-                <td style={{ padding: "10px 12px", color: quadrant.color, fontSize: 12 }}>{quadrant.label}</td>
-                <td style={{ padding: "10px 12px", color: "rgba(232,230,225,.58)", fontSize: 12 }}>{nextReviewLabel(item.nextReviewAt)}</td>
-                <td style={{ padding: "10px 12px", color: "rgba(232,230,225,.58)", fontSize: 12 }}>{quadrant.action}</td>
+                <td style={styles.td}>
+                  <input
+                    value={item.title}
+                    onChange={e => onUpdate(item.id, { title: e.target.value })}
+                    onClick={e => e.stopPropagation()}
+                    aria-label={`项目名称 ${item.title}`}
+                    style={styles.titleInput}
+                  />
+                </td>
+                <td style={styles.td} onClick={e => e.stopPropagation()}>
+                  <EditableNumber value={item.importanceManual} ariaLabel={`${item.title} 重要性`} onChange={value => onUpdate(item.id, { importanceManual: value })} />
+                </td>
+                <td style={styles.td} onClick={e => e.stopPropagation()}>
+                  <EditableNumber value={item.urgencyManual} ariaLabel={`${item.title} 紧急性`} onChange={value => onUpdate(item.id, { urgencyManual: value })} />
+                  {item.dynamicUrgency !== item.urgencyManual && (
+                    <span style={styles.dynamicBadge}>动态 {item.dynamicUrgency}</span>
+                  )}
+                </td>
+                <td style={styles.td}>
+                  <span style={{ ...styles.tierPill, color: tierColor(item.priorityTier), borderColor: `${tierColor(item.priorityTier)}55` }}>{item.priorityTier}</span>
+                </td>
+                <td style={{ ...styles.td, color: quadrant.color }}>{quadrant.label}</td>
+                <td style={styles.td} onClick={e => e.stopPropagation()}>
+                  <input
+                    type="date"
+                    value={item.nextReviewAt || ""}
+                    onChange={e => onUpdate(item.id, { nextReviewAt: e.target.value })}
+                    style={styles.dateInput}
+                    aria-label={`${item.title} 下次复盘`}
+                  />
+                </td>
+                <td style={styles.td} onClick={e => e.stopPropagation()}>
+                  <div style={styles.actionGroup}>
+                    {item.id === QINGLVJIAN_ID && (
+                      <button type="button" onClick={() => onOpenLandscape(item.id)} style={styles.linkButton}>Landscape</button>
+                    )}
+                    <button type="button" onClick={() => onArchive(item.id)} style={styles.iconButton} title="暂缓/归档" aria-label={`归档 ${item.title}`}>
+                      <I.Archive />
+                    </button>
+                  </div>
+                </td>
               </tr>
             );
           })}
@@ -117,88 +169,53 @@ function ProjectTable({ items, selectedId, onSelect }) {
   );
 }
 
-function DetailsPanel({ item, onUpdate, onArchive }) {
-  if (!item) {
-    return (
-      <aside style={styles.detailPanel}>
-        <h3 style={styles.panelTitle}>项目详情</h3>
-        <p style={styles.muted}>选择一个项目，查看优先级解释、利益相关人和复盘节奏。</p>
-      </aside>
-    );
-  }
-  const quadrant = QUADRANTS[item.quadrant];
+function PriorityCanvas({ items, selectedId, onSelect, onDragStart, matrixRef }) {
   return (
-    <aside style={styles.detailPanel}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "flex-start" }}>
-        <div>
-          <h3 style={styles.panelTitle}>{item.title}</h3>
-          <p style={{ ...styles.muted, marginTop: 4 }}>{quadrant.label} · {quadrant.action}</p>
-        </div>
-        <span style={{ color: tierColor(item.priorityTier), fontWeight: 800, fontSize: 18 }}>{item.priorityTier}</span>
-      </div>
-
-      <div style={styles.metricGrid}>
-        <Metric label="重要性" value={item.importanceManual} />
-        <Metric label="动态紧急性" value={item.dynamicUrgency} />
-        <Metric label="利益相关人热度" value={item.stakeholderHeat} />
-        <Metric label="评分" value={item.priorityScore} />
-      </div>
-
-      <label style={styles.label}>下次复盘</label>
-      <input
-        type="date"
-        value={item.nextReviewAt || ""}
-        onChange={e => onUpdate(item.id, { nextReviewAt: e.target.value })}
-        style={styles.input}
-      />
-
-      <label style={styles.label}>状态</label>
-      <select value={item.status} onChange={e => onUpdate(item.id, { status: e.target.value })} style={styles.input}>
-        <option value="active">active</option>
-        <option value="watch">watch</option>
-        <option value="parked">parked</option>
-        <option value="archived">archived</option>
-      </select>
-
-      <div style={{ marginTop: 14 }}>
-        <h4 style={styles.subTitle}>判断依据</h4>
-        <p style={styles.reason}>{item.importanceRationale || "尚未记录重要性依据。"}</p>
-        <p style={styles.reason}>{item.urgencyRationale || "尚未记录紧急性依据。"}</p>
-      </div>
-
-      <div style={{ marginTop: 14 }}>
-        <h4 style={styles.subTitle}>利益相关人</h4>
-        {(item.stakeholders || []).map(s => (
-          <div key={`${item.id}-${s.name}`} style={styles.stakeholderRow}>
-            <span>{s.name}</span>
-            <span style={{ color: s.sentiment === "blocked" ? "#e07c6f" : "rgba(232,230,225,.48)" }}>{s.role || s.sentiment || "stakeholder"}</span>
-          </div>
-        ))}
-      </div>
-
-      <button type="button" onClick={() => onArchive(item.id)} style={styles.archiveButton}>
-        <I.Archive /> 暂缓/归档
-      </button>
-    </aside>
+    <div ref={matrixRef} style={styles.matrix} aria-label="项目重要性紧急性矩阵">
+      <div style={styles.quadrantTopLeft}><strong>战略推进</strong><span>重要 / 不紧急</span></div>
+      <div style={styles.quadrantTopRight}><strong>立即处理</strong><span>重要 / 紧急</span></div>
+      <div style={styles.quadrantBottomLeft}><strong>暂缓观察</strong><span>不重要 / 不紧急</span></div>
+      <div style={styles.quadrantBottomRight}><strong>控制噪音</strong><span>不重要 / 紧急</span></div>
+      <div style={styles.axisY}>重要性</div>
+      <div style={styles.axisX}>紧急性</div>
+      {items.filter(item => item.status !== "archived").map(item => (
+        <ProjectChip
+          key={item.id}
+          item={item}
+          selected={item.id === selectedId}
+          onSelect={() => onSelect(item.id)}
+          onPointerDown={event => onDragStart(event, item.id)}
+        />
+      ))}
+    </div>
   );
 }
 
-function Metric({ label, value }) {
+function LandscapeView({ onBack }) {
   return (
-    <div style={styles.metric}>
-      <span style={{ fontSize: 10, color: "rgba(232,230,225,.42)" }}>{label}</span>
-      <strong style={{ fontSize: 16, color: "var(--text)" }}>{value}</strong>
+    <div>
+      <div style={styles.landscapeHeader}>
+        <button type="button" onClick={onBack} style={styles.backButton}>
+          <I.ArrowL /> 返回要事矩阵
+        </button>
+        <div>
+          <h2 style={styles.landscapeTitle}>青绿间 Landscape</h2>
+          <p style={styles.landscapeSubtitle}>具体项目甘特图保留为第二层视图，不参与第一层优先级判断。</p>
+        </div>
+      </div>
+      <GanttView />
+      <MilestoneView />
     </div>
   );
 }
 
 export default function ProjectPriorityMatrix() {
-  const [mode, setMode] = useState("matrix");
   const [items, setItems] = useState([]);
   const [title, setTitle] = useState("");
   const [selectedId, setSelectedId] = useState(null);
-  const [draggingId, setDraggingId] = useState(null);
+  const [landscapeProjectId, setLandscapeProjectId] = useState(null);
   const matrixRef = useRef(null);
+  const dragCleanupRef = useRef(null);
 
   useEffect(() => {
     let mounted = true;
@@ -226,8 +243,8 @@ export default function ProjectPriorityMatrix() {
       id: `proj-${Date.now()}`,
       title: clean,
       status: "active",
-      importanceManual: 62,
-      urgencyManual: 38,
+      importanceManual: 50,
+      urgencyManual: 35,
       nextReviewAt: "",
       reviewCadenceDays: 7,
       stakeholders: [],
@@ -239,49 +256,50 @@ export default function ProjectPriorityMatrix() {
     setTitle("");
   };
 
-  const updateItem = (id, patch) => setItems(prev => prev.map(item => item.id === id ? { ...item, ...patch } : item));
+  const updateItem = (id, patch) => {
+    setItems(prev => prev.map(item => item.id === id ? { ...item, ...patch } : item));
+  };
   const archiveItem = id => updateItem(id, { status: "archived", urgencyManual: 10 });
 
   const beginDrag = (event, id) => {
     event.preventDefault();
-    setDraggingId(id);
     setSelectedId(id);
     event.currentTarget.setPointerCapture?.(event.pointerId);
-  };
-
-  useEffect(() => {
-    if (!draggingId) return undefined;
     const move = event => {
       const rect = matrixRef.current?.getBoundingClientRect();
       if (!rect) return;
-      updateItem(draggingId, coordinateFromPointer(event, rect));
+      updateItem(id, coordinateFromPointer(event, rect));
     };
-    const up = () => setDraggingId(null);
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up, { once: true });
-    return () => {
+    const up = () => {
       window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
+      window.removeEventListener("mousemove", move);
+      dragCleanupRef.current = null;
     };
-  }, [draggingId]);
+    dragCleanupRef.current?.();
+    window.addEventListener("pointermove", move);
+    window.addEventListener("mousemove", move);
+    window.addEventListener("pointerup", up, { once: true });
+    window.addEventListener("mouseup", up, { once: true });
+    dragCleanupRef.current = up;
+    move(event);
+  };
 
-  if (mode === "timeline") {
-    return (
-      <div>
-        <ProjectModeHeader mode={mode} setMode={setMode} />
-        <GanttView />
-        <MilestoneView />
-      </div>
-    );
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+    };
+  }, []);
+
+  if (landscapeProjectId) {
+    return <LandscapeView onBack={() => setLandscapeProjectId(null)} />;
   }
 
   return (
     <section style={styles.root}>
-      <ProjectModeHeader mode={mode} setMode={setMode} />
       <div style={styles.hero}>
         <div>
           <h2 style={styles.title}>要事矩阵</h2>
-          <p style={styles.subtitle}>按重要性与紧急性判断项目组合，把执行细节留给目标、日程和后续 Agent。</p>
+          <p style={styles.subtitle}>左侧表格录入与修改项目，右侧坐标系拖动项目位置；两边实时联动生成重要性、紧急性和优先级。</p>
         </div>
         <form onSubmit={addProject} style={styles.addForm}>
           <input value={title} onChange={e => setTitle(e.target.value)} placeholder="输入项目名称" style={styles.addInput} />
@@ -289,75 +307,73 @@ export default function ProjectPriorityMatrix() {
         </form>
       </div>
 
-      <div style={styles.layout}>
-        <div style={styles.mainColumn}>
-          <div ref={matrixRef} style={styles.matrix} aria-label="项目重要性紧急性矩阵">
-            <div style={styles.quadrantTopLeft}><strong>战略推进</strong><span>重要 / 不紧急</span></div>
-            <div style={styles.quadrantTopRight}><strong>立即处理</strong><span>重要 / 紧急</span></div>
-            <div style={styles.quadrantBottomLeft}><strong>暂缓观察</strong><span>不重要 / 不紧急</span></div>
-            <div style={styles.quadrantBottomRight}><strong>控制噪音</strong><span>不重要 / 紧急</span></div>
-            <div style={styles.axisY}>重要性</div>
-            <div style={styles.axisX}>紧急性</div>
-            {enriched.filter(item => item.status !== "archived").map(item => (
-              <ProjectChip
-                key={item.id}
-                item={item}
-                selected={item.id === selected?.id}
-                onSelect={() => setSelectedId(item.id)}
-                onPointerDown={event => beginDrag(event, item.id)}
-              />
-            ))}
-          </div>
-          <ProjectTable items={enriched} selectedId={selected?.id} onSelect={setSelectedId} />
-        </div>
-        <DetailsPanel item={selected} onUpdate={updateItem} onArchive={archiveItem} />
+      <div style={styles.summaryStrip}>
+        <span>当前选择：<strong>{selected?.title || "无"}</strong></span>
+        <span>重要性 <strong>{selected?.importanceManual ?? "-"}</strong></span>
+        <span>紧急性 <strong>{selected?.dynamicUrgency ?? "-"}</strong></span>
+        <span>优先级 <strong style={{ color: tierColor(selected?.priorityTier) }}>{selected?.priorityTier || "-"}</strong></span>
+      </div>
+
+      <div style={styles.workflowLayout}>
+        <section style={styles.leftPane} aria-label="项目优先级表格">
+          <ProjectPriorityTable
+            items={enriched}
+            selectedId={selected?.id}
+            onSelect={setSelectedId}
+            onUpdate={updateItem}
+            onArchive={archiveItem}
+            onOpenLandscape={setLandscapeProjectId}
+          />
+        </section>
+        <section style={styles.rightPane} aria-label="项目优先级坐标系">
+          <PriorityCanvas
+            items={enriched}
+            selectedId={selected?.id}
+            onSelect={setSelectedId}
+            onDragStart={beginDrag}
+            matrixRef={matrixRef}
+          />
+        </section>
       </div>
     </section>
   );
 }
 
-function ProjectModeHeader({ mode, setMode }) {
-  return (
-    <div style={styles.modeHeader}>
-      <button type="button" onClick={() => setMode("matrix")} style={{ ...styles.modeButton, ...(mode === "matrix" ? styles.modeButtonActive : {}) }}>
-        要事矩阵
-      </button>
-      <button type="button" onClick={() => setMode("timeline")} style={{ ...styles.modeButton, ...(mode === "timeline" ? styles.modeButtonActive : {}) }}>
-        时间线
-      </button>
-    </div>
-  );
-}
-
 const styles = {
   root: { padding: "0 12px 18px" },
-  modeHeader: { display: "flex", gap: 6, padding: "10px 4px 8px", borderBottom: "1px solid rgba(255,255,255,.05)" },
-  modeButton: { padding: "6px 10px", borderRadius: 7, border: "1px solid rgba(255,255,255,.08)", background: "rgba(255,255,255,.03)", color: "rgba(232,230,225,.58)", cursor: "pointer", fontSize: 12 },
-  modeButtonActive: { background: "rgba(93,175,184,.16)", color: "var(--primary)", borderColor: "rgba(93,175,184,.26)" },
   hero: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 14, padding: "14px 4px 12px", flexWrap: "wrap" },
   title: { margin: 0, fontSize: 18, fontWeight: 760, color: "var(--text)", fontFamily: "var(--font-display)" },
-  subtitle: { margin: "5px 0 0", fontSize: 12, color: "rgba(232,230,225,.48)", maxWidth: 560, lineHeight: 1.5 },
+  subtitle: { margin: "5px 0 0", fontSize: 12, color: "rgba(232,230,225,.52)", maxWidth: 620, lineHeight: 1.5 },
   addForm: { display: "flex", gap: 8, minWidth: 300 },
   addInput: { flex: 1, minWidth: 0, padding: "8px 10px", borderRadius: 7, border: "1px solid var(--border)", background: "rgba(13,20,32,.72)", color: "var(--text)", outline: "none", fontSize: 12 },
   addButton: { display: "flex", alignItems: "center", gap: 5, padding: "8px 11px", borderRadius: 7, border: "none", background: "var(--primary)", color: "#08121f", fontWeight: 700, cursor: "pointer", fontSize: 12 },
-  layout: { display: "grid", gridTemplateColumns: "minmax(0, 1fr) 300px", gap: 12, alignItems: "start" },
-  mainColumn: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, overflow: "hidden", background: "rgba(13,20,32,.5)" },
-  matrix: { position: "relative", minHeight: 420, overflow: "hidden", background: "linear-gradient(90deg, transparent calc(50% - .5px), rgba(255,255,255,.12) calc(50% - .5px), rgba(255,255,255,.12) calc(50% + .5px), transparent calc(50% + .5px)), linear-gradient(0deg, transparent calc(50% - .5px), rgba(255,255,255,.12) calc(50% - .5px), rgba(255,255,255,.12) calc(50% + .5px), transparent calc(50% + .5px)), rgba(9,15,24,.55)" },
-  quadrantTopLeft: { position: "absolute", left: 42, top: 24, display: "flex", flexDirection: "column", gap: 2, color: "rgba(93,175,184,.78)", fontSize: 12 },
-  quadrantTopRight: { position: "absolute", right: 42, top: 24, display: "flex", flexDirection: "column", gap: 2, color: "rgba(224,124,111,.82)", fontSize: 12, textAlign: "right" },
-  quadrantBottomLeft: { position: "absolute", left: 42, bottom: 30, display: "flex", flexDirection: "column", gap: 2, color: "rgba(139,149,161,.72)", fontSize: 12 },
-  quadrantBottomRight: { position: "absolute", right: 42, bottom: 30, display: "flex", flexDirection: "column", gap: 2, color: "rgba(232,169,62,.82)", fontSize: 12, textAlign: "right" },
-  axisY: { position: "absolute", left: 10, top: "50%", transform: "translateY(-50%) rotate(-90deg)", color: "rgba(232,230,225,.35)", fontSize: 10, letterSpacing: ".5px" },
-  axisX: { position: "absolute", left: "50%", bottom: 8, transform: "translateX(-50%)", color: "rgba(232,230,225,.35)", fontSize: 10, letterSpacing: ".5px" },
-  detailPanel: { border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.64)", padding: 14, minHeight: 420, position: "sticky", top: 8 },
-  panelTitle: { margin: 0, fontSize: 14, color: "var(--text)", lineHeight: 1.35 },
-  muted: { margin: 0, fontSize: 11, color: "rgba(232,230,225,.46)", lineHeight: 1.5 },
-  metricGrid: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginTop: 14, marginBottom: 12 },
-  metric: { border: "1px solid rgba(255,255,255,.06)", borderRadius: 7, padding: "8px 9px", background: "rgba(255,255,255,.025)", display: "flex", flexDirection: "column", gap: 4 },
-  label: { display: "block", color: "rgba(232,230,225,.44)", fontSize: 10, margin: "10px 0 4px" },
-  input: { width: "100%", boxSizing: "border-box", padding: "7px 8px", borderRadius: 6, border: "1px solid rgba(255,255,255,.08)", background: "rgba(9,15,24,.8)", color: "var(--text)", fontSize: 12 },
-  subTitle: { margin: "0 0 6px", color: "rgba(232,230,225,.7)", fontSize: 11, fontWeight: 700 },
-  reason: { margin: "0 0 6px", color: "rgba(232,230,225,.5)", fontSize: 11.5, lineHeight: 1.5 },
-  stakeholderRow: { display: "flex", justifyContent: "space-between", gap: 8, padding: "6px 0", color: "rgba(232,230,225,.72)", fontSize: 11, borderBottom: "1px solid rgba(255,255,255,.035)" },
-  archiveButton: { marginTop: 14, display: "flex", alignItems: "center", justifyContent: "center", gap: 6, width: "100%", padding: "8px 10px", borderRadius: 7, border: "1px solid rgba(255,255,255,.08)", background: "rgba(255,255,255,.035)", color: "rgba(232,230,225,.62)", cursor: "pointer", fontSize: 12 },
+  summaryStrip: { display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", padding: "8px 11px", marginBottom: 10, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.5)", color: "rgba(232,230,225,.58)", fontSize: 11 },
+  workflowLayout: { display: "grid", gridTemplateColumns: "minmax(440px, .88fr) minmax(430px, 1.12fr)", gap: 12, alignItems: "stretch" },
+  leftPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.56)", overflow: "hidden" },
+  rightPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.44)", overflow: "hidden" },
+  tableWrap: { height: "calc(100vh - 190px)", minHeight: 460, overflow: "auto" },
+  table: { width: "100%", borderCollapse: "collapse", minWidth: 680 },
+  headRow: { position: "sticky", top: 0, zIndex: 2, background: "#101a28", color: "rgba(232,230,225,.44)", fontSize: 10, textTransform: "uppercase", letterSpacing: ".3px" },
+  th: { textAlign: "left", padding: "9px 8px", borderBottom: "1px solid rgba(255,255,255,.07)", fontWeight: 650 },
+  bodyRow: { cursor: "pointer", borderBottom: "1px solid rgba(255,255,255,.04)" },
+  td: { padding: "8px", color: "rgba(232,230,225,.7)", fontSize: 12, verticalAlign: "middle" },
+  titleInput: { width: "100%", boxSizing: "border-box", padding: "7px 8px", border: "1px solid rgba(255,255,255,.06)", borderRadius: 6, background: "rgba(255,255,255,.03)", color: "var(--text)", fontSize: 12, outline: "none" },
+  numberInput: { width: 56, boxSizing: "border-box", padding: "6px 5px", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, background: "rgba(9,15,24,.75)", color: "var(--text)", fontSize: 12, outline: "none" },
+  dateInput: { width: 122, boxSizing: "border-box", padding: "6px 5px", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, background: "rgba(9,15,24,.75)", color: "var(--text)", fontSize: 11, outline: "none" },
+  dynamicBadge: { display: "block", marginTop: 3, color: "rgba(232,230,225,.38)", fontSize: 9 },
+  tierPill: { display: "inline-flex", alignItems: "center", justifyContent: "center", minWidth: 34, padding: "3px 7px", border: "1px solid", borderRadius: 999, fontWeight: 780, fontSize: 11 },
+  actionGroup: { display: "flex", alignItems: "center", gap: 6 },
+  linkButton: { padding: "5px 7px", border: "1px solid rgba(93,175,184,.22)", borderRadius: 6, background: "rgba(93,175,184,.1)", color: "var(--primary)", fontSize: 10, cursor: "pointer" },
+  iconButton: { display: "flex", alignItems: "center", justifyContent: "center", padding: 5, border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, background: "rgba(255,255,255,.03)", color: "rgba(232,230,225,.55)", cursor: "pointer" },
+  matrix: { position: "relative", height: "calc(100vh - 190px)", minHeight: 460, overflow: "hidden", background: "linear-gradient(90deg, transparent calc(50% - .5px), rgba(255,255,255,.14) calc(50% - .5px), rgba(255,255,255,.14) calc(50% + .5px), transparent calc(50% + .5px)), linear-gradient(0deg, transparent calc(50% - .5px), rgba(255,255,255,.14) calc(50% - .5px), rgba(255,255,255,.14) calc(50% + .5px), transparent calc(50% + .5px)), rgba(9,15,24,.55)" },
+  quadrantTopLeft: { position: "absolute", left: 46, top: 24, display: "flex", flexDirection: "column", gap: 2, color: "rgba(93,175,184,.78)", fontSize: 12 },
+  quadrantTopRight: { position: "absolute", right: 46, top: 24, display: "flex", flexDirection: "column", gap: 2, color: "rgba(224,124,111,.82)", fontSize: 12, textAlign: "right" },
+  quadrantBottomLeft: { position: "absolute", left: 46, bottom: 30, display: "flex", flexDirection: "column", gap: 2, color: "rgba(139,149,161,.72)", fontSize: 12 },
+  quadrantBottomRight: { position: "absolute", right: 46, bottom: 30, display: "flex", flexDirection: "column", gap: 2, color: "rgba(232,169,62,.82)", fontSize: 12, textAlign: "right" },
+  axisY: { position: "absolute", left: 10, top: "50%", transform: "translateY(-50%) rotate(-90deg)", color: "rgba(232,230,225,.38)", fontSize: 10, letterSpacing: ".5px" },
+  axisX: { position: "absolute", left: "50%", bottom: 10, transform: "translateX(-50%)", color: "rgba(232,230,225,.38)", fontSize: 10, letterSpacing: ".5px" },
+  landscapeHeader: { display: "flex", alignItems: "center", gap: 12, padding: "12px 16px", borderBottom: "1px solid rgba(255,255,255,.06)" },
+  backButton: { display: "flex", alignItems: "center", gap: 6, padding: "7px 10px", borderRadius: 7, border: "1px solid rgba(255,255,255,.08)", background: "rgba(255,255,255,.035)", color: "rgba(232,230,225,.72)", cursor: "pointer", fontSize: 12 },
+  landscapeTitle: { margin: 0, fontSize: 14, color: "var(--text)" },
+  landscapeSubtitle: { margin: "3px 0 0", fontSize: 11, color: "rgba(232,230,225,.45)" },
 };
