@@ -44,17 +44,21 @@ describe('Workspace entry restored to header (Bug #1)', () => {
   });
 });
 
-describe('Projects (Gantt) entry is now a link, works from any surface (Bug #2a)', () => {
-  it('Gantt opens via <a href="/?view=gantt">, not a button + setView', () => {
-    expect(TIDE).toMatch(/<a href=["']\/\?view=gantt["'][^>]*title=["']项目["'][^>]*>\s*<I\.Gantt\s*\/>/);
+describe('Projects entry is now a link, works from any surface (Bug #2a)', () => {
+  // 2026-05-17 — the project surface was renamed from "项目" (Gantt + Milestone)
+  // to "要事矩阵" (ProjectPriorityMatrix) when the priority-matrix feature shipped
+  // (commits a0f3912..1368c8f). The link still uses ?view=gantt so deep links
+  // from /morning, /goal, /calendar continue to work without redirect.
+  it('Project surface opens via <a href="/?view=gantt">, not a button + setView', () => {
+    expect(TIDE).toMatch(/<a href=["']\/\?view=gantt["'][^>]*title=["']要事矩阵["'][^>]*>\s*<I\.Gantt\s*\/>/);
   });
 
   it('the old `setView("gantt")` button form is gone', () => {
     expect(TIDE).not.toMatch(/<button[^>]*onClick=\{\(\)\s*=>\s*setView\(["']gantt["']\)/);
   });
 
-  it('Gantt link carries aria-label="项目" for screen readers', () => {
-    expect(TIDE).toMatch(/href=["']\/\?view=gantt["'][^>]*aria-label=["']项目["']/);
+  it('Link carries aria-label="要事矩阵" for screen readers', () => {
+    expect(TIDE).toMatch(/href=["']\/\?view=gantt["'][^>]*aria-label=["']要事矩阵["']/);
   });
 });
 
