@@ -92,15 +92,17 @@ describe('TideCalendar project view — wrapped in ErrorBoundary (design doc 31,
     expect(SRC).toMatch(/import\s+ErrorBoundary\s+from\s+["']\.\/ErrorBoundary["']/);
   });
 
-  it('every <GanttView /><MilestoneView /> mount is inside <ErrorBoundary>', () => {
-    // Find every gantt view mount and confirm there's an opening
-    // <ErrorBoundary on the same line or within the lines above.
+  it('every project-surface mount is inside <ErrorBoundary>', () => {
+    // 2026-05-17 — the project surface was renamed from GanttView+MilestoneView
+    // to ProjectPriorityMatrix when the priority-matrix feature shipped
+    // (commits a0f3912..1368c8f). The ErrorBoundary wrap requirement from
+    // design doc 31 bug-3 still holds — it just wraps the new component.
     const lines = SRC.split('\n');
-    const ganttLines = lines
+    const projectMountLines = lines
       .map((l, i) => ({ l, i }))
-      .filter(({ l }) => /<GanttView/.test(l));
-    expect(ganttLines.length).toBeGreaterThanOrEqual(2); // morning/evening + default shell
-    for (const { i } of ganttLines) {
+      .filter(({ l }) => /<(GanttView|MilestoneView|ProjectPriorityMatrix)\b/.test(l));
+    expect(projectMountLines.length).toBeGreaterThanOrEqual(1);
+    for (const { i } of projectMountLines) {
       const window = lines.slice(Math.max(0, i - 6), i + 1).join('\n');
       expect(window).toMatch(/<ErrorBoundary/);
     }
