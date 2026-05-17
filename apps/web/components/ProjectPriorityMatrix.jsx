@@ -39,10 +39,16 @@ function coordinateFromPointer(event, rect) {
   };
 }
 
+function axisPosition(percent) {
+  const p = clampPriorityValue(percent);
+  const offset = AXIS_PAD - ((AXIS_PAD * 2 * p) / 100);
+  return `calc(${p}% + ${offset.toFixed(2)}px)`;
+}
+
 function positionFor(item) {
   return {
-    left: `${item.urgencyManual}%`,
-    top: `${100 - item.importanceManual}%`,
+    left: axisPosition(item.urgencyManual),
+    top: axisPosition(100 - item.importanceManual),
   };
 }
 
@@ -52,7 +58,6 @@ function ProjectChip({ item, selected, onSelect, onPointerDown }) {
     <button
       type="button"
       onPointerDown={onPointerDown}
-      onMouseDown={onPointerDown}
       onClick={onSelect}
       style={{
         position: "absolute",
@@ -337,11 +342,25 @@ export default function ProjectPriorityMatrix() {
   const beginDrag = (event, id) => {
     event.preventDefault();
     setSelectedId(id);
+    const startRect = matrixRef.current?.getBoundingClientRect();
+    const item = allEnriched.find(item => item.id === id);
+    if (!startRect || !item) return;
+    const usableW = Math.max(1, startRect.width - AXIS_PAD * 2);
+    const usableH = Math.max(1, startRect.height - AXIS_PAD * 2);
+    const itemX = startRect.left + AXIS_PAD + (item.urgencyManual / 100) * usableW;
+    const itemY = startRect.top + AXIS_PAD + ((100 - item.importanceManual) / 100) * usableH;
+    const grabOffset = {
+      x: event.clientX - itemX,
+      y: event.clientY - itemY,
+    };
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const move = event => {
       const rect = matrixRef.current?.getBoundingClientRect();
       if (!rect) return;
-      updateItem(id, coordinateFromPointer(event, rect));
+      updateItem(id, coordinateFromPointer({
+        clientX: event.clientX - grabOffset.x,
+        clientY: event.clientY - grabOffset.y,
+      }, rect));
     };
     const up = () => {
       window.removeEventListener("pointermove", move);
@@ -354,7 +373,6 @@ export default function ProjectPriorityMatrix() {
     window.addEventListener("pointerup", up, { once: true });
     window.addEventListener("mouseup", up, { once: true });
     dragCleanupRef.current = up;
-    move(event);
   };
 
   useEffect(() => {
@@ -439,7 +457,6 @@ export default function ProjectPriorityMatrix() {
           aria-label="调整表格和坐标系宽度"
           title="拖动调整左右宽度"
           onPointerDown={beginSplitDrag}
-          onMouseDown={beginSplitDrag}
           onKeyDown={e => {
             if (e.key === "ArrowLeft") {
               e.preventDefault();
