@@ -14,6 +14,13 @@ import {
 
 const AXIS_PAD = 34;
 const QINGLVJIAN_ID = "proj-qinglvjian";
+const SPLIT_STORAGE_KEY = "tidecal:project-priority-split-v1";
+
+function clampSplitRatio(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 45;
+  return Math.max(36, Math.min(64, Math.round(n)));
+}
 
 function tierColor(tier) {
   if (tier === "P0") return "#e07c6f";
@@ -214,8 +221,11 @@ export default function ProjectPriorityMatrix() {
   const [title, setTitle] = useState("");
   const [selectedId, setSelectedId] = useState(null);
   const [landscapeProjectId, setLandscapeProjectId] = useState(null);
+  const [splitRatio, setSplitRatio] = useState(45);
   const matrixRef = useRef(null);
   const dragCleanupRef = useRef(null);
+  const splitDragCleanupRef = useRef(null);
+  const layoutRef = useRef(null);
 
   useEffect(() => {
     let mounted = true;
@@ -231,6 +241,14 @@ export default function ProjectPriorityMatrix() {
   useEffect(() => {
     if (items.length) sv(PROJECT_PRIORITY_STORAGE_KEY, items);
   }, [items]);
+
+  useEffect(() => {
+    ld(SPLIT_STORAGE_KEY, 45).then(value => setSplitRatio(clampSplitRatio(value)));
+  }, []);
+
+  useEffect(() => {
+    sv(SPLIT_STORAGE_KEY, splitRatio);
+  }, [splitRatio]);
 
   const enriched = useMemo(() => sortProjectPriorityItems(items), [items]);
   const selected = enriched.find(item => item.id === selectedId) || enriched[0];
@@ -287,8 +305,33 @@ export default function ProjectPriorityMatrix() {
   useEffect(() => {
     return () => {
       dragCleanupRef.current?.();
+      splitDragCleanupRef.current?.();
     };
   }, []);
+
+  const beginSplitDrag = event => {
+    event.preventDefault();
+    const move = event => {
+      const rect = layoutRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const ratio = ((event.clientX - rect.left) / rect.width) * 100;
+      setSplitRatio(clampSplitRatio(ratio));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("mousemove", move);
+      splitDragCleanupRef.current = null;
+    };
+    splitDragCleanupRef.current?.();
+    window.addEventListener("pointermove", move);
+    window.addEventListener("mousemove", move);
+    window.addEventListener("pointerup", up, { once: true });
+    window.addEventListener("mouseup", up, { once: true });
+    splitDragCleanupRef.current = up;
+    move(event);
+  };
+
+  const nudgeSplit = delta => setSplitRatio(value => clampSplitRatio(value + delta));
 
   if (landscapeProjectId) {
     return <LandscapeView onBack={() => setLandscapeProjectId(null)} />;
@@ -314,7 +357,13 @@ export default function ProjectPriorityMatrix() {
         <span>优先级 <strong style={{ color: tierColor(selected?.priorityTier) }}>{selected?.priorityTier || "-"}</strong></span>
       </div>
 
-      <div style={styles.workflowLayout}>
+      <div
+        ref={layoutRef}
+        style={{
+          ...styles.workflowLayout,
+          gridTemplateColumns: `${splitRatio}fr 10px ${100 - splitRatio}fr`,
+        }}
+      >
         <section style={styles.leftPane} aria-label="项目优先级表格">
           <ProjectPriorityTable
             items={enriched}
@@ -325,6 +374,34 @@ export default function ProjectPriorityMatrix() {
             onOpenLandscape={setLandscapeProjectId}
           />
         </section>
+        <button
+          type="button"
+          aria-label="调整表格和坐标系宽度"
+          title="拖动调整左右宽度"
+          onPointerDown={beginSplitDrag}
+          onMouseDown={beginSplitDrag}
+          onKeyDown={e => {
+            if (e.key === "ArrowLeft") {
+              e.preventDefault();
+              nudgeSplit(-3);
+            }
+            if (e.key === "ArrowRight") {
+              e.preventDefault();
+              nudgeSplit(3);
+            }
+            if (e.key === "Home") {
+              e.preventDefault();
+              setSplitRatio(36);
+            }
+            if (e.key === "End") {
+              e.preventDefault();
+              setSplitRatio(64);
+            }
+          }}
+          style={styles.splitHandle}
+        >
+          <span style={styles.splitGrip} />
+        </button>
         <section style={styles.rightPane} aria-label="项目优先级坐标系">
           <PriorityCanvas
             items={enriched}
@@ -348,9 +425,11 @@ const styles = {
   addInput: { flex: 1, minWidth: 0, padding: "8px 10px", borderRadius: 7, border: "1px solid var(--border)", background: "rgba(13,20,32,.72)", color: "var(--text)", outline: "none", fontSize: 12 },
   addButton: { display: "flex", alignItems: "center", gap: 5, padding: "8px 11px", borderRadius: 7, border: "none", background: "var(--primary)", color: "#08121f", fontWeight: 700, cursor: "pointer", fontSize: 12 },
   summaryStrip: { display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", padding: "8px 11px", marginBottom: 10, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.5)", color: "rgba(232,230,225,.58)", fontSize: 11 },
-  workflowLayout: { display: "grid", gridTemplateColumns: "minmax(440px, .88fr) minmax(430px, 1.12fr)", gap: 12, alignItems: "stretch" },
+  workflowLayout: { display: "grid", gap: 0, alignItems: "stretch" },
   leftPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.56)", overflow: "hidden" },
   rightPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.44)", overflow: "hidden" },
+  splitHandle: { width: 10, minWidth: 10, border: "none", background: "transparent", padding: 0, cursor: "col-resize", display: "flex", alignItems: "stretch", justifyContent: "center", touchAction: "none" },
+  splitGrip: { width: 2, borderRadius: 999, background: "rgba(255,255,255,.12)", boxShadow: "0 0 0 1px rgba(93,175,184,.08)", margin: "4px 0" },
   tableWrap: { height: "calc(100vh - 190px)", minHeight: 460, overflow: "auto" },
   table: { width: "100%", borderCollapse: "collapse", minWidth: 680 },
   headRow: { position: "sticky", top: 0, zIndex: 2, background: "#101a28", color: "rgba(232,230,225,.44)", fontSize: 10, textTransform: "uppercase", letterSpacing: ".3px" },
