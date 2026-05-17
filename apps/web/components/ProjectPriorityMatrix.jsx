@@ -222,6 +222,7 @@ export default function ProjectPriorityMatrix() {
   const [selectedId, setSelectedId] = useState(null);
   const [landscapeProjectId, setLandscapeProjectId] = useState(null);
   const [splitRatio, setSplitRatio] = useState(45);
+  const [notice, setNotice] = useState("");
   const matrixRef = useRef(null);
   const dragCleanupRef = useRef(null);
   const splitDragCleanupRef = useRef(null);
@@ -250,7 +251,12 @@ export default function ProjectPriorityMatrix() {
     sv(SPLIT_STORAGE_KEY, splitRatio);
   }, [splitRatio]);
 
-  const enriched = useMemo(() => sortProjectPriorityItems(items), [items]);
+  const enriched = useMemo(() => {
+    const sorted = sortProjectPriorityItems(items);
+    return selectedId
+      ? [...sorted].sort((a, b) => (a.id === selectedId ? -1 : b.id === selectedId ? 1 : 0))
+      : sorted;
+  }, [items, selectedId]);
   const selected = enriched.find(item => item.id === selectedId) || enriched[0];
 
   const addProject = event => {
@@ -272,6 +278,8 @@ export default function ProjectPriorityMatrix() {
     setItems(prev => [next, ...prev]);
     setSelectedId(next.id);
     setTitle("");
+    setNotice(`已添加：${clean}`);
+    window.setTimeout(() => setNotice(""), 2200);
   };
 
   const updateItem = (id, patch) => {
@@ -355,6 +363,7 @@ export default function ProjectPriorityMatrix() {
         <span>重要性 <strong>{selected?.importanceManual ?? "-"}</strong></span>
         <span>紧急性 <strong>{selected?.dynamicUrgency ?? "-"}</strong></span>
         <span>优先级 <strong style={{ color: tierColor(selected?.priorityTier) }}>{selected?.priorityTier || "-"}</strong></span>
+        {notice && <span style={styles.notice}>{notice}</span>}
       </div>
 
       <div
@@ -425,6 +434,7 @@ const styles = {
   addInput: { flex: 1, minWidth: 0, padding: "8px 10px", borderRadius: 7, border: "1px solid var(--border)", background: "rgba(13,20,32,.72)", color: "var(--text)", outline: "none", fontSize: 12 },
   addButton: { display: "flex", alignItems: "center", gap: 5, padding: "8px 11px", borderRadius: 7, border: "none", background: "var(--primary)", color: "#08121f", fontWeight: 700, cursor: "pointer", fontSize: 12 },
   summaryStrip: { display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", padding: "8px 11px", marginBottom: 10, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.5)", color: "rgba(232,230,225,.58)", fontSize: 11 },
+  notice: { marginLeft: "auto", color: "var(--primary)", fontWeight: 700 },
   workflowLayout: { display: "grid", gap: 0, alignItems: "stretch" },
   leftPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.56)", overflow: "hidden" },
   rightPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.44)", overflow: "hidden" },
