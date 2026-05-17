@@ -797,8 +797,16 @@ export default function TideCalendar({ surface = "shell" }) {
         </main>
       )}
 
+      {isShellSurface && view === "gantt" && (
+        <main style={S.main} className="humaner-main">
+          <ErrorBoundary label="要事矩阵加载失败">
+            <ProjectPriorityMatrix />
+          </ErrorBoundary>
+        </main>
+      )}
+
       {/* 仪式时段：早晨 / 晚间 */}
-      {isShellSurface && (isMorning || isEvening) && (
+      {isShellSurface && view !== "gantt" && (isMorning || isEvening) && (
         <>
           {/* 仪式视图下方保留 tab 切换入口 */}
           <nav style={{ ...S.nav, marginBottom: 0 }} className="humaner-nav">
@@ -825,18 +833,13 @@ export default function TideCalendar({ surface = "shell" }) {
             {view === "workspace" && renderWorkspace()}
             {view === "board" && renderGoalBoard()}
             {view === "schedule" && renderSchedule()}
-            {view === "gantt" && (
-              <ErrorBoundary label="要事矩阵加载失败">
-                <ProjectPriorityMatrix />
-              </ErrorBoundary>
-            )}
             {view === "diary" && <HumanerDiary goals={goals} archived={archived} schedules={[]} />}
           </main>
         </>
       )}
 
       {/* 默认时段：4-tab 导航 */}
-      {isShellSurface && !isMorning && !isEvening && (
+      {isShellSurface && view !== "gantt" && !isMorning && !isEvening && (
         <>
           <nav style={S.nav} className="humaner-nav">
             {[
@@ -853,11 +856,6 @@ export default function TideCalendar({ surface = "shell" }) {
             {view === "workspace" && renderWorkspace()}
             {view === "board"    && renderGoalBoard()}
             {view === "schedule" && renderSchedule()}
-            {view === "gantt"    && (
-              <ErrorBoundary label="要事矩阵加载失败">
-                <ProjectPriorityMatrix />
-              </ErrorBoundary>
-            )}
             {view === "diary"    && <HumanerDiary goals={goals} archived={archived} schedules={[]} />}
           </main>
         </>
