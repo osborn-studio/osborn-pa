@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  com.osborn.knowledge-vault-sync.plist
+
+  Mac mini LaunchAgent that runs the HTTP knowledge-vault backfill every
+  5 minutes. Pair with ops/bin/osborn-knowledge-vault-sync.sh.
+
+  Install:
+    cp ops/launchd/com.osborn.knowledge-vault-sync.plist \
+       ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/com.osborn.knowledge-vault-sync.plist
+
+  Verify it's loaded:
+    launchctl list | grep osborn.knowledge-vault-sync
+    tail -f ~/Library/Logs/osborn-knowledge-vault.log
+
+  Uninstall:
+    launchctl unload ~/Library/LaunchAgents/com.osborn.knowledge-vault-sync.plist
+    rm ~/Library/LaunchAgents/com.osborn.knowledge-vault-sync.plist
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.osborn.knowledge-vault-sync</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/osborn/bin/osborn-knowledge-vault-sync.sh</string>
+    </array>
+
+    <!-- Every 300 seconds (5 minutes). launchd handles missed runs after
+         sleep/wake and only fires once when the system catches up. -->
+    <key>StartInterval</key>
+    <integer>300</integer>
+
+    <!-- Run at load time too so we don't have to wait 5 min for first sync. -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- launchd captures stdout/stderr separately so we still see early-
+         start failures (e.g. exec permission errors) even if the wrapper
+         can't reach its own log file. -->
+    <key>StandardOutPath</key>
+    <string>/Users/osborn/Library/Logs/osborn-knowledge-vault.launchd.out</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/osborn/Library/Logs/osborn-knowledge-vault.launchd.err</string>
+
+    <!-- Cap restart frequency at once per 60 seconds to avoid log-spam
+         loops if the wrapper starts failing repeatedly. -->
+    <key>ThrottleInterval</key>
+    <integer>60</integer>
+
+    <!-- Inherit a sane PATH so node + git + curl resolve correctly. -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+</dict>
+</plist>

@@ -1,5 +1,82 @@
 # 15 Changelog
 
+## 2026-05-17 (Feature — HTTP-mode knowledge vault backfill + Mac mini cron templates)
+
+### Why
+
+Field-running `scripts/knowledge-vault-backfill.mjs` on a fresh Mac
+mini exposed three gaps in the original Supabase-direct path:
+
+1. The local `.env.local` had a stale `SUPABASE_ANON_KEY` (new
+   `sb_publishable_…` format) — the script returned "Invalid API key"
+   with no further detail
+2. Operators don't always want to provision direct-DB credentials on
+   personal machines just to backfill a vault
+3. The cloud has 1 pair of articles with identical `obsidian_path`
+   (same Twitter URL re-saved 9 hours apart) — without dedupe, the
+   second write silently overwrote the first → 173/174 on disk
+
+Design rationale: `32_HTTP_KNOWLEDGE_BACKFILL.md`.
+
+### What ships
+
+| File | Purpose |
+|---|---|
+| `apps/web/scripts/knowledge-vault-backfill-http.mjs` (NEW) | HTTP-mode backfill — uses `APP_URL` + `INBOX_TOKEN` (same secrets the browser "全部载入" button uses), no Supabase client. Same `buildKnowledgeNote(row, { vault: 'dedicated' })` output as the original script |
+| `ops/bin/osborn-knowledge-vault-sync.sh` (NEW) | Mac mini cron wrapper — volume-aware (soft-exits when external drive unplugged), log-rotating at 5 MB, idempotent |
+| `ops/launchd/com.osborn.knowledge-vault-sync.plist` (NEW) | LaunchAgent template — every 5 min, `RunAtLoad=true`, `ThrottleInterval=60` to cap restart spam |
+| `apps/web/__tests__/knowledge-vault-backfill-http.test.js` (NEW) | 17 structural assertions covering script architecture + ops templates |
+| `docs/osborn-pa-cloud/32_HTTP_KNOWLEDGE_BACKFILL.md` (NEW) | Design doc + install runbook + rollback |
+
+### Capability NOT in original script: collision auto-dedupe
+
+When two cloud rows share the same `obsidian_path` verbatim, the new
+script appends `-<first-8-of-uuid>` to disambiguate. Idempotent and
+deterministic across re-runs. Summary line reports `collisions: N`.
+
+### First Mac mini field run results
+
+```
+cloud     : 174
+processed : 174
+written   : 174
+skipped   : 0
+collisions: 1   (auto-resolved: 00-inbox/X@trq212-... → ...-61033a53.md)
+errors    : 0
+26.0s total
+```
+
+Re-run was 172 skipped / 2 written (the 2 are the timestamp-bearing
+note frontmatter; benign).
+
+### Test cleanup (preexisting failures fixed in this PR)
+
+Three tests on main were stale from the "要事矩阵" feature
+(commits a0f3912..1368c8f) that renamed the project surface from
+"项目" to "要事矩阵" and swapped GanttView+MilestoneView for
+ProjectPriorityMatrix:
+
+- `mobile-bugfixes-batch.test.js`: ErrorBoundary-wrap assertion now
+  recognises ProjectPriorityMatrix as a project-surface component
+- `workspace-projects-diary-entries.test.js`: aria-label + title
+  assertions updated from "项目" → "要事矩阵"
+
+Full suite: **633 / 633 passing** (was 633 before, 3 of which were
+red on main; net is 0 new failures and 3 fewer red).
+
+### Mac mini install (one-time, paste into terminal)
+
+```bash
+cp ops/bin/osborn-knowledge-vault-sync.sh ~/bin/
+chmod +x ~/bin/osborn-knowledge-vault-sync.sh
+cp ops/launchd/com.osborn.knowledge-vault-sync.plist ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/com.osborn.knowledge-vault-sync.plist
+```
+
+Tail `~/Library/Logs/osborn-knowledge-vault.log` to verify.
+
+---
+
 ## 2026-05-16 (Fix — Mobile bugfix batch: workbench order / projects boundary / Invalid Date)
 
 ### Why
