@@ -15,6 +15,7 @@ import {
 const AXIS_PAD = 34;
 const QINGLVJIAN_ID = "proj-qinglvjian";
 const SPLIT_STORAGE_KEY = "tidecal:project-priority-split-v1";
+const PRIORITY_RANK = { P0: 4, P1: 3, P2: 2, P3: 1 };
 
 function clampSplitRatio(value) {
   const n = Number(value);
@@ -98,81 +99,124 @@ function EditableNumber({ value, onChange, ariaLabel }) {
   );
 }
 
-function ProjectPriorityTable({ items, selectedId, onSelect, onUpdate, onArchive, onOpenLandscape }) {
+function compareProjectItems(a, b, sortMode) {
+  if (sortMode === "importance") return b.importanceManual - a.importanceManual || b.priorityScore - a.priorityScore;
+  if (sortMode === "urgency") return b.dynamicUrgency - a.dynamicUrgency || b.priorityScore - a.priorityScore;
+  return (PRIORITY_RANK[b.priorityTier] || 0) - (PRIORITY_RANK[a.priorityTier] || 0) || b.priorityScore - a.priorityScore;
+}
+
+function SortHeader({ id, label, active, onSort }) {
   return (
-    <div style={styles.tableWrap}>
-      <table style={styles.table}>
-        <thead>
-          <tr style={styles.headRow}>
-            <th style={{ ...styles.th, minWidth: 170 }}>项目</th>
-            <th style={styles.th}>重要性</th>
-            <th style={styles.th}>紧急性</th>
-            <th style={styles.th}>优先级</th>
-            <th style={styles.th}>象限</th>
-            <th style={styles.th}>复盘</th>
-            <th style={styles.th}>操作</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map(item => {
-            const quadrant = QUADRANTS[item.quadrant];
-            return (
-              <tr
-                key={item.id}
-                onClick={() => onSelect(item.id)}
-                style={{
-                  ...styles.bodyRow,
-                  background: item.id === selectedId ? "rgba(93,175,184,.1)" : "transparent",
-                  opacity: item.status === "archived" ? .46 : 1,
-                }}
-              >
-                <td style={styles.td}>
-                  <input
-                    value={item.title}
-                    onChange={e => onUpdate(item.id, { title: e.target.value })}
-                    onClick={e => e.stopPropagation()}
-                    aria-label={`项目名称 ${item.title}`}
-                    style={styles.titleInput}
-                  />
-                </td>
-                <td style={styles.td} onClick={e => e.stopPropagation()}>
-                  <EditableNumber value={item.importanceManual} ariaLabel={`${item.title} 重要性`} onChange={value => onUpdate(item.id, { importanceManual: value })} />
-                </td>
-                <td style={styles.td} onClick={e => e.stopPropagation()}>
-                  <EditableNumber value={item.urgencyManual} ariaLabel={`${item.title} 紧急性`} onChange={value => onUpdate(item.id, { urgencyManual: value })} />
-                  {item.dynamicUrgency !== item.urgencyManual && (
-                    <span style={styles.dynamicBadge}>动态 {item.dynamicUrgency}</span>
-                  )}
-                </td>
-                <td style={styles.td}>
-                  <span style={{ ...styles.tierPill, color: tierColor(item.priorityTier), borderColor: `${tierColor(item.priorityTier)}55` }}>{item.priorityTier}</span>
-                </td>
-                <td style={{ ...styles.td, color: quadrant.color }}>{quadrant.label}</td>
-                <td style={styles.td} onClick={e => e.stopPropagation()}>
-                  <input
-                    type="date"
-                    value={item.nextReviewAt || ""}
-                    onChange={e => onUpdate(item.id, { nextReviewAt: e.target.value })}
-                    style={styles.dateInput}
-                    aria-label={`${item.title} 下次复盘`}
-                  />
-                </td>
-                <td style={styles.td} onClick={e => e.stopPropagation()}>
-                  <div style={styles.actionGroup}>
-                    {item.id === QINGLVJIAN_ID && (
-                      <button type="button" onClick={() => onOpenLandscape(item.id)} style={styles.linkButton}>Landscape</button>
+    <button
+      type="button"
+      onClick={() => onSort(id)}
+      style={{ ...styles.sortButton, ...(active ? styles.sortButtonActive : {}) }}
+      aria-pressed={active}
+      aria-label={`按${label}从高到低排序`}
+    >
+      {label}<span style={styles.sortArrow}>↓</span>
+    </button>
+  );
+}
+
+function ProjectPriorityTable({ items, selectedId, sortMode, quadrantFilter, onSort, onFilter, onSelect, onUpdate, onArchive, onOpenLandscape }) {
+  return (
+    <>
+      <div style={styles.filterBar} aria-label="象限过滤">
+        <button type="button" onClick={() => onFilter("all")} style={{ ...styles.filterChip, ...(quadrantFilter === "all" ? styles.filterChipActive : {}) }}>全部</button>
+        {Object.entries(QUADRANTS).map(([id, quadrant]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => onFilter(id)}
+            style={{
+              ...styles.filterChip,
+              ...(quadrantFilter === id ? styles.filterChipActive : {}),
+              borderColor: quadrantFilter === id ? `${quadrant.color}88` : "rgba(255,255,255,.08)",
+              color: quadrantFilter === id ? quadrant.color : "rgba(232,230,225,.58)",
+            }}
+          >
+            {quadrant.label}
+          </button>
+        ))}
+      </div>
+      <div style={styles.tableWrap}>
+        <table style={styles.table}>
+          <thead>
+            <tr style={styles.headRow}>
+              <th style={{ ...styles.th, minWidth: 170 }}>项目</th>
+              <th style={styles.th}><SortHeader id="importance" label="重要性" active={sortMode === "importance"} onSort={onSort} /></th>
+              <th style={styles.th}><SortHeader id="urgency" label="紧急性" active={sortMode === "urgency"} onSort={onSort} /></th>
+              <th style={styles.th}><SortHeader id="priority" label="优先级" active={sortMode === "priority"} onSort={onSort} /></th>
+              <th style={styles.th}>象限</th>
+              <th style={styles.th}>复盘</th>
+              <th style={styles.th}>操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map(item => {
+              const quadrant = QUADRANTS[item.quadrant];
+              return (
+                <tr
+                  key={item.id}
+                  onClick={() => onSelect(item.id)}
+                  style={{
+                    ...styles.bodyRow,
+                    background: item.id === selectedId ? "rgba(93,175,184,.1)" : "transparent",
+                    opacity: item.status === "archived" ? .46 : 1,
+                  }}
+                >
+                  <td style={styles.td}>
+                    <input
+                      value={item.title}
+                      onChange={e => onUpdate(item.id, { title: e.target.value })}
+                      onClick={e => e.stopPropagation()}
+                      aria-label={`项目名称 ${item.title}`}
+                      style={styles.titleInput}
+                    />
+                  </td>
+                  <td style={styles.td} onClick={e => e.stopPropagation()}>
+                    <EditableNumber value={item.importanceManual} ariaLabel={`${item.title} 重要性`} onChange={value => onUpdate(item.id, { importanceManual: value })} />
+                  </td>
+                  <td style={styles.td} onClick={e => e.stopPropagation()}>
+                    <EditableNumber value={item.urgencyManual} ariaLabel={`${item.title} 紧急性`} onChange={value => onUpdate(item.id, { urgencyManual: value })} />
+                    {item.dynamicUrgency !== item.urgencyManual && (
+                      <span style={styles.dynamicBadge}>动态 {item.dynamicUrgency}</span>
                     )}
-                    <button type="button" onClick={() => onArchive(item.id)} style={styles.iconButton} title="暂缓/归档" aria-label={`归档 ${item.title}`}>
-                      <I.Archive />
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
+                  </td>
+                  <td style={styles.td}>
+                    <span style={{ ...styles.tierPill, color: tierColor(item.priorityTier), borderColor: `${tierColor(item.priorityTier)}55` }}>{item.priorityTier}</span>
+                  </td>
+                  <td style={{ ...styles.td, color: quadrant.color }}>{quadrant.label}</td>
+                  <td style={styles.td} onClick={e => e.stopPropagation()}>
+                    <input
+                      type="date"
+                      value={item.nextReviewAt || ""}
+                      onChange={e => onUpdate(item.id, { nextReviewAt: e.target.value })}
+                      style={styles.dateInput}
+                      aria-label={`${item.title} 下次复盘`}
+                    />
+                  </td>
+                  <td style={styles.td} onClick={e => e.stopPropagation()}>
+                    <div style={styles.actionGroup}>
+                      {item.id === QINGLVJIAN_ID && (
+                        <button type="button" onClick={() => onOpenLandscape(item.id)} style={styles.linkButton}>Landscape</button>
+                      )}
+                      <button type="button" onClick={() => onArchive(item.id)} style={styles.iconButton} title="暂缓/归档" aria-label={`归档 ${item.title}`}>
+                        <I.Archive />
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+            {items.length === 0 && (
+              <tr><td colSpan={7} style={styles.emptyCell}>当前象限没有项目</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -223,6 +267,8 @@ export default function ProjectPriorityMatrix() {
   const [landscapeProjectId, setLandscapeProjectId] = useState(null);
   const [splitRatio, setSplitRatio] = useState(45);
   const [notice, setNotice] = useState("");
+  const [sortMode, setSortMode] = useState("priority");
+  const [quadrantFilter, setQuadrantFilter] = useState("all");
   const matrixRef = useRef(null);
   const dragCleanupRef = useRef(null);
   const splitDragCleanupRef = useRef(null);
@@ -251,13 +297,14 @@ export default function ProjectPriorityMatrix() {
     sv(SPLIT_STORAGE_KEY, splitRatio);
   }, [splitRatio]);
 
-  const enriched = useMemo(() => {
-    const sorted = sortProjectPriorityItems(items);
-    return selectedId
-      ? [...sorted].sort((a, b) => (a.id === selectedId ? -1 : b.id === selectedId ? 1 : 0))
-      : sorted;
-  }, [items, selectedId]);
-  const selected = enriched.find(item => item.id === selectedId) || enriched[0];
+  const allEnriched = useMemo(() => sortProjectPriorityItems(items), [items]);
+  const tableItems = useMemo(() => {
+    const filtered = quadrantFilter === "all"
+      ? allEnriched
+      : allEnriched.filter(item => item.quadrant === quadrantFilter);
+    return [...filtered].sort((a, b) => compareProjectItems(a, b, sortMode));
+  }, [allEnriched, quadrantFilter, sortMode]);
+  const selected = allEnriched.find(item => item.id === selectedId) || allEnriched[0];
 
   const addProject = event => {
     event.preventDefault();
@@ -375,8 +422,12 @@ export default function ProjectPriorityMatrix() {
       >
         <section style={styles.leftPane} aria-label="项目优先级表格">
           <ProjectPriorityTable
-            items={enriched}
+            items={tableItems}
             selectedId={selected?.id}
+            sortMode={sortMode}
+            quadrantFilter={quadrantFilter}
+            onSort={setSortMode}
+            onFilter={setQuadrantFilter}
             onSelect={setSelectedId}
             onUpdate={updateItem}
             onArchive={archiveItem}
@@ -413,7 +464,7 @@ export default function ProjectPriorityMatrix() {
         </button>
         <section style={styles.rightPane} aria-label="项目优先级坐标系">
           <PriorityCanvas
-            items={enriched}
+            items={allEnriched}
             selectedId={selected?.id}
             onSelect={setSelectedId}
             onDragStart={beginDrag}
@@ -441,9 +492,15 @@ const styles = {
   splitHandle: { width: 10, minWidth: 10, border: "none", background: "transparent", padding: 0, cursor: "col-resize", display: "flex", alignItems: "stretch", justifyContent: "center", touchAction: "none" },
   splitGrip: { width: 2, borderRadius: 999, background: "rgba(255,255,255,.12)", boxShadow: "0 0 0 1px rgba(93,175,184,.08)", margin: "4px 0" },
   tableWrap: { height: "calc(100vh - 190px)", minHeight: 460, overflow: "auto" },
+  filterBar: { display: "flex", gap: 6, padding: "8px", borderBottom: "1px solid rgba(255,255,255,.06)", overflowX: "auto" },
+  filterChip: { padding: "5px 8px", borderWidth: 1, borderStyle: "solid", borderColor: "rgba(255,255,255,.08)", borderRadius: 999, background: "rgba(255,255,255,.025)", color: "rgba(232,230,225,.58)", fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" },
+  filterChipActive: { background: "rgba(93,175,184,.11)", color: "var(--primary)", borderColor: "rgba(93,175,184,.32)" },
   table: { width: "100%", borderCollapse: "collapse", minWidth: 680 },
   headRow: { position: "sticky", top: 0, zIndex: 2, background: "#101a28", color: "rgba(232,230,225,.44)", fontSize: 10, textTransform: "uppercase", letterSpacing: ".3px" },
   th: { textAlign: "left", padding: "9px 8px", borderBottom: "1px solid rgba(255,255,255,.07)", fontWeight: 650 },
+  sortButton: { display: "inline-flex", alignItems: "center", gap: 4, padding: 0, border: "none", background: "transparent", color: "inherit", font: "inherit", fontWeight: 650, cursor: "pointer" },
+  sortButtonActive: { color: "var(--primary)" },
+  sortArrow: { fontSize: 10, opacity: .85 },
   bodyRow: { cursor: "pointer", borderBottom: "1px solid rgba(255,255,255,.04)" },
   td: { padding: "8px", color: "rgba(232,230,225,.7)", fontSize: 12, verticalAlign: "middle" },
   titleInput: { width: "100%", boxSizing: "border-box", padding: "7px 8px", border: "1px solid rgba(255,255,255,.06)", borderRadius: 6, background: "rgba(255,255,255,.03)", color: "var(--text)", fontSize: 12, outline: "none" },
@@ -454,6 +511,7 @@ const styles = {
   actionGroup: { display: "flex", alignItems: "center", gap: 6 },
   linkButton: { padding: "5px 7px", border: "1px solid rgba(93,175,184,.22)", borderRadius: 6, background: "rgba(93,175,184,.1)", color: "var(--primary)", fontSize: 10, cursor: "pointer" },
   iconButton: { display: "flex", alignItems: "center", justifyContent: "center", padding: 5, border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, background: "rgba(255,255,255,.03)", color: "rgba(232,230,225,.55)", cursor: "pointer" },
+  emptyCell: { padding: "24px 12px", textAlign: "center", color: "rgba(232,230,225,.36)", fontSize: 12 },
   matrix: { position: "relative", height: "calc(100vh - 190px)", minHeight: 460, overflow: "hidden", background: "linear-gradient(90deg, transparent calc(50% - .5px), rgba(255,255,255,.14) calc(50% - .5px), rgba(255,255,255,.14) calc(50% + .5px), transparent calc(50% + .5px)), linear-gradient(0deg, transparent calc(50% - .5px), rgba(255,255,255,.14) calc(50% - .5px), rgba(255,255,255,.14) calc(50% + .5px), transparent calc(50% + .5px)), rgba(9,15,24,.55)" },
   quadrantTopLeft: { position: "absolute", left: 46, top: 24, display: "flex", flexDirection: "column", gap: 2, color: "rgba(93,175,184,.78)", fontSize: 12 },
   quadrantTopRight: { position: "absolute", right: 46, top: 24, display: "flex", flexDirection: "column", gap: 2, color: "rgba(224,124,111,.82)", fontSize: 12, textAlign: "right" },
