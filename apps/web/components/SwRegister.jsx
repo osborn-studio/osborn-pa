@@ -20,6 +20,9 @@ export default function SwRegister() {
     const onLoad = () => {
       navigator.serviceWorker
         .register('/sw.js', { scope: '/' })
+        .then((registration) => {
+          registration.update?.().catch(() => {});
+        })
         .catch((err) => {
           if (typeof console !== 'undefined') {
             console.warn('[osborn-pa] Service Worker registration failed:', err?.message || err);
@@ -27,11 +30,23 @@ export default function SwRegister() {
         });
     };
 
+    let refreshing = false;
+    const onControllerChange = () => {
+      if (refreshing) return;
+      refreshing = true;
+      window.location.reload();
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+
     if (document.readyState === 'complete') {
       onLoad();
     } else {
       window.addEventListener('load', onLoad, { once: true });
     }
+
+    return () => {
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+    };
   }, []);
 
   return null;

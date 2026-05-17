@@ -6,10 +6,11 @@
 // authoritative read fallback.
 //
 // Versioning: bump SW_VERSION on every release. Old caches are deleted on
-// activation. We deliberately do NOT call skipWaiting() — users get the new
-// SW on next browser-tab restart, not silently mid-session.
+// activation. Deploys can otherwise leave users with stale app-shell HTML
+// referencing a different Next.js chunk graph, which shows up as a client-side
+// application error after login.
 
-const SW_VERSION = 'osborn-pa-v2-2026-05-16';
+const SW_VERSION = 'osborn-pa-v3-2026-05-17';
 const SHELL_CACHE = `osborn-shell-${SW_VERSION}`;
 
 // Stable static URLs that are safe to precache. Next.js fingerprinted JS
@@ -26,6 +27,7 @@ const SHELL_URLS = [
 ];
 
 self.addEventListener('install', (event) => {
+  self.skipWaiting();
   event.waitUntil(
     caches.open(SHELL_CACHE).then((cache) => Promise.all(
       SHELL_URLS.map((url) =>
@@ -74,12 +76,38 @@ self.addEventListener('fetch', (event) => {
   }
 
   // Everything else (JS, CSS, fonts, images, HTML) — stale-while-revalidate.
+  if (req.mode === 'navigate' || req.destination === 'document') {
+    event.respondWith(networkFirst(req));
+    return;
+  }
+
+  if (url.pathname.startsWith('/_next/')) {
+    event.respondWith(networkFirst(req));
+    return;
+  }
+
   event.respondWith(staleWhileRevalidate(req));
 });
 
+async function networkFirst(req) {
+  const cache = await caches.open(SHELL_CACHE);
+  try {
+    const res = await fetch(req);
+    if (res && res.ok && res.type === 'basic') {
+      cache.put(req, res.clone()).catch(() => {});
+    }
+    return res;
+  } catch (err) {
+    const cached = await cache.match(req, { ignoreSearch: false });
+    return cached
+      || (req.mode === 'navigate' ? cache.match('/') : null)
+      || new Response('', { status: 504, statusText: 'offline' });
+  }
+}
+
 async function staleWhileRevalidate(req) {
   const cache = await caches.open(SHELL_CACHE);
-  const cached = await cache.match(req, { ignoreSearch: true });
+  const cached = await cache.match(req, { ignoreSearch: false });
   const fetchPromise = fetch(req)
     .then((res) => {
       if (res && res.ok && res.type === 'basic') {
