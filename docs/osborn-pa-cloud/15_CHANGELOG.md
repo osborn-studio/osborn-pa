@@ -1,5 +1,80 @@
 # 15 Changelog
 
+## 2026-05-18 (Schedule — knowledge-vault cron switched from 5-min to daily 2am)
+
+### Why
+
+PR #20 shipped the cron plist with `StartInterval=300` (every 5 min).
+Per Osborn's 2026-05-18 preference: Obsidian Sync handles device
+fanout once the file lands on disk, so sub-day sync latency isn't
+worth the 288 polls/day. One daily run at 2am during quiet hours
+is plenty.
+
+### What changed
+
+| File | Before | After |
+|---|---|---|
+| `ops/launchd/com.osborn.knowledge-vault-sync.plist` | `StartInterval=300` (every 5 min), `RunAtLoad=true` | `StartCalendarInterval { Hour=2, Minute=0 }` (daily 02:00 local), no `RunAtLoad` |
+| `ops/bin/osborn-knowledge-vault-sync.sh` | "every 5 minutes" in header | "at 02:00 local time" in header |
+| `__tests__/knowledge-vault-backfill-http.test.js` | Asserted `StartInterval=300` + `RunAtLoad=true` | Asserts `StartCalendarInterval Hour=2 Minute=0`, no competing `StartInterval`, no `RunAtLoad=true` |
+
+### Verified before shipping
+
+Ran the HTTP backfill in dry-run mode on the live Mac mini vault
+to confirm parity:
+
+```
+cloud      173
+processed  173
+written    0
+skipped    173  (identical content already on disk)
+collisions 0
+errors     0
+```
+
+**All 173 cloud articles already present in `/Volumes/AIMATE_WORK/osborn knowledge`.**
+The daily cron is incremental — only new clips since the previous run
+will be downloaded.
+
+### Catch-up behaviour
+
+`StartCalendarInterval` + missed scheduled time = launchd runs the
+job **once** on next wake (not multiple times). So if the Mac mini
+is asleep at 02:00, the sync fires when the system wakes.
+
+### Install (Mac mini, one-time, after merge)
+
+If the per-5-min plist was previously loaded — unload it first:
+
+```bash
+launchctl unload ~/Library/LaunchAgents/com.osborn.knowledge-vault-sync.plist 2>/dev/null
+```
+
+Then install + load the new daily plist:
+
+```bash
+cd /Users/osborn/Developer/ClaudeCode/01_active/osborn-pa
+git pull --ff-only origin main
+cp ops/bin/osborn-knowledge-vault-sync.sh ~/bin/
+chmod +x ~/bin/osborn-knowledge-vault-sync.sh
+cp ops/launchd/com.osborn.knowledge-vault-sync.plist ~/Library/LaunchAgents/
+launchctl load ~/Library/LaunchAgents/com.osborn.knowledge-vault-sync.plist
+```
+
+Verify + trigger a one-off run (no need to wait until 2am):
+
+```bash
+launchctl list | grep osborn.knowledge-vault-sync
+launchctl kickstart -k gui/$(id -u)/com.osborn.knowledge-vault-sync
+tail -f ~/Library/Logs/osborn-knowledge-vault.log
+```
+
+### Tests
+
+Full suite: **676 / 676 passing** (was 675).
+
+---
+
 ## 2026-05-17 (Feature — Dedup classifier + strategy enum + cross-project index)
 
 ### Why

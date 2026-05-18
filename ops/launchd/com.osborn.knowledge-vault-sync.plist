@@ -3,8 +3,22 @@
 <!--
   com.osborn.knowledge-vault-sync.plist
 
-  Mac mini LaunchAgent that runs the HTTP knowledge-vault backfill every
-  5 minutes. Pair with ops/bin/osborn-knowledge-vault-sync.sh.
+  Mac mini LaunchAgent — DAILY 2:00am sync of humaner.me Knowledge
+  articles into the Obsidian Vault on /Volumes/AIMATE_WORK/osborn knowledge.
+  Pair with ops/bin/osborn-knowledge-vault-sync.sh.
+
+  Schedule rationale (2026-05-18):
+    Originally StartInterval=300 (every 5 minutes). Switched to daily
+    2am per user preference — Obsidian Sync handles the device fanout
+    once the file lands, so we don't need sub-day latency. 2am chosen
+    to run during quiet hours when the Mac mini is unlikely to be
+    interactively used + safely after midnight rollover for any
+    timezone-aware folder bucketing.
+
+  Catch-up behaviour:
+    StartCalendarInterval + missed scheduled time = launchd runs the
+    job ONCE on next wake-up (not multiple times). So if the Mac is
+    asleep at 2am, the sync fires when the system wakes.
 
   Install:
     cp ops/launchd/com.osborn.knowledge-vault-sync.plist \
@@ -14,6 +28,9 @@
   Verify it's loaded:
     launchctl list | grep osborn.knowledge-vault-sync
     tail -f ~/Library/Logs/osborn-knowledge-vault.log
+
+  Trigger a one-off run (useful right after install to confirm wiring):
+    launchctl kickstart -k gui/$(id -u)/com.osborn.knowledge-vault-sync
 
   Uninstall:
     launchctl unload ~/Library/LaunchAgents/com.osborn.knowledge-vault-sync.plist
@@ -29,14 +46,20 @@
         <string>/Users/osborn/bin/osborn-knowledge-vault-sync.sh</string>
     </array>
 
-    <!-- Every 300 seconds (5 minutes). launchd handles missed runs after
-         sleep/wake and only fires once when the system catches up. -->
-    <key>StartInterval</key>
-    <integer>300</integer>
+    <!-- Daily at 02:00 local time (Mac mini's TZ; you're on Asia/Shanghai
+         so this fires at 02:00 CST). launchd interprets a dict with no
+         Weekday/Day/Month set as "every day at this hour:minute". -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>2</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
 
-    <!-- Run at load time too so we don't have to wait 5 min for first sync. -->
-    <key>RunAtLoad</key>
-    <true/>
+    <!-- Deliberately NOT setting RunAtLoad — we don't want a sync to
+         fire every time the user logs in / the plist is reloaded.
+         Use `launchctl kickstart -k` for an explicit one-off run. -->
 
     <!-- launchd captures stdout/stderr separately so we still see early-
          start failures (e.g. exec permission errors) even if the wrapper
@@ -46,8 +69,9 @@
     <key>StandardErrorPath</key>
     <string>/Users/osborn/Library/Logs/osborn-knowledge-vault.launchd.err</string>
 
-    <!-- Cap restart frequency at once per 60 seconds to avoid log-spam
-         loops if the wrapper starts failing repeatedly. -->
+    <!-- Cap restart frequency at once per 60 seconds so a broken wrapper
+         doesn't loop. With daily scheduling this rarely matters, but it's
+         cheap insurance. -->
     <key>ThrottleInterval</key>
     <integer>60</integer>
 

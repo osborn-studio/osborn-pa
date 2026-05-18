@@ -1,8 +1,8 @@
 #!/bin/bash
 # osborn-knowledge-vault-sync.sh
 #
-# Mac mini cron wrapper for incremental knowledge-vault sync.
-# Invoked every 5 minutes by ~/Library/LaunchAgents/com.osborn.knowledge-vault-sync.plist
+# Mac mini cron wrapper for daily knowledge-vault sync.
+# Invoked at 02:00 local time by ~/Library/LaunchAgents/com.osborn.knowledge-vault-sync.plist
 # (see ops/launchd/ for the matching plist template).
 #
 # Behaviour:

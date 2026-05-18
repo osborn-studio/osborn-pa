@@ -96,8 +96,26 @@ describe('Mac mini cron ops templates — must exist and cross-reference', () =>
       'utf-8',
     );
     expect(plist).toMatch(/\/Users\/osborn\/bin\/osborn-knowledge-vault-sync\.sh/);
-    expect(plist).toMatch(/<key>StartInterval<\/key>\s*<integer>300<\/integer>/);
-    expect(plist).toMatch(/<key>RunAtLoad<\/key>\s*<true\/>/);
+  });
+
+  // 2026-05-18 — schedule switched from StartInterval=300 (every 5 min)
+  // to StartCalendarInterval Hour=2 Minute=0 (daily 2am). Per user
+  // preference: Obsidian Sync handles device fanout once the file lands,
+  // sub-day latency isn't worth the 288 polls/day.
+  it('plist runs daily at 02:00 via StartCalendarInterval (not 5-min polling)', () => {
+    const plist = readFileSync(
+      resolve(__dirname, '..', '..', '..', 'ops/launchd/com.osborn.knowledge-vault-sync.plist'),
+      'utf-8',
+    );
+    expect(plist).toMatch(/<key>StartCalendarInterval<\/key>/);
+    expect(plist).toMatch(/<key>Hour<\/key>\s*<integer>2<\/integer>/);
+    expect(plist).toMatch(/<key>Minute<\/key>\s*<integer>0<\/integer>/);
+    // Must NOT have a competing StartInterval key (would double-fire).
+    expect(plist).not.toMatch(/<key>StartInterval<\/key>/);
+    // Must NOT have RunAtLoad=true — we don't want a sync every time
+    // launchctl reloads the plist or the user logs in. Operators use
+    // `launchctl kickstart -k` for explicit one-off runs.
+    expect(plist).not.toMatch(/<key>RunAtLoad<\/key>\s*<true\/>/);
   });
 
   it('wrapper soft-fails (exit 0) when the external vault is unmounted (no launchd backoff)', () => {
