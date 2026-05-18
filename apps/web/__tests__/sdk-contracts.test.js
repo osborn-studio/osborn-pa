@@ -26,6 +26,9 @@ describe("shared sdk contracts", () => {
       type: "url",
       content: "https://example.com/article",
       channel: "telegram",
+      // 2026-05-17 (design doc 33) — strategy defaults to "auto" for
+      // back-compat with all legacy callers.
+      strategy: "auto",
       extracted: {
         title: "Example",
         content: "Body",

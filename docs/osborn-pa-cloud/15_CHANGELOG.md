@@ -1,5 +1,80 @@
 # 15 Changelog
 
+## 2026-05-17 (Feature — Dedup classifier + strategy enum + cross-project index)
+
+### Why
+
+Three things bundled in one PR because they form one coherent feature:
+
+1. **Cloud audit + cleanup** — audit all 174 cloud articles, find 1
+   real duplicate (X/@trq212 tweet saved twice on 2026-04-16 with
+   `?s=52` tracking parameter), archive it per Osborn's "archive not
+   delete" instruction
+2. **Shared duplicate classifier** — single source of truth for "are
+   these two articles the same?" used by future Telegram bot prompt
+3. **Strategy enum** — `createKnowledgeSavePayload({ strategy })`
+   gains `auto | ask | overwrite | skip`. Default `auto` preserves
+   byte-identical legacy behaviour for every current caller
+
+Design rationale: `33_DEDUP_STRATEGY_AND_CROSS_PROJECT_INDEX.md`.
+
+### What ships
+
+| File | Purpose |
+|---|---|
+| `apps/web/app/api/lib/knowledge/dedup.js` (NEW) | Pure-JS classifier: `normalizeUrl/Title/Author`, `contentHash`, `classifyPair`, `findBestMatch` |
+| `apps/web/__tests__/dedup.test.js` (NEW) | 29 tests including the real X/@trq212 case |
+| `packages/sdk/src/index.js` (edit) | Exports `KNOWLEDGE_DUP_STRATEGIES`; `createKnowledgeSavePayload` accepts optional `strategy` (defaults `"auto"`) |
+| `apps/web/app/api/lib/services/knowledge-save.js` (edit) | Server-side routing for the 4 strategies; `auto` path is byte-identical to before |
+| `apps/web/__tests__/knowledge-save-strategy.test.js` (NEW) | 13 tests for SDK contract + 4 strategy branches |
+| `apps/web/__tests__/sdk-contracts.test.js` (edit) | Adds `strategy: "auto"` to the back-compat assertion |
+| `docs/osborn-pa-cloud/33_DEDUP_STRATEGY_AND_CROSS_PROJECT_INDEX.md` (NEW) | Design + cross-repo boundary map |
+
+### Cloud cleanup performed
+
+```
+PATCH /api/knowledge-read { id: 61033a53-f566-…, status: "archive" }
+→ cloud active count: 174 → 173
+→ vault file removed: 00-inbox/X@trq212-(2044…)-20260416-61033a53.md
+```
+
+The kept canonical row: `89126191-9854-…` (saved 11:09, no tracking
+parameter, earlier of the two).
+
+### Key discovery during recon
+
+The Telegram bot lives in a **separate repo** (`github.com/gilosbornhello/osbornknowledgesystem`,
+Python on Mac mini) and **does NOT currently sync to humaner.me /
+Supabase**. The 174 articles came in via Safari/Chrome clipper
+extensions + Feishu/Discord/Facebook webhooks. Cross-project boundary
+map + future-Telegram-sync protocol documented in design doc 33 §4.
+
+### Strategy enum response shapes
+
+| Strategy | Status field on duplicate | Writes? |
+|---|---|---|
+| `auto` *(default)* | `"duplicate"` | No |
+| `skip` | `"duplicate_skipped"` | No |
+| `ask` | `"duplicate_needs_decision"` (returns metadata for UI prompt) | No |
+| `overwrite` | falls through to normal save path; `__overwriteExistingId` stamped on deps for repo.update routing | Yes |
+
+### Back-compat
+
+- `createKnowledgeSavePayload({ type, content })` with no `strategy`
+  still returns a payload identical to before, except for the added
+  `strategy: "auto"` field (which the service treats identically to
+  the legacy path)
+- All existing webhook handlers (Feishu, Discord, Facebook) continue
+  to use default `auto` → no behavioural change
+- Existing browser extensions continue to work unchanged
+
+### Tests
+
+- 42 new assertions across `dedup.test.js` + `knowledge-save-strategy.test.js`
+- Full suite: **675 / 675 passing** (was 633 before this PR)
+
+---
+
 ## 2026-05-17 (Feature — HTTP-mode knowledge vault backfill + Mac mini cron templates)
 
 ### Why

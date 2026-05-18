@@ -11,6 +11,13 @@ import {
 
 export const KNOWLEDGE_INPUT_TYPES = ["url", "text"];
 export const KNOWLEDGE_CHANNELS = INBOX_CHANNELS;
+// 2026-05-17 (design doc 33) — duplicate-handling strategy for callers:
+//   - "auto"      : default; legacy behavior — server picks best action
+//   - "ask"       : if duplicate, return status:"duplicate_needs_decision"
+//                   with full metadata so the caller can render a UI prompt
+//   - "overwrite" : if duplicate, replace existing row with incoming content
+//   - "skip"      : if duplicate, do nothing and return status:"duplicate_skipped"
+export const KNOWLEDGE_DUP_STRATEGIES = ["auto", "ask", "overwrite", "skip"];
 const LIFE_LINK_OPERATIONS = ["link_goal_to_event"];
 const LEGACY_CHANNEL_ALIASES = {
   "chrome-clipper": "chrome_clipper",
@@ -31,10 +38,19 @@ export function createKnowledgeSavePayload(input) {
   const extractedContent = asOptionalString(input?.extracted?.content);
   const extractedTitle = asOptionalString(input?.extracted?.title);
 
+  // 2026-05-17 (design doc 33) — optional duplicate-handling strategy.
+  // Default "auto" preserves the legacy "reuse_existing" behavior so
+  // every current caller (clipper extensions, Feishu / Discord /
+  // Facebook webhooks) continues working byte-identically.
+  const strategy = input?.strategy
+    ? assertOneOf(input.strategy, KNOWLEDGE_DUP_STRATEGIES, "strategy")
+    : "auto";
+
   return {
     type,
     content,
     channel,
+    strategy,
     extracted: extractedContent || extractedTitle
       ? {
           ...(extractedTitle ? { title: extractedTitle } : {}),
