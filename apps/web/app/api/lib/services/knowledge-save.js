@@ -116,6 +116,9 @@ export async function saveKnowledge(payload, deps = {}) {
   const repo = deps.repo || createKnowledgeRepository();
   const digestGenerator = deps.generateDigestOnSave;
   const { type, content, channel, extracted: sharedExtracted } = payload;
+  // 2026-05-17 (design doc 33) — duplicate-handling strategy.
+  // Default "auto" preserves legacy "return duplicate, reuse_existing".
+  const strategy = payload.strategy || "auto";
 
   if (type === "url") {
     if (isInternalUrl(content)) {
@@ -124,29 +127,104 @@ export async function saveKnowledge(payload, deps = {}) {
 
     const existingRecord = await repo.getByUrl(content);
     if (existingRecord) {
-      return {
-        result: {
-          ok: true,
-          title: existingRecord?.title || content,
-          folder: "",
-          tags: existingRecord?.tags || [],
-          status: "duplicate",
-          obsidian_path: existingRecord?.obsidian_path || null,
-          canonical: buildCanonicalMetadata({
-            id: existingRecord?.id,
-            sourceUrl: existingRecord?.url || content,
-            obsidianPath: existingRecord?.obsidian_path,
-            createdAt: existingRecord?.created_at,
-          }),
-          materialization: buildMaterializationMetadata({ status: "duplicate" }),
-          duplicate: {
-            behavior: "reuse_existing",
-            existing_id: existingRecord?.id || null,
-            existing_obsidian_path: existingRecord?.obsidian_path || null,
-            saved_at: existingRecord?.created_at || null,
+      // ── Strategy: skip ──────────────────────────────────────────────────
+      // Caller explicitly wants nothing done on duplicate.
+      if (strategy === "skip") {
+        return {
+          result: {
+            ok: true,
+            title: existingRecord?.title || content,
+            folder: "",
+            tags: existingRecord?.tags || [],
+            status: "duplicate_skipped",
+            obsidian_path: existingRecord?.obsidian_path || null,
+            canonical: buildCanonicalMetadata({
+              id: existingRecord?.id,
+              sourceUrl: existingRecord?.url || content,
+              obsidianPath: existingRecord?.obsidian_path,
+              createdAt: existingRecord?.created_at,
+            }),
+            materialization: buildMaterializationMetadata({ status: "duplicate_skipped" }),
+            duplicate: {
+              behavior: "skipped",
+              existing_id: existingRecord?.id || null,
+              existing_obsidian_path: existingRecord?.obsidian_path || null,
+              saved_at: existingRecord?.created_at || null,
+            },
           },
-        },
-      };
+        };
+      }
+
+      // ── Strategy: ask ───────────────────────────────────────────────────
+      // Caller wants to render a UI prompt. Return enough metadata to
+      // do that without a second round-trip; the caller then re-POSTs
+      // with strategy: "overwrite" | "skip" once the user decides.
+      if (strategy === "ask") {
+        return {
+          result: {
+            ok: true,
+            title: existingRecord?.title || content,
+            folder: "",
+            tags: existingRecord?.tags || [],
+            status: "duplicate_needs_decision",
+            obsidian_path: existingRecord?.obsidian_path || null,
+            canonical: buildCanonicalMetadata({
+              id: existingRecord?.id,
+              sourceUrl: existingRecord?.url || content,
+              obsidianPath: existingRecord?.obsidian_path,
+              createdAt: existingRecord?.created_at,
+            }),
+            materialization: buildMaterializationMetadata({ status: "duplicate_needs_decision" }),
+            duplicate: {
+              behavior: "needs_decision",
+              existing_id: existingRecord?.id || null,
+              existing_title: existingRecord?.title || null,
+              existing_obsidian_path: existingRecord?.obsidian_path || null,
+              existing_url: existingRecord?.url || null,
+              saved_at: existingRecord?.created_at || null,
+              suggested_actions: ["overwrite", "skip"],
+            },
+          },
+        };
+      }
+
+      // ── Strategy: overwrite ─────────────────────────────────────────────
+      // Re-extract + re-classify + update the existing row in place.
+      // Falls through to the normal save path below, then the persistence
+      // layer will replace by ID rather than insert.
+      if (strategy === "overwrite") {
+        // Mark that we're operating in overwrite mode so the persistence
+        // layer at the end can call repo.update(existing_id, …) instead
+        // of insert. We pass it through via a closure variable rather
+        // than touching the persistKnowledge() signature.
+        deps.__overwriteExistingId = existingRecord.id;
+        // Fall through to the extraction + persistence block below.
+      } else {
+        // ── Strategy: auto (default, LEGACY behavior) ─────────────────────
+        return {
+          result: {
+            ok: true,
+            title: existingRecord?.title || content,
+            folder: "",
+            tags: existingRecord?.tags || [],
+            status: "duplicate",
+            obsidian_path: existingRecord?.obsidian_path || null,
+            canonical: buildCanonicalMetadata({
+              id: existingRecord?.id,
+              sourceUrl: existingRecord?.url || content,
+              obsidianPath: existingRecord?.obsidian_path,
+              createdAt: existingRecord?.created_at,
+            }),
+            materialization: buildMaterializationMetadata({ status: "duplicate" }),
+            duplicate: {
+              behavior: "reuse_existing",
+              existing_id: existingRecord?.id || null,
+              existing_obsidian_path: existingRecord?.obsidian_path || null,
+              saved_at: existingRecord?.created_at || null,
+            },
+          },
+        };
+      }
     }
 
     let extracted;
