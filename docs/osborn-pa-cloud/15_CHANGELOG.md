@@ -1,5 +1,63 @@
 # 15 Changelog
 
+## 2026-05-18 (Fix — outbox replay heartbeat 30 s → 5 min)
+
+### Why
+
+Osborn was actively editing the calendar (changing "回家" agenda
+category) when two PATCH requests hit `Failed to fetch` and landed in
+the outbox dead-letter. While investigating, his diagnosis was: "the
+system auto-syncs every few seconds and steps on my edits."
+
+The investigation found:
+- Endpoint is healthy (CORS 204, PATCH responds, both failing IDs exist)
+- No read-side polling — schedule views only refetch on mount + focus +
+  user mutations
+- Only "constant sync" component is the outbox-replay heartbeat at
+  `HEARTBEAT_MS = 30_000` (every 30 seconds)
+
+`Failed to fetch` is a browser-level network error and heartbeat
+frequency doesn't cause it. But the UX perception is real: during a
+flaky-network edit session, the 30 s heartbeat fires 4-6 times per
+minute, which feels like "constant sync" even when each call
+short-circuits with no pending entries.
+
+Design rationale: `34_OUTBOX_HEARTBEAT_5MIN.md`.
+
+### What changed
+
+| File | Before | After |
+|---|---|---|
+| `components/OutboxReplay.jsx` | `HEARTBEAT_MS = 30_000` (30 s) | `HEARTBEAT_MS = 5 * 60 * 1000` (5 min) |
+| `__tests__/outbox-heartbeat.test.js` (NEW) | — | 4 structural guards (value, regression, wiring, fallback triggers) |
+
+### What did NOT change
+
+- Immediate flush after every save / add / delete — still fires instantly
+- `online` / `pageshow` / `visibilitychange` / `focus` event-driven
+  replays — all 4 unchanged
+- Background Sync (Chromium SW tag) — unchanged
+
+The heartbeat was always a residual fallback for the rare case where
+none of the four event triggers fire after a network drop. 5 min is
+short enough that bounded-case unsent edits don't sit too long; long
+enough to be invisible during interactive editing.
+
+### Why not 30 min (user's original proposal)
+
+If a failed edit sits in pending and the user's iOS Safari fails to
+fire any of `online` / `focus` / `visibilitychange` (edge cases do
+exist), 30 min means the edit waits up to 30 min before retry. 5 min
+keeps that worst-case bounded at ~5 min while still being 10× quieter
+than the original.
+
+### Tests
+
+- 4 new assertions in `outbox-heartbeat.test.js`
+- Full suite: **680 / 680 passing** (was 676)
+
+---
+
 ## 2026-05-18 (Schedule — knowledge-vault cron switched from 5-min to daily 2am)
 
 ### Why
