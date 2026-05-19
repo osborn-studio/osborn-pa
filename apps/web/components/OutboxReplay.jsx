@@ -5,19 +5,27 @@
 //   - 'pageshow'          (iOS PWA restored from app switcher)
 //   - 'visibilitychange'  (user re-focused the tab)
 //   - 'focus'             (window got focus — fallback for Safari iOS PWA)
-//   - 30s heartbeat       (catches the case where everything else missed)
+//   - 5 min heartbeat     (catches the case where everything else missed)
 //
 // Background Sync (Chromium): we register a 'osborn-outbox-sync' tag the
 // first time we have pending entries, so the browser can wake the SW and
 // flush after the page is closed. Safari does not support BG Sync — it
 // relies on the foreground triggers above.
 //
+// 2026-05-18 — heartbeat bumped from 30s → 5min per Osborn's preference
+// (see design doc 34). The four event-driven triggers above cover ~99%
+// of cases; the heartbeat is purely a fallback for the residual case
+// where neither 'online' nor 'focus' fires after a network blip. 5 min
+// is still short enough that a failed edit doesn't sit unsent for long,
+// but long enough to be completely invisible during active calendar
+// editing (was the user-reported pain point).
+//
 // This component renders nothing.
 
 import { useEffect } from 'react';
 import outbox from '../lib/local/outbox';
 
-const HEARTBEAT_MS = 30_000;
+const HEARTBEAT_MS = 5 * 60 * 1000; // 5 minutes
 const SYNC_TAG = 'osborn-outbox-sync';
 
 async function tryRegisterBackgroundSync() {
