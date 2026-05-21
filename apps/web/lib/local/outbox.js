@@ -100,15 +100,36 @@ export async function enqueue({ entity, op, ref_id = null, request, dedupeBucket
 
   let resultSeq = null;
   await safeWrite(async (db2) => {
+    // 2026-05-18 (design doc 35) — dedupe MUST include DEAD entries.
+    //
+    // The original code only matched status==='pending'. If a request
+    // failed the 3-attempt budget it moved to status='dead'; the user's
+    // next edit on the same record would then enqueue a NEW row instead
+    // of merging into the existing dead one. Over weeks of flaky network
+    // + repeated edits on the same record, dozens of dead entries pile
+    // up for the same ref_id. When the user clicks 重试 or anything
+    // bulk-replays, all those entries fire at once and Chrome exhausts
+    // its socket pool (net::ERR_INSUFFICIENT_RESOURCES).
+    //
+    // Fix: also match status==='dead'. When merging, reset status to
+    // pending + reset attempts to 0 (the user is, by definition,
+    // signalling they want this to retry — they wouldn't be editing the
+    // same record again otherwise; the previous failure budget is moot).
     const existing = await db2
       .table('outbox')
-      .filter((row) => row.status === OUTBOX_STATUS.pending && row.dedupe_key === dedupeKey)
+      .filter((row) =>
+        (row.status === OUTBOX_STATUS.pending || row.status === OUTBOX_STATUS.dead)
+        && row.dedupe_key === dedupeKey,
+      )
       .first();
 
     if (existing) {
+      const wasDead = existing.status === OUTBOX_STATUS.dead;
       const merged = {
         ...existing,
         request: shallowMergePayload(existing.request, request),
+        status: OUTBOX_STATUS.pending,
+        attempts: wasDead ? 0 : existing.attempts,
         last_attempt_at: null,
         last_error: null,
         updated_at: now,
@@ -256,7 +277,30 @@ function isReady(entry, now, { ignoreBackoff = false } = {}) {
  *
  * Returns a summary `{ attempted, synced, failed, dead }`.
  */
-export async function replay({
+// 2026-05-18 (design doc 35) — single-flight guard.
+// Without this, multiple concurrent replay() callers (heartbeat +
+// focus event + retry-burst) each iterate the pending list in
+// parallel; even though each loop awaits its own fetch serially,
+// the pool of in-flight fetches across replays could open dozens of
+// sockets and trip Chrome's ERR_INSUFFICIENT_RESOURCES.
+let _replayInFlight = null;
+
+/**
+ * Replay all eligible pending entries serially. Caller injects a fetcher for
+ * test isolation; default uses globalThis.fetch.
+ *
+ * Returns a summary `{ attempted, synced, failed, dead }`. Concurrent
+ * callers share the in-flight promise — the second caller awaits the
+ * same summary the first one is computing.
+ */
+export async function replay(opts = {}) {
+  // Single-flight: coalesce concurrent calls onto the same promise.
+  if (_replayInFlight) return _replayInFlight;
+  _replayInFlight = _replayImpl(opts).finally(() => { _replayInFlight = null; });
+  return _replayInFlight;
+}
+
+async function _replayImpl({
   fetcher = (typeof fetch !== 'undefined' ? fetch : null),
   now = Date.now(),
   ignoreBackoff = false,
