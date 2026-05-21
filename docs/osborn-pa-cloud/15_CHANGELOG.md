@@ -1,5 +1,64 @@
 # 15 Changelog
 
+## 2026-05-18 (Fix — outbox dead-entry dedupe + single-flight replay lock)
+
+### Why
+
+User screenshot showed an avalanche of `net::ERR_INSUFFICIENT_RESOURCES`
+errors in browser console — Chrome's socket pool was exhausted by
+30+ parallel PATCH attempts to the same record ID. Root cause: two
+compounding bugs in `lib/local/outbox.js`.
+
+### Bugs
+
+1. **`outbox.enqueue` only deduped `pending` entries, not `dead`.**
+   On flaky networks, editing the same record N times accumulated N
+   dead rows. After weeks of intermittent failures, dozens of dead
+   entries piled up for a single `ref_id`.
+2. **`outbox.replay` had no concurrency guard.** The 5-min heartbeat,
+   focus event, and bulk-retry triggers could each spawn parallel
+   replay loops. Each loop is serial internally, but multiple
+   concurrent loops together opened dozens of fetches → Chrome trips
+   `ERR_INSUFFICIENT_RESOURCES` → some that survived overwhelmed
+   Supabase's connection pool → 500s.
+
+### Fixes
+
+| File | Change |
+|---|---|
+| `lib/local/outbox.js` | `enqueue` now matches both `pending` and `dead` entries on dedupe; coalesces into existing row, resets to `pending` with attempts=0 (fresh budget for the new user intent) |
+| `lib/local/outbox.js` | `replay` wraps the impl in a module-level single-flight promise; concurrent callers share the same in-flight cycle |
+| `__tests__/outbox.test.js` | +5 tests: dead-entry merge happy path, 30-edits-→1-row avalanche guard, single-flight shared promise, single-flight releases after completion |
+| `docs/osborn-pa-cloud/35_OUTBOX_DEDUPE_DEAD_AVALANCHE.md` (NEW) | Root cause + fix rationale + rollback |
+
+### Verified post-fix
+
+- Probing the avalanche IDs with `curl PATCH` directly returns clean
+  `200`s — server was always healthy
+- 30-edit simulation under continuous fetch failure produces **1 row,
+  not 30** (previously: 30 rows)
+- 4 concurrent `replay()` calls now share one in-flight promise and
+  each entry is fetched exactly once
+
+### Back-compat
+
+Public API unchanged. All existing callers (DailyScheduleView,
+WeekGridView, TideCalendar, knowledge page) work without changes.
+
+### Tests
+
+- 5 new assertions in `__tests__/outbox.test.js`
+- Full suite: **684 / 684 passing** (was 679)
+
+### Operator note
+
+Users whose IndexedDB still contains the historical pile of duplicate
+dead-letter entries should run the deduped-cleanup snippet (provided
+in the previous session turn) once. Going forward, the fixes in this
+PR prevent the duplicate accumulation from recurring.
+
+---
+
 ## 2026-05-18 (Fix — outbox replay heartbeat 30 s → 5 min)
 
 ### Why
