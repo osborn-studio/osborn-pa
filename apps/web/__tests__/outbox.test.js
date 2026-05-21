@@ -348,3 +348,130 @@ describe('outbox.gcSynced (called by replay)', () => {
     expect(all).toHaveLength(0);
   });
 });
+
+// ── 2026-05-18 (design doc 35) — dead-entry dedupe ────────────────────────
+// Regression guard for the avalanche bug: same ref_id edited dozens of
+// times across flaky-network sessions used to accumulate dozens of dead
+// rows. New enqueue must coalesce into the existing dead row, revive it
+// to pending, and reset the attempts budget.
+describe('outbox.enqueue — coalesces DEAD entries (design doc 35)', () => {
+  it('a new enqueue for the same ref_id merges with the existing DEAD row instead of inserting a new one', async () => {
+    // Step 1: enqueue → fail 3 times → goes dead.
+    const seq = await enqueue({
+      entity: 'schedule',
+      op: 'patch',
+      ref_id: 'evt-1',
+      request: makeRequest({ body: { date: '2026-05-10' } }),
+    });
+    const fetcher = vi.fn(async () => new Response('boom', { status: 500 }));
+    for (let i = 0; i < MAX_ATTEMPTS; i++) {
+      await replay({ fetcher, now: Date.now() + i * 1_000_000, ignoreBackoff: true });
+    }
+    const dead = await listDead();
+    expect(dead).toHaveLength(1);
+    expect(dead[0].seq).toBe(seq);
+
+    // Step 2: user edits again. Should NOT create a second row.
+    const seq2 = await enqueue({
+      entity: 'schedule',
+      op: 'patch',
+      ref_id: 'evt-1',
+      request: makeRequest({ body: { date: '2026-05-11', timeStart: '14:00' } }),
+    });
+    expect(seq2).toBe(seq); // same seq — merged, not inserted
+
+    const allRows = await getDb().table('outbox').toArray();
+    expect(allRows).toHaveLength(1);
+
+    // Step 3: status is back to pending, attempts reset to 0.
+    const row = allRows[0];
+    expect(row.status).toBe(OUTBOX_STATUS.pending);
+    expect(row.attempts).toBe(0);
+
+    // Step 4: body is the merged version (latest wins on overlap).
+    const body = JSON.parse(row.request.body);
+    expect(body.date).toBe('2026-05-11');
+    expect(body.timeStart).toBe('14:00');
+  });
+
+  it('avalanche guard: 30 edits over a flaky network produce 1 row, not 30', async () => {
+    // Simulate the user's actual 2026-05-18 pathology:
+    // they edited the same goal 30 times, network failed each time.
+    // After the fix, the outbox table should hold exactly 1 row.
+    const fetcher = vi.fn(async () => { throw new Error('Failed to fetch'); });
+    for (let i = 0; i < 30; i++) {
+      await enqueue({
+        entity: 'goals',
+        op: 'patch',
+        ref_id: 'goal-1',
+        request: makeRequest({
+          url: '/api/notion-goals?id=goal-1',
+          body: { text: `edit-attempt-${i}` },
+        }),
+      });
+      // Burn through the 3-attempt budget so the entry goes dead.
+      for (let j = 0; j < MAX_ATTEMPTS; j++) {
+        await replay({ fetcher, now: Date.now() + j * 1_000_000, ignoreBackoff: true });
+      }
+    }
+    const all = await getDb().table('outbox').toArray();
+    expect(all).toHaveLength(1); // single coalesced row, not 30
+    const body = JSON.parse(all[0].request.body);
+    expect(body.text).toBe('edit-attempt-29'); // latest edit preserved
+  });
+});
+
+// ── 2026-05-18 (design doc 35) — single-flight replay guard ───────────────
+describe('outbox.replay — single-flight (design doc 35)', () => {
+  it('concurrent replay() calls coalesce onto one in-flight promise', async () => {
+    // Enqueue 5 entries.
+    for (let i = 0; i < 5; i++) {
+      await enqueue({
+        entity: 'schedule',
+        op: 'patch',
+        ref_id: `evt-${i}`,
+        request: makeRequest({ url: `/api/notion-schedule?id=evt-${i}`, body: { date: '2026-05-10' } }),
+      });
+    }
+    // Count distinct fetcher invocations. If single-flight works, each
+    // entry is fetched exactly once across all the concurrent replays.
+    const fetcher = vi.fn(async () => new Response('{"ok":true}', { status: 200 }));
+    const results = await Promise.all([
+      replay({ fetcher, ignoreBackoff: true }),
+      replay({ fetcher, ignoreBackoff: true }),
+      replay({ fetcher, ignoreBackoff: true }),
+      replay({ fetcher, ignoreBackoff: true }),
+    ]);
+    // All four callers got the SAME summary object (literally — same
+    // promise resolves to the same value).
+    expect(results[0]).toBe(results[1]);
+    expect(results[1]).toBe(results[2]);
+    expect(results[2]).toBe(results[3]);
+    // Each entry fetched exactly once — proves no parallel storm.
+    expect(fetcher).toHaveBeenCalledTimes(5);
+    expect(results[0].synced).toBe(5);
+  });
+
+  it('after a replay finishes, the next replay() runs fresh (not the cached promise)', async () => {
+    await enqueue({
+      entity: 'schedule',
+      op: 'patch',
+      ref_id: 'evt-1',
+      request: makeRequest(),
+    });
+    const fetcher = vi.fn(async () => new Response('{"ok":true}', { status: 200 }));
+    const r1 = await replay({ fetcher, ignoreBackoff: true });
+    expect(r1.synced).toBe(1);
+
+    // Enqueue another and replay again — must NOT reuse r1's promise.
+    await enqueue({
+      entity: 'schedule',
+      op: 'patch',
+      ref_id: 'evt-2',
+      request: makeRequest({ url: '/api/notion-schedule?id=evt-2' }),
+    });
+    const r2 = await replay({ fetcher, ignoreBackoff: true });
+    expect(r2).not.toBe(r1);
+    expect(r2.synced).toBe(1);
+  });
+});
