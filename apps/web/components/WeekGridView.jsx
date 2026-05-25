@@ -213,6 +213,17 @@ const INP = { background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,2
 const LBL = ({ children }) => <div style={{ fontSize: 10, color: "rgba(232,230,225,.4)", marginBottom: 4 }}>{children}</div>;
 const NAV_BTN = { background: "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.18)", borderRadius: 6, color: "rgba(232,230,225,.7)", fontSize: 12, padding: "3px 8px", cursor: "pointer", lineHeight: 1.2 };
 
+export function eventsForRenderedDate(events, date, drag) {
+  const dayEvs = events.filter(ev => ev.date === date && ev.timeStart);
+  if (!drag?.id || drag.curDate !== date) return dayEvs;
+
+  const dragged = events.find(ev => ev.id === drag.id);
+  if (!dragged || (!dragged.timeStart && !drag.curTs)) return dayEvs;
+  if (dayEvs.some(ev => ev.id === dragged.id)) return dayEvs;
+
+  return [...dayEvs, dragged];
+}
+
 // ── 主组件 ────────────────────────────────────────────────────────────────────
 export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
   const todayISO = useMemo(todaySh, []);
@@ -665,7 +676,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
 
   // ── 渲染每天的事件 ──────────────────────────────────────────────────────────
   const renderEvents = (date) => {
-    const dayEvs = events.filter(ev => ev.date === date && ev.timeStart);
+    const dayEvs = eventsForRenderedDate(events, date, drag);
     const layout = layoutOverlaps(dayEvs);
 
     return dayEvs.map(ev => {
