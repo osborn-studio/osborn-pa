@@ -114,6 +114,19 @@ describe('WeekGridView — drag callbacks add slotH to their deps', () => {
   });
 });
 
+describe('WeekGridView — cross-day drag rendering', () => {
+  it('uses eventsForRenderedDate so the dragged card is rendered in the target date column before pointerup', () => {
+    expect(GRID).toMatch(/function eventsForRenderedDate\(events,\s*date,\s*drag\)/);
+    expect(GRID).toMatch(/drag\.curDate !== date/);
+    expect(GRID).toMatch(/events\.find\(ev => ev\.id === drag\.id\)/);
+    expect(GRID).toMatch(/const dayEvs = eventsForRenderedDate\(events,\s*date,\s*drag\);/);
+  });
+
+  it('does not duplicate the dragged card when it is still in its original date column', () => {
+    expect(GRID).toMatch(/dayEvs\.some\(ev => ev\.id === dragged\.id\)/);
+  });
+});
+
 describe('Schedule tab — height-constrained surface so 24h can single-page fit', () => {
   it('renderSchedule wraps content in life-os-schedule-surface with fixed height', () => {
     expect(TIDE).toMatch(/className=["']life-os-schedule-surface["']/);
