@@ -92,7 +92,7 @@ function AddSchModal({ onSave, onClose }) {
 // Mirror AddSchModal layout but prefilled from `event` and titled "编辑日程".
 // onSave(id, patch) sends only the changed fields; caller routes via
 // scheduleRepo.patchEvent → outbox → PATCH /api/notion-schedule.
-function EditSchModal({ event, onSave, onClose }) {
+function EditSchModal({ event, onSave, onClose, onDelete, onToggleDone }) {
   const [f, setF] = useState({
     title: event.title || "",
     date: event.date || todayStr(),
@@ -160,7 +160,21 @@ function EditSchModal({ event, onSave, onClose }) {
             </button>
           ))}
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <button
+            type="button"
+            style={{ width: 34, height: 34, borderRadius: 17, border: `1px solid ${event.done ? "#5dafb8" : "rgba(255,255,255,.16)"}`, background: event.done ? "#5dafb8" : "transparent", color: event.done ? "#fff" : "rgba(232,230,225,.55)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, flexShrink: 0 }}
+            aria-label={event.done ? "取消完成" : "标记完成"}
+            title={event.done ? "取消完成" : "标记完成（仅事件执行）"}
+            onClick={() => onToggleDone(event)}
+          >
+            {event.done && <I.Check />}
+          </button>
+          <button
+            type="button"
+            style={{ flex: 1, padding: 8, background: "rgba(232,93,93,.08)", border: "1px solid rgba(232,93,93,.28)", borderRadius: 7, color: "#e85d5d", fontSize: 12, cursor: "pointer" }}
+            onClick={() => onDelete(event)}
+          >删除</button>
           <button
             style={{ flex: 1, padding: 8, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.5)", fontSize: 12, cursor: "pointer" }}
             onClick={onClose}
@@ -358,7 +372,7 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
   // Online-only in v1: outbox does not yet model destructive ops. On
   // failure we refetch so the optimistic local removal reverts.
   const deleteEvent = useCallback(async (event) => {
-    if (typeof window !== "undefined" && !window.confirm(`删除「${event.title}」？此操作无法撤销。`)) return;
+    if (typeof window !== "undefined" && !window.confirm(`删除「${event.title}」？此操作无法撤销。`)) return false;
     setEvents(prev => prev.filter(e => e.id !== event.id));
     scheduleRepo.deleteEvent?.(event.id).catch(() => {});
     try {
@@ -369,11 +383,14 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
       if (!res.ok) {
         console.error("[DailyScheduleView] delete failed:", res.status);
         fetchEvents();
+        return false;
       }
     } catch (err) {
       console.error("[DailyScheduleView] delete error:", err.message);
       fetchEvents();
+      return false;
     }
+    return true;
   }, [headers, fetchEvents]);
 
   // ── 语音改期 ─────────────────────────────────────────────────────────────────
@@ -504,7 +521,21 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
       )}
 
       {showAdd && <AddSchModal onSave={addEvent} onClose={() => setShowAdd(false)} />}
-      {editTarget && <EditSchModal event={editTarget} onSave={saveEdit} onClose={() => setEditTarget(null)} />}
+      {editTarget && (
+        <EditSchModal
+          event={editTarget}
+          onSave={saveEdit}
+          onClose={() => setEditTarget(null)}
+          onToggleDone={(ev) => {
+            toggleDone(ev);
+            setEditTarget(null);
+          }}
+          onDelete={async (ev) => {
+            const deleted = await deleteEvent(ev);
+            if (deleted) setEditTarget(null);
+          }}
+        />
+      )}
       {/* 2026-05-13 overflow menu (design doc 19_SCHEDULE_EVENT_MENU.md) */}
       {(() => {
         const ev = menuOpenId ? events.find(e => e.id === menuOpenId) : null;

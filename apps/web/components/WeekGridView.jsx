@@ -151,7 +151,7 @@ function AddModal({ defaultDate, defaultTime, onSave, onClose }) {
 // from the event and titled "编辑日程". Calls onSave(id, patch) where
 // patch contains only the changed fields (the caller routes through
 // patchEvent → outbox → PATCH /api/notion-schedule).
-function EditModal({ event, onSave, onClose }) {
+function EditModal({ event, onSave, onClose, onDelete, onToggleDone }) {
   const [f, setF] = useState({
     title: event.title || "",
     date: event.date || "",
@@ -199,7 +199,21 @@ function EditModal({ event, onSave, onClose }) {
             </button>
           ))}
         </div>
-        <div style={{ display: "flex", gap: 8 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <button
+            type="button"
+            style={{ width: 34, height: 34, borderRadius: 17, border: `1px solid ${event.done ? "#5dafb8" : "rgba(255,255,255,.16)"}`, background: event.done ? "#5dafb8" : "transparent", color: event.done ? "#fff" : "rgba(232,230,225,.55)", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, flexShrink: 0 }}
+            aria-label={event.done ? "取消完成" : "标记完成"}
+            title={event.done ? "取消完成" : "标记完成（仅事件执行）"}
+            onClick={() => onToggleDone(event)}
+          >
+            {event.done && <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>}
+          </button>
+          <button
+            type="button"
+            style={{ flex: 1, padding: 8, background: "rgba(232,93,93,.08)", border: "1px solid rgba(232,93,93,.28)", borderRadius: 7, color: "#e85d5d", fontSize: 12, cursor: "pointer" }}
+            onClick={() => onDelete(event)}
+          >删除</button>
           <button style={{ flex: 1, padding: 8, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.5)", fontSize: 12, cursor: "pointer" }}
             onClick={onClose}>取消</button>
           <button style={{ flex: 2, padding: 8, background: "#5dafb8", border: "none", borderRadius: 7, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
@@ -436,7 +450,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
   // outbox does not yet model destructive ops. On failure we re-fetch
   // the week so the optimistic removal is reverted automatically.
   const deleteEvent = useCallback(async (ev) => {
-    if (typeof window !== "undefined" && !window.confirm(`删除「${ev.title}」？此操作无法撤销。`)) return;
+    if (typeof window !== "undefined" && !window.confirm(`删除「${ev.title}」？此操作无法撤销。`)) return false;
     setEvents(prev => prev.filter(e => e.id !== ev.id));
     scheduleRepo.deleteEvent?.(ev.id).catch(() => {});
     try {
@@ -447,11 +461,14 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
       if (!res.ok) {
         console.error("[WeekGridView] delete failed:", res.status);
         fetchWeek();
+        return false;
       }
     } catch (err) {
       console.error("[WeekGridView] delete error:", err.message);
       fetchWeek();
+      return false;
     }
+    return true;
   }, [authHdr, fetchWeek]);
 
   // ── 拖拽逻辑 ────────────────────────────────────────────────────────────────
@@ -952,6 +969,14 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
             setEditModal(null);
           }}
           onClose={() => setEditModal(null)}
+          onToggleDone={(ev) => {
+            toggleDone(ev);
+            setEditModal(null);
+          }}
+          onDelete={async (ev) => {
+            const deleted = await deleteEvent(ev);
+            if (deleted) setEditModal(null);
+          }}
         />
       )}
       {/* 2026-05-13 schedule overflow menu (portal-rendered, anchored to
