@@ -116,6 +116,14 @@ describe('Bug #3a — WeekGridView event edit modal', () => {
     expect(WEEK_GRID).toMatch(/if \(cleanTitle !== event\.title\) patch\.title/);
     expect(WEEK_GRID).toMatch(/patchEvent\(id, patch\)/);
   });
+
+  it('exposes delete and done actions inside the edit modal', () => {
+    expect(WEEK_GRID).toMatch(/function EditModal\(\{[^}]*onDelete[^}]*onToggleDone[^}]*\}\)/);
+    expect(WEEK_GRID).toMatch(/aria-label=\{event\.done \? ["']取消完成["'] : ["']标记完成["']\}/);
+    expect(WEEK_GRID).toMatch(/onClick=\{\(\) => onToggleDone\(event\)\}/);
+    expect(WEEK_GRID).toMatch(/onClick=\{\(\) => onDelete\(event\)\}/);
+    expect(WEEK_GRID).toMatch(/>删除<\/button>/);
+  });
 });
 
 describe('Bug #3b — DailyScheduleView event edit modal', () => {
@@ -138,5 +146,13 @@ describe('Bug #3b — DailyScheduleView event edit modal', () => {
 
   it('passes onEdit={setEditTarget} to every rendered EventBlock', () => {
     expect(DAILY).toMatch(/onEdit=\{setEditTarget\}/);
+  });
+
+  it('exposes delete and done actions inside the edit modal', () => {
+    expect(DAILY).toMatch(/function EditSchModal\(\{[^}]*onDelete[^}]*onToggleDone[^}]*\}\)/);
+    expect(DAILY).toMatch(/aria-label=\{event\.done \? ["']取消完成["'] : ["']标记完成["']\}/);
+    expect(DAILY).toMatch(/onClick=\{\(\) => onToggleDone\(event\)\}/);
+    expect(DAILY).toMatch(/onClick=\{\(\) => onDelete\(event\)\}/);
+    expect(DAILY).toMatch(/>删除<\/button>/);
   });
 });
