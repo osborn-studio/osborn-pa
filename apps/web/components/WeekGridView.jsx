@@ -62,8 +62,8 @@ function durationH(ts, te) {
 function addHours(t, h) {
   if (!t) return null;
   const [hh, mm] = t.split(":").map(Number);
-  const total = hh * 60 + mm + h * 60;
-  const nh = Math.floor(total / 60) % 24;
+  const total = Math.min(HOUR_END * 60, hh * 60 + mm + h * 60);
+  const nh = Math.floor(total / 60);
   const nm = total % 60;
   return `${String(nh).padStart(2, "0")}:${String(nm).padStart(2, "0")}`;
 }
