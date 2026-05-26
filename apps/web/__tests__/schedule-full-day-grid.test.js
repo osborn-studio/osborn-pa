@@ -127,6 +127,13 @@ describe('WeekGridView — cross-day drag rendering', () => {
   });
 });
 
+describe('WeekGridView — end time clamping while dragging', () => {
+  it('addHours clamps at 24:00 instead of wrapping late-day events to 00:xx', () => {
+    expect(GRID).toMatch(/const total = Math\.min\(HOUR_END \* 60,\s*hh \* 60 \+ mm \+ h \* 60\);/);
+    expect(GRID).not.toMatch(/Math\.floor\(total \/ 60\) % 24/);
+  });
+});
+
 describe('Schedule tab — height-constrained surface so 24h can single-page fit', () => {
   it('renderSchedule wraps content in life-os-schedule-surface with fixed height', () => {
     expect(TIDE).toMatch(/className=["']life-os-schedule-surface["']/);
