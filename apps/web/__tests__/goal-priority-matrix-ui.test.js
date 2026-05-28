@@ -23,7 +23,22 @@ describe("GoalPriorityMatrix time filters", () => {
     expect(SRC).toMatch(/visibleEnriched\.map\(goal => \(/);
   });
 
-  it("uses a checkbox-style dropdown for row actions instead of inline action buttons", () => {
+  it("uses the Time column dropdown for board moves and respects hidden boards", () => {
+    expect(SRC).toMatch(/HIDDEN_COLUMNS_STORAGE_KEY = "tidecal:goal-board-hidden-columns-v1"/);
+    expect(SRC).toMatch(/function loadHiddenColumnIds/);
+    expect(SRC).toMatch(/const \[hiddenColumnIds, setHiddenColumnIds\]/);
+    expect(SRC).toMatch(/const availableGoalColumns = useMemo/);
+    expect(SRC).toMatch(/COLS\.filter\(col => !hiddenColumnIds\.includes\(col\.id\)\)/);
+    expect(SRC).toMatch(/function GoalTimeDropdown/);
+    expect(SRC).toMatch(/aria-label=\{`选择目标时间看板 \$\{goal\.text\}`\}/);
+    expect(SRC).toMatch(/role="menuitemcheckbox"/);
+    expect(SRC).toMatch(/onMoveColumn\(goal\.id, col\.id\)/);
+    const timeBlock = SRC.match(/function GoalTimeDropdown[\s\S]*?\n}\n\nfunction GoalActionDropdown/)?.[0] || "";
+    expect(timeBlock).not.toMatch(/归档/);
+    expect(timeBlock).not.toMatch(/删除/);
+  });
+
+  it("keeps the action dropdown focused on archive and delete only", () => {
     expect(SRC).toMatch(/const \[actionMenuGoalId, setActionMenuGoalId\]/);
     expect(SRC).toMatch(/aria-label=\{`打开目标操作菜单 \$\{goal\.text\}`\}/);
     expect(SRC).toMatch(/role="menu"/);
@@ -31,6 +46,10 @@ describe("GoalPriorityMatrix time filters", () => {
     expect(SRC).toMatch(/aria-checked="false"/);
     expect(SRC).toMatch(/归档/);
     expect(SRC).toMatch(/删除/);
+    const actionBlock = SRC.match(/function GoalActionDropdown[\s\S]*?\n}\n\nexport default/)?.[0] || "";
+    expect(actionBlock).not.toMatch(/COLS\.map/);
+    expect(actionBlock).not.toMatch(/onMoveColumn/);
+    expect(actionBlock).not.toMatch(/目标看板/);
     expect(SRC).not.toMatch(/styles\.archiveButton/);
     expect(SRC).not.toMatch(/styles\.deleteButton/);
   });
