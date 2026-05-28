@@ -20,6 +20,13 @@ describe("GoalBoard column menu", () => {
     expect(BOARD).toMatch(/恢复 \{col\.short\}/);
   });
 
+  it("requires a double check before deleting a board column", () => {
+    expect(BOARD).toMatch(/const firstCheck = window\.confirm/);
+    expect(BOARD).toMatch(/const secondCheck = window\.prompt/);
+    expect(BOARD).toMatch(/secondCheck !== col\.short/);
+    expect(BOARD).toMatch(/输入「\$\{col\.short\}」以删除该看板/);
+  });
+
   it("wires copy and delete column callbacks through TideCalendar", () => {
     expect(TIDE).toMatch(/const copyGoalColumn = useCallback/);
     expect(TIDE).toMatch(/const deleteGoalColumn = useCallback/);
