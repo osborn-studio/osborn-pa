@@ -11,6 +11,7 @@ import scheduleRepo from "../lib/local/repos/schedule";
 import outbox from "../lib/local/outbox";
 import EventActionMenu from "./schedule/EventActionMenu";
 import AddLinkedGoalModal from "./schedule/AddLinkedGoalModal";
+import { defaultRecurrenceUntil, expandRecurringEvents } from "./schedule/recurrence";
 
 // ── 常量 ──────────────────────────────────────────────────────────────────────
 // 2026-05-13 — show the full 0:00-24:00 day so the user can see the whole
@@ -106,6 +107,7 @@ const CATS = ["Work", "Event", "Family"];
 function AddModal({ defaultDate, defaultTime, onSave, onClose }) {
   const [f, setF] = useState({
     title: "", date: defaultDate, timeStart: defaultTime || "", timeEnd: "", category: "Work",
+    recurrenceFrequency: "none", recurrenceUntil: defaultRecurrenceUntil(defaultDate),
   });
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", backdropFilter: "blur(4px)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 200 }}
@@ -119,9 +121,25 @@ function AddModal({ defaultDate, defaultTime, onSave, onClose }) {
           <MicButton onTranscript={t => setF(p => ({ ...p, title: t }))} style={{ height: 32 }} />
         </div>
         <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-          <div style={{ flex: 1 }}><LBL>日期</LBL><input style={INP} type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></div>
+          <div style={{ flex: 1 }}><LBL>日期</LBL><input style={INP} type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value, recurrenceUntil: defaultRecurrenceUntil(e.target.value) })} /></div>
           <div style={{ flex: 1 }}><LBL>开始</LBL><input style={INP} type="time" value={f.timeStart} onChange={e => setF({ ...f, timeStart: e.target.value })} /></div>
           <div style={{ flex: 1 }}><LBL>结束</LBL><input style={INP} type="time" value={f.timeEnd} onChange={e => setF({ ...f, timeEnd: e.target.value })} /></div>
+        </div>
+        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <div style={{ flex: 1 }}>
+            <LBL>重复</LBL>
+            <select style={INP} value={f.recurrenceFrequency} onChange={e => setF({ ...f, recurrenceFrequency: e.target.value })}>
+              <option value="none">不重复</option>
+              <option value="daily">每日</option>
+              <option value="weekly">每周</option>
+            </select>
+          </div>
+          {f.recurrenceFrequency !== "none" && (
+            <div style={{ flex: 1 }}>
+              <LBL>结束日期</LBL>
+              <input style={INP} type="date" min={f.date} value={f.recurrenceUntil} onChange={e => setF({ ...f, recurrenceUntil: e.target.value })} />
+            </div>
+          )}
         </div>
         <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
           {CATS.map(cat => (
@@ -138,7 +156,7 @@ function AddModal({ defaultDate, defaultTime, onSave, onClose }) {
           <button style={{ flex: 1, padding: 8, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.5)", fontSize: 12, cursor: "pointer" }}
             onClick={onClose}>取消</button>
           <button style={{ flex: 2, padding: 8, background: "#5dafb8", border: "none", borderRadius: 7, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
-            onClick={() => { if (f.title.trim()) onSave({ ...f, title: enrichTitle(f.title.trim()), timeStart: f.timeStart || null, timeEnd: f.timeEnd || null }); }}>
+            onClick={() => { if (f.title.trim()) onSave({ title: enrichTitle(f.title.trim()), date: f.date, timeStart: f.timeStart || null, timeEnd: f.timeEnd || null, category: f.category, recurrence: { frequency: f.recurrenceFrequency, until: f.recurrenceUntil } }); }}>
             添加
           </button>
         </div>
@@ -393,12 +411,13 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
     setAddModal(null);
     if (!inboxToken) return;
     try {
-      const res = await fetch("/api/notion-schedule", {
-        method: "POST", headers: authHdr, body: JSON.stringify(fields),
-      });
-      if (res.ok) fetchWeek();
+      const eventsToCreate = expandRecurringEvents(fields);
+      const results = await Promise.all(eventsToCreate.map(eventFields => fetch("/api/notion-schedule", {
+        method: "POST", headers: authHdr, body: JSON.stringify(eventFields),
+      })));
+      if (results.some(res => res.ok)) fetchWeek();
     } catch { /* silent */ }
-  }, [inboxToken, fetchWeek]);
+  }, [inboxToken, authHdr, fetchWeek]);
 
   const linkGoalAsEvent = useCallback(async (goal, eventInput) => {
     if (!inboxToken) return;

@@ -14,6 +14,7 @@ import scheduleRepo from "../lib/local/repos/schedule";
 import outbox from "../lib/local/outbox";
 import EventActionMenu from "./schedule/EventActionMenu";
 import AddLinkedGoalModal from "./schedule/AddLinkedGoalModal";
+import { defaultRecurrenceUntil, expandRecurringEvents } from "./schedule/recurrence";
 
 const CATEGORY_COLORS = {
   Work:   "#4285F4",
@@ -26,7 +27,7 @@ const CATEGORY_LABELS = { Work: "工作", Event: "事件", Family: "家庭" };
 
 // ── 新增日程弹窗 ──────────────────────────────────────────────────────────────
 function AddSchModal({ onSave, onClose }) {
-  const [f, setF] = useState({ title: "", date: todayStr(), timeStart: "", timeEnd: "", category: "Work", notes: "" });
+  const [f, setF] = useState({ title: "", date: todayStr(), timeStart: "", timeEnd: "", category: "Work", notes: "", recurrenceFrequency: "none", recurrenceUntil: defaultRecurrenceUntil(todayStr()) });
 
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.55)", backdropFilter: "blur(3px)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 100 }}
@@ -48,11 +49,28 @@ function AddSchModal({ onSave, onClose }) {
         {/* 日期 + 时间 */}
         <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
           <div style={{ flex: 1 }}><label style={S.lbl}>日期</label>
-            <input style={S.inp} type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></div>
+            <input style={S.inp} type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value, recurrenceUntil: defaultRecurrenceUntil(e.target.value) })} /></div>
           <div style={{ flex: 1 }}><label style={S.lbl}>开始</label>
             <input style={S.inp} type="time" value={f.timeStart} onChange={e => setF({ ...f, timeStart: e.target.value })} /></div>
           <div style={{ flex: 1 }}><label style={S.lbl}>结束</label>
             <input style={S.inp} type="time" value={f.timeEnd} onChange={e => setF({ ...f, timeEnd: e.target.value })} /></div>
+        </div>
+
+        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <div style={{ flex: 1 }}>
+            <label style={S.lbl}>重复</label>
+            <select style={S.inp} value={f.recurrenceFrequency} onChange={e => setF({ ...f, recurrenceFrequency: e.target.value })}>
+              <option value="none">不重复</option>
+              <option value="daily">每日</option>
+              <option value="weekly">每周</option>
+            </select>
+          </div>
+          {f.recurrenceFrequency !== "none" && (
+            <div style={{ flex: 1 }}>
+              <label style={S.lbl}>结束日期</label>
+              <input style={S.inp} type="date" min={f.date} value={f.recurrenceUntil} onChange={e => setF({ ...f, recurrenceUntil: e.target.value })} />
+            </div>
+          )}
         </div>
 
         {/* 分类 */}
@@ -79,7 +97,7 @@ function AddSchModal({ onSave, onClose }) {
           <button style={{ flex: 1, padding: "8px", background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.55)", fontSize: 12, cursor: "pointer" }}
             onClick={onClose}>取消</button>
           <button style={S.saveBtn}
-            onClick={() => { if (f.title.trim()) onSave({ title: enrichTitle(f.title.trim()), date: f.date, timeStart: f.timeStart || null, timeEnd: f.timeEnd || null, category: f.category, notes: f.notes }); }}>
+            onClick={() => { if (f.title.trim()) onSave({ title: enrichTitle(f.title.trim()), date: f.date, timeStart: f.timeStart || null, timeEnd: f.timeEnd || null, category: f.category, notes: f.notes, recurrence: { frequency: f.recurrenceFrequency, until: f.recurrenceUntil } }); }}>
             添加
           </button>
         </div>
@@ -451,14 +469,15 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
     setShowAdd(false);
     if (!inboxToken) return;
     try {
-      const res = await fetch("/api/notion-schedule", {
-        method: "POST", headers, body: JSON.stringify(fields),
-      });
-      if (res.ok) fetchEvents();
+      const eventsToCreate = expandRecurringEvents(fields);
+      const results = await Promise.all(eventsToCreate.map(eventFields => fetch("/api/notion-schedule", {
+        method: "POST", headers, body: JSON.stringify(eventFields),
+      })));
+      if (results.some(res => res.ok)) fetchEvents();
     } catch (err) {
       console.error("[DailyScheduleView] add error:", err.message);
     }
-  }, [inboxToken, fetchEvents]);
+  }, [inboxToken, headers, fetchEvents]);
 
   // ── 编辑日程 (Bug #3, 2026-05-13) ───────────────────────────────────────────
   // Save only diffed fields. Optimistic UI + IDB + outbox replay so offline
