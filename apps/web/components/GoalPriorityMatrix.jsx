@@ -279,6 +279,8 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
   const [timeMenuGoalId, setTimeMenuGoalId] = useState(null);
   const [actionMenuGoalId, setActionMenuGoalId] = useState(null);
   const [splitRatio, setSplitRatio] = useState(45);
+  const [addError, setAddError] = useState("");
+  const [addingGoal, setAddingGoal] = useState(false);
   const matrixRef = useRef(null);
   const dragCleanupRef = useRef(null);
   const splitDragCleanupRef = useRef(null);
@@ -387,14 +389,30 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
 
   const addPriorityGoal = async () => {
     const text = newGoalText.trim();
-    if (!text || typeof onAddGoal !== "function") return;
-    await onAddGoal(text, {
-      column: "inbox",
-      note: upsertGoalPriorityNote("", {
-        importanceManual: newImportance,
-        urgencyManual: newUrgency,
-      }),
-    });
+    if (!text || typeof onAddGoal !== "function" || addingGoal) return;
+    setAddError("");
+    setAddingGoal(true);
+    let created = null;
+    try {
+      created = await onAddGoal(text, {
+        column: "inbox",
+        note: upsertGoalPriorityNote("", {
+          importanceManual: newImportance,
+          urgencyManual: newUrgency,
+        }),
+      });
+    } catch {
+      created = null;
+    } finally {
+      setAddingGoal(false);
+    }
+    if (!created) {
+      setAddError("新增失败，请稍后重试");
+      return;
+    }
+    setTimeFilter("all");
+    setQuadrantFilter("all");
+    setSelectedId(created.id || null);
     setNewGoalText("");
     setNewImportance(DEFAULT_GOAL_PRIORITY.importanceManual);
     setNewUrgency(DEFAULT_GOAL_PRIORITY.urgencyManual);
@@ -594,8 +612,9 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
                 style={styles.addGoalNumber}
               />
             </label>
-            <button type="button" onClick={addPriorityGoal} disabled={!newGoalText.trim()} style={{ ...styles.addGoalButton, opacity: newGoalText.trim() ? 1 : .45 }}>
-              新增
+            {addError && <span role="status" style={styles.addGoalError}>{addError}</span>}
+            <button type="button" onClick={addPriorityGoal} disabled={!newGoalText.trim() || addingGoal} style={{ ...styles.addGoalButton, opacity: newGoalText.trim() && !addingGoal ? 1 : .45 }}>
+              {addingGoal ? "新增中" : "新增"}
             </button>
           </div>
         </section>
@@ -642,6 +661,7 @@ const styles = {
   addGoalInput: { flex: "1 1 220px", minWidth: 180, height: 32, padding: "0 10px", borderRadius: 7, border: "1px solid rgba(255,255,255,.08)", background: "rgba(6,10,18,.62)", color: "var(--text)", fontSize: 12, outline: "none" },
   addGoalNumberLabel: { display: "inline-flex", alignItems: "center", gap: 5, color: "rgba(232,230,225,.52)", fontSize: 11, fontWeight: 680 },
   addGoalNumber: { width: 56, height: 30, padding: "0 6px", borderRadius: 7, border: "1px solid rgba(255,255,255,.08)", background: "rgba(6,10,18,.62)", color: "var(--text)", fontSize: 11 },
+  addGoalError: { color: "#e85d5d", fontSize: 11, fontWeight: 700 },
   addGoalButton: { height: 32, padding: "0 12px", borderRadius: 7, border: "1px solid rgba(93,175,184,.28)", background: "rgba(93,175,184,.14)", color: "var(--primary)", fontSize: 12, fontWeight: 760, cursor: "pointer" },
   workflowLayout: { display: "grid", gap: 0, alignItems: "stretch" },
   leftPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.56)", overflow: "hidden", display: "flex", flexDirection: "column" },

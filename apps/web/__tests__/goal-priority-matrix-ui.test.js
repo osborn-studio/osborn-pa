@@ -27,6 +27,8 @@ describe("GoalPriorityMatrix time filters", () => {
   it("adds goals from the priority board with Inbox time and default priority values", () => {
     expect(SRC).toMatch(/DEFAULT_GOAL_PRIORITY/);
     expect(SRC).toMatch(/const \[newGoalText, setNewGoalText\]/);
+    expect(SRC).toMatch(/const \[addError, setAddError\]/);
+    expect(SRC).toMatch(/const \[addingGoal, setAddingGoal\]/);
     expect(SRC).toMatch(/function addPriorityGoal|const addPriorityGoal =/);
     expect(SRC).toMatch(/column:\s*["']inbox["']/);
     expect(SRC).toMatch(/useState\(DEFAULT_GOAL_PRIORITY\.importanceManual\)/);
@@ -34,7 +36,18 @@ describe("GoalPriorityMatrix time filters", () => {
     expect(SRC).toMatch(/upsertGoalPriorityNote\(["'][^"']*["'],\s*\{\s*importanceManual:\s*newImportance,\s*urgencyManual:\s*newUrgency/s);
     expect(SRC).toMatch(/aria-label=["']新增轻重缓急目标["']/);
     expect(SRC).toMatch(/placeholder=["']新增目标到 Inbox/);
+    expect(SRC).toMatch(/const created = await onAddGoal|created = await onAddGoal/);
+    expect(SRC).toMatch(/if \(!created\) \{/);
+    expect(SRC).toMatch(/setAddError\("新增失败，请稍后重试"\)/);
+    expect(SRC).toMatch(/setTimeFilter\("all"\)/);
+    expect(SRC).toMatch(/setQuadrantFilter\("all"\)/);
+    expect(SRC).toMatch(/setSelectedId\(created\.id \|\| null\)/);
     expect(TIDE).toMatch(/onAddGoal=\{addGoal\}/);
+    expect(TIDE).toMatch(/const res = await fetch\("\/api\/notion-goals"/);
+    expect(TIDE).toMatch(/const created = await res\.json\(\)\.catch\(\(\) => null\)/);
+    expect(TIDE).toMatch(/if \(!res\.ok\) \{/);
+    expect(TIDE).toMatch(/setGoals\(prev => \[created, \.\.\.prev\.filter\(goal => goal\.id !== created\.id\)\]\)/);
+    expect(TIDE).toMatch(/return created/);
   });
 
   it("places add controls at the bottom of the left-side lists", () => {

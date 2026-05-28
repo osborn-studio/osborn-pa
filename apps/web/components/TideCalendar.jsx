@@ -465,14 +465,32 @@ export default function TideCalendar({ surface = "shell" }) {
   }, [patchGoal, archiveGoal]);
   const restoreGoal = useCallback((id) => patchGoal(id, { archived: false, archivedAt: null }), [patchGoal]);
   const addGoal = useCallback(async (text, colOrOptions = "today") => {
-    if (!inboxToken) return;
+    if (!inboxToken) {
+      setNotionToast({ type: "error", msg: "目标创建失败：未连接 Inbox Token" });
+      setTimeout(() => setNotionToast(null), 3000);
+      return null;
+    }
     const options = typeof colOrOptions === "object" && colOrOptions !== null ? colOrOptions : { column: colOrOptions };
     const { column = "today", ...extra } = options;
     try {
-      await fetch("/api/notion-goals", { method: "POST", headers: notionHeaders, body: JSON.stringify({ text, column, source: "manual", ...extra }) });
+      const res = await fetch("/api/notion-goals", { method: "POST", headers: notionHeaders, body: JSON.stringify({ text, column, source: "manual", ...extra }) });
+      const created = await res.json().catch(() => null);
+      if (!res.ok) {
+        const message = created?.message || "目标创建失败";
+        setNotionToast({ type: "error", msg: message });
+        setTimeout(() => setNotionToast(null), 3000);
+        return null;
+      }
       const result = await fetchNotionGoals(true);
       if (result) { setGoals(result.active); setArchived(result.archived); }
-    } catch (err) { console.error("[TideCalendar] addGoal error:", err.message); }
+      else if (created) { setGoals(prev => [created, ...prev.filter(goal => goal.id !== created.id)]); }
+      return created;
+    } catch (err) {
+      console.error("[TideCalendar] addGoal error:", err.message);
+      setNotionToast({ type: "error", msg: "目标创建失败" });
+      setTimeout(() => setNotionToast(null), 3000);
+      return null;
+    }
   }, [inboxToken, notionHeaders, fetchNotionGoals]);
   const copyGoalColumn = useCallback(async (columnId) => {
     if (!inboxToken) return;
