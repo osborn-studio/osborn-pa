@@ -285,19 +285,15 @@ function splitGoals(all) {
 
 // --- 主应用 ---
 
-// 2026-05-16 (bugfix follow-up to PR #14): allow the shell's view to be
-// driven by `?view=` in the URL. The /goal /calendar /morning sub-routes
-// could not toggle into gantt/diary previously because those buttons
-// invoked setView('gantt'/'diary') with no matching render branch outside
-// the shell. The fix is to convert those buttons to <a href="/?view=…">
-// links that route through the shell, where the view-switching machinery
-// already exists. Reading the param here preserves the chosen tab on
-// arrival without needing extra hooks.
-const SHELL_VIEW_VALUES = new Set(["workspace", "board", "schedule", "gantt", "diary"]);
+// 2026-05-28 — shell views are first-class peers in the title navigator.
+// Keep the legacy `gantt` URL value as an alias for the goal priority
+// surface so old bookmarks and links keep landing on a useful page.
+const SHELL_VIEW_VALUES = new Set(["schedule", "workspace", "board", "priority", "matrix", "diary", "gantt"]);
 function readShellViewFromUrl() {
   if (typeof window === "undefined") return null;
   try {
     const v = new URLSearchParams(window.location.search).get("view");
+    if (v === "gantt") return "priority";
     return v && SHELL_VIEW_VALUES.has(v) ? v : null;
   } catch {
     return null;
@@ -310,9 +306,8 @@ export default function TideCalendar({ surface = "shell" }) {
   const isMorningSurface = surface === "morning";
   const isShellSurface = !isGoalSurface && !isCalendarSurface && !isMorningSurface;
   const initMode = getTimeMode("Asia/Shanghai");
-  // On the shell, prefer ?view=<x> from the URL (set by header links like
-  // <a href="/?view=gantt">). Sub-surfaces ignore the query param so their
-  // own initial view stays authoritative.
+  // On the shell, prefer ?view=<x> from the URL. Sub-surfaces ignore the
+  // query param so their own initial view stays authoritative.
   const initialView = isGoalSurface
     ? "board"
     : isCalendarSurface
@@ -331,11 +326,10 @@ export default function TideCalendar({ surface = "shell" }) {
   const [loaded, setLoaded] = useState(false);
   const [animIn, setAnimIn] = useState(false);
   const [tz, setTzState] = useState("Asia/Shanghai");
-  const [timeMode, setTimeMode] = useState(initMode); // morning / evening / default
+  const [, setTimeMode] = useState(initMode); // morning / evening / default
   const [notionToast, setNotionToast] = useState(null);
   const [scheduleView, setScheduleView] = useState("grid"); // "strip" | "grid" — default to weekly grid
   const [goalMode, setGoalMode] = useState("board");
-  const [priorityMode, setPriorityMode] = useState("goal");
 
   const inboxToken = process.env.NEXT_PUBLIC_INBOX_TOKEN;
   const notionHeaders = inboxToken ? { "Content-Type": "application/json", Authorization: `Bearer ${inboxToken}` } : {};
@@ -672,8 +666,6 @@ export default function TideCalendar({ surface = "shell" }) {
   );
 
   // ── 当前显示内容 ──────────────────────────────────────────────────────────
-  const isMorning = isShellSurface && timeMode === "morning";
-  const isEvening = isShellSurface && timeMode === "evening";
   const surfaceLabel = isGoalSurface ? "Goal Skill" : isCalendarSurface ? "Calendar Skill" : isMorningSurface ? "晨间要事" : "PA Shell";
   const renderGoalBoard = () => (
     <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} onRename={renameGoal} onCopyColumn={copyGoalColumn} onDeleteColumn={deleteGoalColumn} />
@@ -695,22 +687,8 @@ export default function TideCalendar({ surface = "shell" }) {
         : renderGoalBoard()}
     </>
   );
-  const renderPrioritySurface = () => (
-    <>
-      <nav style={{ ...S.nav, marginBottom: 0 }} className="humaner-nav" aria-label="轻重缓急视图">
-        {[
-          { k: "goal", icon: <I.Diamond />, label: "轻重缓急" },
-          { k: "project", icon: <I.Gantt />, label: "要事矩阵" },
-        ].map(t => (
-          <button key={t.k} style={{ ...S.navBtn, ...(priorityMode === t.k ? S.navAct : {}) }} onClick={() => setPriorityMode(t.k)}>
-            {t.icon}<span>{t.label}</span>
-          </button>
-        ))}
-      </nav>
-      {priorityMode === "project"
-        ? <ProjectPriorityMatrix />
-        : <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} onArchiveGoal={achieveAndArchiveGoal} onDeleteGoal={deleteGoal} />}
-    </>
+  const renderGoalPrioritySurface = () => (
+    <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} onArchiveGoal={achieveAndArchiveGoal} onDeleteGoal={deleteGoal} />
   );
   const renderSchedule = () => (
     // 2026-05-13 — wrap Schedule in an explicit-height flex column so the
@@ -825,27 +803,6 @@ export default function TideCalendar({ surface = "shell" }) {
           </div>
         </div>
         <div style={{ display: "flex", gap: 5 }}>
-          {/* 2026-05-16 — Quick-nav is now always visible (design doc 27).
-              Previously these were gated behind `isShellSurface`, so on
-              /morning / /goal / /calendar the user lost the ability to
-              jump between the three peer surfaces directly.
-
-              2026-05-16 bugfix #2: re-added the Workspace icon (<I.Wave />
-              → /) as the FIRST quick-nav slot. The 工作台 tab is reachable
-              via the bottom-nav once on shell, but the previous cleanup
-              left no header-level entry for it. Gantt + Diary now use
-              `?view=` URL params so they work from every surface, not
-              just shell — clicking them from /morning navigates to / with
-              the right initialView already populated. */}
-          <a href="/" style={{ ...S.hBtn, textDecoration: "none" }} title="工作台" aria-label="工作台"><I.Wave /></a>
-          <a href="/morning" style={{ ...S.hBtn, textDecoration: "none" }} title="晨间要事" aria-label="晨间要事"><I.Sun /></a>
-          <a href="/goal" style={{ ...S.hBtn, textDecoration: "none" }} title="Goal Skill" aria-label="Goal Skill"><I.Board /></a>
-          <a href="/?view=gantt" style={{ ...S.hBtn, textDecoration: "none" }} title="轻重缓急" aria-label="轻重缓急"><I.Gantt /></a>
-          <a href="/calendar" style={{ ...S.hBtn, textDecoration: "none" }} title="Calendar Skill" aria-label="Calendar Skill"><I.Cal /></a>
-          <a href="/?view=diary" style={{ ...S.hBtn, textDecoration: "none" }} title="日记" aria-label="日记"><I.Archive /></a>
-          <a href="/summary" style={{ ...S.hBtn, textDecoration: "none" }} title="每日摘要" aria-label="每日摘要"><I.Summary /></a>
-          <a href="/knowledge" style={{ ...S.hBtn, textDecoration: "none" }} title="知识库"><I.Book /></a>
-          <button style={S.hBtn} onClick={() => setShowSearch(!showSearch)} title="搜索"><I.Search /></button>
           <button
             ref={gearRef}
             style={S.hBtn}
@@ -855,6 +812,10 @@ export default function TideCalendar({ surface = "shell" }) {
             aria-label="设置"
             title="设置"
           ><I.Gear /></button>
+          <button style={S.hBtn} onClick={() => setShowSearch(!showSearch)} aria-label="搜索" title="搜索"><I.Search /></button>
+          <a href="/knowledge" style={{ ...S.hBtn, textDecoration: "none" }} title="知识库" aria-label="知识库"><I.Book /></a>
+          <a href="/summary" style={{ ...S.hBtn, textDecoration: "none" }} title="每日摘要" aria-label="每日摘要"><I.Summary /></a>
+          <a href="/?view=diary" style={{ ...S.hBtn, textDecoration: "none" }} title="日记" aria-label="日记"><I.Archive /></a>
         </div>
       </header>
 
@@ -894,54 +855,16 @@ export default function TideCalendar({ surface = "shell" }) {
         </main>
       )}
 
-      {/* 仪式时段：早晨 / 晚间 */}
-      {isShellSurface && (isMorning || isEvening) && (
-        <>
-          {/* 仪式视图下方保留 tab 切换入口 */}
-          <nav style={{ ...S.nav, marginBottom: 0 }} className="humaner-nav">
-            {[
-              { k: "ritual",   icon: isMorning ? <I.Sun /> : "🌙", label: isMorning ? "晨间要事" : "晚间" },
-              { k: "workspace", icon: <I.Wave />,    label: "工作台" },
-              { k: "board",    icon: <I.Board />,   label: "目标" },
-              { k: "gantt",    icon: <I.Gantt />,   label: "轻重缓急" },
-              { k: "schedule", icon: <I.Cal />,     label: "日程" },
-            ].map(t => (
-              <button key={t.k}
-                style={{ ...S.navBtn, ...((view === t.k || (t.k === "ritual" && ["_morning","_evening"].includes(view))) ? S.navAct : {}) }}
-                onClick={() => setView(t.k === "ritual" ? (isMorning ? "_morning" : "_evening") : t.k)}>
-                {t.icon}<span>{t.label}</span>
-              </button>
-            ))}
-          </nav>
-          <main style={S.main} className="humaner-main">
-            {view === "_morning" && isMorning && (
-              <MorningView goals={goals} inboxToken={inboxToken} onSwitchToBoard={() => setView("board")} onPatchGoal={patchGoal} />
-            )}
-            {view === "_evening" && isEvening && (
-              <EveningView goals={goals} onSwitchToDiary={() => setView("diary")} onSwitchToBoard={() => setView("board")} inboxToken={inboxToken} />
-            )}
-            {view === "workspace" && renderWorkspace()}
-            {view === "board" && renderGoalBoard()}
-            {view === "gantt" && (
-              <ErrorBoundary label="轻重缓急加载失败">
-                {renderPrioritySurface()}
-              </ErrorBoundary>
-            )}
-            {view === "schedule" && renderSchedule()}
-            {view === "diary" && <HumanerDiary goals={goals} archived={archived} schedules={[]} />}
-          </main>
-        </>
-      )}
-
-      {/* 默认时段：主导航 */}
-      {isShellSurface && !isMorning && !isEvening && (
+      {/* 主导航 */}
+      {isShellSurface && (
         <>
           <nav style={S.nav} className="humaner-nav">
             {[
+              { k: "schedule", icon: <I.Cal />,     label: "日程" },
               { k: "workspace", icon: <I.Wave />,    label: "工作台" },
               { k: "board",    icon: <I.Board />,   label: "目标" },
-              { k: "gantt",    icon: <I.Gantt />,   label: "轻重缓急" },
-              { k: "schedule", icon: <I.Cal />,     label: "日程" },
+              { k: "priority", icon: <I.Diamond />, label: "轻重缓急" },
+              { k: "matrix",   icon: <I.Gantt />,   label: "要事矩阵" },
             ].map(t => (
               <button key={t.k} style={{ ...S.navBtn, ...(view === t.k ? S.navAct : {}) }} onClick={() => setView(t.k)}>
                 {t.icon}<span>{t.label}</span>
@@ -951,9 +874,14 @@ export default function TideCalendar({ surface = "shell" }) {
           <main style={S.main} className="humaner-main">
             {view === "workspace" && renderWorkspace()}
             {view === "board"    && renderGoalBoard()}
-            {view === "gantt" && (
+            {view === "priority" && (
               <ErrorBoundary label="轻重缓急加载失败">
-                {renderPrioritySurface()}
+                {renderGoalPrioritySurface()}
+              </ErrorBoundary>
+            )}
+            {view === "matrix" && (
+              <ErrorBoundary label="要事矩阵加载失败">
+                <ProjectPriorityMatrix />
               </ErrorBoundary>
             )}
             {view === "schedule" && renderSchedule()}

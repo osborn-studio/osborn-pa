@@ -23,15 +23,14 @@ describe("GoalPriorityMatrix time filters", () => {
     expect(SRC).toMatch(/visibleEnriched\.map\(goal => \(/);
   });
 
-  it("keeps both the goal priority matrix and project matrix on the top-level priority entry", () => {
-    const ganttBlocks = TIDE.match(/view === "gantt"[\s\S]*?<\/ErrorBoundary>/g) || [];
-
-    expect(ganttBlocks.length).toBeGreaterThanOrEqual(1);
+  it("keeps the goal priority matrix and project matrix as separate top-level entries", () => {
     expect(TIDE).toMatch(/import\s+ProjectPriorityMatrix\s+from\s+["']\.\/ProjectPriorityMatrix["']/);
-    expect(TIDE).toMatch(/const \[priorityMode, setPriorityMode\]/);
-    expect(TIDE).toMatch(/function renderPrioritySurface|const renderPrioritySurface = \(\) =>/);
+    expect(TIDE).not.toMatch(/const \[priorityMode, setPriorityMode\]/);
+    expect(TIDE).not.toMatch(/function renderPrioritySurface|const renderPrioritySurface = \(\) =>/);
     expect(TIDE).toMatch(/label: "轻重缓急"/);
     expect(TIDE).toMatch(/label: "要事矩阵"/);
+    expect(TIDE).toMatch(/view === "priority"/);
+    expect(TIDE).toMatch(/view === "matrix"/);
     expect(TIDE).toMatch(/<GoalPriorityMatrix goals=\{goals\} onPatchGoal=\{patchGoal\}/);
     expect(TIDE).toMatch(/<ProjectPriorityMatrix \/>/);
   });
