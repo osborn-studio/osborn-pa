@@ -24,22 +24,26 @@ describe("GoalPriorityMatrix time filters", () => {
     expect(SRC).toMatch(/visibleEnriched\.map\(goal => \(/);
   });
 
-  it("adds goals from the priority board with Inbox time and default priority values", () => {
+  it("adds goals from the priority board with current time filter and default priority values", () => {
     expect(SRC).toMatch(/DEFAULT_GOAL_PRIORITY/);
     expect(SRC).toMatch(/const \[newGoalText, setNewGoalText\]/);
     expect(SRC).toMatch(/const \[addError, setAddError\]/);
     expect(SRC).toMatch(/const \[addingGoal, setAddingGoal\]/);
+    expect(SRC).toMatch(/function columnForNewGoal\(timeFilter\)/);
+    expect(SRC).toMatch(/return timeFilter === "all" \? "inbox" : timeFilter/);
+    expect(SRC).toMatch(/const newGoalColumn = columnForNewGoal\(timeFilter\)/);
+    expect(SRC).toMatch(/const newGoalColumnLabel = \(COLS\.find\(col => col\.id === newGoalColumn\)\?\.label \|\| "目标 Inbox"\)/);
     expect(SRC).toMatch(/function addPriorityGoal|const addPriorityGoal =/);
-    expect(SRC).toMatch(/column:\s*["']inbox["']/);
+    expect(SRC).toMatch(/column:\s*newGoalColumn/);
     expect(SRC).toMatch(/useState\(DEFAULT_GOAL_PRIORITY\.importanceManual\)/);
     expect(SRC).toMatch(/useState\(DEFAULT_GOAL_PRIORITY\.urgencyManual\)/);
     expect(SRC).toMatch(/upsertGoalPriorityNote\(["'][^"']*["'],\s*\{\s*importanceManual:\s*newImportance,\s*urgencyManual:\s*newUrgency/s);
     expect(SRC).toMatch(/aria-label=["']新增轻重缓急目标["']/);
-    expect(SRC).toMatch(/placeholder=["']新增目标到 Inbox/);
+    expect(SRC).toMatch(/placeholder=\{`新增目标到 \$\{newGoalColumnLabel\}`\}/);
     expect(SRC).toMatch(/const created = await onAddGoal|created = await onAddGoal/);
     expect(SRC).toMatch(/if \(!created\) \{/);
     expect(SRC).toMatch(/setAddError\("新增失败，请稍后重试"\)/);
-    expect(SRC).toMatch(/setTimeFilter\("all"\)/);
+    expect(SRC).not.toMatch(/setTimeFilter\("all"\)/);
     expect(SRC).toMatch(/setQuadrantFilter\("all"\)/);
     expect(SRC).toMatch(/setSelectedId\(created\.id \|\| null\)/);
     expect(TIDE).toMatch(/onAddGoal=\{addGoal\}/);
