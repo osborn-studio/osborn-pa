@@ -10,6 +10,13 @@ import {
 import { QUADRANTS, clampPriorityValue } from "./project-priority";
 
 const AXIS_PAD = 34;
+const TIME_FILTERS = [
+  { id: "all", label: "全部" },
+  { id: "today", label: "今日" },
+  { id: "tomorrow", label: "明日" },
+  { id: "this_week", label: "本周" },
+  { id: "next_week", label: "下周" },
+];
 
 function tierColor(tier) {
   if (tier === "P0") return "#e07c6f";
@@ -83,6 +90,7 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal }) {
   const [selectedId, setSelectedId] = useState(null);
   const [sortMode, setSortMode] = useState("priority");
   const [quadrantFilter, setQuadrantFilter] = useState("all");
+  const [timeFilter, setTimeFilter] = useState("all");
   const [draftPriorities, setDraftPriorities] = useState({});
   const matrixRef = useRef(null);
   const dragCleanupRef = useRef(null);
@@ -92,14 +100,21 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal }) {
     const draft = draftPriorities[goal.id];
     return draft ? { ...goal, note: upsertGoalPriorityNote(goal.note || "", draft) } : goal;
   }), [activeGoals, draftPriorities]);
-  const enriched = useMemo(() => displayGoals.map(enrichGoalPriority), [displayGoals]);
-  const selected = enriched.find(goal => goal.id === selectedId) || enriched[0];
-  const tableGoals = useMemo(() => {
-    const filtered = quadrantFilter === "all"
+  const timeScopedGoals = useMemo(() => (
+    timeFilter === "all"
       ? displayGoals
-      : displayGoals.filter(goal => enrichGoalPriority(goal).quadrant === quadrantFilter);
-    return sortGoalsForPriorityList(filtered, sortMode);
-  }, [displayGoals, quadrantFilter, sortMode]);
+      : displayGoals.filter(goal => (goal.column || "inbox") === timeFilter)
+  ), [displayGoals, timeFilter]);
+  const visibleRawGoals = useMemo(() => (
+    quadrantFilter === "all"
+      ? timeScopedGoals
+      : timeScopedGoals.filter(goal => enrichGoalPriority(goal).quadrant === quadrantFilter)
+  ), [timeScopedGoals, quadrantFilter]);
+  const visibleEnriched = useMemo(() => visibleRawGoals.map(enrichGoalPriority), [visibleRawGoals]);
+  const selected = visibleEnriched.find(goal => goal.id === selectedId) || visibleEnriched[0];
+  const tableGoals = useMemo(() => {
+    return sortGoalsForPriorityList(visibleRawGoals, sortMode);
+  }, [visibleRawGoals, sortMode]);
 
   useEffect(() => () => dragCleanupRef.current?.(), []);
 
@@ -125,7 +140,7 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal }) {
     event.preventDefault();
     setSelectedId(goalId);
     const rect = matrixRef.current?.getBoundingClientRect();
-    const goal = enriched.find(item => item.id === goalId);
+    const goal = visibleEnriched.find(item => item.id === goalId);
     if (!rect || !goal) return;
     const usableW = Math.max(1, rect.width - AXIS_PAD * 2);
     const usableH = Math.max(1, rect.height - AXIS_PAD * 2);
@@ -167,7 +182,22 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal }) {
     <section style={styles.root}>
       <div style={styles.hero}>
         <div>
-          <h2 style={styles.title}>轻重缓急</h2>
+          <div style={styles.titleRow}>
+            <h2 style={styles.title}>轻重缓急</h2>
+            <div style={styles.timeFilterBar} aria-label="时间维度筛选">
+              {TIME_FILTERS.map(filter => (
+                <button
+                  key={filter.id}
+                  type="button"
+                  onClick={() => setTimeFilter(filter.id)}
+                  style={{ ...styles.timeChip, ...(timeFilter === filter.id ? styles.timeChipActive : {}) }}
+                  aria-pressed={timeFilter === filter.id}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <p style={styles.subtitle}>这里处理具体目标/任务；拖动右侧卡片后，左侧优先级和目标看板排序会同步变化。</p>
         </div>
         <div style={styles.summaryStrip}>
@@ -232,7 +262,7 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal }) {
             <div style={styles.quadrantBottomRight}><strong>控制噪音</strong><span>不重要 / 紧急</span></div>
             <div style={styles.axisY}>重要性</div>
             <div style={styles.axisX}>紧急性</div>
-            {enriched.map(goal => (
+            {visibleEnriched.map(goal => (
               <GoalChip key={goal.id} goal={goal} selected={goal.id === selected?.id} onSelect={() => setSelectedId(goal.id)} onPointerDown={event => beginDrag(event, goal.id)} />
             ))}
           </div>
@@ -245,7 +275,11 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal }) {
 const styles = {
   root: { padding: "0 12px 18px" },
   hero: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 14, padding: "14px 4px 12px", flexWrap: "wrap" },
+  titleRow: { display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" },
   title: { margin: 0, fontSize: 18, fontWeight: 760, color: "var(--text)", fontFamily: "var(--font-display)" },
+  timeFilterBar: { display: "inline-flex", alignItems: "center", gap: 5, padding: 3, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(6,10,18,.34)" },
+  timeChip: { minHeight: 25, padding: "4px 8px", borderWidth: 1, borderStyle: "solid", borderColor: "transparent", borderRadius: 6, background: "transparent", color: "rgba(232,230,225,.55)", fontSize: 11, fontWeight: 680, cursor: "pointer", whiteSpace: "nowrap" },
+  timeChipActive: { background: "rgba(93,175,184,.13)", color: "var(--primary)", borderColor: "rgba(93,175,184,.28)" },
   subtitle: { margin: "5px 0 0", fontSize: 12, color: "rgba(232,230,225,.52)", maxWidth: 660, lineHeight: 1.5 },
   summaryStrip: { display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", padding: "8px 11px", border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.5)", color: "rgba(232,230,225,.58)", fontSize: 11 },
   workflowLayout: { display: "grid", gridTemplateColumns: "minmax(380px, .95fr) 1.05fr", gap: 10, alignItems: "stretch" },

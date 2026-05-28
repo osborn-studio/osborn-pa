@@ -12,7 +12,6 @@ import { SK, ld, sv, todayStr, todayLabel, I, S, COLS, TIMEZONES, setTZ, getTZ }
 import GoalBoard from "./GoalBoard";
 import WeekScheduleView from "./WeekScheduleView";
 import WeekGridView from "./WeekGridView";
-import ProjectPriorityMatrix from "./ProjectPriorityMatrix";
 import GoalPriorityMatrix from "./GoalPriorityMatrix";
 import HumanerDiary from "./HumanerDiary";
 import ErrorBoundary from "./ErrorBoundary";
@@ -846,7 +845,7 @@ export default function TideCalendar({ surface = "shell" }) {
             {view === "board" && renderGoalBoard()}
             {view === "gantt" && (
               <ErrorBoundary label="轻重缓急加载失败">
-                <ProjectPriorityMatrix />
+                <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} />
               </ErrorBoundary>
             )}
             {view === "schedule" && renderSchedule()}
@@ -875,7 +874,7 @@ export default function TideCalendar({ surface = "shell" }) {
             {view === "board"    && renderGoalBoard()}
             {view === "gantt" && (
               <ErrorBoundary label="轻重缓急加载失败">
-                <ProjectPriorityMatrix />
+                <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} />
               </ErrorBoundary>
             )}
             {view === "schedule" && renderSchedule()}
