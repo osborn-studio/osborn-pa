@@ -464,14 +464,16 @@ export default function TideCalendar({ surface = "shell" }) {
     await archiveGoal(id);
   }, [patchGoal, archiveGoal]);
   const restoreGoal = useCallback((id) => patchGoal(id, { archived: false, archivedAt: null }), [patchGoal]);
-  const addGoal = useCallback(async (text, col) => {
+  const addGoal = useCallback(async (text, colOrOptions = "today") => {
     if (!inboxToken) return;
+    const options = typeof colOrOptions === "object" && colOrOptions !== null ? colOrOptions : { column: colOrOptions };
+    const { column = "today", ...extra } = options;
     try {
-      await fetch("/api/notion-goals", { method: "POST", headers: notionHeaders, body: JSON.stringify({ text, column: col, source: "manual" }) });
+      await fetch("/api/notion-goals", { method: "POST", headers: notionHeaders, body: JSON.stringify({ text, column, source: "manual", ...extra }) });
       const result = await fetchNotionGoals(true);
       if (result) { setGoals(result.active); setArchived(result.archived); }
     } catch (err) { console.error("[TideCalendar] addGoal error:", err.message); }
-  }, [inboxToken, fetchNotionGoals]);
+  }, [inboxToken, notionHeaders, fetchNotionGoals]);
   const copyGoalColumn = useCallback(async (columnId) => {
     if (!inboxToken) return;
     const source = goals.filter(g => (g.column || "inbox") === columnId && !g.archived);
@@ -699,7 +701,7 @@ export default function TideCalendar({ surface = "shell" }) {
     </nav>
   );
   const renderGoalPrioritySurface = () => (
-    <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} onArchiveGoal={achieveAndArchiveGoal} onDeleteGoal={deleteGoal} />
+    <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} onArchiveGoal={achieveAndArchiveGoal} onDeleteGoal={deleteGoal} onAddGoal={addGoal} />
   );
   const renderSchedule = () => (
     // 2026-05-13 — wrap Schedule in an explicit-height flex column so the

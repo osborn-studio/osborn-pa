@@ -8,7 +8,7 @@ const TIDE = fs.readFileSync(path.join(process.cwd(), "components/TideCalendar.j
 describe("GoalPriorityMatrix actions", () => {
   it("adds an action column after the time dimension", () => {
     expect(MATRIX).toMatch(/<th style=\{styles\.th\}>操作<\/th>/);
-    expect(MATRIX).toMatch(/Archive/);
+    expect(MATRIX).toMatch(/归档/);
     expect(MATRIX).toMatch(/删除/);
     expect(MATRIX).toMatch(/colSpan=\{6\}/);
   });
@@ -22,6 +22,6 @@ describe("GoalPriorityMatrix actions", () => {
 
   it("wires delete to the existing goal delete behavior", () => {
     expect(TIDE).toMatch(/onDeleteGoal=\{deleteGoal\}/);
-    expect(MATRIX).toMatch(/onClick=\{\(\) => deleteGoal\(goal\.id\)\}/);
+    expect(MATRIX).toMatch(/onDelete=\{deleteGoal\}/);
   });
 });
