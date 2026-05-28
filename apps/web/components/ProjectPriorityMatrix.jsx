@@ -52,13 +52,74 @@ function positionFor(item) {
   };
 }
 
-function ProjectChip({ item, selected, onSelect, onPointerDown }) {
+function InlineNameEditor({ value, ariaLabel, onSave, compact = false }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value || "");
+  const ref = useRef(null);
+  useEffect(() => { if (editing) setDraft(value || ""); }, [editing, value]);
+  useEffect(() => {
+    if (editing && ref.current) {
+      ref.current.focus();
+      ref.current.select();
+    }
+  }, [editing]);
+  const commit = () => {
+    const clean = draft.trim();
+    setEditing(false);
+    if (clean && clean !== value && typeof onSave === "function") onSave(clean);
+  };
+  const cancel = () => {
+    setDraft(value || "");
+    setEditing(false);
+  };
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        title="点击改名"
+        onPointerDown={e => e.stopPropagation()}
+        onClick={e => { e.stopPropagation(); setEditing(true); }}
+        style={compact ? styles.chipNameButton : styles.nameButton}
+      >
+        {value}
+      </button>
+    );
+  }
+  return (
+    <textarea
+      ref={ref}
+      value={draft}
+      rows={1}
+      aria-label={ariaLabel}
+      onChange={e => setDraft(e.target.value)}
+      onPointerDown={e => e.stopPropagation()}
+      onClick={e => e.stopPropagation()}
+      onBlur={commit}
+      onKeyDown={e => {
+        e.stopPropagation();
+        if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commit(); }
+        if (e.key === "Escape") { e.preventDefault(); cancel(); }
+      }}
+      style={compact ? styles.chipNameInput : styles.nameInput}
+    />
+  );
+}
+
+function ProjectChip({ item, selected, onSelect, onPointerDown, onRename }) {
   const pos = positionFor(item);
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onPointerDown={onPointerDown}
       onClick={onSelect}
+      onKeyDown={e => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect();
+        }
+      }}
       style={{
         position: "absolute",
         ...pos,
@@ -80,13 +141,18 @@ function ProjectChip({ item, selected, onSelect, onPointerDown }) {
     >
       <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
         <span style={{ width: 7, height: 7, borderRadius: 2, background: tierColor(item.priorityTier), flexShrink: 0 }} />
-        <span style={{ fontSize: 11.5, fontWeight: 650, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{item.title}</span>
+        <InlineNameEditor
+          compact
+          value={item.title}
+          ariaLabel={`改名项目 ${item.title}`}
+          onSave={title => onRename(item.id, title)}
+        />
       </span>
       <span style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 4, fontSize: 9.5, color: "rgba(232,230,225,.48)" }}>
         <span>{item.priorityTier}</span>
         <span>{item.importanceManual}/{item.dynamicUrgency}</span>
       </span>
-    </button>
+    </div>
   );
 }
 
@@ -172,12 +238,10 @@ function ProjectPriorityTable({ items, selectedId, sortMode, quadrantFilter, onS
                   }}
                 >
                   <td style={styles.td}>
-                    <input
+                    <InlineNameEditor
                       value={item.title}
-                      onChange={e => onUpdate(item.id, { title: e.target.value })}
-                      onClick={e => e.stopPropagation()}
-                      aria-label={`项目名称 ${item.title}`}
-                      style={styles.titleInput}
+                      ariaLabel={`改名项目 ${item.title}`}
+                      onSave={title => onUpdate(item.id, { title })}
                     />
                   </td>
                   <td style={styles.td} onClick={e => e.stopPropagation()}>
@@ -225,7 +289,7 @@ function ProjectPriorityTable({ items, selectedId, sortMode, quadrantFilter, onS
   );
 }
 
-function PriorityCanvas({ items, selectedId, onSelect, onDragStart, matrixRef }) {
+function PriorityCanvas({ items, selectedId, onSelect, onDragStart, onRename, matrixRef }) {
   return (
     <div ref={matrixRef} style={styles.matrix} aria-label="项目重要性紧急性矩阵">
       <div style={styles.quadrantTopLeft}><strong>战略推进</strong><span>重要 / 不紧急</span></div>
@@ -241,6 +305,7 @@ function PriorityCanvas({ items, selectedId, onSelect, onDragStart, matrixRef })
           selected={item.id === selectedId}
           onSelect={() => onSelect(item.id)}
           onPointerDown={event => onDragStart(event, item.id)}
+          onRename={onRename}
         />
       ))}
     </div>
@@ -485,6 +550,7 @@ export default function ProjectPriorityMatrix() {
             selectedId={selected?.id}
             onSelect={setSelectedId}
             onDragStart={beginDrag}
+            onRename={(id, title) => updateItem(id, { title })}
             matrixRef={matrixRef}
           />
         </section>
@@ -520,7 +586,10 @@ const styles = {
   sortArrow: { fontSize: 10, opacity: .85 },
   bodyRow: { cursor: "pointer", borderBottom: "1px solid rgba(255,255,255,.04)" },
   td: { padding: "8px", color: "rgba(232,230,225,.7)", fontSize: 12, verticalAlign: "middle" },
-  titleInput: { width: "100%", boxSizing: "border-box", padding: "7px 8px", border: "1px solid rgba(255,255,255,.06)", borderRadius: 6, background: "rgba(255,255,255,.03)", color: "var(--text)", fontSize: 12, outline: "none" },
+  nameButton: { display: "block", width: "100%", padding: "6px 7px", border: "1px solid transparent", borderRadius: 6, background: "transparent", color: "var(--text)", fontSize: 12, fontFamily: "inherit", textAlign: "left", cursor: "text", wordBreak: "break-word" },
+  nameInput: { width: "100%", boxSizing: "border-box", minHeight: 32, padding: "7px 8px", border: "1px solid rgba(93,175,184,.45)", borderRadius: 6, background: "rgba(9,15,24,.85)", color: "var(--text)", fontSize: 12, fontFamily: "inherit", outline: "none", resize: "none" },
+  chipNameButton: { display: "block", minWidth: 0, maxWidth: 136, padding: 0, border: "none", background: "transparent", color: "var(--text)", fontSize: 11.5, fontWeight: 650, fontFamily: "inherit", textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: "text" },
+  chipNameInput: { width: 132, minHeight: 24, padding: "3px 5px", borderRadius: 5, border: "1px solid rgba(93,175,184,.45)", background: "rgba(6,10,18,.86)", color: "var(--text)", fontSize: 11.5, fontFamily: "inherit", outline: "none", resize: "none" },
   numberInput: { width: 56, boxSizing: "border-box", padding: "6px 5px", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, background: "rgba(9,15,24,.75)", color: "var(--text)", fontSize: 12, outline: "none" },
   dateInput: { width: 122, boxSizing: "border-box", padding: "6px 5px", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, background: "rgba(9,15,24,.75)", color: "var(--text)", fontSize: 11, outline: "none" },
   dynamicBadge: { display: "block", marginTop: 3, color: "rgba(232,230,225,.38)", fontSize: 9 },
