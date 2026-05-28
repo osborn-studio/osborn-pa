@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+
+const BOARD = fs.readFileSync(path.join(process.cwd(), "components/GoalBoard.jsx"), "utf8");
+const TIDE = fs.readFileSync(path.join(process.cwd(), "components/TideCalendar.jsx"), "utf8");
+
+describe("GoalBoard column menu", () => {
+  it("adds a title-side menu for column copy and delete actions", () => {
+    expect(BOARD).toMatch(/function ColumnHeaderMenu/);
+    expect(BOARD).toMatch(/aria-label=\{`\$\{col\.label\} 更多看板操作`\}/);
+    expect(BOARD).toMatch(/复制本看板/);
+    expect(BOARD).toMatch(/删除看板/);
+  });
+
+  it("protects Inbox and stores hidden columns as a recoverable view preference", () => {
+    expect(BOARD).toMatch(/HIDDEN_COLUMNS_STORAGE_KEY/);
+    expect(BOARD).toMatch(/REQUIRED_COLUMN_IDS = new Set\(\["inbox"\]\)/);
+    expect(BOARD).toMatch(/目标 Inbox/);
+    expect(BOARD).toMatch(/恢复 \{col\.short\}/);
+  });
+
+  it("wires copy and delete column callbacks through TideCalendar", () => {
+    expect(TIDE).toMatch(/const copyGoalColumn = useCallback/);
+    expect(TIDE).toMatch(/const deleteGoalColumn = useCallback/);
+    expect(TIDE).toMatch(/onCopyColumn=\{copyGoalColumn\}/);
+    expect(TIDE).toMatch(/onDeleteColumn=\{deleteGoalColumn\}/);
+  });
+});

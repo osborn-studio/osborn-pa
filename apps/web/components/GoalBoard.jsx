@@ -19,6 +19,27 @@ const STATUS_CFG = {
   cancelled:   { label: "取消",    color: "rgba(232,230,225,.2)",  emoji: "✖" },
 };
 const STATUS_CYCLE = ["todo","in_progress","blocked","deferred","cancelled"];
+const HIDDEN_COLUMNS_STORAGE_KEY = "tidecal:goal-board-hidden-columns-v1";
+const REQUIRED_COLUMN_IDS = new Set(["inbox"]);
+
+function loadHiddenColumnIds() {
+  if (typeof window === "undefined") return [];
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(HIDDEN_COLUMNS_STORAGE_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed.filter(id => COL_IDS.includes(id) && !REQUIRED_COLUMN_IDS.has(id)) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHiddenColumnIds(ids) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(HIDDEN_COLUMNS_STORAGE_KEY, JSON.stringify(ids));
+  } catch {
+    // Local view preference only; failing to save should not block the board.
+  }
+}
 
 // ── 时间提取：从目标文字中解析 HH:MM 或 HH:MM-HH:MM ──────────────────────
 function extractTime(text) {
@@ -137,20 +158,58 @@ function ToScheduleModal({ goal, onConfirm, onCancel }) {
 // 目标看板（8列横向滚动）
 // onRename(id, text) — 重命名目标卡片标题（Bug #1 fix 2026-05-13）。如果父组件
 // 未提供该 prop，编辑功能优雅退化为只读（按 Esc/Blur 还原原文）。
-export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAdd,onStatus,onToSchedule,onRename}){
+export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAdd,onStatus,onToSchedule,onRename,onCopyColumn,onDeleteColumn}){
   const [addCol,setAddCol]=useState(null);const [addTxt,setAddTxt]=useState("");
   const [menu,setMenu]=useState(null);const [dragId,setDragId]=useState(null);const [overCol,setOverCol]=useState(null);
+  const [hiddenColumnIds,setHiddenColumnIds]=useState(loadHiddenColumnIds);
   const [schGoal,setSchGoal]=useState(null); // goal being converted to schedule
   useEffect(()=>{if(!menu)return;const h=e=>{if(!e.target.closest('[data-cm]'))setMenu(null);};document.addEventListener("click",h);return()=>document.removeEventListener("click",h);},[menu]);
+  useEffect(()=>saveHiddenColumnIds(hiddenColumnIds),[hiddenColumnIds]);
   const sub=()=>{if(addTxt.trim()&&addCol){onAdd(enrichTitle(addTxt.trim()),addCol);setAddTxt("");setAddCol(null);}};
+  const visibleColumns=COLS.filter(col=>!hiddenColumnIds.includes(col.id));
+  const hiddenColumns=COLS.filter(col=>hiddenColumnIds.includes(col.id));
+  const hideColumn=(col,items)=>{
+    if(REQUIRED_COLUMN_IDS.has(col.id)) return;
+    const cardCount=items.length;
+    const ok=cardCount===0||window.confirm(`删除「${col.label}」会隐藏该看板，并将 ${cardCount} 张卡片迁移到目标 Inbox。继续？`);
+    if(!ok) return;
+    if(cardCount>0&&typeof onDeleteColumn==="function") onDeleteColumn(col.id);
+    setHiddenColumnIds(prev=>prev.includes(col.id)?prev:[...prev,col.id]);
+    if(addCol===col.id){setAddCol(null);setAddTxt("");}
+    if(cardCount===0&&typeof onDeleteColumn==="function") onDeleteColumn(col.id);
+  };
+  const restoreColumn=id=>setHiddenColumnIds(prev=>prev.filter(item=>item!==id));
   return(<>
     <GoalBoardMicroStyles />
     {schGoal && <ToScheduleModal goal={schGoal} onCancel={()=>setSchGoal(null)} onConfirm={opts=>{if(onToSchedule)onToSchedule(schGoal,opts);setSchGoal(null);}} />}
+    {hiddenColumns.length>0&&(
+      <div style={localStyles.hiddenBar}>
+        <span>已隐藏看板</span>
+        {hiddenColumns.map(col=>(
+          <button key={col.id} type="button" onClick={()=>restoreColumn(col.id)} style={localStyles.restoreChip}>
+            恢复 {col.short}
+          </button>
+        ))}
+      </div>
+    )}
     <div style={S.boardScroll}><div style={S.boardTrack}>
-      {COLS.map(col=>{const items=sortGoalsForBoard(goals.filter(g=>(g.column||"inbox")===col.id));const pend=items.filter(g=>!g.done);
+      {visibleColumns.map(col=>{const items=sortGoalsForBoard(goals.filter(g=>(g.column||"inbox")===col.id));const pend=items.filter(g=>!g.done);
         return(<div key={col.id} style={{...S.column,...(overCol===col.id?{background:"rgba(93,175,184,.08)",borderColor:"rgba(93,175,184,.3)"}:{})}}
           onDragOver={e=>{e.preventDefault();setOverCol(col.id);}} onDrop={e=>{e.preventDefault();if(dragId)onMove(dragId,col.id);setDragId(null);setOverCol(null);}} onDragLeave={()=>setOverCol(null)}>
-          <div style={S.colHdr}><div style={{display:"flex",alignItems:"center",gap:8}}><div style={{...S.colDot,background:col.color}}/><span style={S.colTitle}>{col.label}</span><span style={S.colCount}>{pend.length}</span></div></div>
+          <div style={S.colHdr}>
+            <div style={{display:"flex",alignItems:"center",gap:8,minWidth:0}}>
+              <div style={{...S.colDot,background:col.color,flexShrink:0}}/>
+              <span style={{...S.colTitle,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{col.label}</span>
+              <span style={S.colCount}>{pend.length}</span>
+            </div>
+            <ColumnHeaderMenu
+              col={col}
+              itemCount={items.length}
+              canDelete={!REQUIRED_COLUMN_IDS.has(col.id)}
+              onCopy={()=>typeof onCopyColumn==="function"&&onCopyColumn(col.id)}
+              onDelete={()=>hideColumn(col,items)}
+            />
+          </div>
           <div style={S.colBody}>
             {items.map(g=><GCard key={g.id} g={g} col={col} onToggle={onToggle} onDelete={onDelete} onArchive={onArchive} onMove={onMove} onStatus={onStatus} onSchedule={setSchGoal} onRename={onRename} menu={menu} setMenu={setMenu} setDragId={setDragId} dragId={dragId}/>)}
             {addCol===col.id
@@ -170,6 +229,53 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
     </div></div>
   </>);
 }
+
+function ColumnHeaderMenu({ col, itemCount, canDelete, onCopy, onDelete }) {
+  const [open,setOpen]=useState(false);
+  const triggerRef=useRef(null);
+  useEffect(()=>{
+    if(!open)return;
+    const h=e=>{if(!e.target.closest('[data-cm]'))setOpen(false);};
+    document.addEventListener("click",h);
+    return()=>document.removeEventListener("click",h);
+  },[open]);
+  return (
+    <div data-cm style={{position:"relative",flexShrink:0}}>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-label={`${col.label} 更多看板操作`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="更多看板操作"
+        onMouseDown={e=>e.stopPropagation()}
+        onClick={e=>{e.stopPropagation();setOpen(value=>!value);}}
+        style={{...S.dotBtn,width:22,height:20,alignItems:"center",justifyContent:"center",background:open?"rgba(255,255,255,.08)":"transparent"}}
+      >
+        <I.Dots/>
+      </button>
+      <CardMenuPortal open={open} anchorRef={triggerRef} onRequestClose={()=>setOpen(false)}>
+        <button style={S.mi} onClick={()=>{onCopy();setOpen(false);}}>
+          <I.Board/> 复制本看板
+        </button>
+        <div style={S.mdiv}/>
+        <button
+          style={{...S.mi,color:canDelete?"#e85d5d":"rgba(232,230,225,.28)",cursor:canDelete?"pointer":"not-allowed"}}
+          disabled={!canDelete}
+          title={canDelete?`隐藏此看板；${itemCount} 张卡片会迁移到 Inbox`:"目标 Inbox 是兜底列，不能删除"}
+          onClick={()=>{if(canDelete){onDelete();setOpen(false);}}}
+        >
+          <I.Trash/> 删除看板
+        </button>
+      </CardMenuPortal>
+    </div>
+  );
+}
+
+const localStyles = {
+  hiddenBar: { display:"flex",alignItems:"center",gap:6,margin:"8px 10px 0",padding:"6px 8px",border:"1px solid rgba(255,255,255,.06)",borderRadius:8,background:"rgba(13,20,32,.45)",color:"rgba(232,230,225,.45)",fontSize:11,overflowX:"auto" },
+  restoreChip: { padding:"4px 7px",border:"1px solid rgba(93,175,184,.2)",borderRadius:999,background:"rgba(93,175,184,.08)",color:"var(--primary)",fontSize:11,cursor:"pointer",whiteSpace:"nowrap" },
+};
 
 function GoalBoardMicroStyles(){
   return (

@@ -466,6 +466,62 @@ export default function TideCalendar({ surface = "shell" }) {
       if (result) { setGoals(result.active); setArchived(result.archived); }
     } catch (err) { console.error("[TideCalendar] addGoal error:", err.message); }
   }, [inboxToken, fetchNotionGoals]);
+  const copyGoalColumn = useCallback(async (columnId) => {
+    if (!inboxToken) return;
+    const source = goals.filter(g => (g.column || "inbox") === columnId && !g.archived);
+    if (source.length === 0) {
+      setNotionToast({ type: "ok", msg: "当前看板没有可复制的卡片" });
+      setTimeout(() => setNotionToast(null), 2200);
+      return;
+    }
+    try {
+      for (const goal of source) {
+        await fetch("/api/notion-goals", {
+          method: "POST",
+          headers: notionHeaders,
+          body: JSON.stringify({
+            text: `${goal.text}（副本）`,
+            column: columnId,
+            source: "column-copy",
+            note: goal.note || "",
+            status: goal.status || "todo",
+          }),
+        });
+      }
+      const result = await fetchNotionGoals(true);
+      if (result) { setGoals(result.active); setArchived(result.archived); }
+      setNotionToast({ type: "ok", msg: `已复制 ${source.length} 张卡片` });
+      setTimeout(() => setNotionToast(null), 2200);
+    } catch (err) {
+      console.error("[TideCalendar] copyGoalColumn error:", err.message);
+      setNotionToast({ type: "error", msg: "复制看板失败" });
+      setTimeout(() => setNotionToast(null), 3000);
+    }
+  }, [goals, inboxToken, notionHeaders, fetchNotionGoals]);
+  const deleteGoalColumn = useCallback(async (columnId) => {
+    const affected = goals.filter(g => (g.column || "inbox") === columnId && !g.archived);
+    if (affected.length > 0) {
+      setGoals(prev => prev.map(g => (g.column || "inbox") === columnId ? { ...g, column: "inbox" } : g));
+    }
+    if (!inboxToken) return;
+    try {
+      for (const goal of affected) {
+        await fetch(`/api/notion-goals?id=${encodeURIComponent(goal.id)}`, {
+          method: "PATCH",
+          headers: notionHeaders,
+          body: JSON.stringify({ column: "inbox" }),
+        });
+      }
+      const result = await fetchNotionGoals(true);
+      if (result) { setGoals(result.active); setArchived(result.archived); }
+      setNotionToast({ type: "ok", msg: affected.length > 0 ? `已删除看板，${affected.length} 张卡片迁移到 Inbox` : "已删除空看板" });
+      setTimeout(() => setNotionToast(null), 2600);
+    } catch (err) {
+      console.error("[TideCalendar] deleteGoalColumn error:", err.message);
+      setNotionToast({ type: "error", msg: "删除看板失败，已保留本地视图" });
+      setTimeout(() => setNotionToast(null), 3000);
+    }
+  }, [goals, inboxToken, notionHeaders, fetchNotionGoals]);
   const setGoalStatus = useCallback((id, status) => patchGoal(id, { status }), [patchGoal]);
 
   useEffect(() => {
@@ -614,7 +670,7 @@ export default function TideCalendar({ surface = "shell" }) {
   const isEvening = isShellSurface && timeMode === "evening";
   const surfaceLabel = isGoalSurface ? "Goal Skill" : isCalendarSurface ? "Calendar Skill" : isMorningSurface ? "晨间要事" : "PA Shell";
   const renderGoalBoard = () => (
-    <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} onRename={renameGoal} />
+    <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} onRename={renameGoal} onCopyColumn={copyGoalColumn} onDeleteColumn={deleteGoalColumn} />
   );
   const renderGoalSkill = () => (
     <>
