@@ -153,12 +153,81 @@ function SortHeader({ id, label, active, onSort }) {
   );
 }
 
+function GoalActionDropdown({ goal, open, onToggle, onMoveColumn, onArchive, onDelete }) {
+  const currentColumn = goal.column || "inbox";
+  const currentCol = COLS.find(col => col.id === currentColumn) || COLS[0];
+  const run = (fn) => {
+    fn();
+    onToggle(null);
+  };
+  return (
+    <div style={styles.actionMenuWrap}>
+      <button
+        type="button"
+        aria-label={`打开目标操作菜单 ${goal.text}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => onToggle(open ? null : goal.id)}
+        style={styles.actionMenuTrigger}
+      >
+        <span style={{ ...styles.actionMenuDot, background: currentCol.color }} />
+        <span>{currentCol.short}</span>
+        <span style={styles.actionMenuChevron}>⌄</span>
+      </button>
+      {open && (
+        <div role="menu" aria-label={`${goal.text} 操作`} style={styles.actionMenu}>
+          <div style={styles.actionMenuSectionTitle}>目标看板</div>
+          {COLS.map(col => {
+            const checked = currentColumn === col.id;
+            return (
+              <button
+                key={col.id}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={checked ? "true" : "false"}
+                onClick={() => run(() => onMoveColumn(goal.id, col.id))}
+                style={{ ...styles.actionMenuItem, ...(checked ? styles.actionMenuItemActive : {}) }}
+              >
+                <span style={{ ...styles.checkboxMark, ...(checked ? styles.checkboxMarkChecked : {}) }}>{checked ? <I.Check /> : null}</span>
+                <span style={{ ...styles.actionMenuDot, background: col.color }} />
+                <span>{col.label}</span>
+              </button>
+            );
+          })}
+          <div style={styles.actionMenuDivider} />
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked="false"
+            onClick={() => run(() => onArchive(goal.id))}
+            style={{ ...styles.actionMenuItem, color: "#5dafb8" }}
+          >
+            <span style={styles.checkboxMark}><I.Archive /></span>
+            <span>归档</span>
+          </button>
+          <button
+            type="button"
+            role="menuitemcheckbox"
+            aria-checked="false"
+            onClick={() => run(() => onDelete(goal.id))}
+            style={{ ...styles.actionMenuItem, color: "#e85d5d" }}
+          >
+            <span style={styles.checkboxMark}><I.Trash /></span>
+            <span>删除</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveGoal, onDeleteGoal }) {
   const [selectedId, setSelectedId] = useState(null);
   const [sortMode, setSortMode] = useState("priority");
   const [quadrantFilter, setQuadrantFilter] = useState("all");
   const [timeFilter, setTimeFilter] = useState("all");
   const [draftPriorities, setDraftPriorities] = useState({});
+  const [actionMenuGoalId, setActionMenuGoalId] = useState(null);
   const matrixRef = useRef(null);
   const dragCleanupRef = useRef(null);
 
@@ -184,6 +253,22 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
   }, [visibleRawGoals, sortMode]);
 
   useEffect(() => () => dragCleanupRef.current?.(), []);
+  useEffect(() => {
+    if (!actionMenuGoalId || typeof window === "undefined") return undefined;
+    const close = event => {
+      if (event.target?.closest?.("[data-goal-priority-action-menu]")) return;
+      setActionMenuGoalId(null);
+    };
+    const closeOnEscape = event => {
+      if (event.key === "Escape") setActionMenuGoalId(null);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [actionMenuGoalId]);
 
   const patchPriority = (goal, priority) => {
     if (typeof onPatchGoal !== "function") return;
@@ -214,6 +299,11 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
 
   const deleteGoal = (goalId) => {
     if (typeof onDeleteGoal === "function") onDeleteGoal(goalId);
+  };
+
+  const moveGoalColumn = (goalId, column) => {
+    if (typeof onPatchGoal !== "function") return;
+    onPatchGoal(goalId, { column });
   };
 
   const beginDrag = (event, goalId) => {
@@ -328,19 +418,17 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
                       </td>
                       <td style={styles.td}><span style={{ ...styles.tierPill, color: tierColor(goal.priorityTier), borderColor: `${tierColor(goal.priorityTier)}55` }}>{goal.priorityTier}</span></td>
                       <td style={{ ...styles.td, color: quadrant?.color || "rgba(232,230,225,.58)" }}>
-                        <select value={goal.column || "inbox"} onChange={e => onPatchGoal(goal.id, { column: e.target.value })} style={styles.select}>
-                          {COLS.map(col => <option key={col.id} value={col.id}>{col.short}</option>)}
-                        </select>
+                        <span style={styles.columnPill}>{(COLS.find(col => col.id === (goal.column || "inbox")) || COLS[0]).short}</span>
                       </td>
-                      <td style={styles.td} onClick={e => e.stopPropagation()}>
-                        <div style={styles.actionGroup}>
-                          <button type="button" onClick={() => archiveGoal(goal.id)} style={{ ...styles.actionButton, ...styles.archiveButton }} title="完成并归档目标">
-                            <I.Archive /> Archive
-                          </button>
-                          <button type="button" onClick={() => deleteGoal(goal.id)} style={{ ...styles.actionButton, ...styles.deleteButton }} title="删除目标">
-                            <I.Trash /> 删除
-                          </button>
-                        </div>
+                      <td style={{ ...styles.td, position: "relative" }} onClick={e => e.stopPropagation()} data-goal-priority-action-menu>
+                        <GoalActionDropdown
+                          goal={goal}
+                          open={actionMenuGoalId === goal.id}
+                          onToggle={setActionMenuGoalId}
+                          onMoveColumn={moveGoalColumn}
+                          onArchive={archiveGoal}
+                          onDelete={deleteGoal}
+                        />
                       </td>
                     </tr>
                   );
@@ -399,11 +487,18 @@ const styles = {
   chipNameButton: { display: "block", minWidth: 0, maxWidth: 138, padding: 0, border: "none", background: "transparent", color: "var(--text)", fontSize: 11.5, fontWeight: 650, fontFamily: "inherit", textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: "text" },
   chipNameInput: { width: 132, minHeight: 24, padding: "3px 5px", borderRadius: 5, border: "1px solid rgba(93,175,184,.45)", background: "rgba(6,10,18,.86)", color: "var(--text)", fontSize: 11.5, fontFamily: "inherit", outline: "none", resize: "none" },
   numberInput: { width: 54, padding: "5px 6px", borderRadius: 6, border: "1px solid rgba(255,255,255,.08)", background: "rgba(6,10,18,.55)", color: "var(--text)", fontSize: 11 },
-  select: { padding: "5px 6px", borderRadius: 6, border: "1px solid rgba(255,255,255,.08)", background: "rgba(6,10,18,.85)", color: "var(--text)", fontSize: 11 },
-  actionGroup: { display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" },
-  actionButton: { display: "inline-flex", alignItems: "center", gap: 4, padding: "5px 7px", borderRadius: 6, border: "1px solid rgba(255,255,255,.08)", background: "rgba(255,255,255,.03)", fontSize: 10.5, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" },
-  archiveButton: { color: "#5dafb8", borderColor: "rgba(93,175,184,.24)", background: "rgba(93,175,184,.08)" },
-  deleteButton: { color: "#e85d5d", borderColor: "rgba(232,93,93,.22)", background: "rgba(232,93,93,.07)" },
+  columnPill: { display: "inline-flex", alignItems: "center", minWidth: 44, justifyContent: "center", padding: "4px 7px", borderRadius: 999, border: "1px solid rgba(255,255,255,.08)", background: "rgba(255,255,255,.025)", color: "rgba(232,230,225,.66)", fontSize: 10.5, fontWeight: 720 },
+  actionMenuWrap: { position: "relative", display: "inline-flex" },
+  actionMenuTrigger: { display: "inline-flex", alignItems: "center", gap: 5, minWidth: 84, justifyContent: "space-between", padding: "5px 7px", borderRadius: 6, border: "1px solid rgba(255,255,255,.1)", background: "rgba(255,255,255,.035)", color: "rgba(232,230,225,.76)", fontSize: 10.5, fontWeight: 740, cursor: "pointer", whiteSpace: "nowrap" },
+  actionMenuChevron: { color: "rgba(232,230,225,.45)", fontSize: 12, lineHeight: 1 },
+  actionMenu: { position: "absolute", right: 0, top: "calc(100% + 6px)", zIndex: 12, width: 190, padding: 6, borderRadius: 8, border: "1px solid rgba(93,175,184,.2)", background: "#101a28", boxShadow: "0 16px 34px rgba(0,0,0,.42)", color: "rgba(232,230,225,.78)" },
+  actionMenuSectionTitle: { padding: "5px 7px 4px", color: "rgba(232,230,225,.38)", fontSize: 10, fontWeight: 800, textTransform: "uppercase", letterSpacing: 0 },
+  actionMenuItem: { width: "100%", display: "flex", alignItems: "center", gap: 7, padding: "6px 7px", border: "none", borderRadius: 6, background: "transparent", color: "inherit", fontSize: 11, fontWeight: 680, textAlign: "left", cursor: "pointer" },
+  actionMenuItemActive: { background: "rgba(93,175,184,.12)", color: "var(--primary)" },
+  actionMenuDot: { width: 7, height: 7, borderRadius: 2, flexShrink: 0 },
+  checkboxMark: { width: 15, height: 15, borderRadius: 4, border: "1px solid rgba(255,255,255,.14)", display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, color: "currentColor" },
+  checkboxMarkChecked: { borderColor: "rgba(93,175,184,.45)", background: "rgba(93,175,184,.15)" },
+  actionMenuDivider: { height: 1, margin: "5px 4px", background: "rgba(255,255,255,.07)" },
   tierPill: { display: "inline-flex", padding: "3px 7px", borderRadius: 999, border: "1px solid", fontSize: 10, fontWeight: 800, background: "rgba(255,255,255,.025)" },
   emptyCell: { padding: 18, textAlign: "center", color: "rgba(232,230,225,.4)", fontSize: 12 },
   matrix: { position: "relative", height: "calc(100vh - 205px)", minHeight: 460, background: "linear-gradient(90deg, transparent calc(50% - .5px), rgba(255,255,255,.14) calc(50% - .5px), rgba(255,255,255,.14) calc(50% + .5px), transparent calc(50% + .5px)), linear-gradient(0deg, transparent calc(50% - .5px), rgba(255,255,255,.14) calc(50% - .5px), rgba(255,255,255,.14) calc(50% + .5px), transparent calc(50% + .5px))", overflow: "hidden" },

@@ -23,6 +23,18 @@ describe("GoalPriorityMatrix time filters", () => {
     expect(SRC).toMatch(/visibleEnriched\.map\(goal => \(/);
   });
 
+  it("uses a checkbox-style dropdown for row actions instead of inline action buttons", () => {
+    expect(SRC).toMatch(/const \[actionMenuGoalId, setActionMenuGoalId\]/);
+    expect(SRC).toMatch(/aria-label=\{`打开目标操作菜单 \$\{goal\.text\}`\}/);
+    expect(SRC).toMatch(/role="menu"/);
+    expect(SRC).toMatch(/role="menuitemcheckbox"/);
+    expect(SRC).toMatch(/aria-checked="false"/);
+    expect(SRC).toMatch(/归档/);
+    expect(SRC).toMatch(/删除/);
+    expect(SRC).not.toMatch(/styles\.archiveButton/);
+    expect(SRC).not.toMatch(/styles\.deleteButton/);
+  });
+
   it("keeps the goal priority matrix and project matrix as separate top-level entries", () => {
     expect(TIDE).toMatch(/import\s+ProjectPriorityMatrix\s+from\s+["']\.\/ProjectPriorityMatrix["']/);
     expect(TIDE).not.toMatch(/const \[priorityMode, setPriorityMode\]/);
