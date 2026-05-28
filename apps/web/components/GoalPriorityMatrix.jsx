@@ -17,6 +17,18 @@ const TIME_FILTERS = [
   { id: "this_week", label: "本周" },
   { id: "next_week", label: "下周" },
 ];
+const HIDDEN_COLUMNS_STORAGE_KEY = "tidecal:goal-board-hidden-columns-v1";
+const REQUIRED_COLUMN_IDS = new Set(["inbox"]);
+
+function loadHiddenColumnIds() {
+  if (typeof window === "undefined") return [];
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(HIDDEN_COLUMNS_STORAGE_KEY) || "[]");
+    return Array.isArray(parsed) ? parsed.filter(id => COLS.some(col => col.id === id) && !REQUIRED_COLUMN_IDS.has(id)) : [];
+  } catch {
+    return [];
+  }
+}
 
 function tierColor(tier) {
   if (tier === "P0") return "#e07c6f";
@@ -153,18 +165,18 @@ function SortHeader({ id, label, active, onSort }) {
   );
 }
 
-function GoalActionDropdown({ goal, open, onToggle, onMoveColumn, onArchive, onDelete }) {
+function GoalTimeDropdown({ goal, open, onToggle, columns, onMoveColumn }) {
   const currentColumn = goal.column || "inbox";
-  const currentCol = COLS.find(col => col.id === currentColumn) || COLS[0];
+  const currentCol = columns.find(col => col.id === currentColumn) || COLS.find(col => col.id === currentColumn) || COLS[0];
   const run = (fn) => {
     fn();
     onToggle(null);
   };
   return (
-    <div style={styles.actionMenuWrap}>
+    <div style={styles.actionMenuWrap} data-goal-priority-menu>
       <button
         type="button"
-        aria-label={`打开目标操作菜单 ${goal.text}`}
+        aria-label={`选择目标时间看板 ${goal.text}`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => onToggle(open ? null : goal.id)}
@@ -175,9 +187,9 @@ function GoalActionDropdown({ goal, open, onToggle, onMoveColumn, onArchive, onD
         <span style={styles.actionMenuChevron}>⌄</span>
       </button>
       {open && (
-        <div role="menu" aria-label={`${goal.text} 操作`} style={styles.actionMenu}>
+        <div role="menu" aria-label={`${goal.text} 时间`} style={styles.actionMenu}>
           <div style={styles.actionMenuSectionTitle}>目标看板</div>
-          {COLS.map(col => {
+          {columns.map(col => {
             const checked = currentColumn === col.id;
             return (
               <button
@@ -194,7 +206,32 @@ function GoalActionDropdown({ goal, open, onToggle, onMoveColumn, onArchive, onD
               </button>
             );
           })}
-          <div style={styles.actionMenuDivider} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function GoalActionDropdown({ goal, open, onToggle, onArchive, onDelete }) {
+  const run = (fn) => {
+    fn();
+    onToggle(null);
+  };
+  return (
+    <div style={styles.actionMenuWrap} data-goal-priority-menu>
+      <button
+        type="button"
+        aria-label={`打开目标操作菜单 ${goal.text}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => onToggle(open ? null : goal.id)}
+        style={{ ...styles.actionMenuTrigger, minWidth: 68 }}
+      >
+        <span>操作</span>
+        <span style={styles.actionMenuChevron}>⌄</span>
+      </button>
+      {open && (
+        <div role="menu" aria-label={`${goal.text} 操作`} style={{ ...styles.actionMenu, width: 128 }}>
           <button
             type="button"
             role="menuitemcheckbox"
@@ -227,10 +264,15 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
   const [quadrantFilter, setQuadrantFilter] = useState("all");
   const [timeFilter, setTimeFilter] = useState("all");
   const [draftPriorities, setDraftPriorities] = useState({});
+  const [hiddenColumnIds, setHiddenColumnIds] = useState(loadHiddenColumnIds);
+  const [timeMenuGoalId, setTimeMenuGoalId] = useState(null);
   const [actionMenuGoalId, setActionMenuGoalId] = useState(null);
   const matrixRef = useRef(null);
   const dragCleanupRef = useRef(null);
 
+  const availableGoalColumns = useMemo(() => (
+    COLS.filter(col => !hiddenColumnIds.includes(col.id))
+  ), [hiddenColumnIds]);
   const activeGoals = useMemo(() => goals.filter(goal => !goal.archived), [goals]);
   const displayGoals = useMemo(() => activeGoals.map(goal => {
     const draft = draftPriorities[goal.id];
@@ -254,13 +296,17 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
 
   useEffect(() => () => dragCleanupRef.current?.(), []);
   useEffect(() => {
-    if (!actionMenuGoalId || typeof window === "undefined") return undefined;
+    if ((!actionMenuGoalId && !timeMenuGoalId) || typeof window === "undefined") return undefined;
     const close = event => {
-      if (event.target?.closest?.("[data-goal-priority-action-menu]")) return;
+      if (event.target?.closest?.("[data-goal-priority-menu]")) return;
       setActionMenuGoalId(null);
+      setTimeMenuGoalId(null);
     };
     const closeOnEscape = event => {
-      if (event.key === "Escape") setActionMenuGoalId(null);
+      if (event.key === "Escape") {
+        setActionMenuGoalId(null);
+        setTimeMenuGoalId(null);
+      }
     };
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", closeOnEscape);
@@ -268,7 +314,17 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
       document.removeEventListener("mousedown", close);
       document.removeEventListener("keydown", closeOnEscape);
     };
-  }, [actionMenuGoalId]);
+  }, [actionMenuGoalId, timeMenuGoalId]);
+  useEffect(() => {
+    if (typeof window === "undefined") return undefined;
+    const refreshHiddenColumns = () => setHiddenColumnIds(loadHiddenColumnIds());
+    window.addEventListener("storage", refreshHiddenColumns);
+    window.addEventListener("focus", refreshHiddenColumns);
+    return () => {
+      window.removeEventListener("storage", refreshHiddenColumns);
+      window.removeEventListener("focus", refreshHiddenColumns);
+    };
+  }, []);
 
   const patchPriority = (goal, priority) => {
     if (typeof onPatchGoal !== "function") return;
@@ -417,15 +473,20 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
                         <input type="number" min="0" max="100" value={goal.urgencyManual} onChange={e => updatePriority(goal.id, { importanceManual: goal.importanceManual, urgencyManual: e.target.value })} style={styles.numberInput} />
                       </td>
                       <td style={styles.td}><span style={{ ...styles.tierPill, color: tierColor(goal.priorityTier), borderColor: `${tierColor(goal.priorityTier)}55` }}>{goal.priorityTier}</span></td>
-                      <td style={{ ...styles.td, color: quadrant?.color || "rgba(232,230,225,.58)" }}>
-                        <span style={styles.columnPill}>{(COLS.find(col => col.id === (goal.column || "inbox")) || COLS[0]).short}</span>
+                      <td style={{ ...styles.td, color: quadrant?.color || "rgba(232,230,225,.58)", position: "relative" }} onClick={e => e.stopPropagation()}>
+                        <GoalTimeDropdown
+                          goal={goal}
+                          open={timeMenuGoalId === goal.id}
+                          onToggle={setTimeMenuGoalId}
+                          columns={availableGoalColumns}
+                          onMoveColumn={moveGoalColumn}
+                        />
                       </td>
-                      <td style={{ ...styles.td, position: "relative" }} onClick={e => e.stopPropagation()} data-goal-priority-action-menu>
+                      <td style={{ ...styles.td, position: "relative" }} onClick={e => e.stopPropagation()}>
                         <GoalActionDropdown
                           goal={goal}
                           open={actionMenuGoalId === goal.id}
                           onToggle={setActionMenuGoalId}
-                          onMoveColumn={moveGoalColumn}
                           onArchive={archiveGoal}
                           onDelete={deleteGoal}
                         />
