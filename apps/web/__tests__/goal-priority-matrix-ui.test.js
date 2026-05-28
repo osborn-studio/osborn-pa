@@ -36,6 +36,22 @@ describe("GoalPriorityMatrix time filters", () => {
     expect(TIDE).toMatch(/onAddGoal=\{addGoal\}/);
   });
 
+  it("supports a horizontally draggable split between the goal list and matrix", () => {
+    expect(SRC).toMatch(/GOAL_PRIORITY_SPLIT_STORAGE_KEY = "tidecal:goal-priority-split-v1"/);
+    expect(SRC).toMatch(/function clampSplitRatio/);
+    expect(SRC).toMatch(/const \[splitRatio, setSplitRatio\] = useState\(45\)/);
+    expect(SRC).toMatch(/const splitDragCleanupRef = useRef\(null\)/);
+    expect(SRC).toMatch(/const layoutRef = useRef\(null\)/);
+    expect(SRC).toMatch(/ld\(GOAL_PRIORITY_SPLIT_STORAGE_KEY,\s*45\)/);
+    expect(SRC).toMatch(/sv\(GOAL_PRIORITY_SPLIT_STORAGE_KEY,\s*splitRatio\)/);
+    expect(SRC).toMatch(/const beginSplitDrag = event =>/);
+    expect(SRC).toMatch(/gridTemplateColumns:\s*`\$\{splitRatio\}fr 10px \$\{100 - splitRatio\}fr`/);
+    expect(SRC).toMatch(/aria-label="调整轻重缓急左右面板宽度"/);
+    expect(SRC).toMatch(/onPointerDown=\{beginSplitDrag\}/);
+    expect(SRC).toMatch(/styles\.splitHandle/);
+    expect(SRC).toMatch(/styles\.splitGrip/);
+  });
+
   it("uses the Time column dropdown for board moves and respects hidden boards", () => {
     expect(SRC).toMatch(/HIDDEN_COLUMNS_STORAGE_KEY = "tidecal:goal-board-hidden-columns-v1"/);
     expect(SRC).toMatch(/function loadHiddenColumnIds/);
