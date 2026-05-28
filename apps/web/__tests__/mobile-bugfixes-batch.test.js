@@ -93,14 +93,14 @@ describe('TideCalendar project view — wrapped in ErrorBoundary (design doc 31,
   });
 
   it('every project-surface mount is inside <ErrorBoundary>', () => {
-    // 2026-05-28 — the top-level 轻重缓急 entry now mounts the goal priority
-    // matrix so time-scoped goals and the Goal Skill share one model.
-    // The ErrorBoundary wrap requirement from design doc 31 bug-3 still holds.
+    // 2026-05-28 — the top-level 轻重缓急 entry contains both the goal
+    // priority matrix and the project-level 要事矩阵. The ErrorBoundary
+    // wrap requirement from design doc 31 bug-3 still holds.
     const ganttBlocks = SRC.match(/view === "gantt"[\s\S]*?<\/ErrorBoundary>/g) || [];
     expect(ganttBlocks.length).toBeGreaterThanOrEqual(1);
     for (const block of ganttBlocks) {
       expect(block).toMatch(/<ErrorBoundary/);
-      expect(block).toMatch(/<(GanttView|MilestoneView|ProjectPriorityMatrix|GoalPriorityMatrix)\b/);
+      expect(block).toMatch(/renderPrioritySurface\(\)|<(GanttView|MilestoneView|ProjectPriorityMatrix|GoalPriorityMatrix)\b/);
     }
   });
 });

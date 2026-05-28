@@ -12,6 +12,7 @@ import { SK, ld, sv, todayStr, todayLabel, I, S, COLS, TIMEZONES, setTZ, getTZ }
 import GoalBoard from "./GoalBoard";
 import WeekScheduleView from "./WeekScheduleView";
 import WeekGridView from "./WeekGridView";
+import ProjectPriorityMatrix from "./ProjectPriorityMatrix";
 import GoalPriorityMatrix from "./GoalPriorityMatrix";
 import HumanerDiary from "./HumanerDiary";
 import ErrorBoundary from "./ErrorBoundary";
@@ -334,6 +335,7 @@ export default function TideCalendar({ surface = "shell" }) {
   const [notionToast, setNotionToast] = useState(null);
   const [scheduleView, setScheduleView] = useState("grid"); // "strip" | "grid" — default to weekly grid
   const [goalMode, setGoalMode] = useState("board");
+  const [priorityMode, setPriorityMode] = useState("goal");
 
   const inboxToken = process.env.NEXT_PUBLIC_INBOX_TOKEN;
   const notionHeaders = inboxToken ? { "Content-Type": "application/json", Authorization: `Bearer ${inboxToken}` } : {};
@@ -689,6 +691,23 @@ export default function TideCalendar({ surface = "shell" }) {
         : renderGoalBoard()}
     </>
   );
+  const renderPrioritySurface = () => (
+    <>
+      <nav style={{ ...S.nav, marginBottom: 0 }} className="humaner-nav" aria-label="轻重缓急视图">
+        {[
+          { k: "goal", icon: <I.Diamond />, label: "轻重缓急" },
+          { k: "project", icon: <I.Gantt />, label: "要事矩阵" },
+        ].map(t => (
+          <button key={t.k} style={{ ...S.navBtn, ...(priorityMode === t.k ? S.navAct : {}) }} onClick={() => setPriorityMode(t.k)}>
+            {t.icon}<span>{t.label}</span>
+          </button>
+        ))}
+      </nav>
+      {priorityMode === "project"
+        ? <ProjectPriorityMatrix />
+        : <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} />}
+    </>
+  );
   const renderSchedule = () => (
     // 2026-05-13 — wrap Schedule in an explicit-height flex column so the
     // WeekGridView inside gets a finite parent to size its 0:00-24:00 grid
@@ -901,7 +920,7 @@ export default function TideCalendar({ surface = "shell" }) {
             {view === "board" && renderGoalBoard()}
             {view === "gantt" && (
               <ErrorBoundary label="轻重缓急加载失败">
-                <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} />
+                {renderPrioritySurface()}
               </ErrorBoundary>
             )}
             {view === "schedule" && renderSchedule()}
@@ -930,7 +949,7 @@ export default function TideCalendar({ surface = "shell" }) {
             {view === "board"    && renderGoalBoard()}
             {view === "gantt" && (
               <ErrorBoundary label="轻重缓急加载失败">
-                <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} />
+                {renderPrioritySurface()}
               </ErrorBoundary>
             )}
             {view === "schedule" && renderSchedule()}
