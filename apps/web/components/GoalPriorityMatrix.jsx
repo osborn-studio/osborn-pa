@@ -38,6 +38,10 @@ function loadHiddenColumnIds() {
   }
 }
 
+function columnForNewGoal(timeFilter) {
+  return timeFilter === "all" ? "inbox" : timeFilter;
+}
+
 function tierColor(tier) {
   if (tier === "P0") return "#e07c6f";
   if (tier === "P1") return "#5dafb8";
@@ -306,6 +310,8 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
   ), [timeScopedGoals, quadrantFilter]);
   const visibleEnriched = useMemo(() => visibleRawGoals.map(enrichGoalPriority), [visibleRawGoals]);
   const selected = visibleEnriched.find(goal => goal.id === selectedId) || visibleEnriched[0];
+  const newGoalColumn = columnForNewGoal(timeFilter);
+  const newGoalColumnLabel = (COLS.find(col => col.id === newGoalColumn)?.label || "目标 Inbox");
   const tableGoals = useMemo(() => {
     return sortGoalsForPriorityList(visibleRawGoals, sortMode);
   }, [visibleRawGoals, sortMode]);
@@ -395,7 +401,7 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
     let created = null;
     try {
       created = await onAddGoal(text, {
-        column: "inbox",
+        column: newGoalColumn,
         note: upsertGoalPriorityNote("", {
           importanceManual: newImportance,
           urgencyManual: newUrgency,
@@ -410,7 +416,6 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
       setAddError("新增失败，请稍后重试");
       return;
     }
-    setTimeFilter("all");
     setQuadrantFilter("all");
     setSelectedId(created.id || null);
     setNewGoalText("");
@@ -587,7 +592,7 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
               value={newGoalText}
               onChange={e => setNewGoalText(e.target.value)}
               onKeyDown={e => { if (e.key === "Enter") addPriorityGoal(); }}
-              placeholder="新增目标到 Inbox"
+              placeholder={`新增目标到 ${newGoalColumnLabel}`}
               style={styles.addGoalInput}
             />
             <label style={styles.addGoalNumberLabel}>
