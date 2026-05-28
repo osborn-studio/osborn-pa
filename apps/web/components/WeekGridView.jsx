@@ -842,6 +842,12 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
             style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer" }}
           >本周</button>
           <button
+            onClick={() => setWeekOffset(0)}
+            disabled={isCurrentWeek}
+            title="定位到今天所在周"
+            style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer", minWidth: 42 }}
+          >今日</button>
+          <button
             onClick={() => setWeekOffset(o => o + 1)}
             title="下一周"
             style={NAV_BTN}

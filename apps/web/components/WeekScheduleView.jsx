@@ -135,6 +135,12 @@ export default function WeekScheduleView({ inboxToken, onAddLinkedGoal }) {
             title="本周"
             style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer" }}
           >本周</button>
+          <button
+            onClick={() => setWeekOffset(0)}
+            disabled={isCurrentWeek}
+            title="定位到今天所在周"
+            style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer", minWidth: 42 }}
+          >今日</button>
           <button onClick={() => setWeekOffset(o => o + 1)} title="下一周" style={NAV_BTN}>›</button>
           <span style={{ fontSize: 11, color: "rgba(232,230,225,.5)", marginLeft: 6 }}>{formatWeekRange(weekDays)}</span>
         </div>
