@@ -5,8 +5,8 @@
 // Two slices:
 //   1. Shared I.Home icon exists in lib.js
 //   2. TideCalendar / /summary / /portal all use a house icon for
-//      "return to home"; TideCalendar's top-right header now keeps only
-//      global tools while module switching lives in the title-row nav.
+//      "return to home"; TideCalendar's top-right header keeps module
+//      shortcuts plus global tools so standalone routes stay navigable.
 
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -57,26 +57,32 @@ describe('TideCalendar — top-LEFT persistent home link', () => {
   });
 });
 
-describe('TideCalendar — top-RIGHT global tools only', () => {
+describe('TideCalendar — top-RIGHT module shortcuts and global tools', () => {
   it('NO more `isShellSurface ?` ternary wrapping module links', () => {
     // Match the OLD problem pattern: `isShellSurface ? ( ... <I.Sun ... ) : ( ... <I.Wave ... )`
     expect(TIDE).not.toMatch(/isShellSurface\s*\?\s*\(\s*<>\s*\n[\s\S]*?<I\.Sun/);
   });
 
-  it('Sun / Board / Cal / Wave module links are absent from the header', () => {
+  it('Sun / Board / Cal / Wave module links are present in the header', () => {
     const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
-    expect(headerBlock).not.toMatch(/href=["']\/morning["']/);
-    expect(headerBlock).not.toMatch(/href=["']\/goal["']/);
-    expect(headerBlock).not.toMatch(/href=["']\/calendar["']/);
-    expect(headerBlock).not.toMatch(/title=["']工作台["']/);
+    expect(headerBlock).toMatch(/href=["']\/morning["'][^>]*aria-label=["']晨间要事["']/);
+    expect(headerBlock).toMatch(/href=["']\/goal["'][^>]*aria-label=["']目标["']/);
+    expect(headerBlock).toMatch(/href=["']\/calendar["'][^>]*aria-label=["']日程["']/);
+    expect(headerBlock).toMatch(/href=["']\/["'][^>]*aria-label=["']工作台["']/);
   });
 
   it('the I.Wave back-fallback link is gone (top-left house replaces it)', () => {
     expect(TIDE).not.toMatch(/<a href=["']\/["'][^>]*title=["']OSBORN PA Shell["']/);
   });
 
-  it('retained header tools carry aria-label for screen readers', () => {
+  it('every retained header shortcut carries aria-label for screen readers', () => {
     const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
+    expect(headerBlock).toMatch(/aria-label=["']日程["']/);
+    expect(headerBlock).toMatch(/aria-label=["']工作台["']/);
+    expect(headerBlock).toMatch(/aria-label=["']晨间要事["']/);
+    expect(headerBlock).toMatch(/aria-label=["']目标["']/);
+    expect(headerBlock).toMatch(/aria-label=["']轻重缓急["']/);
+    expect(headerBlock).toMatch(/aria-label=["']要事矩阵["']/);
     expect(headerBlock).toMatch(/aria-label=["']设置["']/);
     expect(headerBlock).toMatch(/aria-label=["']搜索["']/);
     expect(headerBlock).toMatch(/aria-label=["']知识库["']/);

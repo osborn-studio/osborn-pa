@@ -803,6 +803,12 @@ export default function TideCalendar({ surface = "shell" }) {
           </div>
         </div>
         <div style={{ display: "flex", gap: 5 }}>
+          <a href="/calendar" style={{ ...S.hBtn, textDecoration: "none" }} title="日程" aria-label="日程"><I.Cal /></a>
+          <a href="/" style={{ ...S.hBtn, textDecoration: "none" }} title="工作台" aria-label="工作台"><I.Wave /></a>
+          <a href="/morning" style={{ ...S.hBtn, textDecoration: "none" }} title="晨间要事" aria-label="晨间要事"><I.Sun /></a>
+          <a href="/goal" style={{ ...S.hBtn, textDecoration: "none" }} title="目标" aria-label="目标"><I.Board /></a>
+          <a href="/?view=priority" style={{ ...S.hBtn, textDecoration: "none" }} title="轻重缓急" aria-label="轻重缓急"><I.Diamond /></a>
+          <a href="/?view=matrix" style={{ ...S.hBtn, textDecoration: "none" }} title="要事矩阵" aria-label="要事矩阵"><I.Gantt /></a>
           <button
             ref={gearRef}
             style={S.hBtn}
