@@ -76,8 +76,9 @@ describe('TideCalendar — top-RIGHT quick-nav always visible', () => {
   it('every quick-nav anchor carries aria-label for screen readers', () => {
     // Sun + Board + Cal — three labelled anchors in the header.
     const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
-    expect(headerBlock).toMatch(/aria-label=["']晨间曜市["']/);
+    expect(headerBlock).toMatch(/aria-label=["']晨间要事["']/);
     expect(headerBlock).toMatch(/aria-label=["']Goal Skill["']/);
+    expect(headerBlock).toMatch(/aria-label=["']轻重缓急["']/);
     expect(headerBlock).toMatch(/aria-label=["']Calendar Skill["']/);
   });
 });
