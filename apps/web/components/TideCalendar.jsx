@@ -459,6 +459,10 @@ export default function TideCalendar({ surface = "shell" }) {
 
     window.dispatchEvent(new CustomEvent("osborn:goal-achieved", { detail: { goalId: id } }));
   }, [patchGoal, inboxToken, notionHeaders]);
+  const achieveAndArchiveGoal = useCallback(async (id) => {
+    await patchGoal(id, { done: true, doneAt: todayStr() });
+    await archiveGoal(id);
+  }, [patchGoal, archiveGoal]);
   const restoreGoal = useCallback((id) => patchGoal(id, { archived: false, archivedAt: null }), [patchGoal]);
   const addGoal = useCallback(async (text, col) => {
     if (!inboxToken) return;
@@ -687,7 +691,7 @@ export default function TideCalendar({ surface = "shell" }) {
         ))}
       </nav>
       {goalMode === "priority"
-        ? <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} />
+        ? <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} onArchiveGoal={achieveAndArchiveGoal} onDeleteGoal={deleteGoal} />
         : renderGoalBoard()}
     </>
   );
@@ -705,7 +709,7 @@ export default function TideCalendar({ surface = "shell" }) {
       </nav>
       {priorityMode === "project"
         ? <ProjectPriorityMatrix />
-        : <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} />}
+        : <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} onArchiveGoal={achieveAndArchiveGoal} onDeleteGoal={deleteGoal} />}
     </>
   );
   const renderSchedule = () => (
