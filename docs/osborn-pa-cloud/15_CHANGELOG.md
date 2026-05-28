@@ -1,5 +1,19 @@
 # 15 Changelog
 
+## 2026-05-28 (Recurring agenda delete scopes + never-end option)
+
+- Calendar Agenda recurring creation now supports an explicit end mode:
+  `结束日期` or `永不结束`.
+- `永不结束` is bounded in the expanded-event MVP: generate up to 12 months,
+  still capped by `RECURRENCE_LIMIT` 120.
+- Generated occurrences now carry additive `notes` metadata under
+  `osborn:schedule-recurrence`, including recurrence group id, frequency,
+  start date, generated-until date, and occurrence date.
+- Deleting a recurring agenda now follows the Google Calendar interaction:
+  `仅此日程`, `此日程及后续`, or `整个重复系列`.
+- Deletion matching prefers recurrence id and falls back to
+  `title + timeStart + timeEnd + category` for older expanded duplicates.
+
 ## 2026-05-18 (Fix — outbox dead-entry dedupe + single-flight replay lock)
 
 ### Why
