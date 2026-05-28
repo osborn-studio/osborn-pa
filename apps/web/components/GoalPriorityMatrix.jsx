@@ -40,12 +40,19 @@ function coordinateFromPointer(event, rect) {
   };
 }
 
-function GoalChip({ goal, selected, onSelect, onPointerDown }) {
+function GoalChip({ goal, selected, onSelect, onPointerDown, onRename }) {
   return (
-    <button
-      type="button"
+    <div
+      role="button"
+      tabIndex={0}
       onPointerDown={onPointerDown}
       onClick={onSelect}
+      onKeyDown={e => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect();
+        }
+      }}
       style={{
         position: "absolute",
         left: axisPosition(goal.urgencyManual),
@@ -68,13 +75,73 @@ function GoalChip({ goal, selected, onSelect, onPointerDown }) {
     >
       <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
         <span style={{ width: 7, height: 7, borderRadius: 2, background: tierColor(goal.priorityTier), flexShrink: 0 }} />
-        <span style={{ fontSize: 11.5, fontWeight: 650, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{goal.text}</span>
+        <InlineNameEditor
+          compact
+          value={goal.text}
+          ariaLabel={`改名目标 ${goal.text}`}
+          onSave={text => onRename(goal.id, text)}
+        />
       </span>
       <span style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 4, fontSize: 9.5, color: "rgba(232,230,225,.48)" }}>
         <span>{goal.priorityTier}</span>
         <span>{goal.importanceManual}/{goal.dynamicUrgency}</span>
       </span>
-    </button>
+    </div>
+  );
+}
+
+function InlineNameEditor({ value, ariaLabel, onSave, compact = false, style }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(value || "");
+  const ref = useRef(null);
+  useEffect(() => { if (editing) setDraft(value || ""); }, [editing, value]);
+  useEffect(() => {
+    if (editing && ref.current) {
+      ref.current.focus();
+      ref.current.select();
+    }
+  }, [editing]);
+  const commit = () => {
+    const clean = draft.trim();
+    setEditing(false);
+    if (clean && clean !== value && typeof onSave === "function") onSave(clean);
+  };
+  const cancel = () => {
+    setDraft(value || "");
+    setEditing(false);
+  };
+  if (!editing) {
+    return (
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        title="点击改名"
+        onPointerDown={e => e.stopPropagation()}
+        onClick={e => { e.stopPropagation(); setEditing(true); }}
+        style={{ ...(compact ? styles.chipNameButton : styles.nameButton), ...style }}
+      >
+        {value}
+      </button>
+    );
+  }
+  return (
+    <textarea
+      ref={ref}
+      value={draft}
+      rows={1}
+      aria-label={ariaLabel}
+      onChange={e => setDraft(e.target.value)}
+      onPointerDown={e => e.stopPropagation()}
+      onClick={e => e.stopPropagation()}
+      onMouseDown={e => e.stopPropagation()}
+      onBlur={commit}
+      onKeyDown={e => {
+        e.stopPropagation();
+        if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commit(); }
+        if (e.key === "Escape") { e.preventDefault(); cancel(); }
+      }}
+      style={compact ? styles.chipNameInput : styles.nameInput}
+    />
   );
 }
 
@@ -134,6 +201,11 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal }) {
       return next;
     });
     patchPriority(goal, priority);
+  };
+
+  const renameGoal = (goalId, text) => {
+    if (typeof onPatchGoal !== "function") return;
+    onPatchGoal(goalId, { text });
   };
 
   const beginDrag = (event, goalId) => {
@@ -232,7 +304,13 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal }) {
                   const quadrant = QUADRANTS[goal.quadrant];
                   return (
                     <tr key={goal.id} onClick={() => setSelectedId(goal.id)} style={{ ...styles.bodyRow, background: goal.id === selected?.id ? "rgba(93,175,184,.1)" : "transparent" }}>
-                      <td style={styles.td}>{goal.text}</td>
+                      <td style={styles.td}>
+                        <InlineNameEditor
+                          value={goal.text}
+                          ariaLabel={`改名目标 ${goal.text}`}
+                          onSave={text => renameGoal(goal.id, text)}
+                        />
+                      </td>
                       <td style={styles.td} onClick={e => e.stopPropagation()}>
                         <input type="number" min="0" max="100" value={goal.importanceManual} onChange={e => updatePriority(goal.id, { importanceManual: e.target.value, urgencyManual: goal.urgencyManual })} style={styles.numberInput} />
                       </td>
@@ -263,7 +341,7 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal }) {
             <div style={styles.axisY}>重要性</div>
             <div style={styles.axisX}>紧急性</div>
             {visibleEnriched.map(goal => (
-              <GoalChip key={goal.id} goal={goal} selected={goal.id === selected?.id} onSelect={() => setSelectedId(goal.id)} onPointerDown={event => beginDrag(event, goal.id)} />
+              <GoalChip key={goal.id} goal={goal} selected={goal.id === selected?.id} onSelect={() => setSelectedId(goal.id)} onPointerDown={event => beginDrag(event, goal.id)} onRename={renameGoal} />
             ))}
           </div>
         </section>
@@ -297,6 +375,10 @@ const styles = {
   sortArrow: { fontSize: 10, opacity: .85 },
   bodyRow: { borderBottom: "1px solid rgba(255,255,255,.045)", color: "rgba(232,230,225,.78)", cursor: "pointer" },
   td: { padding: "8px", fontSize: 11.5, verticalAlign: "middle" },
+  nameButton: { display: "block", width: "100%", padding: "4px 5px", border: "1px solid transparent", borderRadius: 5, background: "transparent", color: "rgba(232,230,225,.82)", font: "inherit", fontWeight: 620, textAlign: "left", cursor: "text", wordBreak: "break-word" },
+  nameInput: { width: "100%", boxSizing: "border-box", minHeight: 30, padding: "5px 6px", borderRadius: 6, border: "1px solid rgba(93,175,184,.45)", background: "rgba(6,10,18,.72)", color: "var(--text)", fontSize: 11.5, fontFamily: "inherit", outline: "none", resize: "none" },
+  chipNameButton: { display: "block", minWidth: 0, maxWidth: 138, padding: 0, border: "none", background: "transparent", color: "var(--text)", fontSize: 11.5, fontWeight: 650, fontFamily: "inherit", textAlign: "left", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", cursor: "text" },
+  chipNameInput: { width: 132, minHeight: 24, padding: "3px 5px", borderRadius: 5, border: "1px solid rgba(93,175,184,.45)", background: "rgba(6,10,18,.86)", color: "var(--text)", fontSize: 11.5, fontFamily: "inherit", outline: "none", resize: "none" },
   numberInput: { width: 54, padding: "5px 6px", borderRadius: 6, border: "1px solid rgba(255,255,255,.08)", background: "rgba(6,10,18,.55)", color: "var(--text)", fontSize: 11 },
   select: { padding: "5px 6px", borderRadius: 6, border: "1px solid rgba(255,255,255,.08)", background: "rgba(6,10,18,.85)", color: "var(--text)", fontSize: 11 },
   tierPill: { display: "inline-flex", padding: "3px 7px", borderRadius: 999, border: "1px solid", fontSize: 10, fontWeight: 800, background: "rgba(255,255,255,.025)" },
