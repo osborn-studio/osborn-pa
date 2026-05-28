@@ -14,7 +14,14 @@ import scheduleRepo from "../lib/local/repos/schedule";
 import outbox from "../lib/local/outbox";
 import EventActionMenu from "./schedule/EventActionMenu";
 import AddLinkedGoalModal from "./schedule/AddLinkedGoalModal";
-import { defaultRecurrenceUntil, expandRecurringEvents } from "./schedule/recurrence";
+import {
+  DELETE_SCOPES,
+  defaultRecurrenceUntil,
+  expandRecurringEvents,
+  hasRecurrenceDeleteOptions,
+  recurrenceDeleteFetchRange,
+  selectEventsForRecurrenceDelete,
+} from "./schedule/recurrence";
 
 const CATEGORY_COLORS = {
   Work:   "#4285F4",
@@ -27,7 +34,7 @@ const CATEGORY_LABELS = { Work: "工作", Event: "事件", Family: "家庭" };
 
 // ── 新增日程弹窗 ──────────────────────────────────────────────────────────────
 function AddSchModal({ onSave, onClose }) {
-  const [f, setF] = useState({ title: "", date: todayStr(), timeStart: "", timeEnd: "", category: "Work", notes: "", recurrenceFrequency: "none", recurrenceUntil: defaultRecurrenceUntil(todayStr()) });
+  const [f, setF] = useState({ title: "", date: todayStr(), timeStart: "", timeEnd: "", category: "Work", notes: "", recurrenceFrequency: "none", recurrenceEndMode: "date", recurrenceUntil: defaultRecurrenceUntil(todayStr()) });
 
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.55)", backdropFilter: "blur(3px)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 100 }}
@@ -67,11 +74,22 @@ function AddSchModal({ onSave, onClose }) {
           </div>
           {f.recurrenceFrequency !== "none" && (
             <div style={{ flex: 1 }}>
-              <label style={S.lbl}>结束日期</label>
-              <input style={S.inp} type="date" min={f.date} value={f.recurrenceUntil} onChange={e => setF({ ...f, recurrenceUntil: e.target.value })} />
+              <label style={S.lbl}>结束方式</label>
+              <select style={S.inp} value={f.recurrenceEndMode} onChange={e => setF({ ...f, recurrenceEndMode: e.target.value })}>
+                <option value="date">结束日期</option>
+                <option value="never">永不结束</option>
+              </select>
             </div>
           )}
         </div>
+        {f.recurrenceFrequency !== "none" && f.recurrenceEndMode === "date" && (
+          <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+            <div style={{ flex: 1 }}>
+              <label style={S.lbl}>结束日期</label>
+              <input style={S.inp} type="date" min={f.date} value={f.recurrenceUntil} onChange={e => setF({ ...f, recurrenceUntil: e.target.value })} />
+            </div>
+          </div>
+        )}
 
         {/* 分类 */}
         <div style={{ marginBottom: 10 }}>
@@ -97,7 +115,7 @@ function AddSchModal({ onSave, onClose }) {
           <button style={{ flex: 1, padding: "8px", background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.55)", fontSize: 12, cursor: "pointer" }}
             onClick={onClose}>取消</button>
           <button style={S.saveBtn}
-            onClick={() => { if (f.title.trim()) onSave({ title: enrichTitle(f.title.trim()), date: f.date, timeStart: f.timeStart || null, timeEnd: f.timeEnd || null, category: f.category, notes: f.notes, recurrence: { frequency: f.recurrenceFrequency, until: f.recurrenceUntil } }); }}>
+            onClick={() => { if (f.title.trim()) onSave({ title: enrichTitle(f.title.trim()), date: f.date, timeStart: f.timeStart || null, timeEnd: f.timeEnd || null, category: f.category, notes: f.notes, recurrence: { frequency: f.recurrenceFrequency, endMode: f.recurrenceEndMode, until: f.recurrenceUntil } }); }}>
             添加
           </button>
         </div>
@@ -207,6 +225,30 @@ function EditSchModal({ event, onSave, onClose, onDelete, onToggleDone }) {
   );
 }
 
+function RecurrenceDeleteModal({ event, onClose, onSelect }) {
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.58)", backdropFilter: "blur(4px)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 120 }}
+      onClick={onClose}>
+      <div style={{ width: "100%", maxWidth: 420, background: "#1a2a3a", borderTop: "1px solid rgba(255,255,255,.08)", borderRadius: "14px 14px 0 0", padding: "18px 16px 28px" }}
+        onClick={e => e.stopPropagation()}>
+        <h3 style={{ fontSize: 15, fontWeight: 650, margin: "0 0 6px", color: "#e8e6e1" }}>删除重复日程</h3>
+        <p style={{ margin: "0 0 14px", color: "rgba(232,230,225,.52)", fontSize: 12, lineHeight: 1.5 }}>{event.title}</p>
+        {[
+          [DELETE_SCOPES.one, "仅此日程"],
+          [DELETE_SCOPES.following, "此日程及后续"],
+          [DELETE_SCOPES.all, "整个重复系列"],
+        ].map(([scope, label]) => (
+          <button key={scope} type="button" onClick={() => onSelect(scope)}
+            style={{ width: "100%", display: "block", textAlign: "left", padding: "10px 11px", marginBottom: 7, borderRadius: 8, border: "1px solid rgba(232,93,93,.22)", background: "rgba(232,93,93,.07)", color: "#e8e6e1", cursor: "pointer", fontSize: 12 }}>
+            {label}
+          </button>
+        ))}
+        <button type="button" onClick={onClose} style={{ width: "100%", padding: 9, borderRadius: 8, border: "1px solid rgba(255,255,255,.08)", background: "rgba(255,255,255,.04)", color: "rgba(232,230,225,.55)", cursor: "pointer", fontSize: 12 }}>取消</button>
+      </div>
+    </div>
+  );
+}
+
 // ── 日程色块 ──────────────────────────────────────────────────────────────────
 // 2026-05-13 layout swap (design doc 19_SCHEDULE_EVENT_MENU.md):
 //   ✓ button moved from the right to BETWEEN the color strip and the
@@ -303,6 +345,7 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
   const [showAdd, setShowAdd] = useState(false);
   // Bug #3 (2026-05-13) — click on an event opens this edit modal.
   const [editTarget, setEditTarget] = useState(null);
+  const [recurrenceDeleteTarget, setRecurrenceDeleteTarget] = useState(null);
   // 2026-05-13 overflow menu state (design doc 19_SCHEDULE_EVENT_MENU.md).
   const [menuOpenId, setMenuOpenId] = useState(null);
   const [addGoalEvent, setAddGoalEvent] = useState(null);
@@ -386,20 +429,18 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
     }, 2000);
   }, [headers]);
 
-  // ── 删除日程 (2026-05-13, design doc 19_SCHEDULE_EVENT_MENU.md) ───────────
-  // Online-only in v1: outbox does not yet model destructive ops. On
-  // failure we refetch so the optimistic local removal reverts.
-  const deleteEvent = useCallback(async (event) => {
-    if (typeof window !== "undefined" && !window.confirm(`删除「${event.title}」？此操作无法撤销。`)) return false;
-    setEvents(prev => prev.filter(e => e.id !== event.id));
-    scheduleRepo.deleteEvent?.(event.id).catch(() => {});
+  const deleteEvents = useCallback(async (targetEvents) => {
+    const ids = [...new Set(targetEvents.map(event => event.id).filter(Boolean))];
+    if (ids.length === 0) return false;
+    setEvents(prev => prev.filter(e => !ids.includes(e.id)));
+    ids.forEach(id => scheduleRepo.removeEvent?.(id).catch(() => {}));
     try {
-      const res = await fetch(`/api/notion-schedule?id=${encodeURIComponent(event.id)}`, {
+      const results = await Promise.all(ids.map(id => fetch(`/api/notion-schedule?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
         headers,
-      });
-      if (!res.ok) {
-        console.error("[DailyScheduleView] delete failed:", res.status);
+      })));
+      if (results.some(res => !res.ok)) {
+        console.error("[DailyScheduleView] delete failed:", results.map(res => res.status).join(","));
         fetchEvents();
         return false;
       }
@@ -410,6 +451,29 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
     }
     return true;
   }, [headers, fetchEvents]);
+
+  const fetchEventsForDeleteScope = useCallback(async (event, scope) => {
+    const range = recurrenceDeleteFetchRange(event, scope);
+    if (!range || !inboxToken) return events;
+    try {
+      const res = await fetch(`/api/notion-schedule?from=${range.from}&to=${range.to}`, { headers });
+      if (!res.ok) return events;
+      return await res.json();
+    } catch {
+      return events;
+    }
+  }, [events, headers, inboxToken]);
+
+  const deleteEvent = useCallback(async (event, scope = null) => {
+    if (!scope && hasRecurrenceDeleteOptions(events, event)) {
+      setRecurrenceDeleteTarget(event);
+      return false;
+    }
+    const resolvedScope = scope || DELETE_SCOPES.one;
+    if (!scope && typeof window !== "undefined" && !window.confirm(`删除「${event.title}」？此操作无法撤销。`)) return false;
+    const sourceEvents = await fetchEventsForDeleteScope(event, resolvedScope);
+    return deleteEvents(selectEventsForRecurrenceDelete(sourceEvents, event, resolvedScope));
+  }, [deleteEvents, fetchEventsForDeleteScope]);
 
   // ── 语音改期 ─────────────────────────────────────────────────────────────────
   const rescheduleEvent = useCallback(async (event, transcript) => {
@@ -551,6 +615,18 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
           }}
           onDelete={async (ev) => {
             const deleted = await deleteEvent(ev);
+            if (deleted) setEditTarget(null);
+          }}
+        />
+      )}
+      {recurrenceDeleteTarget && (
+        <RecurrenceDeleteModal
+          event={recurrenceDeleteTarget}
+          onClose={() => setRecurrenceDeleteTarget(null)}
+          onSelect={async scope => {
+            const event = recurrenceDeleteTarget;
+            setRecurrenceDeleteTarget(null);
+            const deleted = await deleteEvent(event, scope);
             if (deleted) setEditTarget(null);
           }}
         />

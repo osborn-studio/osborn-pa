@@ -124,6 +124,17 @@ describe('Bug #3a — WeekGridView event edit modal', () => {
     expect(WEEK_GRID).toMatch(/onClick=\{\(\) => onDelete\(event\)\}/);
     expect(WEEK_GRID).toMatch(/>删除<\/button>/);
   });
+
+  it('recurring schedule deletes expose Google Calendar style scopes', () => {
+    expect(WEEK_GRID).toMatch(/function RecurrenceDeleteModal/);
+    expect(WEEK_GRID).toMatch(/仅此日程/);
+    expect(WEEK_GRID).toMatch(/此日程及后续/);
+    expect(WEEK_GRID).toMatch(/整个重复系列/);
+    expect(DAILY).toMatch(/function RecurrenceDeleteModal/);
+    expect(DAILY).toMatch(/仅此日程/);
+    expect(DAILY).toMatch(/此日程及后续/);
+    expect(DAILY).toMatch(/整个重复系列/);
+  });
 });
 
 describe('Bug #3b — DailyScheduleView event edit modal', () => {

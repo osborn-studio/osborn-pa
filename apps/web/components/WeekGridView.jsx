@@ -11,7 +11,14 @@ import scheduleRepo from "../lib/local/repos/schedule";
 import outbox from "../lib/local/outbox";
 import EventActionMenu from "./schedule/EventActionMenu";
 import AddLinkedGoalModal from "./schedule/AddLinkedGoalModal";
-import { defaultRecurrenceUntil, expandRecurringEvents } from "./schedule/recurrence";
+import {
+  DELETE_SCOPES,
+  defaultRecurrenceUntil,
+  expandRecurringEvents,
+  hasRecurrenceDeleteOptions,
+  recurrenceDeleteFetchRange,
+  selectEventsForRecurrenceDelete,
+} from "./schedule/recurrence";
 
 // ── 常量 ──────────────────────────────────────────────────────────────────────
 // 2026-05-13 — show the full 0:00-24:00 day so the user can see the whole
@@ -107,7 +114,7 @@ const CATS = ["Work", "Event", "Family"];
 function AddModal({ defaultDate, defaultTime, onSave, onClose }) {
   const [f, setF] = useState({
     title: "", date: defaultDate, timeStart: defaultTime || "", timeEnd: "", category: "Work",
-    recurrenceFrequency: "none", recurrenceUntil: defaultRecurrenceUntil(defaultDate),
+    recurrenceFrequency: "none", recurrenceEndMode: "date", recurrenceUntil: defaultRecurrenceUntil(defaultDate),
   });
   return (
     <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.6)", backdropFilter: "blur(4px)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 200 }}
@@ -136,11 +143,22 @@ function AddModal({ defaultDate, defaultTime, onSave, onClose }) {
           </div>
           {f.recurrenceFrequency !== "none" && (
             <div style={{ flex: 1 }}>
-              <LBL>结束日期</LBL>
-              <input style={INP} type="date" min={f.date} value={f.recurrenceUntil} onChange={e => setF({ ...f, recurrenceUntil: e.target.value })} />
+              <LBL>结束方式</LBL>
+              <select style={INP} value={f.recurrenceEndMode} onChange={e => setF({ ...f, recurrenceEndMode: e.target.value })}>
+                <option value="date">结束日期</option>
+                <option value="never">永不结束</option>
+              </select>
             </div>
           )}
         </div>
+        {f.recurrenceFrequency !== "none" && f.recurrenceEndMode === "date" && (
+          <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+            <div style={{ flex: 1 }}>
+              <LBL>结束日期</LBL>
+              <input style={INP} type="date" min={f.date} value={f.recurrenceUntil} onChange={e => setF({ ...f, recurrenceUntil: e.target.value })} />
+            </div>
+          </div>
+        )}
         <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
           {CATS.map(cat => (
             <button key={cat} onClick={() => setF({ ...f, category: cat })}
@@ -156,7 +174,7 @@ function AddModal({ defaultDate, defaultTime, onSave, onClose }) {
           <button style={{ flex: 1, padding: 8, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.5)", fontSize: 12, cursor: "pointer" }}
             onClick={onClose}>取消</button>
           <button style={{ flex: 2, padding: 8, background: "#5dafb8", border: "none", borderRadius: 7, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
-            onClick={() => { if (f.title.trim()) onSave({ title: enrichTitle(f.title.trim()), date: f.date, timeStart: f.timeStart || null, timeEnd: f.timeEnd || null, category: f.category, recurrence: { frequency: f.recurrenceFrequency, until: f.recurrenceUntil } }); }}>
+            onClick={() => { if (f.title.trim()) onSave({ title: enrichTitle(f.title.trim()), date: f.date, timeStart: f.timeStart || null, timeEnd: f.timeEnd || null, category: f.category, recurrence: { frequency: f.recurrenceFrequency, endMode: f.recurrenceEndMode, until: f.recurrenceUntil } }); }}>
             添加
           </button>
         </div>
@@ -241,6 +259,30 @@ function EditModal({ event, onSave, onClose, onDelete, onToggleDone }) {
     </div>
   );
 }
+
+function RecurrenceDeleteModal({ event, onClose, onSelect }) {
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.58)", backdropFilter: "blur(4px)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 260 }}
+      onClick={onClose}>
+      <div style={{ width: "100%", maxWidth: 420, background: "#1a2a3a", borderTop: "1px solid rgba(255,255,255,.08)", borderRadius: "14px 14px 0 0", padding: "18px 16px 28px" }}
+        onClick={e => e.stopPropagation()}>
+        <h3 style={{ fontSize: 15, fontWeight: 650, margin: "0 0 6px", color: "#e8e6e1" }}>删除重复日程</h3>
+        <p style={{ margin: "0 0 14px", color: "rgba(232,230,225,.52)", fontSize: 12, lineHeight: 1.5 }}>{event.title}</p>
+        {[
+          [DELETE_SCOPES.one, "仅此日程"],
+          [DELETE_SCOPES.following, "此日程及后续"],
+          [DELETE_SCOPES.all, "整个重复系列"],
+        ].map(([scope, label]) => (
+          <button key={scope} type="button" onClick={() => onSelect(scope)}
+            style={{ width: "100%", display: "block", textAlign: "left", padding: "10px 11px", marginBottom: 7, borderRadius: 8, border: "1px solid rgba(232,93,93,.22)", background: "rgba(232,93,93,.07)", color: "#e8e6e1", cursor: "pointer", fontSize: 12 }}>
+            {label}
+          </button>
+        ))}
+        <button type="button" onClick={onClose} style={{ width: "100%", padding: 9, borderRadius: 8, border: "1px solid rgba(255,255,255,.08)", background: "rgba(255,255,255,.04)", color: "rgba(232,230,225,.55)", cursor: "pointer", fontSize: 12 }}>取消</button>
+      </div>
+    </div>
+  );
+}
 const INP = { background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, color: "#e8e6e1", fontSize: 12, padding: "6px 8px", width: "100%", outline: "none", boxSizing: "border-box" };
 const LBL = ({ children }) => <div style={{ fontSize: 10, color: "rgba(232,230,225,.4)", marginBottom: 4 }}>{children}</div>;
 const NAV_BTN = { background: "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.18)", borderRadius: 6, color: "rgba(232,230,225,.7)", fontSize: 12, padding: "3px 8px", cursor: "pointer", lineHeight: 1.2 };
@@ -270,6 +312,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
   // Bug #3 (2026-05-13) — click-without-drag on an event opens this edit
   // modal. Mirrors the AddModal layout but prefilled from the event.
   const [editModal, setEditModal] = useState(null); // event object or null
+  const [recurrenceDeleteTarget, setRecurrenceDeleteTarget] = useState(null);
 
   // 2026-05-13 schedule overflow menu (design doc 19_SCHEDULE_EVENT_MENU.md)
   const [menuOpenId, setMenuOpenId] = useState(null); // event.id whose `…` panel is open
@@ -465,20 +508,18 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
     await patchEvent(ev.id, { done: !ev.done });
   }, [patchEvent]);
 
-  // 2026-05-13 — hard-delete an event from the menu. Online-only; the
-  // outbox does not yet model destructive ops. On failure we re-fetch
-  // the week so the optimistic removal is reverted automatically.
-  const deleteEvent = useCallback(async (ev) => {
-    if (typeof window !== "undefined" && !window.confirm(`删除「${ev.title}」？此操作无法撤销。`)) return false;
-    setEvents(prev => prev.filter(e => e.id !== ev.id));
-    scheduleRepo.deleteEvent?.(ev.id).catch(() => {});
+  const deleteEvents = useCallback(async (targetEvents) => {
+    const ids = [...new Set(targetEvents.map(event => event.id).filter(Boolean))];
+    if (ids.length === 0) return false;
+    setEvents(prev => prev.filter(e => !ids.includes(e.id)));
+    ids.forEach(id => scheduleRepo.removeEvent?.(id).catch(() => {}));
     try {
-      const res = await fetch(`/api/notion-schedule?id=${encodeURIComponent(ev.id)}`, {
+      const results = await Promise.all(ids.map(id => fetch(`/api/notion-schedule?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
         headers: authHdr,
-      });
-      if (!res.ok) {
-        console.error("[WeekGridView] delete failed:", res.status);
+      })));
+      if (results.some(res => !res.ok)) {
+        console.error("[WeekGridView] delete failed:", results.map(res => res.status).join(","));
         fetchWeek();
         return false;
       }
@@ -489,6 +530,29 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
     }
     return true;
   }, [authHdr, fetchWeek]);
+
+  const fetchEventsForDeleteScope = useCallback(async (ev, scope) => {
+    const range = recurrenceDeleteFetchRange(ev, scope);
+    if (!range || !inboxToken) return events;
+    try {
+      const res = await fetch(`/api/notion-schedule?from=${range.from}&to=${range.to}`, { headers: authHdr });
+      if (!res.ok) return events;
+      return await res.json();
+    } catch {
+      return events;
+    }
+  }, [authHdr, events, inboxToken]);
+
+  const deleteEvent = useCallback(async (ev, scope = null) => {
+    if (!scope && hasRecurrenceDeleteOptions(events, ev)) {
+      setRecurrenceDeleteTarget(ev);
+      return false;
+    }
+    const resolvedScope = scope || DELETE_SCOPES.one;
+    if (!scope && typeof window !== "undefined" && !window.confirm(`删除「${ev.title}」？此操作无法撤销。`)) return false;
+    const sourceEvents = await fetchEventsForDeleteScope(ev, resolvedScope);
+    return deleteEvents(selectEventsForRecurrenceDelete(sourceEvents, ev, resolvedScope));
+  }, [deleteEvents, fetchEventsForDeleteScope]);
 
   // ── 拖拽逻辑 ────────────────────────────────────────────────────────────────
   const onPointerDown = useCallback((e, ev, mode = "move") => {
@@ -1000,6 +1064,18 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
           }}
           onDelete={async (ev) => {
             const deleted = await deleteEvent(ev);
+            if (deleted) setEditModal(null);
+          }}
+        />
+      )}
+      {recurrenceDeleteTarget && (
+        <RecurrenceDeleteModal
+          event={recurrenceDeleteTarget}
+          onClose={() => setRecurrenceDeleteTarget(null)}
+          onSelect={async scope => {
+            const ev = recurrenceDeleteTarget;
+            setRecurrenceDeleteTarget(null);
+            const deleted = await deleteEvent(ev, scope);
             if (deleted) setEditModal(null);
           }}
         />
