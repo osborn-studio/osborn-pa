@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { COLS, I } from "./lib";
+import { COLS, I, ld, sv } from "./lib";
 import {
   DEFAULT_GOAL_PRIORITY,
   enrichGoalPriority,
@@ -19,7 +19,14 @@ const TIME_FILTERS = [
   { id: "next_week", label: "下周" },
 ];
 const HIDDEN_COLUMNS_STORAGE_KEY = "tidecal:goal-board-hidden-columns-v1";
+const GOAL_PRIORITY_SPLIT_STORAGE_KEY = "tidecal:goal-priority-split-v1";
 const REQUIRED_COLUMN_IDS = new Set(["inbox"]);
+
+function clampSplitRatio(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 45;
+  return Math.max(36, Math.min(64, Math.round(n)));
+}
 
 function loadHiddenColumnIds() {
   if (typeof window === "undefined") return [];
@@ -271,8 +278,11 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
   const [hiddenColumnIds, setHiddenColumnIds] = useState(loadHiddenColumnIds);
   const [timeMenuGoalId, setTimeMenuGoalId] = useState(null);
   const [actionMenuGoalId, setActionMenuGoalId] = useState(null);
+  const [splitRatio, setSplitRatio] = useState(45);
   const matrixRef = useRef(null);
   const dragCleanupRef = useRef(null);
+  const splitDragCleanupRef = useRef(null);
+  const layoutRef = useRef(null);
 
   const availableGoalColumns = useMemo(() => (
     COLS.filter(col => !hiddenColumnIds.includes(col.id))
@@ -298,7 +308,16 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
     return sortGoalsForPriorityList(visibleRawGoals, sortMode);
   }, [visibleRawGoals, sortMode]);
 
-  useEffect(() => () => dragCleanupRef.current?.(), []);
+  useEffect(() => () => {
+    dragCleanupRef.current?.();
+    splitDragCleanupRef.current?.();
+  }, []);
+  useEffect(() => {
+    ld(GOAL_PRIORITY_SPLIT_STORAGE_KEY, 45).then(value => setSplitRatio(clampSplitRatio(value)));
+  }, []);
+  useEffect(() => {
+    sv(GOAL_PRIORITY_SPLIT_STORAGE_KEY, splitRatio);
+  }, [splitRatio]);
   useEffect(() => {
     if ((!actionMenuGoalId && !timeMenuGoalId) || typeof window === "undefined") return undefined;
     const close = event => {
@@ -423,6 +442,28 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
     dragCleanupRef.current = up;
   };
 
+  const beginSplitDrag = event => {
+    event.preventDefault();
+    const move = event => {
+      const rect = layoutRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      const ratio = ((event.clientX - rect.left) / rect.width) * 100;
+      setSplitRatio(clampSplitRatio(ratio));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("mousemove", move);
+      splitDragCleanupRef.current = null;
+    };
+    splitDragCleanupRef.current?.();
+    window.addEventListener("pointermove", move);
+    window.addEventListener("mousemove", move);
+    window.addEventListener("pointerup", up, { once: true });
+    window.addEventListener("mouseup", up, { once: true });
+    splitDragCleanupRef.current = up;
+    move(event);
+  };
+
   return (
     <section style={styles.root}>
       <div style={styles.hero}>
@@ -486,7 +527,13 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
         </button>
       </div>
 
-      <div style={styles.workflowLayout}>
+      <div
+        ref={layoutRef}
+        style={{
+          ...styles.workflowLayout,
+          gridTemplateColumns: `${splitRatio}fr 10px ${100 - splitRatio}fr`,
+        }}
+      >
         <section style={styles.leftPane} aria-label="目标优先级列表">
           <div style={styles.filterBar}>
             <button type="button" onClick={() => setQuadrantFilter("all")} style={{ ...styles.filterChip, ...(quadrantFilter === "all" ? styles.filterChipActive : {}) }}>全部</button>
@@ -554,6 +601,16 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
           </div>
         </section>
 
+        <button
+          type="button"
+          aria-label="调整轻重缓急左右面板宽度"
+          onPointerDown={beginSplitDrag}
+          onMouseDown={beginSplitDrag}
+          style={styles.splitHandle}
+        >
+          <span style={styles.splitGrip} />
+        </button>
+
         <section style={styles.rightPane} aria-label="目标轻重缓急坐标系">
           <div ref={matrixRef} style={styles.matrix}>
             <div style={styles.quadrantTopLeft}><strong>战略推进</strong><span>重要 / 不紧急</span></div>
@@ -587,9 +644,11 @@ const styles = {
   addGoalNumberLabel: { display: "inline-flex", alignItems: "center", gap: 5, color: "rgba(232,230,225,.52)", fontSize: 11, fontWeight: 680 },
   addGoalNumber: { width: 56, height: 30, padding: "0 6px", borderRadius: 7, border: "1px solid rgba(255,255,255,.08)", background: "rgba(6,10,18,.62)", color: "var(--text)", fontSize: 11 },
   addGoalButton: { height: 32, padding: "0 12px", borderRadius: 7, border: "1px solid rgba(93,175,184,.28)", background: "rgba(93,175,184,.14)", color: "var(--primary)", fontSize: 12, fontWeight: 760, cursor: "pointer" },
-  workflowLayout: { display: "grid", gridTemplateColumns: "minmax(380px, .95fr) 1.05fr", gap: 10, alignItems: "stretch" },
+  workflowLayout: { display: "grid", gap: 0, alignItems: "stretch" },
   leftPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.56)", overflow: "hidden" },
   rightPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.44)", overflow: "hidden" },
+  splitHandle: { width: 10, minWidth: 10, border: "none", background: "transparent", padding: 0, cursor: "col-resize", display: "flex", alignItems: "stretch", justifyContent: "center", touchAction: "none" },
+  splitGrip: { width: 2, borderRadius: 999, background: "rgba(255,255,255,.12)", boxShadow: "0 0 0 1px rgba(93,175,184,.08)", margin: "4px 0" },
   filterBar: { display: "flex", gap: 6, padding: "8px", borderBottom: "1px solid rgba(255,255,255,.06)", overflowX: "auto" },
   filterChip: { padding: "5px 8px", border: "1px solid rgba(255,255,255,.08)", borderRadius: 999, background: "rgba(255,255,255,.025)", color: "rgba(232,230,225,.58)", fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" },
   filterChipActive: { background: "rgba(93,175,184,.11)", color: "var(--primary)", borderColor: "rgba(93,175,184,.32)" },
