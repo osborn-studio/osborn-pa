@@ -74,7 +74,7 @@ describe('Shared EventActionMenu', () => {
 });
 
 describe('AddLinkedGoalModal', () => {
-  it('uses COLS for the column chips and offers all 8 horizons', () => {
+  it('uses COLS for the column chips and offers every goal horizon', () => {
     expect(ADD_GOAL_MODAL).toMatch(/import\s*\{\s*COLS\s*\}\s*from\s*['"]\.\.\/lib['"]/);
     expect(ADD_GOAL_MODAL).toMatch(/COLS\.map\(/);
   });

@@ -34,6 +34,7 @@ export const INBOX_ITEM_TYPES = [
 ];
 
 export const GOAL_HORIZONS = [
+  "inbox",
   "today",
   "tomorrow",
   "this_week",

@@ -48,7 +48,7 @@ ${HEALTH_RULES}
 - 用户问补剂/吃药/健康相关 → query（查询健康规则）
 
 【目标 goal】— 没有具体时间，是想完成/安排的事
-- data 字段：{ "text", "column" ("today"|"tomorrow"|"this_week"|"next_week"|"this_month"|"next_month"|"this_year"|"lifetime"), "note" }
+- data 字段：{ "text", "column" ("inbox"|"today"|"tomorrow"|"this_week"|"next_week"|"this_month"|"next_month"|"this_year"|"lifetime"), "note" }
 - "这周要把报告写完" → goal, column=this_week
 - "今天要联系三个客户" → goal, column=today
 - "找个时间和小李聊聊" → goal, column=this_week（有意图但无具体时间=目标）

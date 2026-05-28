@@ -17,6 +17,7 @@ assert.deepEqual(
     type: "url",
     content: "https://example.com/article",
     channel: "chrome_clipper",
+    strategy: "auto",
     extracted: {
       title: "Example",
       content: "Body",

@@ -1,0 +1,277 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { COLS } from "./lib";
+import {
+  enrichGoalPriority,
+  sortGoalsForPriorityList,
+  upsertGoalPriorityNote,
+} from "./goal-priority";
+import { QUADRANTS, clampPriorityValue } from "./project-priority";
+
+const AXIS_PAD = 34;
+
+function tierColor(tier) {
+  if (tier === "P0") return "#e07c6f";
+  if (tier === "P1") return "#5dafb8";
+  if (tier === "P2") return "#e8a93e";
+  return "#8b95a1";
+}
+
+function axisPosition(percent) {
+  const p = clampPriorityValue(percent);
+  const offset = AXIS_PAD - ((AXIS_PAD * 2 * p) / 100);
+  return `calc(${p}% + ${offset.toFixed(2)}px)`;
+}
+
+function coordinateFromPointer(event, rect) {
+  const usableW = Math.max(1, rect.width - AXIS_PAD * 2);
+  const usableH = Math.max(1, rect.height - AXIS_PAD * 2);
+  return {
+    urgencyManual: clampPriorityValue(((event.clientX - rect.left - AXIS_PAD) / usableW) * 100),
+    importanceManual: clampPriorityValue(100 - ((event.clientY - rect.top - AXIS_PAD) / usableH) * 100),
+  };
+}
+
+function GoalChip({ goal, selected, onSelect, onPointerDown }) {
+  return (
+    <button
+      type="button"
+      onPointerDown={onPointerDown}
+      onClick={onSelect}
+      style={{
+        position: "absolute",
+        left: axisPosition(goal.urgencyManual),
+        top: axisPosition(100 - goal.importanceManual),
+        transform: "translate(-50%, -50%)",
+        minWidth: 112,
+        maxWidth: 178,
+        padding: "7px 9px",
+        borderRadius: 7,
+        border: selected ? "1px solid var(--primary)" : "1px solid rgba(255,255,255,.12)",
+        background: selected ? "rgba(93,175,184,.23)" : "rgba(18,28,42,.94)",
+        color: "var(--text)",
+        cursor: "grab",
+        boxShadow: "0 10px 24px rgba(0,0,0,.24)",
+        textAlign: "left",
+        touchAction: "none",
+        zIndex: selected ? 4 : 3,
+      }}
+      aria-label={`移动目标 ${goal.text}`}
+    >
+      <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+        <span style={{ width: 7, height: 7, borderRadius: 2, background: tierColor(goal.priorityTier), flexShrink: 0 }} />
+        <span style={{ fontSize: 11.5, fontWeight: 650, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{goal.text}</span>
+      </span>
+      <span style={{ display: "flex", justifyContent: "space-between", gap: 8, marginTop: 4, fontSize: 9.5, color: "rgba(232,230,225,.48)" }}>
+        <span>{goal.priorityTier}</span>
+        <span>{goal.importanceManual}/{goal.dynamicUrgency}</span>
+      </span>
+    </button>
+  );
+}
+
+function SortHeader({ id, label, active, onSort }) {
+  return (
+    <button type="button" onClick={() => onSort(id)} style={{ ...styles.sortButton, ...(active ? styles.sortButtonActive : {}) }}>
+      {label}<span style={styles.sortArrow}>↓</span>
+    </button>
+  );
+}
+
+export default function GoalPriorityMatrix({ goals = [], onPatchGoal }) {
+  const [selectedId, setSelectedId] = useState(null);
+  const [sortMode, setSortMode] = useState("priority");
+  const [quadrantFilter, setQuadrantFilter] = useState("all");
+  const [draftPriorities, setDraftPriorities] = useState({});
+  const matrixRef = useRef(null);
+  const dragCleanupRef = useRef(null);
+
+  const activeGoals = useMemo(() => goals.filter(goal => !goal.archived), [goals]);
+  const displayGoals = useMemo(() => activeGoals.map(goal => {
+    const draft = draftPriorities[goal.id];
+    return draft ? { ...goal, note: upsertGoalPriorityNote(goal.note || "", draft) } : goal;
+  }), [activeGoals, draftPriorities]);
+  const enriched = useMemo(() => displayGoals.map(enrichGoalPriority), [displayGoals]);
+  const selected = enriched.find(goal => goal.id === selectedId) || enriched[0];
+  const tableGoals = useMemo(() => {
+    const filtered = quadrantFilter === "all"
+      ? displayGoals
+      : displayGoals.filter(goal => enrichGoalPriority(goal).quadrant === quadrantFilter);
+    return sortGoalsForPriorityList(filtered, sortMode);
+  }, [displayGoals, quadrantFilter, sortMode]);
+
+  useEffect(() => () => dragCleanupRef.current?.(), []);
+
+  const patchPriority = (goal, priority) => {
+    if (typeof onPatchGoal !== "function") return;
+    onPatchGoal(goal.id, {
+      note: upsertGoalPriorityNote(goal.note || "", priority),
+    });
+  };
+
+  const updatePriority = (goalId, priority) => {
+    const goal = activeGoals.find(item => item.id === goalId);
+    if (!goal) return;
+    setDraftPriorities(prev => {
+      const next = { ...prev };
+      delete next[goalId];
+      return next;
+    });
+    patchPriority(goal, priority);
+  };
+
+  const beginDrag = (event, goalId) => {
+    event.preventDefault();
+    setSelectedId(goalId);
+    const rect = matrixRef.current?.getBoundingClientRect();
+    const goal = enriched.find(item => item.id === goalId);
+    if (!rect || !goal) return;
+    const usableW = Math.max(1, rect.width - AXIS_PAD * 2);
+    const usableH = Math.max(1, rect.height - AXIS_PAD * 2);
+    const goalX = rect.left + AXIS_PAD + (goal.urgencyManual / 100) * usableW;
+    const goalY = rect.top + AXIS_PAD + ((100 - goal.importanceManual) / 100) * usableH;
+    const grabOffset = {
+      x: event.clientX - goalX,
+      y: event.clientY - goalY,
+    };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    let latestPriority = {
+      importanceManual: goal.importanceManual,
+      urgencyManual: goal.urgencyManual,
+    };
+    const move = nextEvent => {
+      const nextRect = matrixRef.current?.getBoundingClientRect();
+      if (!nextRect) return;
+      latestPriority = coordinateFromPointer({
+        clientX: nextEvent.clientX - grabOffset.x,
+        clientY: nextEvent.clientY - grabOffset.y,
+      }, nextRect);
+      setDraftPriorities(prev => ({ ...prev, [goalId]: latestPriority }));
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("mousemove", move);
+      dragCleanupRef.current = null;
+      updatePriority(goalId, latestPriority);
+    };
+    dragCleanupRef.current?.();
+    window.addEventListener("pointermove", move);
+    window.addEventListener("mousemove", move);
+    window.addEventListener("pointerup", up, { once: true });
+    window.addEventListener("mouseup", up, { once: true });
+    dragCleanupRef.current = up;
+  };
+
+  return (
+    <section style={styles.root}>
+      <div style={styles.hero}>
+        <div>
+          <h2 style={styles.title}>轻重缓急</h2>
+          <p style={styles.subtitle}>这里处理具体目标/任务；拖动右侧卡片后，左侧优先级和目标看板排序会同步变化。</p>
+        </div>
+        <div style={styles.summaryStrip}>
+          <span>当前：<strong>{selected?.text || "无"}</strong></span>
+          <span>优先级 <strong style={{ color: tierColor(selected?.priorityTier) }}>{selected?.priorityTier || "-"}</strong></span>
+        </div>
+      </div>
+
+      <div style={styles.workflowLayout}>
+        <section style={styles.leftPane} aria-label="目标优先级列表">
+          <div style={styles.filterBar}>
+            <button type="button" onClick={() => setQuadrantFilter("all")} style={{ ...styles.filterChip, ...(quadrantFilter === "all" ? styles.filterChipActive : {}) }}>全部</button>
+            {Object.entries(QUADRANTS).map(([id, quadrant]) => (
+              <button key={id} type="button" onClick={() => setQuadrantFilter(id)} style={{ ...styles.filterChip, ...(quadrantFilter === id ? styles.filterChipActive : {}), color: quadrantFilter === id ? quadrant.color : "rgba(232,230,225,.58)" }}>
+                {quadrant.label}
+              </button>
+            ))}
+          </div>
+          <div style={styles.tableWrap}>
+            <table style={styles.table}>
+              <thead>
+                <tr style={styles.headRow}>
+                  <th style={{ ...styles.th, minWidth: 210 }}>目标</th>
+                  <th style={styles.th}><SortHeader id="importance" label="重要性" active={sortMode === "importance"} onSort={setSortMode} /></th>
+                  <th style={styles.th}><SortHeader id="urgency" label="紧急性" active={sortMode === "urgency"} onSort={setSortMode} /></th>
+                  <th style={styles.th}><SortHeader id="priority" label="优先级" active={sortMode === "priority"} onSort={setSortMode} /></th>
+                  <th style={styles.th}><SortHeader id="time" label="时间" active={sortMode === "time"} onSort={setSortMode} /></th>
+                </tr>
+              </thead>
+              <tbody>
+                {tableGoals.map(goal => {
+                  const quadrant = QUADRANTS[goal.quadrant];
+                  return (
+                    <tr key={goal.id} onClick={() => setSelectedId(goal.id)} style={{ ...styles.bodyRow, background: goal.id === selected?.id ? "rgba(93,175,184,.1)" : "transparent" }}>
+                      <td style={styles.td}>{goal.text}</td>
+                      <td style={styles.td} onClick={e => e.stopPropagation()}>
+                        <input type="number" min="0" max="100" value={goal.importanceManual} onChange={e => updatePriority(goal.id, { importanceManual: e.target.value, urgencyManual: goal.urgencyManual })} style={styles.numberInput} />
+                      </td>
+                      <td style={styles.td} onClick={e => e.stopPropagation()}>
+                        <input type="number" min="0" max="100" value={goal.urgencyManual} onChange={e => updatePriority(goal.id, { importanceManual: goal.importanceManual, urgencyManual: e.target.value })} style={styles.numberInput} />
+                      </td>
+                      <td style={styles.td}><span style={{ ...styles.tierPill, color: tierColor(goal.priorityTier), borderColor: `${tierColor(goal.priorityTier)}55` }}>{goal.priorityTier}</span></td>
+                      <td style={{ ...styles.td, color: quadrant?.color || "rgba(232,230,225,.58)" }}>
+                        <select value={goal.column || "inbox"} onChange={e => onPatchGoal(goal.id, { column: e.target.value })} style={styles.select}>
+                          {COLS.map(col => <option key={col.id} value={col.id}>{col.short}</option>)}
+                        </select>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {tableGoals.length === 0 && <tr><td colSpan={5} style={styles.emptyCell}>当前没有目标</td></tr>}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section style={styles.rightPane} aria-label="目标轻重缓急坐标系">
+          <div ref={matrixRef} style={styles.matrix}>
+            <div style={styles.quadrantTopLeft}><strong>战略推进</strong><span>重要 / 不紧急</span></div>
+            <div style={styles.quadrantTopRight}><strong>立即处理</strong><span>重要 / 紧急</span></div>
+            <div style={styles.quadrantBottomLeft}><strong>暂缓观察</strong><span>不重要 / 不紧急</span></div>
+            <div style={styles.quadrantBottomRight}><strong>控制噪音</strong><span>不重要 / 紧急</span></div>
+            <div style={styles.axisY}>重要性</div>
+            <div style={styles.axisX}>紧急性</div>
+            {enriched.map(goal => (
+              <GoalChip key={goal.id} goal={goal} selected={goal.id === selected?.id} onSelect={() => setSelectedId(goal.id)} onPointerDown={event => beginDrag(event, goal.id)} />
+            ))}
+          </div>
+        </section>
+      </div>
+    </section>
+  );
+}
+
+const styles = {
+  root: { padding: "0 12px 18px" },
+  hero: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 14, padding: "14px 4px 12px", flexWrap: "wrap" },
+  title: { margin: 0, fontSize: 18, fontWeight: 760, color: "var(--text)", fontFamily: "var(--font-display)" },
+  subtitle: { margin: "5px 0 0", fontSize: 12, color: "rgba(232,230,225,.52)", maxWidth: 660, lineHeight: 1.5 },
+  summaryStrip: { display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", padding: "8px 11px", border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.5)", color: "rgba(232,230,225,.58)", fontSize: 11 },
+  workflowLayout: { display: "grid", gridTemplateColumns: "minmax(380px, .95fr) 1.05fr", gap: 10, alignItems: "stretch" },
+  leftPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.56)", overflow: "hidden" },
+  rightPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.44)", overflow: "hidden" },
+  filterBar: { display: "flex", gap: 6, padding: "8px", borderBottom: "1px solid rgba(255,255,255,.06)", overflowX: "auto" },
+  filterChip: { padding: "5px 8px", border: "1px solid rgba(255,255,255,.08)", borderRadius: 999, background: "rgba(255,255,255,.025)", color: "rgba(232,230,225,.58)", fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" },
+  filterChipActive: { background: "rgba(93,175,184,.11)", color: "var(--primary)", borderColor: "rgba(93,175,184,.32)" },
+  tableWrap: { height: "calc(100vh - 205px)", minHeight: 460, overflow: "auto" },
+  table: { width: "100%", borderCollapse: "collapse", minWidth: 640 },
+  headRow: { position: "sticky", top: 0, zIndex: 2, background: "#101a28", color: "rgba(232,230,225,.44)", fontSize: 10, textTransform: "uppercase", letterSpacing: ".3px" },
+  th: { textAlign: "left", padding: "9px 8px", borderBottom: "1px solid rgba(255,255,255,.07)", fontWeight: 650 },
+  sortButton: { display: "inline-flex", alignItems: "center", gap: 4, padding: 0, border: "none", background: "transparent", color: "inherit", font: "inherit", fontWeight: 650, cursor: "pointer" },
+  sortButtonActive: { color: "var(--primary)" },
+  sortArrow: { fontSize: 10, opacity: .85 },
+  bodyRow: { borderBottom: "1px solid rgba(255,255,255,.045)", color: "rgba(232,230,225,.78)", cursor: "pointer" },
+  td: { padding: "8px", fontSize: 11.5, verticalAlign: "middle" },
+  numberInput: { width: 54, padding: "5px 6px", borderRadius: 6, border: "1px solid rgba(255,255,255,.08)", background: "rgba(6,10,18,.55)", color: "var(--text)", fontSize: 11 },
+  select: { padding: "5px 6px", borderRadius: 6, border: "1px solid rgba(255,255,255,.08)", background: "rgba(6,10,18,.85)", color: "var(--text)", fontSize: 11 },
+  tierPill: { display: "inline-flex", padding: "3px 7px", borderRadius: 999, border: "1px solid", fontSize: 10, fontWeight: 800, background: "rgba(255,255,255,.025)" },
+  emptyCell: { padding: 18, textAlign: "center", color: "rgba(232,230,225,.4)", fontSize: 12 },
+  matrix: { position: "relative", height: "calc(100vh - 205px)", minHeight: 460, background: "linear-gradient(90deg, transparent calc(50% - .5px), rgba(255,255,255,.14) calc(50% - .5px), rgba(255,255,255,.14) calc(50% + .5px), transparent calc(50% + .5px)), linear-gradient(0deg, transparent calc(50% - .5px), rgba(255,255,255,.14) calc(50% - .5px), rgba(255,255,255,.14) calc(50% + .5px), transparent calc(50% + .5px))", overflow: "hidden" },
+  quadrantTopLeft: { position: "absolute", left: 18, top: 14, color: "#5dafb8", display: "flex", flexDirection: "column", gap: 3, fontSize: 11 },
+  quadrantTopRight: { position: "absolute", right: 18, top: 14, color: "#e07c6f", display: "flex", flexDirection: "column", gap: 3, alignItems: "flex-end", fontSize: 11 },
+  quadrantBottomLeft: { position: "absolute", left: 18, bottom: 18, color: "#8b95a1", display: "flex", flexDirection: "column", gap: 3, fontSize: 11 },
+  quadrantBottomRight: { position: "absolute", right: 18, bottom: 18, color: "#e8a93e", display: "flex", flexDirection: "column", gap: 3, alignItems: "flex-end", fontSize: 11 },
+  axisY: { position: "absolute", left: 8, top: "50%", transform: "translateY(-50%) rotate(-90deg)", color: "rgba(232,230,225,.34)", fontSize: 10, letterSpacing: 0 },
+  axisX: { position: "absolute", left: "50%", bottom: 8, transform: "translateX(-50%)", color: "rgba(232,230,225,.34)", fontSize: 10, letterSpacing: 0 },
+};

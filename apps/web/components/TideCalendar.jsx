@@ -13,6 +13,7 @@ import GoalBoard from "./GoalBoard";
 import WeekScheduleView from "./WeekScheduleView";
 import WeekGridView from "./WeekGridView";
 import ProjectPriorityMatrix from "./ProjectPriorityMatrix";
+import GoalPriorityMatrix from "./GoalPriorityMatrix";
 import HumanerDiary from "./HumanerDiary";
 import ErrorBoundary from "./ErrorBoundary";
 import MorningView from "./MorningView";
@@ -333,6 +334,7 @@ export default function TideCalendar({ surface = "shell" }) {
   const [timeMode, setTimeMode] = useState(initMode); // morning / evening / default
   const [notionToast, setNotionToast] = useState(null);
   const [scheduleView, setScheduleView] = useState("grid"); // "strip" | "grid" — default to weekly grid
+  const [goalMode, setGoalMode] = useState("board");
 
   const inboxToken = process.env.NEXT_PUBLIC_INBOX_TOKEN;
   const notionHeaders = inboxToken ? { "Content-Type": "application/json", Authorization: `Bearer ${inboxToken}` } : {};
@@ -615,6 +617,23 @@ export default function TideCalendar({ surface = "shell" }) {
   const renderGoalBoard = () => (
     <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} onRename={renameGoal} />
   );
+  const renderGoalSkill = () => (
+    <>
+      <nav style={{ ...S.nav, marginBottom: 0 }} className="humaner-nav" aria-label="目标视图">
+        {[
+          { k: "board", icon: <I.Board />, label: "目标看板" },
+          { k: "priority", icon: <I.Diamond />, label: "轻重缓急" },
+        ].map(t => (
+          <button key={t.k} style={{ ...S.navBtn, ...(goalMode === t.k ? S.navAct : {}) }} onClick={() => setGoalMode(t.k)}>
+            {t.icon}<span>{t.label}</span>
+          </button>
+        ))}
+      </nav>
+      {goalMode === "priority"
+        ? <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} />
+        : renderGoalBoard()}
+    </>
+  );
   const renderSchedule = () => (
     // 2026-05-13 — wrap Schedule in an explicit-height flex column so the
     // WeekGridView inside gets a finite parent to size its 0:00-24:00 grid
@@ -776,7 +795,7 @@ export default function TideCalendar({ surface = "shell" }) {
 
       {isGoalSurface && (
         <main style={S.main} className="humaner-main">
-          {renderGoalBoard()}
+          {renderGoalSkill()}
         </main>
       )}
 

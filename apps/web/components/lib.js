@@ -38,7 +38,7 @@ export const DD={parse:s=>new Date(s+"T00:00:00+08:00"),fmt:d=>`${d.getFullYear(
 export { toLocalDateString } from "../lib/date-utils.js";
 
 // --- 看板列 ---
-export const COLS=[{id:"today",label:"今日目标",short:"今日",color:"var(--primary)"},{id:"tomorrow",label:"明日目标",short:"明日",color:"var(--accent)"},{id:"this_week",label:"本周目标",short:"本周",color:"#e8a93e"},{id:"next_week",label:"下周目标",short:"下周",color:"#6bbb6b"},{id:"this_month",label:"本月目标",short:"本月",color:"#e07c6f"},{id:"next_month",label:"下月目标",short:"下月",color:"#b86fd0"},{id:"this_year",label:"今年目标",short:"今年",color:"#4a9fd6"},{id:"lifetime",label:"终身目标",short:"终身",color:"#d4a96a"}];
+export const COLS=[{id:"inbox",label:"目标 Inbox",short:"Inbox",color:"#8b95a1"},{id:"today",label:"今日目标",short:"今日",color:"var(--primary)"},{id:"tomorrow",label:"明日目标",short:"明日",color:"var(--accent)"},{id:"this_week",label:"本周目标",short:"本周",color:"#e8a93e"},{id:"next_week",label:"下周目标",short:"下周",color:"#6bbb6b"},{id:"this_month",label:"本月目标",short:"本月",color:"#e07c6f"},{id:"next_month",label:"下月目标",short:"下月",color:"#b86fd0"},{id:"this_year",label:"今年目标",short:"今年",color:"#4a9fd6"},{id:"lifetime",label:"终身目标",short:"终身",color:"#d4a96a"}];
 export const COL_IDS=COLS.map(c=>c.id);
 
 // --- @地点 &人名 自动标记 ---

@@ -28,7 +28,8 @@ import { checkDuplicate, enqueue, recordSavedUrl } from "../app/api/lib/knowledg
 describe("repository adapters", () => {
   it("exports goal valid columns", () => {
     expect(GOAL_VALID_COLUMNS).toContain("lifetime");
-    expect(GOAL_VALID_COLUMNS).toHaveLength(8);
+    expect(GOAL_VALID_COLUMNS).toContain("inbox");
+    expect(GOAL_VALID_COLUMNS).toHaveLength(9);
   });
 
   it("maps a notion goal page", () => {

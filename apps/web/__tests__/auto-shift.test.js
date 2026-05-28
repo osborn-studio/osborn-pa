@@ -103,16 +103,16 @@ describe("daily shift", () => {
   });
 });
 
-// ── VALID_COLUMNS 8列 ─────────────────────────────────────────────────────────
+// ── VALID_COLUMNS 9列 ─────────────────────────────────────────────────────────
 describe("VALID_COLUMNS", () => {
-  const VALID_COLUMNS = ["today", "tomorrow", "this_week", "next_week", "this_month", "next_month", "this_year", "lifetime"];
+  const VALID_COLUMNS = ["inbox", "today", "tomorrow", "this_week", "next_week", "this_month", "next_month", "this_year", "lifetime"];
 
-  it("包含全部 8 列", () => {
-    expect(VALID_COLUMNS).toHaveLength(8);
+  it("包含全部 9 列", () => {
+    expect(VALID_COLUMNS).toHaveLength(9);
   });
 
   it("包含所有必要列", () => {
-    const required = ["today", "tomorrow", "this_week", "next_week", "this_month", "next_month", "this_year", "lifetime"];
+    const required = ["inbox", "today", "tomorrow", "this_week", "next_week", "this_month", "next_month", "this_year", "lifetime"];
     for (const col of required) {
       expect(VALID_COLUMNS).toContain(col);
     }

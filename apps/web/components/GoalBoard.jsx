@@ -7,6 +7,7 @@ import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 import { I, S, COLS, COL_IDS, todayStr, enrichTitle } from "./lib";
 import { extractGoalDueDate, formatGoalDueDate } from "./goal-metadata";
+import { sortGoalsForBoard } from "./goal-priority";
 import MicButton from "./MicButton";
 
 // 状态扩展：未完成目标可标记为 in_progress / blocked / deferred / cancelled
@@ -146,7 +147,7 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
     <GoalBoardMicroStyles />
     {schGoal && <ToScheduleModal goal={schGoal} onCancel={()=>setSchGoal(null)} onConfirm={opts=>{if(onToSchedule)onToSchedule(schGoal,opts);setSchGoal(null);}} />}
     <div style={S.boardScroll}><div style={S.boardTrack}>
-      {COLS.map(col=>{const items=goals.filter(g=>g.column===col.id);const pend=items.filter(g=>!g.done);
+      {COLS.map(col=>{const items=sortGoalsForBoard(goals.filter(g=>(g.column||"inbox")===col.id));const pend=items.filter(g=>!g.done);
         return(<div key={col.id} style={{...S.column,...(overCol===col.id?{background:"rgba(93,175,184,.08)",borderColor:"rgba(93,175,184,.3)"}:{})}}
           onDragOver={e=>{e.preventDefault();setOverCol(col.id);}} onDrop={e=>{e.preventDefault();if(dragId)onMove(dragId,col.id);setDragId(null);setOverCol(null);}} onDragLeave={()=>setOverCol(null)}>
           <div style={S.colHdr}><div style={{display:"flex",alignItems:"center",gap:8}}><div style={{...S.colDot,background:col.color}}/><span style={S.colTitle}>{col.label}</span><span style={S.colCount}>{pend.length}</span></div></div>
