@@ -30,7 +30,7 @@ describe('Workspace entry restored to header (Bug #1)', () => {
     expect(TIDE).toMatch(/<a href=["']\/["'][^>]*title=["']工作台["'][^>]*aria-label=["']工作台["'][^>]*>\s*<I\.Wave\s*\/>\s*<\/a>/);
   });
 
-  it('Workspace link appears BEFORE the Sun (晨间曜市) link in the quick-nav', () => {
+  it('Workspace link appears BEFORE the Sun (晨间要事) link in the quick-nav', () => {
     // Restrict to the right-side <div> of the header so we don't pick up
     // unrelated <a href="/"> matches elsewhere.
     const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
@@ -46,19 +46,29 @@ describe('Workspace entry restored to header (Bug #1)', () => {
 
 describe('Projects entry is now a link, works from any surface (Bug #2a)', () => {
   // 2026-05-17 — the project surface was renamed from "项目" (Gantt + Milestone)
-  // to "要事矩阵" (ProjectPriorityMatrix) when the priority-matrix feature shipped
+  // to "轻重缓急" (ProjectPriorityMatrix) when the priority-matrix feature shipped
   // (commits a0f3912..1368c8f). The link still uses ?view=gantt so deep links
   // from /morning, /goal, /calendar continue to work without redirect.
   it('Project surface opens via <a href="/?view=gantt">, not a button + setView', () => {
-    expect(TIDE).toMatch(/<a href=["']\/\?view=gantt["'][^>]*title=["']要事矩阵["'][^>]*>\s*<I\.Gantt\s*\/>/);
+    expect(TIDE).toMatch(/<a href=["']\/\?view=gantt["'][^>]*title=["']轻重缓急["'][^>]*aria-label=["']轻重缓急["'][^>]*>\s*<I\.Gantt\s*\/>/);
   });
 
   it('the old `setView("gantt")` button form is gone', () => {
     expect(TIDE).not.toMatch(/<button[^>]*onClick=\{\(\)\s*=>\s*setView\(["']gantt["']\)/);
   });
 
-  it('Link carries aria-label="要事矩阵" for screen readers', () => {
-    expect(TIDE).toMatch(/href=["']\/\?view=gantt["'][^>]*aria-label=["']要事矩阵["']/);
+  it('Link carries aria-label="轻重缓急" for screen readers', () => {
+    expect(TIDE).toMatch(/href=["']\/\?view=gantt["'][^>]*aria-label=["']轻重缓急["']/);
+  });
+
+  it('Project quick-nav sits between Goal Skill and Calendar Skill', () => {
+    const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
+    const goalIdx = headerBlock.indexOf('title="Goal Skill"');
+    const priorityIdx = headerBlock.indexOf('title="轻重缓急"');
+    const calIdx = headerBlock.indexOf('title="Calendar Skill"');
+    expect(goalIdx).toBeGreaterThan(-1);
+    expect(priorityIdx).toBeGreaterThan(goalIdx);
+    expect(calIdx).toBeGreaterThan(priorityIdx);
   });
 });
 
@@ -105,7 +115,7 @@ describe('TideCalendar reads ?view= from URL on shell mount', () => {
 });
 
 describe('Backward compatibility — existing quick-nav links unchanged', () => {
-  it('Sun (晨间曜市) still links to /morning', () => {
+  it('Sun (晨间要事) still links to /morning', () => {
     expect(TIDE).toMatch(/<a href=["']\/morning["'][^>]*>\s*<I\.Sun\s*\/>/);
   });
 
