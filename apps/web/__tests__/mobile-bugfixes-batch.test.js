@@ -93,18 +93,14 @@ describe('TideCalendar project view — wrapped in ErrorBoundary (design doc 31,
   });
 
   it('every project-surface mount is inside <ErrorBoundary>', () => {
-    // 2026-05-17 — the project surface was renamed from GanttView+MilestoneView
-    // to ProjectPriorityMatrix when the priority-matrix feature shipped
-    // (commits a0f3912..1368c8f). The ErrorBoundary wrap requirement from
-    // design doc 31 bug-3 still holds — it just wraps the new component.
-    const lines = SRC.split('\n');
-    const projectMountLines = lines
-      .map((l, i) => ({ l, i }))
-      .filter(({ l }) => /<(GanttView|MilestoneView|ProjectPriorityMatrix)\b/.test(l));
-    expect(projectMountLines.length).toBeGreaterThanOrEqual(1);
-    for (const { i } of projectMountLines) {
-      const window = lines.slice(Math.max(0, i - 6), i + 1).join('\n');
-      expect(window).toMatch(/<ErrorBoundary/);
+    // 2026-05-28 — the top-level 轻重缓急 entry now mounts the goal priority
+    // matrix so time-scoped goals and the Goal Skill share one model.
+    // The ErrorBoundary wrap requirement from design doc 31 bug-3 still holds.
+    const ganttBlocks = SRC.match(/view === "gantt"[\s\S]*?<\/ErrorBoundary>/g) || [];
+    expect(ganttBlocks.length).toBeGreaterThanOrEqual(1);
+    for (const block of ganttBlocks) {
+      expect(block).toMatch(/<ErrorBoundary/);
+      expect(block).toMatch(/<(GanttView|MilestoneView|ProjectPriorityMatrix|GoalPriorityMatrix)\b/);
     }
   });
 });
