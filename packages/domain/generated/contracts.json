@@ -24,6 +24,7 @@
     "manual": "manual"
   },
   "goal_horizons": [
+    "inbox",
     "today",
     "tomorrow",
     "this_week",

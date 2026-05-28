@@ -1,6 +1,6 @@
 const LOCATION_PATTERN = "广场|购物中心|商场|中心|酒店|咖啡厅|咖啡|餐厅|饭店|大厦|大楼|楼|路口|路|街道|街|公司|机场|车站|火车站|地铁站|学校|医院|公园|会议室|门店|店|馆|里|苑|坊|台";
 const VALID_CATEGORIES = ["Work", "Event", "Family"];
-const VALID_COLUMNS = ["today", "tomorrow", "this_week", "next_week", "this_month", "next_month", "this_year", "lifetime"];
+const VALID_COLUMNS = ["inbox", "today", "tomorrow", "this_week", "next_week", "this_month", "next_month", "this_year", "lifetime"];
 
 function enrichTitle(text) {
   if (!text) return text;

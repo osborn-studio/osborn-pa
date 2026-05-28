@@ -15,6 +15,7 @@ export const GOALS_REQUIRED_SCHEMA = {
 };
 
 export const GOAL_VALID_COLUMNS = [
+  "inbox",
   "today",
   "tomorrow",
   "this_week",
