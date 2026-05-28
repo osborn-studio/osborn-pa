@@ -63,12 +63,12 @@ describe('TideCalendar — top-RIGHT module shortcuts and global tools', () => {
     expect(TIDE).not.toMatch(/isShellSurface\s*\?\s*\(\s*<>\s*\n[\s\S]*?<I\.Sun/);
   });
 
-  it('Sun / Board / Cal / Wave module links are present in the header', () => {
+  it('Sun / Cal / Wave / Board module links are present in the header', () => {
     const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
     expect(headerBlock).toMatch(/href=["']\/morning["'][^>]*aria-label=["']晨间要事["']/);
-    expect(headerBlock).toMatch(/href=["']\/goal["'][^>]*aria-label=["']目标["']/);
     expect(headerBlock).toMatch(/href=["']\/calendar["'][^>]*aria-label=["']日程["']/);
     expect(headerBlock).toMatch(/href=["']\/["'][^>]*aria-label=["']工作台["']/);
+    expect(headerBlock).toMatch(/href=["']\/goal["'][^>]*aria-label=["']目标["']/);
   });
 
   it('the I.Wave back-fallback link is gone (top-left house replaces it)', () => {
@@ -88,6 +88,19 @@ describe('TideCalendar — top-RIGHT module shortcuts and global tools', () => {
     expect(headerBlock).toMatch(/aria-label=["']知识库["']/);
     expect(headerBlock).toMatch(/aria-label=["']每日摘要["']/);
     expect(headerBlock).toMatch(/aria-label=["']日记["']/);
+  });
+
+  it('places Settings at the far right after Search, Knowledge, and Daily Summary', () => {
+    const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
+    const searchIdx = headerBlock.indexOf('aria-label="搜索"');
+    const knowledgeIdx = headerBlock.indexOf('aria-label="知识库"');
+    const summaryIdx = headerBlock.indexOf('aria-label="每日摘要"');
+    const settingsIdx = headerBlock.indexOf('aria-label="设置"');
+    expect(searchIdx).toBeGreaterThan(-1);
+    expect(knowledgeIdx).toBeGreaterThan(searchIdx);
+    expect(summaryIdx).toBeGreaterThan(knowledgeIdx);
+    expect(settingsIdx).toBeGreaterThan(summaryIdx);
+    expect(headerBlock.trim()).toMatch(/<I\.Gear\s*\/><\/button>\s*<\/div>\s*<\/header>$/);
   });
 });
 

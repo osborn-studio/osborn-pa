@@ -3,6 +3,8 @@
 //   * module surfaces live in the title-row navigator and are also mirrored
 //     in the top-right tools so standalone routes do not trap the user.
 //   * title-row order is 日程 / 工作台 / 目标 / 轻重缓急 / 要事矩阵.
+//   * header order starts 晨间要事 / 日程 / 工作台 / 目标 / 轻重缓急 / 要事矩阵
+//     and ends 搜索 / 知识库 / 每日摘要 / 设置.
 //   * diary remains a global header tool and still opens through ?view=diary.
 //   * legacy ?view=gantt links map to the new 轻重缓急 surface.
 
@@ -18,9 +20,9 @@ describe('TideCalendar top-right header tools', () => {
   const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
 
   it('keeps the six module shortcuts in the header', () => {
+    expect(headerBlock).toMatch(/href=["']\/morning["'][^>]*aria-label=["']晨间要事["']/);
     expect(headerBlock).toMatch(/href=["']\/calendar["'][^>]*aria-label=["']日程["']/);
     expect(headerBlock).toMatch(/href=["']\/["'][^>]*aria-label=["']工作台["']/);
-    expect(headerBlock).toMatch(/href=["']\/morning["'][^>]*aria-label=["']晨间要事["']/);
     expect(headerBlock).toMatch(/href=["']\/goal["'][^>]*aria-label=["']目标["']/);
     expect(headerBlock).toMatch(/href=["']\/\?view=priority["'][^>]*aria-label=["']轻重缓急["']/);
     expect(headerBlock).toMatch(/href=["']\/\?view=matrix["'][^>]*aria-label=["']要事矩阵["']/);
@@ -34,19 +36,58 @@ describe('TideCalendar top-right header tools', () => {
     expect(headerBlock).toMatch(/href=["']\/\?view=diary["'][^>]*aria-label=["']日记["']/);
   });
 
-  it('orders module shortcuts before global utilities', () => {
+  it('orders module shortcuts and global utilities in the requested sequence', () => {
+    const morningIdx = headerBlock.indexOf('aria-label="晨间要事"');
     const scheduleIdx = headerBlock.indexOf('aria-label="日程"');
+    const workspaceIdx = headerBlock.indexOf('aria-label="工作台"');
+    const goalIdx = headerBlock.indexOf('aria-label="目标"');
+    const priorityIdx = headerBlock.indexOf('aria-label="轻重缓急"');
     const matrixIdx = headerBlock.indexOf('aria-label="要事矩阵"');
+    const searchIdx = headerBlock.indexOf('aria-label="搜索"');
+    const knowledgeIdx = headerBlock.indexOf('aria-label="知识库"');
+    const summaryIdx = headerBlock.indexOf('aria-label="每日摘要"');
     const settingsIdx = headerBlock.indexOf('aria-label="设置"');
-    expect(scheduleIdx).toBeGreaterThan(-1);
-    expect(matrixIdx).toBeGreaterThan(scheduleIdx);
-    expect(settingsIdx).toBeGreaterThan(matrixIdx);
+    expect(morningIdx).toBeGreaterThan(-1);
+    expect(scheduleIdx).toBeGreaterThan(morningIdx);
+    expect(workspaceIdx).toBeGreaterThan(scheduleIdx);
+    expect(goalIdx).toBeGreaterThan(workspaceIdx);
+    expect(priorityIdx).toBeGreaterThan(goalIdx);
+    expect(matrixIdx).toBeGreaterThan(priorityIdx);
+    expect(searchIdx).toBeGreaterThan(matrixIdx);
+    expect(knowledgeIdx).toBeGreaterThan(searchIdx);
+    expect(summaryIdx).toBeGreaterThan(knowledgeIdx);
+    expect(settingsIdx).toBeGreaterThan(summaryIdx);
+  });
+
+  it('keeps Settings as the rightmost header control', () => {
+    const rightSide = headerBlock.match(/<div style=\{\{ display: "flex", gap: 5 \}\}>[\s\S]*?<\/div>\s*<\/header>/)?.[0] || '';
+    expect(rightSide.trim()).toMatch(/<I\.Gear\s*\/><\/button>\s*<\/div>\s*<\/header>$/);
+  });
+});
+
+describe('TideCalendar shared secondary module menu', () => {
+  it('defines one shared five-item secondary module nav', () => {
+    expect(TIDE).toMatch(/const MODULE_NAV_ITEMS = \[/);
+    expect(TIDE).toMatch(/MODULE_NAV_ITEMS[\s\S]*?label: "日程"[\s\S]*?label: "工作台"[\s\S]*?label: "目标"[\s\S]*?label: "轻重缓急"[\s\S]*?label: "要事矩阵"/);
+  });
+
+  it('uses the shared secondary nav on shell, schedule, and goal surfaces', () => {
+    expect(TIDE).toMatch(/const renderModuleNav = \(activeKey\) =>/);
+    expect(TIDE).toMatch(/\{isGoalSurface && \([\s\S]*?renderModuleNav\("board"\)/);
+    expect(TIDE).toMatch(/\{isCalendarSurface && \([\s\S]*?renderModuleNav\("schedule"\)/);
+    expect(TIDE).toMatch(/\{isShellSurface && \([\s\S]*?renderModuleNav\(view\)/);
+  });
+
+  it('removes the old local Goal Skill two-item submenu', () => {
+    expect(TIDE).not.toMatch(/aria-label=["']目标视图["']/);
+    expect(TIDE).not.toMatch(/label: "目标看板"/);
+    expect(TIDE).not.toMatch(/const \[goalMode, setGoalMode\]/);
   });
 });
 
 describe('TideCalendar shell title-row navigator', () => {
   it('lists the five peer modules in the requested order', () => {
-    const navBlock = TIDE.match(/<nav style=\{S\.nav\}[\s\S]*?<\/nav>/)?.[0] || '';
+    const navBlock = TIDE.match(/const MODULE_NAV_ITEMS = \[[\s\S]*?\];/)?.[0] || '';
     const scheduleIdx = navBlock.indexOf('label: "日程"');
     const workspaceIdx = navBlock.indexOf('label: "工作台"');
     const boardIdx = navBlock.indexOf('label: "目标"');
@@ -59,7 +100,9 @@ describe('TideCalendar shell title-row navigator', () => {
     expect(priorityIdx).toBeGreaterThan(boardIdx);
     expect(matrixIdx).toBeGreaterThan(priorityIdx);
   });
+});
 
+describe('TideCalendar shell surface mounts', () => {
   it('mounts 轻重缓急 and 要事矩阵 as separate shell surfaces', () => {
     expect(TIDE).toMatch(/view === ["']priority["'][\s\S]*?renderGoalPrioritySurface\(\)/);
     expect(TIDE).toMatch(/view === ["']matrix["'][\s\S]*?<ProjectPriorityMatrix\s*\/>/);
