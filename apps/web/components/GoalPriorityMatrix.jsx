@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { COLS, I } from "./lib";
 import {
+  DEFAULT_GOAL_PRIORITY,
   enrichGoalPriority,
   sortGoalsForPriorityList,
   upsertGoalPriorityNote,
@@ -258,11 +259,14 @@ function GoalActionDropdown({ goal, open, onToggle, onArchive, onDelete }) {
   );
 }
 
-export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveGoal, onDeleteGoal }) {
+export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveGoal, onDeleteGoal, onAddGoal }) {
   const [selectedId, setSelectedId] = useState(null);
   const [sortMode, setSortMode] = useState("priority");
   const [quadrantFilter, setQuadrantFilter] = useState("all");
   const [timeFilter, setTimeFilter] = useState("all");
+  const [newGoalText, setNewGoalText] = useState("");
+  const [newImportance, setNewImportance] = useState(DEFAULT_GOAL_PRIORITY.importanceManual);
+  const [newUrgency, setNewUrgency] = useState(DEFAULT_GOAL_PRIORITY.urgencyManual);
   const [draftPriorities, setDraftPriorities] = useState({});
   const [hiddenColumnIds, setHiddenColumnIds] = useState(loadHiddenColumnIds);
   const [timeMenuGoalId, setTimeMenuGoalId] = useState(null);
@@ -362,6 +366,21 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
     onPatchGoal(goalId, { column });
   };
 
+  const addPriorityGoal = async () => {
+    const text = newGoalText.trim();
+    if (!text || typeof onAddGoal !== "function") return;
+    await onAddGoal(text, {
+      column: "inbox",
+      note: upsertGoalPriorityNote("", {
+        importanceManual: newImportance,
+        urgencyManual: newUrgency,
+      }),
+    });
+    setNewGoalText("");
+    setNewImportance(DEFAULT_GOAL_PRIORITY.importanceManual);
+    setNewUrgency(DEFAULT_GOAL_PRIORITY.urgencyManual);
+  };
+
   const beginDrag = (event, goalId) => {
     event.preventDefault();
     setSelectedId(goalId);
@@ -430,6 +449,41 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
           <span>当前：<strong>{selected?.text || "无"}</strong></span>
           <span>优先级 <strong style={{ color: tierColor(selected?.priorityTier) }}>{selected?.priorityTier || "-"}</strong></span>
         </div>
+      </div>
+
+      <div style={styles.addGoalBar} aria-label="新增轻重缓急目标">
+        <input
+          value={newGoalText}
+          onChange={e => setNewGoalText(e.target.value)}
+          onKeyDown={e => { if (e.key === "Enter") addPriorityGoal(); }}
+          placeholder="新增目标到 Inbox"
+          style={styles.addGoalInput}
+        />
+        <label style={styles.addGoalNumberLabel}>
+          重要性
+          <input
+            type="number"
+            min="0"
+            max="100"
+            value={newImportance}
+            onChange={e => setNewImportance(clampPriorityValue(e.target.value))}
+            style={styles.addGoalNumber}
+          />
+        </label>
+        <label style={styles.addGoalNumberLabel}>
+          紧急性
+          <input
+            type="number"
+            min="0"
+            max="100"
+            value={newUrgency}
+            onChange={e => setNewUrgency(clampPriorityValue(e.target.value))}
+            style={styles.addGoalNumber}
+          />
+        </label>
+        <button type="button" onClick={addPriorityGoal} disabled={!newGoalText.trim()} style={{ ...styles.addGoalButton, opacity: newGoalText.trim() ? 1 : .45 }}>
+          新增
+        </button>
       </div>
 
       <div style={styles.workflowLayout}>
@@ -528,6 +582,11 @@ const styles = {
   timeChipActive: { background: "rgba(93,175,184,.13)", color: "var(--primary)", borderColor: "rgba(93,175,184,.28)" },
   subtitle: { margin: "5px 0 0", fontSize: 12, color: "rgba(232,230,225,.52)", maxWidth: 660, lineHeight: 1.5 },
   summaryStrip: { display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", padding: "8px 11px", border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.5)", color: "rgba(232,230,225,.58)", fontSize: 11 },
+  addGoalBar: { display: "flex", alignItems: "center", gap: 8, padding: "8px", margin: "0 0 10px", border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.5)", flexWrap: "wrap" },
+  addGoalInput: { flex: "1 1 220px", minWidth: 180, height: 32, padding: "0 10px", borderRadius: 7, border: "1px solid rgba(255,255,255,.08)", background: "rgba(6,10,18,.62)", color: "var(--text)", fontSize: 12, outline: "none" },
+  addGoalNumberLabel: { display: "inline-flex", alignItems: "center", gap: 5, color: "rgba(232,230,225,.52)", fontSize: 11, fontWeight: 680 },
+  addGoalNumber: { width: 56, height: 30, padding: "0 6px", borderRadius: 7, border: "1px solid rgba(255,255,255,.08)", background: "rgba(6,10,18,.62)", color: "var(--text)", fontSize: 11 },
+  addGoalButton: { height: 32, padding: "0 12px", borderRadius: 7, border: "1px solid rgba(93,175,184,.28)", background: "rgba(93,175,184,.14)", color: "var(--primary)", fontSize: 12, fontWeight: 760, cursor: "pointer" },
   workflowLayout: { display: "grid", gridTemplateColumns: "minmax(380px, .95fr) 1.05fr", gap: 10, alignItems: "stretch" },
   leftPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.56)", overflow: "hidden" },
   rightPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.44)", overflow: "hidden" },

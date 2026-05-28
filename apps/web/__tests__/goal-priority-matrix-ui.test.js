@@ -23,6 +23,19 @@ describe("GoalPriorityMatrix time filters", () => {
     expect(SRC).toMatch(/visibleEnriched\.map\(goal => \(/);
   });
 
+  it("adds goals from the priority board with Inbox time and default priority values", () => {
+    expect(SRC).toMatch(/DEFAULT_GOAL_PRIORITY/);
+    expect(SRC).toMatch(/const \[newGoalText, setNewGoalText\]/);
+    expect(SRC).toMatch(/function addPriorityGoal|const addPriorityGoal =/);
+    expect(SRC).toMatch(/column:\s*["']inbox["']/);
+    expect(SRC).toMatch(/useState\(DEFAULT_GOAL_PRIORITY\.importanceManual\)/);
+    expect(SRC).toMatch(/useState\(DEFAULT_GOAL_PRIORITY\.urgencyManual\)/);
+    expect(SRC).toMatch(/upsertGoalPriorityNote\(["'][^"']*["'],\s*\{\s*importanceManual:\s*newImportance,\s*urgencyManual:\s*newUrgency/s);
+    expect(SRC).toMatch(/aria-label=["']新增轻重缓急目标["']/);
+    expect(SRC).toMatch(/placeholder=["']新增目标到 Inbox/);
+    expect(TIDE).toMatch(/onAddGoal=\{addGoal\}/);
+  });
+
   it("uses the Time column dropdown for board moves and respects hidden boards", () => {
     expect(SRC).toMatch(/HIDDEN_COLUMNS_STORAGE_KEY = "tidecal:goal-board-hidden-columns-v1"/);
     expect(SRC).toMatch(/function loadHiddenColumnIds/);
