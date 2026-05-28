@@ -482,10 +482,6 @@ export default function ProjectPriorityMatrix() {
           <h2 style={styles.title}>要事矩阵</h2>
           <p style={styles.subtitle}>左侧表格录入与修改项目，右侧坐标系拖动项目位置；两边实时联动生成重要性、紧急性和优先级。</p>
         </div>
-        <form onSubmit={addProject} style={styles.addForm}>
-          <input value={title} onChange={e => setTitle(e.target.value)} placeholder="输入项目名称" style={styles.addInput} />
-          <button type="submit" style={styles.addButton}><I.Plus /> 添加</button>
-        </form>
       </div>
 
       <div style={styles.summaryStrip}>
@@ -516,6 +512,10 @@ export default function ProjectPriorityMatrix() {
             onArchive={archiveItem}
             onOpenLandscape={setLandscapeProjectId}
           />
+          <form onSubmit={addProject} style={styles.addForm} aria-label="新增要事矩阵项目">
+            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="输入项目名称" style={styles.addInput} />
+            <button type="submit" style={styles.addButton}><I.Plus /> 添加</button>
+          </form>
         </section>
         <button
           type="button"
@@ -564,17 +564,17 @@ const styles = {
   hero: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: 14, padding: "14px 4px 12px", flexWrap: "wrap" },
   title: { margin: 0, fontSize: 18, fontWeight: 760, color: "var(--text)", fontFamily: "var(--font-display)" },
   subtitle: { margin: "5px 0 0", fontSize: 12, color: "rgba(232,230,225,.52)", maxWidth: 620, lineHeight: 1.5 },
-  addForm: { display: "flex", gap: 8, minWidth: 300 },
+  addForm: { display: "flex", gap: 8, padding: 8, borderTop: "1px solid rgba(255,255,255,.06)", background: "rgba(9,15,24,.5)" },
   addInput: { flex: 1, minWidth: 0, padding: "8px 10px", borderRadius: 7, border: "1px solid var(--border)", background: "rgba(13,20,32,.72)", color: "var(--text)", outline: "none", fontSize: 12 },
   addButton: { display: "flex", alignItems: "center", gap: 5, padding: "8px 11px", borderRadius: 7, border: "none", background: "var(--primary)", color: "#08121f", fontWeight: 700, cursor: "pointer", fontSize: 12 },
   summaryStrip: { display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", padding: "8px 11px", marginBottom: 10, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.5)", color: "rgba(232,230,225,.58)", fontSize: 11 },
   notice: { marginLeft: "auto", color: "var(--primary)", fontWeight: 700 },
   workflowLayout: { display: "grid", gap: 0, alignItems: "stretch" },
-  leftPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.56)", overflow: "hidden" },
+  leftPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.56)", overflow: "hidden", display: "flex", flexDirection: "column" },
   rightPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.44)", overflow: "hidden" },
   splitHandle: { width: 10, minWidth: 10, border: "none", background: "transparent", padding: 0, cursor: "col-resize", display: "flex", alignItems: "stretch", justifyContent: "center", touchAction: "none" },
   splitGrip: { width: 2, borderRadius: 999, background: "rgba(255,255,255,.12)", boxShadow: "0 0 0 1px rgba(93,175,184,.08)", margin: "4px 0" },
-  tableWrap: { height: "calc(100vh - 190px)", minHeight: 460, overflow: "auto" },
+  tableWrap: { flex: 1, minHeight: 0, overflow: "auto" },
   filterBar: { display: "flex", gap: 6, padding: "8px", borderBottom: "1px solid rgba(255,255,255,.06)", overflowX: "auto" },
   filterChip: { padding: "5px 8px", borderWidth: 1, borderStyle: "solid", borderColor: "rgba(255,255,255,.08)", borderRadius: 999, background: "rgba(255,255,255,.025)", color: "rgba(232,230,225,.58)", fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" },
   filterChipActive: { background: "rgba(93,175,184,.11)", color: "var(--primary)", borderColor: "rgba(93,175,184,.32)" },

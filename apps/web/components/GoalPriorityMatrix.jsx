@@ -492,41 +492,6 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
         </div>
       </div>
 
-      <div style={styles.addGoalBar} aria-label="新增轻重缓急目标">
-        <input
-          value={newGoalText}
-          onChange={e => setNewGoalText(e.target.value)}
-          onKeyDown={e => { if (e.key === "Enter") addPriorityGoal(); }}
-          placeholder="新增目标到 Inbox"
-          style={styles.addGoalInput}
-        />
-        <label style={styles.addGoalNumberLabel}>
-          重要性
-          <input
-            type="number"
-            min="0"
-            max="100"
-            value={newImportance}
-            onChange={e => setNewImportance(clampPriorityValue(e.target.value))}
-            style={styles.addGoalNumber}
-          />
-        </label>
-        <label style={styles.addGoalNumberLabel}>
-          紧急性
-          <input
-            type="number"
-            min="0"
-            max="100"
-            value={newUrgency}
-            onChange={e => setNewUrgency(clampPriorityValue(e.target.value))}
-            style={styles.addGoalNumber}
-          />
-        </label>
-        <button type="button" onClick={addPriorityGoal} disabled={!newGoalText.trim()} style={{ ...styles.addGoalButton, opacity: newGoalText.trim() ? 1 : .45 }}>
-          新增
-        </button>
-      </div>
-
       <div
         ref={layoutRef}
         style={{
@@ -599,6 +564,40 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveG
               </tbody>
             </table>
           </div>
+          <div style={styles.addGoalBar} aria-label="新增轻重缓急目标">
+            <input
+              value={newGoalText}
+              onChange={e => setNewGoalText(e.target.value)}
+              onKeyDown={e => { if (e.key === "Enter") addPriorityGoal(); }}
+              placeholder="新增目标到 Inbox"
+              style={styles.addGoalInput}
+            />
+            <label style={styles.addGoalNumberLabel}>
+              重要性
+              <input
+                type="number"
+                min="0"
+                max="100"
+                value={newImportance}
+                onChange={e => setNewImportance(clampPriorityValue(e.target.value))}
+                style={styles.addGoalNumber}
+              />
+            </label>
+            <label style={styles.addGoalNumberLabel}>
+              紧急性
+              <input
+                type="number"
+                min="0"
+                max="100"
+                value={newUrgency}
+                onChange={e => setNewUrgency(clampPriorityValue(e.target.value))}
+                style={styles.addGoalNumber}
+              />
+            </label>
+            <button type="button" onClick={addPriorityGoal} disabled={!newGoalText.trim()} style={{ ...styles.addGoalButton, opacity: newGoalText.trim() ? 1 : .45 }}>
+              新增
+            </button>
+          </div>
         </section>
 
         <button
@@ -639,20 +638,20 @@ const styles = {
   timeChipActive: { background: "rgba(93,175,184,.13)", color: "var(--primary)", borderColor: "rgba(93,175,184,.28)" },
   subtitle: { margin: "5px 0 0", fontSize: 12, color: "rgba(232,230,225,.52)", maxWidth: 660, lineHeight: 1.5 },
   summaryStrip: { display: "flex", gap: 14, flexWrap: "wrap", alignItems: "center", padding: "8px 11px", border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.5)", color: "rgba(232,230,225,.58)", fontSize: 11 },
-  addGoalBar: { display: "flex", alignItems: "center", gap: 8, padding: "8px", margin: "0 0 10px", border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.5)", flexWrap: "wrap" },
+  addGoalBar: { display: "flex", alignItems: "center", gap: 8, padding: "8px", borderTop: "1px solid rgba(255,255,255,.06)", background: "rgba(9,15,24,.5)", flexWrap: "wrap" },
   addGoalInput: { flex: "1 1 220px", minWidth: 180, height: 32, padding: "0 10px", borderRadius: 7, border: "1px solid rgba(255,255,255,.08)", background: "rgba(6,10,18,.62)", color: "var(--text)", fontSize: 12, outline: "none" },
   addGoalNumberLabel: { display: "inline-flex", alignItems: "center", gap: 5, color: "rgba(232,230,225,.52)", fontSize: 11, fontWeight: 680 },
   addGoalNumber: { width: 56, height: 30, padding: "0 6px", borderRadius: 7, border: "1px solid rgba(255,255,255,.08)", background: "rgba(6,10,18,.62)", color: "var(--text)", fontSize: 11 },
   addGoalButton: { height: 32, padding: "0 12px", borderRadius: 7, border: "1px solid rgba(93,175,184,.28)", background: "rgba(93,175,184,.14)", color: "var(--primary)", fontSize: 12, fontWeight: 760, cursor: "pointer" },
   workflowLayout: { display: "grid", gap: 0, alignItems: "stretch" },
-  leftPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.56)", overflow: "hidden" },
+  leftPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.56)", overflow: "hidden", display: "flex", flexDirection: "column" },
   rightPane: { minWidth: 0, border: "1px solid rgba(255,255,255,.07)", borderRadius: 8, background: "rgba(13,20,32,.44)", overflow: "hidden" },
   splitHandle: { width: 10, minWidth: 10, border: "none", background: "transparent", padding: 0, cursor: "col-resize", display: "flex", alignItems: "stretch", justifyContent: "center", touchAction: "none" },
   splitGrip: { width: 2, borderRadius: 999, background: "rgba(255,255,255,.12)", boxShadow: "0 0 0 1px rgba(93,175,184,.08)", margin: "4px 0" },
   filterBar: { display: "flex", gap: 6, padding: "8px", borderBottom: "1px solid rgba(255,255,255,.06)", overflowX: "auto" },
   filterChip: { padding: "5px 8px", border: "1px solid rgba(255,255,255,.08)", borderRadius: 999, background: "rgba(255,255,255,.025)", color: "rgba(232,230,225,.58)", fontSize: 11, cursor: "pointer", whiteSpace: "nowrap" },
   filterChipActive: { background: "rgba(93,175,184,.11)", color: "var(--primary)", borderColor: "rgba(93,175,184,.32)" },
-  tableWrap: { height: "calc(100vh - 205px)", minHeight: 460, overflow: "auto" },
+  tableWrap: { flex: 1, minHeight: 0, overflow: "auto" },
   table: { width: "100%", borderCollapse: "collapse", minWidth: 640 },
   headRow: { position: "sticky", top: 0, zIndex: 2, background: "#101a28", color: "rgba(232,230,225,.44)", fontSize: 10, textTransform: "uppercase", letterSpacing: ".3px" },
   th: { textAlign: "left", padding: "9px 8px", borderBottom: "1px solid rgba(255,255,255,.07)", fontWeight: 650 },
