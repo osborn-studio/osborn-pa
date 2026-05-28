@@ -892,7 +892,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
     <div style={{ display: "flex", flexDirection: "column", height: "100%", userSelect: "none" }}>
 
       {/* ─── 顶部工具栏 ───────────────────────────────────────────────────── */}
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "0 0 8px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", gap: 8, padding: "0 0 8px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
           <button
             onClick={() => setWeekOffset(o => o - 1)}
@@ -906,12 +906,6 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
             style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer" }}
           >本周</button>
           <button
-            onClick={() => setWeekOffset(0)}
-            disabled={isCurrentWeek}
-            title="定位到今天所在周"
-            style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer", minWidth: 42 }}
-          >今日</button>
-          <button
             onClick={() => setWeekOffset(o => o + 1)}
             title="下一周"
             style={NAV_BTN}
@@ -920,7 +914,15 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
             {formatWeekRange(weekDays)}
           </span>
         </div>
-        {loading && <span style={{ fontSize: 10, color: "rgba(232,230,225,.3)" }}>加载中…</span>}
+        <button
+          onClick={() => setWeekOffset(0)}
+          disabled={isCurrentWeek}
+          title="定位到今天所在周"
+          style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer", minWidth: 46 }}
+        >今日</button>
+        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+          {loading && <span style={{ fontSize: 10, color: "rgba(232,230,225,.3)" }}>加载中…</span>}
+        </div>
       </div>
 
       {/* ─── 可滚动主体 ───────────────────────────────────────────────────── */}

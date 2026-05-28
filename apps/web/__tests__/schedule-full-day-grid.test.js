@@ -150,3 +150,16 @@ describe('Schedule tab — height-constrained surface so 24h can single-page fit
     expect(TIDE).toMatch(/flex:\s*1,\s*minHeight:\s*0,\s*display:\s*["']flex["'][^}]*flexDirection:\s*["']column["']/);
   });
 });
+
+describe('Schedule week toolbar — Today button is centered', () => {
+  it('WeekGridView uses a 3-column toolbar with 今日 in the center column', () => {
+    expect(GRID).toMatch(/gridTemplateColumns:\s*["']1fr auto 1fr["']/);
+    expect(GRID).toMatch(/<button[\s\S]*?title=["']定位到今天所在周["'][\s\S]*?>今日<\/button>[\s\S]*?<div style=\{\{ display:\s*["']flex["'], justifyContent:\s*["']flex-end["'] \}\}>/);
+  });
+
+  it('WeekScheduleView uses the same centered 今日 toolbar structure', () => {
+    const WEEK = read('components/WeekScheduleView.jsx');
+    expect(WEEK).toMatch(/gridTemplateColumns:\s*["']1fr auto 1fr["']/);
+    expect(WEEK).toMatch(/<button[\s\S]*?title=["']定位到今天所在周["'][\s\S]*?>今日<\/button>[\s\S]*?<div style=\{\{ display:\s*["']flex["'], justifyContent:\s*["']flex-end["'] \}\}>/);
+  });
+});
