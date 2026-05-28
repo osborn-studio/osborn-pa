@@ -171,8 +171,13 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
   const hideColumn=(col,items)=>{
     if(REQUIRED_COLUMN_IDS.has(col.id)) return;
     const cardCount=items.length;
-    const ok=cardCount===0||window.confirm(`删除「${col.label}」会隐藏该看板，并将 ${cardCount} 张卡片迁移到目标 Inbox。继续？`);
-    if(!ok) return;
+    const impact = cardCount > 0
+      ? `删除「${col.label}」会隐藏该看板，并将 ${cardCount} 张卡片迁移到目标 Inbox。`
+      : `删除「${col.label}」会隐藏该空看板。`;
+    const firstCheck = window.confirm(`${impact}\n\n这是看板级操作，需要再次确认。继续？`);
+    if(!firstCheck) return;
+    const secondCheck = window.prompt(`请再次确认：输入「${col.short}」以删除该看板。`);
+    if(secondCheck !== col.short) return;
     if(cardCount>0&&typeof onDeleteColumn==="function") onDeleteColumn(col.id);
     setHiddenColumnIds(prev=>prev.includes(col.id)?prev:[...prev,col.id]);
     if(addCol===col.id){setAddCol(null);setAddTxt("");}
