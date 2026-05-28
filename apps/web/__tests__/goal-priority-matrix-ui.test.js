@@ -4,6 +4,7 @@ import path from "node:path";
 
 const SRC = fs.readFileSync(path.join(process.cwd(), "components/GoalPriorityMatrix.jsx"), "utf8");
 const TIDE = fs.readFileSync(path.join(process.cwd(), "components/TideCalendar.jsx"), "utf8");
+const PROJECT_SRC = fs.readFileSync(path.join(process.cwd(), "components/ProjectPriorityMatrix.jsx"), "utf8");
 
 describe("GoalPriorityMatrix time filters", () => {
   it("exposes the first time-dimension filters beside the title", () => {
@@ -34,6 +35,16 @@ describe("GoalPriorityMatrix time filters", () => {
     expect(SRC).toMatch(/aria-label=["']新增轻重缓急目标["']/);
     expect(SRC).toMatch(/placeholder=["']新增目标到 Inbox/);
     expect(TIDE).toMatch(/onAddGoal=\{addGoal\}/);
+  });
+
+  it("places add controls at the bottom of the left-side lists", () => {
+    const goalLeftPane = SRC.match(/<section style=\{styles\.leftPane\} aria-label="目标优先级列表">[\s\S]*?<\/section>\s*<button/)?.[0] || "";
+    expect(goalLeftPane).toMatch(/<div style=\{styles\.tableWrap\}>[\s\S]*<\/div>\s*<div style=\{styles\.addGoalBar\} aria-label="新增轻重缓急目标">/);
+    expect(SRC.indexOf("styles.addGoalBar")).toBeGreaterThan(SRC.indexOf("styles.tableWrap"));
+
+    const projectLeftPane = PROJECT_SRC.match(/<section style=\{styles\.leftPane\} aria-label="项目优先级表格">[\s\S]*?<\/section>\s*<button/)?.[0] || "";
+    expect(projectLeftPane).toMatch(/<ProjectPriorityTable[\s\S]*\/>\s*<form onSubmit=\{addProject\} style=\{styles\.addForm\} aria-label="新增要事矩阵项目">/);
+    expect(PROJECT_SRC.indexOf("<form onSubmit={addProject}")).toBeGreaterThan(PROJECT_SRC.indexOf("<ProjectPriorityTable"));
   });
 
   it("supports a horizontally draggable split between the goal list and matrix", () => {
