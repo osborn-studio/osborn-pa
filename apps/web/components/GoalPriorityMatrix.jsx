@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { COLS } from "./lib";
+import { COLS, I } from "./lib";
 import {
   enrichGoalPriority,
   sortGoalsForPriorityList,
@@ -153,7 +153,7 @@ function SortHeader({ id, label, active, onSort }) {
   );
 }
 
-export default function GoalPriorityMatrix({ goals = [], onPatchGoal }) {
+export default function GoalPriorityMatrix({ goals = [], onPatchGoal, onArchiveGoal, onDeleteGoal }) {
   const [selectedId, setSelectedId] = useState(null);
   const [sortMode, setSortMode] = useState("priority");
   const [quadrantFilter, setQuadrantFilter] = useState("all");
@@ -206,6 +206,14 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal }) {
   const renameGoal = (goalId, text) => {
     if (typeof onPatchGoal !== "function") return;
     onPatchGoal(goalId, { text });
+  };
+
+  const archiveGoal = (goalId) => {
+    if (typeof onArchiveGoal === "function") onArchiveGoal(goalId);
+  };
+
+  const deleteGoal = (goalId) => {
+    if (typeof onDeleteGoal === "function") onDeleteGoal(goalId);
   };
 
   const beginDrag = (event, goalId) => {
@@ -297,6 +305,7 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal }) {
                   <th style={styles.th}><SortHeader id="urgency" label="紧急性" active={sortMode === "urgency"} onSort={setSortMode} /></th>
                   <th style={styles.th}><SortHeader id="priority" label="优先级" active={sortMode === "priority"} onSort={setSortMode} /></th>
                   <th style={styles.th}><SortHeader id="time" label="时间" active={sortMode === "time"} onSort={setSortMode} /></th>
+                  <th style={styles.th}>操作</th>
                 </tr>
               </thead>
               <tbody>
@@ -323,10 +332,20 @@ export default function GoalPriorityMatrix({ goals = [], onPatchGoal }) {
                           {COLS.map(col => <option key={col.id} value={col.id}>{col.short}</option>)}
                         </select>
                       </td>
+                      <td style={styles.td} onClick={e => e.stopPropagation()}>
+                        <div style={styles.actionGroup}>
+                          <button type="button" onClick={() => archiveGoal(goal.id)} style={{ ...styles.actionButton, ...styles.archiveButton }} title="完成并归档目标">
+                            <I.Archive /> Archive
+                          </button>
+                          <button type="button" onClick={() => deleteGoal(goal.id)} style={{ ...styles.actionButton, ...styles.deleteButton }} title="删除目标">
+                            <I.Trash /> 删除
+                          </button>
+                        </div>
+                      </td>
                     </tr>
                   );
                 })}
-                {tableGoals.length === 0 && <tr><td colSpan={5} style={styles.emptyCell}>当前没有目标</td></tr>}
+                {tableGoals.length === 0 && <tr><td colSpan={6} style={styles.emptyCell}>当前没有目标</td></tr>}
               </tbody>
             </table>
           </div>
@@ -381,6 +400,10 @@ const styles = {
   chipNameInput: { width: 132, minHeight: 24, padding: "3px 5px", borderRadius: 5, border: "1px solid rgba(93,175,184,.45)", background: "rgba(6,10,18,.86)", color: "var(--text)", fontSize: 11.5, fontFamily: "inherit", outline: "none", resize: "none" },
   numberInput: { width: 54, padding: "5px 6px", borderRadius: 6, border: "1px solid rgba(255,255,255,.08)", background: "rgba(6,10,18,.55)", color: "var(--text)", fontSize: 11 },
   select: { padding: "5px 6px", borderRadius: 6, border: "1px solid rgba(255,255,255,.08)", background: "rgba(6,10,18,.85)", color: "var(--text)", fontSize: 11 },
+  actionGroup: { display: "flex", alignItems: "center", gap: 5, flexWrap: "wrap" },
+  actionButton: { display: "inline-flex", alignItems: "center", gap: 4, padding: "5px 7px", borderRadius: 6, border: "1px solid rgba(255,255,255,.08)", background: "rgba(255,255,255,.03)", fontSize: 10.5, fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" },
+  archiveButton: { color: "#5dafb8", borderColor: "rgba(93,175,184,.24)", background: "rgba(93,175,184,.08)" },
+  deleteButton: { color: "#e85d5d", borderColor: "rgba(232,93,93,.22)", background: "rgba(232,93,93,.07)" },
   tierPill: { display: "inline-flex", padding: "3px 7px", borderRadius: 999, border: "1px solid", fontSize: 10, fontWeight: 800, background: "rgba(255,255,255,.025)" },
   emptyCell: { padding: 18, textAlign: "center", color: "rgba(232,230,225,.4)", fontSize: 12 },
   matrix: { position: "relative", height: "calc(100vh - 205px)", minHeight: 460, background: "linear-gradient(90deg, transparent calc(50% - .5px), rgba(255,255,255,.14) calc(50% - .5px), rgba(255,255,255,.14) calc(50% + .5px), transparent calc(50% + .5px)), linear-gradient(0deg, transparent calc(50% - .5px), rgba(255,255,255,.14) calc(50% - .5px), rgba(255,255,255,.14) calc(50% + .5px), transparent calc(50% + .5px))", overflow: "hidden" },
