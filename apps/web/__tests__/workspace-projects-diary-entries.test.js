@@ -1,6 +1,7 @@
 // __tests__/workspace-projects-diary-entries.test.js
 // Guard the 2026-05-28 shell navigation contract:
-//   * module surfaces live in the title-row navigator, not the top-right tools.
+//   * module surfaces live in the title-row navigator and are also mirrored
+//     in the top-right tools so standalone routes do not trap the user.
 //   * title-row order is 日程 / 工作台 / 目标 / 轻重缓急 / 要事矩阵.
 //   * diary remains a global header tool and still opens through ?view=diary.
 //   * legacy ?view=gantt links map to the new 轻重缓急 surface.
@@ -16,6 +17,15 @@ const TIDE = readFileSync(resolve(__dirname, '..', 'components/TideCalendar.jsx'
 describe('TideCalendar top-right header tools', () => {
   const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
 
+  it('keeps the six module shortcuts in the header', () => {
+    expect(headerBlock).toMatch(/href=["']\/calendar["'][^>]*aria-label=["']日程["']/);
+    expect(headerBlock).toMatch(/href=["']\/["'][^>]*aria-label=["']工作台["']/);
+    expect(headerBlock).toMatch(/href=["']\/morning["'][^>]*aria-label=["']晨间要事["']/);
+    expect(headerBlock).toMatch(/href=["']\/goal["'][^>]*aria-label=["']目标["']/);
+    expect(headerBlock).toMatch(/href=["']\/\?view=priority["'][^>]*aria-label=["']轻重缓急["']/);
+    expect(headerBlock).toMatch(/href=["']\/\?view=matrix["'][^>]*aria-label=["']要事矩阵["']/);
+  });
+
   it('keeps the requested global tools in the header', () => {
     expect(headerBlock).toMatch(/aria-label=["']设置["']/);
     expect(headerBlock).toMatch(/aria-label=["']搜索["']/);
@@ -24,12 +34,13 @@ describe('TideCalendar top-right header tools', () => {
     expect(headerBlock).toMatch(/href=["']\/\?view=diary["'][^>]*aria-label=["']日记["']/);
   });
 
-  it('removes module quick-nav icons from the header', () => {
-    expect(headerBlock).not.toMatch(/title=["']工作台["']/);
-    expect(headerBlock).not.toMatch(/title=["']晨间要事["']/);
-    expect(headerBlock).not.toMatch(/title=["']Goal Skill["']/);
-    expect(headerBlock).not.toMatch(/title=["']轻重缓急["']/);
-    expect(headerBlock).not.toMatch(/title=["']Calendar Skill["']/);
+  it('orders module shortcuts before global utilities', () => {
+    const scheduleIdx = headerBlock.indexOf('aria-label="日程"');
+    const matrixIdx = headerBlock.indexOf('aria-label="要事矩阵"');
+    const settingsIdx = headerBlock.indexOf('aria-label="设置"');
+    expect(scheduleIdx).toBeGreaterThan(-1);
+    expect(matrixIdx).toBeGreaterThan(scheduleIdx);
+    expect(settingsIdx).toBeGreaterThan(matrixIdx);
   });
 });
 
