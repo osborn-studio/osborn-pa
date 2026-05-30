@@ -524,6 +524,35 @@ export default function TideCalendar({ surface = "shell" }) {
       setTimeout(() => setNotionToast(null), 3000);
     }
   }, [goals, inboxToken, notionHeaders, fetchNotionGoals]);
+  const moveGoalColumn = useCallback(async (fromColumnId, toColumnId) => {
+    if (!fromColumnId || !toColumnId || fromColumnId === toColumnId) return;
+    const affected = goals.filter(g => (g.column || "inbox") === fromColumnId && !g.archived);
+    if (affected.length === 0) {
+      setNotionToast({ type: "ok", msg: "当前看板没有可移动的卡片" });
+      setTimeout(() => setNotionToast(null), 2200);
+      return;
+    }
+    setGoals(prev => prev.map(g => (g.column || "inbox") === fromColumnId ? { ...g, column: toColumnId } : g));
+    if (!inboxToken) return;
+    try {
+      for (const goal of affected) {
+        await fetch(`/api/notion-goals?id=${encodeURIComponent(goal.id)}`, {
+          method: "PATCH",
+          headers: notionHeaders,
+          body: JSON.stringify({ column: toColumnId }),
+        });
+      }
+      const result = await fetchNotionGoals(true);
+      if (result) { setGoals(result.active); setArchived(result.archived); }
+      const target = COLS.find(col => col.id === toColumnId)?.label || "目标看板";
+      setNotionToast({ type: "ok", msg: `已移动 ${affected.length} 张卡片到${target}` });
+      setTimeout(() => setNotionToast(null), 2600);
+    } catch (err) {
+      console.error("[TideCalendar] moveGoalColumn error:", err.message);
+      setNotionToast({ type: "error", msg: "移动看板失败，请刷新后重试" });
+      setTimeout(() => setNotionToast(null), 3000);
+    }
+  }, [goals, inboxToken, notionHeaders, fetchNotionGoals]);
   const deleteGoalColumn = useCallback(async (columnId) => {
     const affected = goals.filter(g => (g.column || "inbox") === columnId && !g.archived);
     if (affected.length > 0) {
@@ -694,7 +723,7 @@ export default function TideCalendar({ surface = "shell" }) {
   // ── 当前显示内容 ──────────────────────────────────────────────────────────
   const surfaceLabel = isGoalSurface ? "Goal Skill" : isCalendarSurface ? "Calendar Skill" : isMorningSurface ? "晨间要事" : "PA Shell";
   const renderGoalBoard = () => (
-    <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} onRename={renameGoal} onCopyColumn={copyGoalColumn} onDeleteColumn={deleteGoalColumn} />
+    <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} onRename={renameGoal} onCopyColumn={copyGoalColumn} onDeleteColumn={deleteGoalColumn} onMoveColumn={moveGoalColumn} />
   );
   const renderModuleNav = (activeKey) => (
     <nav style={S.nav} className="humaner-nav" aria-label="模块导航">
