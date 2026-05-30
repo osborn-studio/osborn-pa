@@ -158,7 +158,7 @@ function ToScheduleModal({ goal, onConfirm, onCancel }) {
 // 目标看板（8列横向滚动）
 // onRename(id, text) — 重命名目标卡片标题（Bug #1 fix 2026-05-13）。如果父组件
 // 未提供该 prop，编辑功能优雅退化为只读（按 Esc/Blur 还原原文）。
-export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAdd,onStatus,onToSchedule,onRename,onCopyColumn,onDeleteColumn}){
+export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAdd,onStatus,onToSchedule,onRename,onCopyColumn,onDeleteColumn,onMoveColumn}){
   const [addCol,setAddCol]=useState(null);const [addTxt,setAddTxt]=useState("");
   const [menu,setMenu]=useState(null);const [dragId,setDragId]=useState(null);const [overCol,setOverCol]=useState(null);
   const [hiddenColumnIds,setHiddenColumnIds]=useState(loadHiddenColumnIds);
@@ -211,7 +211,9 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
               col={col}
               itemCount={items.length}
               canDelete={!REQUIRED_COLUMN_IDS.has(col.id)}
+              targetColumns={visibleColumns.filter(target=>target.id!==col.id)}
               onCopy={()=>typeof onCopyColumn==="function"&&onCopyColumn(col.id)}
+              onMoveColumn={targetId=>typeof onMoveColumn==="function"&&onMoveColumn(col.id,targetId)}
               onDelete={()=>hideColumn(col,items)}
             />
           </div>
@@ -235,7 +237,7 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
   </>);
 }
 
-function ColumnHeaderMenu({ col, itemCount, canDelete, onCopy, onDelete }) {
+function ColumnHeaderMenu({ col, itemCount, canDelete, targetColumns, onCopy, onMoveColumn, onDelete }) {
   const [open,setOpen]=useState(false);
   const triggerRef=useRef(null);
   useEffect(()=>{
@@ -264,6 +266,20 @@ function ColumnHeaderMenu({ col, itemCount, canDelete, onCopy, onDelete }) {
           <I.Board/> 复制本看板
         </button>
         <div style={S.mdiv}/>
+        <div style={localStyles.menuSectionTitle}>移动到</div>
+        {targetColumns.map(target=>(
+          <button
+            key={target.id}
+            style={{...S.mi,opacity:itemCount>0?1:.42,cursor:itemCount>0?"pointer":"not-allowed"}}
+            disabled={itemCount===0}
+            title={itemCount>0?`将 ${itemCount} 张卡片移动到${target.label}`:"当前看板没有可移动的卡片"}
+            onClick={()=>{if(itemCount>0){onMoveColumn(target.id);setOpen(false);}}}
+          >
+            <span style={{...localStyles.menuDot,background:target.color}} />
+            {target.label}
+          </button>
+        ))}
+        <div style={S.mdiv}/>
         <button
           style={{...S.mi,color:canDelete?"#e85d5d":"rgba(232,230,225,.28)",cursor:canDelete?"pointer":"not-allowed"}}
           disabled={!canDelete}
@@ -280,6 +296,8 @@ function ColumnHeaderMenu({ col, itemCount, canDelete, onCopy, onDelete }) {
 const localStyles = {
   hiddenBar: { display:"flex",alignItems:"center",gap:6,margin:"8px 10px 0",padding:"6px 8px",border:"1px solid rgba(255,255,255,.06)",borderRadius:8,background:"rgba(13,20,32,.45)",color:"rgba(232,230,225,.45)",fontSize:11,overflowX:"auto" },
   restoreChip: { padding:"4px 7px",border:"1px solid rgba(93,175,184,.2)",borderRadius:999,background:"rgba(93,175,184,.08)",color:"var(--primary)",fontSize:11,cursor:"pointer",whiteSpace:"nowrap" },
+  menuSectionTitle: { padding:"5px 9px 3px",color:"rgba(232,230,225,.38)",fontSize:10,fontWeight:800,letterSpacing:0 },
+  menuDot: { width:7,height:7,borderRadius:2,flexShrink:0 },
 };
 
 function GoalBoardMicroStyles(){
