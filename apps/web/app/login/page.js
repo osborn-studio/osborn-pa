@@ -1,8 +1,14 @@
 'use client';
+// app/login/page.js — email + password login via Supabase Auth
+// (design doc 37, Phase 1). Replaces the single shared-password gate.
+
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { getBrowserSupabase } from '../../lib/supabase/client';
+import { AUTH_S, onInputFocus, onInputBlur } from '../auth-ui';
 
 export default function LoginPage() {
+  const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
@@ -13,105 +19,73 @@ export default function LoginPage() {
     setErr('');
     setLoading(true);
     try {
-      const res = await fetch('/api/auth', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: pw }),
+      const supabase = getBrowserSupabase();
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password: pw,
       });
-      if (res.ok) {
-        router.push('/');
-        router.refresh();
-      } else {
-        const data = await res.json();
-        setErr(data.error || 'Access denied');
+      if (error) {
+        setErr(
+          error.message === 'Invalid login credentials'
+            ? '邮箱或密码错误'
+            : error.message === 'Email not confirmed'
+              ? '请先到邮箱点击确认链接后再登录'
+              : error.message || '登录失败',
+        );
+        return;
       }
-    } catch {
-      setErr('Connection failed. Please retry.');
+      router.push('/');
+      router.refresh();
+    } catch (e2) {
+      setErr(e2?.message || '连接失败，请重试');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div style={{
-      minHeight: '100dvh', display: 'flex', alignItems: 'center', justifyContent: 'center',
-      background: 'var(--bg-0)', fontFamily: 'var(--font-body)',
-    }}>
-      {/* Subtle radial glow behind the card */}
-      <div style={{
-        position: 'fixed', top: '40%', left: '50%', transform: 'translate(-50%,-50%)',
-        width: 400, height: 400, borderRadius: '50%',
-        background: 'radial-gradient(circle, rgba(78,205,196,0.06) 0%, transparent 70%)',
-        pointerEvents: 'none',
-      }} />
-
-      <div style={{
-        width: 'min(360px, 90vw)', position: 'relative',
-        background: 'var(--glass)', backdropFilter: 'blur(16px)', WebkitBackdropFilter: 'blur(16px)',
-        border: '1px solid var(--border-glow)', borderRadius: 'var(--radius-lg)',
-        padding: '36px 28px',
-        boxShadow: '0 0 40px rgba(78,205,196,0.05), 0 24px 48px rgba(0,0,0,0.4)',
-      }}>
-        <div style={{ textAlign: 'center', marginBottom: 28 }}>
-          <img
-            src="/avatars/osborn.png"
-            alt="OSBORN"
-            style={{
-              width: 56, height: 56, borderRadius: 14, objectFit: 'cover',
-              margin: '0 auto 14px', display: 'block',
-              border: '2px solid rgba(78,205,196,0.4)',
-              boxShadow: '0 0 20px rgba(78,205,196,0.15)',
-            }}
-          />
-          <h1 style={{
-            margin: 0, fontSize: 20, fontWeight: 700,
-            fontFamily: 'var(--font-display)', color: 'var(--text)',
-          }}>OSBORN PA</h1>
-          <p style={{
-            margin: '6px 0 0', fontSize: 11, color: 'var(--text-dim)',
-            fontFamily: 'var(--font-mono)', letterSpacing: '1px',
-          }}>PRIVATE ACCESS · ENTER PASSWORD</p>
-        </div>
+    <div style={AUTH_S.wrap}>
+      <div style={AUTH_S.glow} />
+      <div style={AUTH_S.card}>
+        <img src="/avatars/osborn.png" alt="OSBORN" style={AUTH_S.logo} />
+        <h1 style={AUTH_S.title}>OSBORN PA</h1>
+        <p style={AUTH_S.subtitle}>登录 · SIGN IN</p>
 
         <form onSubmit={submit}>
+          <label style={AUTH_S.label}>邮箱</label>
+          <input
+            type="email"
+            placeholder="you@example.com"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoFocus
+            autoComplete="email"
+            style={AUTH_S.input}
+            onFocus={onInputFocus}
+            onBlur={onInputBlur}
+          />
+          <label style={AUTH_S.label}>密码</label>
           <input
             type="password"
-            placeholder="Password"
+            placeholder="密码"
             value={pw}
-            onChange={e => setPw(e.target.value)}
-            autoFocus
-            style={{
-              width: '100%', padding: '10px 12px',
-              background: 'rgba(13,20,32,0.6)', border: '1px solid var(--border)',
-              borderRadius: 'var(--radius-md)', color: 'var(--text)', fontSize: 14,
-              outline: 'none', boxSizing: 'border-box', marginBottom: 12,
-              fontFamily: 'var(--font-body)', transition: 'border-color .15s',
-            }}
-            onFocus={e => e.target.style.borderColor = 'rgba(78,205,196,0.4)'}
-            onBlur={e => e.target.style.borderColor = 'rgba(100,210,255,0.08)'}
+            onChange={(e) => setPw(e.target.value)}
+            autoComplete="current-password"
+            style={AUTH_S.input}
+            onFocus={onInputFocus}
+            onBlur={onInputBlur}
           />
-          {err && (
-            <p style={{ margin: '0 0 10px', fontSize: 12, color: 'var(--red)', textAlign: 'center' }}>
-              {err}
-            </p>
-          )}
-          <button
-            type="submit"
-            disabled={loading || !pw}
-            style={{
-              width: '100%', padding: '10px',
-              background: loading || !pw ? 'var(--bg-4)' : 'var(--primary)',
-              border: 'none', borderRadius: 'var(--radius-md)',
-              color: loading || !pw ? 'var(--text-dim)' : '#0a1628',
-              fontSize: 14, fontWeight: 600, fontFamily: 'var(--font-body)',
-              cursor: loading || !pw ? 'not-allowed' : 'pointer',
-              transition: 'all .2s',
-              boxShadow: loading || !pw ? 'none' : '0 0 16px rgba(78,205,196,0.25)',
-            }}
-          >
-            {loading ? 'Verifying...' : 'Enter'}
+          {err && <p style={AUTH_S.err}>{err}</p>}
+          <button type="submit" disabled={loading || !email || !pw} style={AUTH_S.primaryBtn(loading || !email || !pw)}>
+            {loading ? '登录中…' : '登录'}
           </button>
         </form>
+
+        <p style={AUTH_S.footer}>
+          还没有账号？<a href="/register" style={AUTH_S.link}>注册</a>
+          <span style={{ margin: '0 8px', opacity: 0.4 }}>·</span>
+          <a href="/auth/reset" style={AUTH_S.link}>忘记密码？</a>
+        </p>
       </div>
     </div>
   );

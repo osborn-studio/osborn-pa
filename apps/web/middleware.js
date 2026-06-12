@@ -1,25 +1,24 @@
-import { NextResponse } from 'next/server';
+// middleware.js — Supabase Auth gate (design doc 37, Phase 1).
+//
+// Was: single shared-password cookie check.
+// Now: real Supabase Auth — unauthenticated visitors are redirected to
+// /login. The session is refreshed on every request so access tokens
+// don't expire mid-session.
+//
+// Public paths (no session required): /login, /register, /auth/*, /api/*.
+// API routes keep doing their own Bearer-token auth; per-user scoping of
+// those routes lands in Phase 3.
 
-export function middleware(request) {
-  const { pathname } = request.nextUrl;
+import { updateSession } from './lib/supabase/middleware';
 
-  // 放行：登录页 + 所有 API 路由（API 自行处理鉴权）
-  if (pathname.startsWith('/login') || pathname.startsWith('/api/')) {
-    return NextResponse.next();
-  }
-
-  // 检查 session cookie
-  const session = request.cookies.get('humaner_session');
-  if (!session || session.value !== 'ok') {
-    const loginUrl = new URL('/login', request.url);
-    return NextResponse.redirect(loginUrl);
-  }
-
-  return NextResponse.next();
+export async function middleware(request) {
+  return updateSession(request);
 }
 
-// Allow Service Worker (/sw.js) to load before login so PWA offline shell can
-// install for unauthenticated visitors too. Same for icons/ pwa assets.
+// Allow Service Worker (/sw.js) + PWA assets + clipper to load before
+// login so the offline shell can install for unauthenticated visitors.
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|avatars|manifest.json|apple-touch-icon|clipper|sw\\.js|icons).*)'],
+  matcher: [
+    '/((?!_next/static|_next/image|favicon.ico|avatars|manifest.json|apple-touch-icon|clipper|sw\\.js|icons).*)',
+  ],
 };
