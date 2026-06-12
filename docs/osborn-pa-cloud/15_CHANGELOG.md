@@ -1,5 +1,63 @@
 # 15 Changelog
 
+## 2026-06-12 (Feature — Multi-tenant auth, Phase 1: Supabase Auth foundation)
+
+### Why
+
+humaner.me is migrating from a single shared-password gate to a
+**multi-tenant SaaS** where every registered user has their own isolated
+goals / schedule / knowledge. Auth = **Supabase Auth** (email + password,
+email confirmation, password reset, change email/password in settings).
+
+Full plan + phased rollout: `37_MULTI_TENANT_AUTH.md`. This entry covers
+**Phase 1 only** (the auth foundation). Phases 2-4 (data isolation, API
+scoping, integration migration) follow once the owner applies the DB
+migration.
+
+### What ships (Phase 1)
+
+| File | Purpose |
+|---|---|
+| `apps/web/lib/supabase/client.js` (NEW) | Browser Supabase client (`createBrowserClient`) for all auth calls |
+| `apps/web/lib/supabase/server.js` (NEW) | Server Supabase client (cookie-backed session) |
+| `apps/web/lib/supabase/middleware.js` (NEW) | Session refresh + auth gate; validates via `getUser()` (JWT re-check) not `getSession()` |
+| `apps/web/middleware.js` (rewrite) | Shared-password cookie gate → Supabase Auth gate |
+| `apps/web/app/login/page.js` (rewrite) | Shared password → email + password (`signInWithPassword`) |
+| `apps/web/app/register/page.js` (NEW) | Email + password registration (`signUp` + email confirmation) |
+| `apps/web/app/auth/callback/route.js` (NEW) | Exchanges email-link `code` for a session (confirmation + recovery) |
+| `apps/web/app/auth/reset/page.js` (NEW) | Two-stage password reset (request link → set new password) |
+| `apps/web/app/settings/account/page.js` (NEW) | Change email / change password / sign out |
+| `apps/web/app/auth-ui.js` (NEW) | Shared visual language for the auth pages |
+| `apps/web/components/TideCalendar.jsx` (edit) | Settings dropdown now links to `/settings/account` |
+| `apps/web/scripts/migrations/0011-multi-tenant.sql` (NEW) | Phase 2 migration — `user_id` + backfill + RLS (owner applies later) |
+| `apps/web/__tests__/multi-tenant-auth.test.js` (NEW) | 24 structural guards |
+
+### Env additions
+
+`NEXT_PUBLIC_SUPABASE_URL` + `NEXT_PUBLIC_SUPABASE_ANON_KEY` (browser auth
+client needs `NEXT_PUBLIC_` mirrors of the existing server vars). Added to
+`.env.local`; **must also be added to Vercel before deploy.**
+
+### Not deployed yet — deliberate
+
+This lands on `feat/multi-tenant-auth` and is **NOT deployed to
+production**. Flipping the Supabase gate live before the data migration
+(Phase 2) + owner-account backfill would lock the owner out of his own
+existing goals / schedule / 173 knowledge articles. Deploy sequence:
+1. Owner sets up Supabase Auth dashboard config + Vercel env
+2. Owner registers an account (creates `auth.users` row)
+3. Owner applies `0011-multi-tenant.sql` with their user id (backfills
+   existing data to their account)
+4. Then deploy + verify
+
+### Tests
+
+- 24 new assertions in `multi-tenant-auth.test.js`
+- Full suite: **741 / 741 passing** (was 717)
+- Production build: clean (all 5 new/rewritten routes compile)
+
+---
+
 ## 2026-05-28 (Recurring agenda delete scopes + never-end option)
 
 - Calendar Agenda recurring creation now supports an explicit end mode:
