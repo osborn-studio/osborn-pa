@@ -212,3 +212,40 @@ Structural + behavioural tests (vitest, no live network):
 - register/login pages call the right Supabase Auth methods
 - settings account page wires `updateUser({email})` + `updateUser({password})`
 - reset flow wires `resetPasswordForEmail` + `updateUser({password})`
+
+---
+
+## 8. EXECUTION LOG — 2026-06-12 (all done autonomously, owner-authorized)
+
+Phase 1 **deployed to production** + Phase 2 **applied (RLS-deferred variant)**:
+
+1. ✅ Vercel env: `NEXT_PUBLIC_SUPABASE_URL` + `NEXT_PUBLIC_SUPABASE_ANON_KEY` added (prod/preview/dev)
+2. ✅ Root-caused the long-standing "Invalid API key" mystery: the key stored
+   in `.env.local` + Vercel had **2 trailing spaces** (copy-paste artifact).
+   Browser/undici fetch trims header whitespace (so prod worked); curl does
+   not (so local probes failed since 2026-05-17). Clean 46-char key fixed
+   everywhere.
+3. ✅ Owner account created via Auth REST: `osbornhello@gmail.com`
+   (`9f250d89-20be-47bc-9e69-2d8e64ee88e9`), email confirmed via SQL.
+4. ✅ Migration applied via Dashboard SQL editor — MODIFIED from §3:
+   user_id added + backfilled (goals 320/320, calendar_events 238/238,
+   saved_urls 213/213) + NOT NULL + **DEFAULT owner-uuid** (transition
+   crutch so token-based inserts keep working) + indexes.
+   **RLS deliberately NOT enabled** — flips together with Phase 3 API
+   scoping, else the 37 anon-key server routes would all return empty.
+5. ✅ Auth dashboard: Site URL `https://humaner.me`; redirect URLs
+   `https://humaner.me/auth/callback` + `http://localhost:3000/auth/callback`;
+   **public signups DISABLED** (temporary — anyone who registered today
+   would see the shared-token data; re-enable when Phase 3/4 isolation
+   lands); Confirm email ON.
+6. ✅ PR #25 merged; deployed to humaner.me; end-to-end verified in browser:
+   redirect → email/password login → workbench with all data →    /settings/account (change email / change password / sign out).
+
+### Updated phase status
+
+| Phase | Status |
+|---|---|
+| 1. Auth foundation | ✅ LIVE |
+| 2. Data model | ✅ applied (user_id + backfill + default; RLS pending) |
+| 3. API scoping + RLS flip | ⏳ next |
+| 4. Per-user integrations + re-enable signups | ⏳ after 3 |
