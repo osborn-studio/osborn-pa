@@ -249,3 +249,61 @@ Phase 1 **deployed to production** + Phase 2 **applied (RLS-deferred variant)**:
 | 2. Data model | ✅ applied (user_id + backfill + default; RLS pending) |
 | 3. API scoping + RLS flip | ⏳ next |
 | 4. Per-user integrations + re-enable signups | ⏳ after 3 |
+
+---
+
+## 9. Phase 3 — API scoping foundation (shipped 2026-06-12, flag-dark)
+
+Phase 3 is "high risk — touches every route", so it ships in two moves:
+the **machinery now** (dark, behaviour-identical), the **read-filter +
+RLS flip later** (coordinated, owner watching).
+
+### What shipped in this PR (the rails)
+
+| File | Role |
+|---|---|
+| `app/api/lib/auth/resolve-user.js` (NEW) | `resolveUserId(request)` → maps **session → INBOX_TOKEN → CRON_SECRET → null**; token/cron callers map to `OWNER_USER_ID`. `resolveUserIdOrOwner` never returns null (single-tenant transition). `buildScope({userId})` → `{ userId, scopeReads }`. |
+| `app/api/lib/services/canonical-goals.js` | `listGoals/createGoal/updateGoal` now take an optional `scope`. Writes **stamp `user_id`**; reads/updates add `.eq('user_id')` **only when `scopeReads`**. |
+| `app/api/notion-goals/route.js` + `app/api/life/goals/route.js` | Resolve the user, pass `buildScope(...)` into the canonical calls. |
+
+### The two flags
+
+- `OWNER_USER_ID` (set in Vercel: prod/preview/dev) — the owner's
+  `auth.users` id. Token/cron callers resolve to it.
+- `MULTI_TENANT_READS` (**unset = off**) — master switch for the
+  `.eq('user_id')` read filter. While off:
+  - writes stamp `user_id` (harmless — the column already defaults to
+    the owner, so an explicit owner id is identical),
+  - reads stay **global** (today's behaviour — zero risk of empty-data
+    lockout),
+  - the session lookup is **skipped** (no extra Supabase auth
+    round-trip per request).
+
+So with one user + flag off, production behaviour is byte-identical;
+the build just now carries the rails.
+
+### Why session lookup is flag-gated
+
+`getServerSupabase().auth.getUser()` revalidates the JWT against
+Supabase — an extra round-trip. Doing it on every API call while
+multi-tenancy is dark buys nothing (single tenant resolves to owner
+regardless), so `resolveUserId` only consults the session when
+`MULTI_TENANT_READS=on`.
+
+### Remaining for full Phase 3 (next PRs)
+
+1. Apply the same `buildScope` wiring to **schedule** + **knowledge**
+   routes (and the remaining ~30 routes), following the goals template.
+2. Backfill-verify, then **enable RLS + `MULTI_TENANT_READS=on` together**
+   in one coordinated flip (owner watching), so no route is left
+   serving global data once RLS turns on.
+3. Phase 4: per-user inbox tokens; migrate Telegram bot / clippers /
+   cron off the shared token; re-enable public signups.
+
+### Tests
+
+- `__tests__/resolve-user.test.js` — 18 cases (token/cron/session/none,
+  owner fallback, flag gating, env helpers).
+- `__tests__/canonical-goals-scope.test.js` — 6 cases (stamp on write,
+  filter only when scoped, no-scope = today).
+- Full suite: **765 / 765** (was 741). Local `next build` green.

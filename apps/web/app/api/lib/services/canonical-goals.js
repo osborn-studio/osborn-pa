@@ -36,34 +36,48 @@ export function rowToWireFormat(row) {
   };
 }
 
-/** GET — list all goals ordered by updated_at desc. */
-export async function listGoals() {
+// Phase 3 (design doc 37): every read/write accepts an optional scope
+//   { userId, scopeReads }
+// - userId      → stamped on inserts so rows carry their owner.
+// - scopeReads  → when true, reads + targeted updates add `.eq('user_id')`
+//                 so a caller only sees/touches their own rows. Off by
+//                 default (MULTI_TENANT_READS flag), keeping behaviour
+//                 identical to today during the single-tenant transition.
+
+/** GET — list goals ordered by updated_at desc, optionally scoped to a user. */
+export async function listGoals(scope = {}) {
   const sb = getSupabaseClient();
-  const { data, error } = await sb
+  let query = sb
     .from("goals")
     .select("*")
     .order("updated_at", { ascending: false });
+  if (scope.scopeReads && scope.userId) query = query.eq("user_id", scope.userId);
+  const { data, error } = await query;
   if (error) throw new Error(`supabase: ${error.message}`);
   return (data || []).map(rowToWireFormat);
 }
 
 /** POST — create a new goal. Returns the wire-format row. */
-export async function createGoal(payload) {
+export async function createGoal(payload, scope = {}) {
   if (!payload?.text) {
     const err = new Error("text is required");
     err.statusCode = 400;
     throw err;
   }
+  const insert = {
+    title: payload.text,
+    column_name: payload.column || "today",
+    status: payload.status || "todo",
+    source_channel: payload.source || "web",
+    notes: payload.note || null,
+  };
+  // Stamp ownership when known. Safe even today: the column already
+  // defaults to the owner, so an explicit owner id is identical.
+  if (scope.userId) insert.user_id = scope.userId;
   const sb = getSupabaseClient();
   const { data, error } = await sb
     .from("goals")
-    .insert({
-      title: payload.text,
-      column_name: payload.column || "today",
-      status: payload.status || "todo",
-      source_channel: payload.source || "web",
-      notes: payload.note || null,
-    })
+    .insert(insert)
     .select("*")
     .single();
   if (error) throw new Error(`supabase: ${error.message}`);
@@ -71,7 +85,7 @@ export async function createGoal(payload) {
 }
 
 /** PATCH — update a goal by id. Returns the wire-format row. */
-export async function updateGoal(id, patch) {
+export async function updateGoal(id, patch, scope = {}) {
   if (!id) {
     const err = new Error("id required");
     err.statusCode = 400;
@@ -111,12 +125,10 @@ export async function updateGoal(id, patch) {
   }
 
   const sb = getSupabaseClient();
-  const { data, error } = await sb
-    .from("goals")
-    .update(row)
-    .eq("id", id)
-    .select("*")
-    .single();
+  let query = sb.from("goals").update(row).eq("id", id);
+  // When scoping is active, a user can only patch rows they own.
+  if (scope.scopeReads && scope.userId) query = query.eq("user_id", scope.userId);
+  const { data, error } = await query.select("*").single();
   if (error) throw new Error(`supabase: ${error.message}`);
   if (!data) {
     const err = new Error("not found");

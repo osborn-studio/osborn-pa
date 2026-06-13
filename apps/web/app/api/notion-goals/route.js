@@ -26,6 +26,7 @@ import {
 } from "../lib/services/canonical-goals.js";
 import { getSupabase } from "../lib/knowledge/supabase.js";
 import { isCanonicalEnabled } from "../life/_canonical-flag.js";
+import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -92,7 +93,8 @@ export async function GET(request) {
 
   if (isCanonicalEnabled()) {
     try {
-      return NextResponse.json(await listGoalsCanonical());
+      const { userId } = await resolveUserIdOrOwner(request);
+      return NextResponse.json(await listGoalsCanonical(buildScope({ userId })));
     } catch (err) {
       console.error("[notion-goals] canonical GET error:", err.message);
       return NextResponse.json({ error: "internal_error", message: err.message }, { status: 500 });
@@ -141,8 +143,9 @@ export async function POST(request) {
 
   if (isCanonicalEnabled()) {
     try {
+      const { userId } = await resolveUserIdOrOwner(request);
       const wire = { text: body.text, column: body.column, status: body.status, source: body.source, note: body.note };
-      const created = await createGoalCanonical(wire);
+      const created = await createGoalCanonical(wire, buildScope({ userId }));
       // Best-effort Notion mirror (ADR-015 — keep Notion as a read-only mirror).
       await mirrorToNotionCreate(payload, created.id);
       return NextResponse.json(created, { status: 201 });
@@ -192,11 +195,12 @@ export async function PATCH(request) {
 
   if (isCanonicalEnabled()) {
     try {
+      const { userId } = await resolveUserIdOrOwner(request);
       const resolved = await resolveCanonicalId(reqId);
       if (!resolved) {
         return NextResponse.json({ error: "not_found", message: "目标不存在" }, { status: 404 });
       }
-      const updated = await updateGoalCanonical(resolved.id, body);
+      const updated = await updateGoalCanonical(resolved.id, body, buildScope({ userId }));
       // Best-effort Notion mirror.
       await mirrorToNotionUpdate(resolved.notion_page_id, payload);
       return NextResponse.json(updated);
