@@ -13,12 +13,14 @@ import {
   updateGoal,
 } from "../../lib/services/canonical-goals.js";
 import { isCanonicalEnabled, canonicalDisabledResponse } from "../_canonical-flag.js";
+import { resolveUserIdOrOwner, buildScope } from "../../lib/auth/resolve-user.js";
 
 export async function GET(request) {
   if (!auth(request)) return unauthorized();
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   try {
-    return NextResponse.json(await listGoals());
+    const { userId } = await resolveUserIdOrOwner(request);
+    return NextResponse.json(await listGoals(buildScope({ userId })));
   } catch (err) {
     return NextResponse.json({ error: "internal_error", message: err.message }, { status: 500 });
   }
@@ -32,7 +34,8 @@ export async function POST(request) {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
   try {
-    return NextResponse.json(await createGoal(body), { status: 201 });
+    const { userId } = await resolveUserIdOrOwner(request);
+    return NextResponse.json(await createGoal(body, buildScope({ userId })), { status: 201 });
   } catch (err) {
     return NextResponse.json(
       { error: err.statusCode === 400 ? "validation_error" : "internal_error", message: err.message },
@@ -53,7 +56,8 @@ export async function PATCH(request) {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
   try {
-    return NextResponse.json(await updateGoal(id, body));
+    const { userId } = await resolveUserIdOrOwner(request);
+    return NextResponse.json(await updateGoal(id, body, buildScope({ userId })));
   } catch (err) {
     return NextResponse.json(
       {

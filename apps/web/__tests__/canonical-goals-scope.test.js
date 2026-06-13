@@ -1,0 +1,85 @@
+// __tests__/canonical-goals-scope.test.js
+// Phase 3 (design doc 37) — verify the goals service honours the optional
+// { userId, scopeReads } scope: writes stamp user_id; reads + targeted
+// updates add .eq('user_id') ONLY when scopeReads is true. No scope =
+// identical to today (no user_id filter, no stamp).
+
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+// A chainable fake Supabase query builder that records every call.
+function makeFakeSupabase(rows = []) {
+  const calls = { from: [], eq: [], insertPayload: null, updatePayload: null, ordered: false };
+  const builder = {
+    select() { return builder; },
+    order() { calls.ordered = true; return builder; },
+    insert(payload) { calls.insertPayload = payload; return builder; },
+    update(payload) { calls.updatePayload = payload; return builder; },
+    eq(col, val) { calls.eq.push([col, val]); return builder; },
+    single() { return Promise.resolve({ data: rows[0] ?? null, error: null }); },
+    // listGoals awaits the builder directly (after .order()).
+    then(resolve) { return resolve({ data: rows, error: null }); },
+  };
+  const sb = { from(t) { calls.from.push(t); return builder; } };
+  return { sb, calls };
+}
+
+let fake;
+vi.mock('../app/api/lib/knowledge/supabase.js', () => ({
+  getSupabase: () => fake.sb,
+}));
+
+const OWNER = '9f250d89-20be-47bc-9e69-2d8e64ee88e9';
+let listGoals, createGoal, updateGoal;
+
+beforeEach(async () => {
+  ({ listGoals, createGoal, updateGoal } = await import('../app/api/lib/services/canonical-goals.js'));
+});
+
+describe('listGoals scope', () => {
+  it('no scope → no user_id filter (today behaviour)', async () => {
+    fake = makeFakeSupabase([{ id: 'g1', title: 't' }]);
+    await listGoals();
+    expect(fake.calls.eq).toEqual([]);
+  });
+
+  it('scopeReads + userId → filters by user_id', async () => {
+    fake = makeFakeSupabase([{ id: 'g1', title: 't' }]);
+    await listGoals({ userId: OWNER, scopeReads: true });
+    expect(fake.calls.eq).toContainEqual(['user_id', OWNER]);
+  });
+
+  it('userId without scopeReads → NO filter (dark-launch: writes stamped, reads global)', async () => {
+    fake = makeFakeSupabase([]);
+    await listGoals({ userId: OWNER, scopeReads: false });
+    expect(fake.calls.eq).toEqual([]);
+  });
+});
+
+describe('createGoal scope', () => {
+  it('stamps user_id on insert when provided', async () => {
+    fake = makeFakeSupabase([{ id: 'g1', title: 'hi' }]);
+    await createGoal({ text: 'hi' }, { userId: OWNER });
+    expect(fake.calls.insertPayload.user_id).toBe(OWNER);
+  });
+
+  it('omits user_id when no scope (column default applies)', async () => {
+    fake = makeFakeSupabase([{ id: 'g1', title: 'hi' }]);
+    await createGoal({ text: 'hi' });
+    expect(fake.calls.insertPayload.user_id).toBeUndefined();
+  });
+});
+
+describe('updateGoal scope', () => {
+  it('scopeReads + userId → adds user_id to the WHERE (no cross-user patch)', async () => {
+    fake = makeFakeSupabase([{ id: 'g1', title: 't' }]);
+    await updateGoal('g1', { text: 'x' }, { userId: OWNER, scopeReads: true });
+    expect(fake.calls.eq).toContainEqual(['id', 'g1']);
+    expect(fake.calls.eq).toContainEqual(['user_id', OWNER]);
+  });
+
+  it('no scope → WHERE id only (today behaviour)', async () => {
+    fake = makeFakeSupabase([{ id: 'g1', title: 't' }]);
+    await updateGoal('g1', { text: 'x' });
+    expect(fake.calls.eq).toEqual([['id', 'g1']]);
+  });
+});
