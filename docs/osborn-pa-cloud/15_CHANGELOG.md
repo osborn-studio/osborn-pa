@@ -1,5 +1,47 @@
 # 15 Changelog
 
+## 2026-06-12 (Feature — Multi-tenant auth, Phase 3 foundation: API user-scoping rails, flag-dark)
+
+### Why
+
+Phase 1 (auth) + Phase 2 (data model + backfill) are live. Phase 3
+("rewrite every route to scope by the authenticated user") is high
+risk, so this PR ships the **machinery** while keeping the **risky
+read-filter switch OFF** — mirroring the existing `LOCAL_FIRST_CANONICAL`
+dark-launch pattern.
+
+### What ships
+
+| File | Change |
+|---|---|
+| `apps/web/app/api/lib/auth/resolve-user.js` (NEW) | `resolveUserId(request)` → session → `INBOX_TOKEN` → `CRON_SECRET` → null; token/cron map to `OWNER_USER_ID`. `resolveUserIdOrOwner` (never-null transition variant) + `buildScope()` |
+| `apps/web/app/api/lib/services/canonical-goals.js` | `list/create/update` take an optional `scope`; writes stamp `user_id`; reads/updates filter by `user_id` only when `scopeReads` |
+| `apps/web/app/api/notion-goals/route.js` + `app/api/life/goals/route.js` | resolve the user, pass `buildScope()` into canonical calls (proof-of-pattern vertical) |
+| `apps/web/__tests__/resolve-user.test.js` (NEW) | 18 cases |
+| `apps/web/__tests__/canonical-goals-scope.test.js` (NEW) | 6 cases |
+| `docs/osborn-pa-cloud/37_MULTI_TENANT_AUTH.md` §9 | Phase 3 design + remaining work |
+
+### Flags
+
+- `OWNER_USER_ID` (Vercel prod/preview/dev) — owner's `auth.users` id;
+  token/cron callers resolve to it.
+- `MULTI_TENANT_READS` — **unset (off)**. While off: writes stamp
+  `user_id` (identical to the column default), reads stay global, the
+  per-request session lookup is skipped (no latency regression).
+
+### Behaviour
+
+With one user + flag off, production is **byte-identical** to before —
+the deploy just carries the rails. Read-scoping + RLS flip on together
+in a later coordinated step.
+
+### Tests
+
+- 24 new assertions; full suite **765 / 765** (was 741); local
+  `next build` green.
+
+---
+
 ## 2026-06-12 (Feature — Multi-tenant auth, Phase 1: Supabase Auth foundation)
 
 ### Why
