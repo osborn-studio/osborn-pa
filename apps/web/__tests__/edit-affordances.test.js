@@ -135,6 +135,15 @@ describe('Bug #3a — WeekGridView event edit modal', () => {
     expect(DAILY).toMatch(/此日程及后续/);
     expect(DAILY).toMatch(/整个重复系列/);
   });
+
+  it('keeps schedule modals centered and scrollable inside the viewport', () => {
+    expect(WEEK_GRID).toMatch(/const MODAL_OVERLAY = \{[\s\S]*alignItems:\s*["']center["']/);
+    expect(WEEK_GRID).toMatch(/const MODAL_OVERLAY = \{[\s\S]*overflowY:\s*["']auto["']/);
+    expect(WEEK_GRID).toMatch(/const MODAL_CARD = \{[\s\S]*maxHeight:\s*["']calc\(100vh - 32px\)["']/);
+    expect(WEEK_GRID).toMatch(/const MODAL_CARD = \{[\s\S]*overflowY:\s*["']auto["']/);
+    expect(WEEK_GRID).not.toMatch(/alignItems:\s*["']flex-end["']/);
+    expect(WEEK_GRID).not.toMatch(/borderRadius:\s*["']14px 14px 0 0["']/);
+  });
 });
 
 describe('Bug #3b — DailyScheduleView event edit modal', () => {
@@ -165,5 +174,14 @@ describe('Bug #3b — DailyScheduleView event edit modal', () => {
     expect(DAILY).toMatch(/onClick=\{\(\) => onToggleDone\(event\)\}/);
     expect(DAILY).toMatch(/onClick=\{\(\) => onDelete\(event\)\}/);
     expect(DAILY).toMatch(/>删除<\/button>/);
+  });
+
+  it('keeps daily schedule modals centered and scrollable inside the viewport', () => {
+    expect(DAILY).toMatch(/const MODAL_OVERLAY = \{[\s\S]*alignItems:\s*["']center["']/);
+    expect(DAILY).toMatch(/const MODAL_OVERLAY = \{[\s\S]*overflowY:\s*["']auto["']/);
+    expect(DAILY).toMatch(/const MODAL_CARD = \{[\s\S]*maxHeight:\s*["']calc\(100vh - 32px\)["']/);
+    expect(DAILY).toMatch(/const MODAL_CARD = \{[\s\S]*overflowY:\s*["']auto["']/);
+    expect(DAILY).not.toMatch(/alignItems:\s*["']flex-end["']/);
+    expect(DAILY).not.toMatch(/borderRadius:\s*["']14px 14px 0 0["']/);
   });
 });

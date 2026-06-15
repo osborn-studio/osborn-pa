@@ -31,15 +31,40 @@ const CATEGORY_COLORS = {
 
 const CATEGORIES = ["Work", "Event", "Family"];
 const CATEGORY_LABELS = { Work: "工作", Event: "事件", Family: "家庭" };
+const MODAL_OVERLAY = {
+  position: "fixed",
+  inset: 0,
+  background: "rgba(0,0,0,.55)",
+  backdropFilter: "blur(3px)",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  zIndex: 100,
+  padding: 16,
+  boxSizing: "border-box",
+  overflowY: "auto",
+};
+const MODAL_CARD = {
+  width: "100%",
+  maxWidth: 480,
+  maxHeight: "calc(100vh - 32px)",
+  overflowY: "auto",
+  background: "#1a2a3a",
+  border: "1px solid rgba(255,255,255,.08)",
+  borderRadius: 14,
+  padding: "20px 16px 24px",
+  boxSizing: "border-box",
+  WebkitOverflowScrolling: "touch",
+};
 
 // ── 新增日程弹窗 ──────────────────────────────────────────────────────────────
 function AddSchModal({ onSave, onClose }) {
   const [f, setF] = useState({ title: "", date: todayStr(), timeStart: "", timeEnd: "", category: "Work", notes: "", recurrenceFrequency: "none", recurrenceEndMode: "date", recurrenceUntil: defaultRecurrenceUntil(todayStr()) });
 
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.55)", backdropFilter: "blur(3px)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 100 }}
+    <div style={MODAL_OVERLAY}
       onClick={onClose}>
-      <div style={{ width: "100%", maxWidth: 480, background: "#1a2a3a", borderTop: "1px solid rgba(255,255,255,.08)", borderRadius: "14px 14px 0 0", padding: "20px 16px 28px" }}
+      <div style={MODAL_CARD}
         onClick={e => e.stopPropagation()}>
         <h3 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 14px", color: "#e8e6e1" }}>新增日程</h3>
 
@@ -150,9 +175,9 @@ function EditSchModal({ event, onSave, onClose, onDelete, onToggleDone }) {
     onSave(event.id, patch);
   };
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.55)", backdropFilter: "blur(3px)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 100 }}
+    <div style={MODAL_OVERLAY}
       onClick={onClose}>
-      <div style={{ width: "100%", maxWidth: 460, background: "#1a2a3a", borderTop: "1px solid rgba(255,255,255,.08)", borderRadius: "14px 14px 0 0", padding: "20px 16px 32px" }}
+      <div style={{ ...MODAL_CARD, maxWidth: 460 }}
         onClick={e => e.stopPropagation()}>
         <h3 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 14px", color: "#e8e6e1" }}>编辑日程</h3>
         <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
@@ -227,9 +252,9 @@ function EditSchModal({ event, onSave, onClose, onDelete, onToggleDone }) {
 
 function RecurrenceDeleteModal({ event, onClose, onSelect }) {
   return (
-    <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.58)", backdropFilter: "blur(4px)", display: "flex", alignItems: "flex-end", justifyContent: "center", zIndex: 120 }}
+    <div style={{ ...MODAL_OVERLAY, background: "rgba(0,0,0,.58)", backdropFilter: "blur(4px)", zIndex: 120 }}
       onClick={onClose}>
-      <div style={{ width: "100%", maxWidth: 420, background: "#1a2a3a", borderTop: "1px solid rgba(255,255,255,.08)", borderRadius: "14px 14px 0 0", padding: "18px 16px 28px" }}
+      <div style={{ ...MODAL_CARD, maxWidth: 420, padding: "18px 16px 24px" }}
         onClick={e => e.stopPropagation()}>
         <h3 style={{ fontSize: 15, fontWeight: 650, margin: "0 0 6px", color: "#e8e6e1" }}>删除重复日程</h3>
         <p style={{ margin: "0 0 14px", color: "rgba(232,230,225,.52)", fontSize: 12, lineHeight: 1.5 }}>{event.title}</p>
