@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  com.osborn.db-export.plist
+
+  Mac mini LaunchAgent — DAILY JSON backup of the Supabase canonical
+  tables (goals, calendar_events, saved_urls) to the external SSD at
+  /Volumes/AIMATE_WORK/osborn-pa-backups. Pair with ops/bin/osborn-db-export.sh.
+
+  WHY: the Supabase project is on the Free plan, which has NO automatic
+  database backups. This is the real, restorable copy of goals + schedule
+  (knowledge is also mirrored to the Obsidian vault separately).
+
+  Schedule: daily at 03:00 local — just after the 02:00 knowledge-vault
+  sync, so both run during quiet hours.
+
+  Catch-up: StartCalendarInterval + a missed time = launchd runs the job
+  ONCE on next wake-up (not repeatedly).
+
+  Install:
+    cp ops/bin/osborn-db-export.sh ~/bin/ && chmod +x ~/bin/osborn-db-export.sh
+    cp ops/launchd/com.osborn.db-export.plist ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/com.osborn.db-export.plist
+
+  Verify / one-off run:
+    launchctl list | grep osborn.db-export
+    launchctl kickstart -k gui/$(id -u)/com.osborn.db-export
+    tail -f ~/Library/Logs/osborn-db-export.log
+
+  Uninstall:
+    launchctl unload ~/Library/LaunchAgents/com.osborn.db-export.plist
+    rm ~/Library/LaunchAgents/com.osborn.db-export.plist
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.osborn.db-export</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/Users/osborn/bin/osborn-db-export.sh</string>
+    </array>
+
+    <!-- Daily at 03:00 local time. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>3</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+
+    <!-- No RunAtLoad — we don't want a backup every login / plist reload.
+         Use `launchctl kickstart -k` for an explicit one-off run. -->
+
+    <key>StandardOutPath</key>
+    <string>/Users/osborn/Library/Logs/osborn-db-export.launchd.out</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/osborn/Library/Logs/osborn-db-export.launchd.err</string>
+
+    <key>ThrottleInterval</key>
+    <integer>60</integer>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+</dict>
+</plist>

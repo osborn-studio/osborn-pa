@@ -1,5 +1,45 @@
 # 15 Changelog
 
+## 2026-06-20 (Feature — daily Supabase JSON backup to external SSD)
+
+### Why
+
+The Supabase project is on the **Free plan, which includes no automatic
+database backups** (confirmed in dashboard). Knowledge (`saved_urls`) is
+mirrored to the Obsidian vault, but **goals + calendar_events live only
+in Supabase** — a DB loss would lose them. This adds a real, restorable,
+off-Supabase copy.
+
+### What ships
+
+| File | Purpose |
+|---|---|
+| `apps/web/scripts/db-export.mjs` (NEW) | Dumps `goals` + `calendar_events` + `saved_urls` to timestamped JSON via Supabase REST (anon key; RLS off). Manifest with per-table row counts + sha256. Retention prunes snapshots older than `--keep` (default 30). |
+| `ops/bin/osborn-db-export.sh` (NEW) | Mac mini wrapper — volume-aware (skips cleanly if SSD unmounted), log-rotating. |
+| `ops/launchd/com.osborn.db-export.plist` (NEW) | LaunchAgent — daily 03:00 (just after the 02:00 vault sync). |
+| `apps/web/__tests__/db-export.test.js` (NEW) | 12 structural guards. |
+
+### Output
+
+```
+/Volumes/AIMATE_WORK/osborn-pa-backups/<YYYY-MM-DD>/{goals,calendar_events,saved_urls,manifest}.json
+```
+
+First run: 335 goals + 268 events + 215 articles = 818 rows, ~3.4 MB.
+
+### Related domain-migration items (2026-06-20)
+
+- `APP_URL` env (Vercel prod/preview/dev + Mac mini .env.local) → `https://osbornpa.com`
+- Telegram bot `humaner_app_url` secret → `https://osbornpa.com` (cloud-sync still dormant; no `humaner_inbox_token`)
+- iCal subscription URLs need no change — generated from `window.location.origin`
+- humaner.me kept live as a domain fallback (both domains → same backend)
+
+### Tests
+
+- +12 assertions; full suite **779 / 779**.
+
+---
+
 ## 2026-06-12 (Feature — Multi-tenant auth, Phase 3 foundation: API user-scoping rails, flag-dark)
 
 ### Why
