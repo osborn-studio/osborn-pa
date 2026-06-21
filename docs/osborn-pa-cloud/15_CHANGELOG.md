@@ -1,5 +1,26 @@
 # 15 Changelog
 
+## 2026-06-20 (Phase F vault reverse-flow stack landed — INERT, flag OFF)
+
+Merged the Phase F vault → cloud reverse-sync stack (former PRs #2 + #3,
+collapsed) onto main in a **dormant** state. Nothing activates in prod:
+
+- `apps/web/app/api/sync/upsert-from-vault/route.js` is gated behind
+  `FEATURE_PHASE_F_VAULT_REVERSE === 'enabled'`; the env var is unset, so
+  every call returns `501 Not Implemented`. The flag is **not** flipped.
+- `apps/web/scripts/vault-watcher.mjs` (chokidar watcher) ships with
+  `/Users/REPLACE_ME` placeholder paths, so it cannot self-activate.
+- Pure helpers in `apps/web/lib/local/vault-reverse-flow.js` (whitelist /
+  field mapping / 3-way notes merge) are importable but unreferenced by
+  any live path.
+- New deps: `chokidar`, `gray-matter`, `diff3`.
+
+**Known follow-up before the flag is ever enabled:** the upsert route
+writes by `id` with the anon key and does **not** scope by `user_id` —
+must add owner scoping + an `updated_at` bump once `MULTI_TENANT_READS`
+is live. Do NOT enable Phase F until that lands. (Safe to merge now
+precisely because it is inert.)
+
 ## 2026-06-20 (Fix — cloud-back 要事矩阵 + milestones so domains stop diverging)
 
 ### Why
