@@ -8,8 +8,13 @@ collapsed) onto main in a **dormant** state. Nothing activates in prod:
 - `apps/web/app/api/sync/upsert-from-vault/route.js` is gated behind
   `FEATURE_PHASE_F_VAULT_REVERSE === 'enabled'`; the env var is unset, so
   every call returns `501 Not Implemented`. The flag is **not** flipped.
-- `apps/web/scripts/vault-watcher.mjs` (chokidar watcher) ships with
-  `/Users/REPLACE_ME` placeholder paths, so it cannot self-activate.
+- `apps/web/scripts/vault-watcher.mjs` (chokidar watcher) is a manual CLI
+  script — it is never imported by the Next app and does not auto-start.
+  Its companion `vault-watcher.plist` ships as a template with
+  `/ABSOLUTE/PATH/TO/...` and `/Users/REPLACE_ME/...` placeholders and is
+  **not** installed in `~/Library/LaunchAgents`, so nothing schedules it.
+  Even if run by hand, every POST hits the 501-gated route above, so no
+  writes occur until the flag is enabled (defense in depth).
 - Pure helpers in `apps/web/lib/local/vault-reverse-flow.js` (whitelist /
   field mapping / 3-way notes merge) are importable but unreferenced by
   any live path.
