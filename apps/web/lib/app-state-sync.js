@@ -1,0 +1,143 @@
+// lib/app-state-sync.js
+// Cloud-backed list state with a safe, one-time, per-browser consolidation
+// of legacy localStorage data into Supabase (via /api/app-state).
+//
+// Background: 要事矩阵 (ProjectPriorityMatrix) items and milestones used to
+// live ONLY in localStorage, which is per-origin — so humaner.me and
+// osbornpa.com diverged. This moves them to Supabase (one source of truth
+// for every domain + device).
+//
+// Safety contract:
+//   - localStorage is NEVER deleted. It stays as a write-through cache and
+//     offline fallback, so a migration bug can't lose the user's data.
+//   - The first load per browser UNIONS that browser's local items into the
+//     cloud (by id), so each domain's accumulated items are preserved
+//     regardless of load order. A per-browser flag prevents re-resurrecting
+//     deleted items on later loads.
+//   - After consolidation, the cloud is the source of truth; writes go to
+//     both cloud and localStorage.
+
+const TOKEN =
+  (typeof process !== "undefined" && process.env && process.env.NEXT_PUBLIC_INBOX_TOKEN) || "";
+
+function defaultFetch() {
+  return typeof fetch !== "undefined" ? fetch : null;
+}
+function defaultStorage() {
+  return typeof localStorage !== "undefined" ? localStorage : null;
+}
+
+function lsGet(storage, key, fb) {
+  if (!storage) return fb;
+  try {
+    const v = storage.getItem(key);
+    return v ? JSON.parse(v) : fb;
+  } catch {
+    return fb;
+  }
+}
+function lsSet(storage, key, value) {
+  if (!storage) return;
+  try {
+    storage.setItem(key, JSON.stringify(value));
+  } catch {
+    /* quota / private mode — ignore */
+  }
+}
+
+/**
+ * Union two arrays of `{ id }` objects. Items present in `primary` win on
+ * shared ids; items only in `secondary` are appended. Items without an id
+ * are kept from `primary` only (can't dedupe them safely).
+ */
+export function unionById(primary = [], secondary = []) {
+  const byId = new Map();
+  const noId = [];
+  for (const it of Array.isArray(secondary) ? secondary : []) {
+    if (it && it.id != null) byId.set(it.id, it);
+  }
+  for (const it of Array.isArray(primary) ? primary : []) {
+    if (it && it.id != null) byId.set(it.id, it);
+    else if (it) noId.push(it);
+  }
+  return [...byId.values(), ...noId];
+}
+
+async function cloudGet(cloudKey, { fetchImpl, token }) {
+  const f = fetchImpl || defaultFetch();
+  if (!f || !token) return undefined; // unreachable → caller falls back to local
+  try {
+    const res = await f(`/api/app-state?key=${encodeURIComponent(cloudKey)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (!res.ok) return undefined;
+    const j = await res.json();
+    // value === null means "key not set yet" (distinct from unreachable).
+    return j && "value" in j ? j.value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function cloudPut(cloudKey, value, { fetchImpl, token }) {
+  const f = fetchImpl || defaultFetch();
+  if (!f || !token) return false;
+  try {
+    const res = await f(`/api/app-state?key=${encodeURIComponent(cloudKey)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ value }),
+    });
+    return !!res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Load a cloud-backed list, consolidating legacy localStorage once.
+ *
+ * @returns {Promise<{ list: any[], source: 'cloud'|'local' }>}
+ */
+export async function loadSyncedList(cloudKey, localKey, opts = {}) {
+  const storage = opts.storage || defaultStorage();
+  const token = opts.token ?? TOKEN;
+  const fetchImpl = opts.fetchImpl;
+
+  const local = lsGet(storage, localKey, []);
+  const localArr = Array.isArray(local) ? local : [];
+
+  const cloud = await cloudGet(cloudKey, { fetchImpl, token });
+  if (cloud === undefined) {
+    // Offline / no token / error → trust local, don't clobber cloud.
+    return { list: localArr, source: "local" };
+  }
+  const cloudArr = Array.isArray(cloud) ? cloud : [];
+
+  const mergedFlagKey = `${localKey}:cloudmerged`;
+  const alreadyMerged = lsGet(storage, mergedFlagKey, false) === true;
+
+  let result;
+  if (!alreadyMerged && localArr.length) {
+    // One-time consolidation: cloud wins on shared ids, local-only added.
+    result = unionById(cloudArr, localArr);
+    await cloudPut(cloudKey, result, { fetchImpl, token });
+    lsSet(storage, mergedFlagKey, true);
+  } else {
+    result = cloudArr;
+    if (!alreadyMerged) lsSet(storage, mergedFlagKey, true);
+  }
+  lsSet(storage, localKey, result); // keep cache fresh (non-destructive)
+  return { list: result, source: "cloud" };
+}
+
+/**
+ * Persist a list to both cloud and the localStorage cache.
+ * @returns {Promise<boolean>} whether the cloud write succeeded
+ */
+export async function saveSyncedList(cloudKey, localKey, list, opts = {}) {
+  const storage = opts.storage || defaultStorage();
+  const token = opts.token ?? TOKEN;
+  lsSet(storage, localKey, list);
+  return cloudPut(cloudKey, list, { fetchImpl: opts.fetchImpl, token });
+}
