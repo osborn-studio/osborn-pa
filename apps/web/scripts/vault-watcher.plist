@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  apps/web/scripts/vault-watcher.plist
+  Phase F — launchd job for the Obsidian vault reverse-flow watcher.
+  Runs on Mac mini under the logged-in user account (Q2: Mac mini cron).
+
+  Install:
+    cp apps/web/scripts/vault-watcher.plist \
+       ~/Library/LaunchAgents/me.humaner.vault-watcher.plist
+    # edit the plist below to replace /ABSOLUTE/PATH/TO/osborn-pa with
+    # the real checkout path on the Mac mini
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/me.humaner.vault-watcher.plist
+    launchctl enable gui/$(id -u)/me.humaner.vault-watcher
+
+  Inspect:
+    launchctl print gui/$(id -u)/me.humaner.vault-watcher
+    tail -f ~/Library/Logs/vault-watcher.{out,err}.log
+
+  Uninstall:
+    launchctl bootout gui/$(id -u)/me.humaner.vault-watcher
+    rm ~/Library/LaunchAgents/me.humaner.vault-watcher.plist
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>me.humaner.vault-watcher</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/local/bin/node</string>
+        <string>/ABSOLUTE/PATH/TO/osborn-pa/apps/web/scripts/vault-watcher.mjs</string>
+    </array>
+
+    <key>WorkingDirectory</key>
+    <string>/ABSOLUTE/PATH/TO/osborn-pa/apps/web</string>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+        <key>Crashed</key>
+        <true/>
+    </dict>
+
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+
+    <key>StandardOutPath</key>
+    <string>/Users/REPLACE_ME/Library/Logs/vault-watcher.out.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>/Users/REPLACE_ME/Library/Logs/vault-watcher.err.log</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <!--
+          Watcher reads .env.local at the script location automatically;
+          we don't duplicate secrets here. Only set PATH so chokidar's
+          fsevents binary can find its dylib.
+        -->
+        <key>PATH</key>
+        <string>/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin</string>
+    </dict>
+</dict>
+</plist>
