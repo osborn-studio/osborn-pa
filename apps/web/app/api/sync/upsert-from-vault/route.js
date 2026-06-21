@@ -27,6 +27,7 @@
 
 import { NextResponse } from 'next/server';
 import { getSupabase } from '../../lib/knowledge/supabase.js';
+import { resolveUserIdOrOwner, multiTenantReadsEnabled } from '../../lib/auth/resolve-user.js';
 import {
   VALID_ENTITIES,
   applyWhitelist,
@@ -83,6 +84,30 @@ export async function POST(request) {
     );
   }
 
+  // Owner/user scoping (design doc 37). While MULTI_TENANT_READS is off we
+  // keep today's single-tenant behaviour untouched: every row already
+  // belongs to the owner and the `user_id` column doesn't exist until
+  // migration 0011 (Phase 3/4), so scoping by it would be wrong. Once the
+  // flag is on we REQUIRE a resolved user and scope BOTH the read and the
+  // write by user_id, so a vault POST can never read or overwrite another
+  // tenant's row just by knowing its id (the route uses the anon key).
+  let scopeUserId = null;
+  if (multiTenantReadsEnabled()) {
+    const { userId } = await resolveUserIdOrOwner(request);
+    if (!userId) {
+      return NextResponse.json(
+        {
+          error: 'forbidden',
+          message:
+            'MULTI_TENANT_READS is on but no user could be resolved ' +
+            '(OWNER_USER_ID unset?). Refusing to write unscoped.',
+        },
+        { status: 403 },
+      );
+    }
+    scopeUserId = userId;
+  }
+
   let payload;
   try {
     payload = await request.json();
@@ -120,11 +145,9 @@ export async function POST(request) {
   const table = tableFor(entity);
   const sb = getSupabase();
 
-  const { data: existingRow, error: fetchErr } = await sb
-    .from(table)
-    .select('*')
-    .eq('id', ref_id)
-    .maybeSingle();
+  let fetchQuery = sb.from(table).select('*').eq('id', ref_id);
+  if (scopeUserId) fetchQuery = fetchQuery.eq('user_id', scopeUserId);
+  const { data: existingRow, error: fetchErr } = await fetchQuery.maybeSingle();
   if (fetchErr) {
     return NextResponse.json(
       { error: 'supabase_fetch_failed', detail: fetchErr.message },
@@ -176,12 +199,15 @@ export async function POST(request) {
     notesMergeMode = merge.conflict ? 'markers' : 'clean';
   }
 
-  const { data: updatedRow, error: writeErr } = await sb
-    .from(table)
-    .update(mapped)
-    .eq('id', ref_id)
-    .select('*')
-    .single();
+  // Bump updated_at so the next vault sync's conflict check observes this
+  // write — otherwise a stale remote.updated_at would mask our change and
+  // a subsequent legitimate edit could be misread as in-sync. The reported
+  // applied_fields below stays semantic; this housekeeping bump is excluded.
+  const writeBody = { ...mapped, updated_at: nowIso };
+
+  let updateQuery = sb.from(table).update(writeBody).eq('id', ref_id);
+  if (scopeUserId) updateQuery = updateQuery.eq('user_id', scopeUserId);
+  const { data: updatedRow, error: writeErr } = await updateQuery.select('*').single();
   if (writeErr) {
     return NextResponse.json(
       { error: 'supabase_write_failed', detail: writeErr.message },

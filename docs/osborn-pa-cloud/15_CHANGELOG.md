@@ -1,5 +1,32 @@
 # 15 Changelog
 
+## 2026-06-20 (Phase F hardening — owner/user scoping + updated_at bump)
+
+Closes the "Known follow-up" flagged when the Phase F stack landed (see
+the entry below). The reverse-flow upsert route is still inert (flag OFF),
+but is now safe to enable once multi-tenancy goes live:
+
+- `apps/web/app/api/sync/upsert-from-vault/route.js` now resolves the
+  effective user via `resolveUserIdOrOwner` and, **when
+  `MULTI_TENANT_READS` is on**, scopes BOTH the row fetch and the update
+  by `user_id`. A vault POST can no longer read or overwrite another
+  tenant's row just by knowing its `id` (the route uses the anon key).
+  When the flag is on but no user resolves (e.g. `OWNER_USER_ID` unset),
+  the route returns `403` and never touches the DB.
+- While `MULTI_TENANT_READS` is off (today), behaviour is byte-identical
+  to before — no `user_id` predicate is added, because the column does
+  not exist until migration `0011` (Phase 3/4) runs. Mirrors the existing
+  `buildScope` flag pattern.
+- The write now bumps `updated_at` so the next vault sync's conflict
+  check observes the change (a stale `updated_at` would otherwise mask
+  it). The bump is intentionally excluded from the reported
+  `applied_fields` (those stay user-semantic).
+- Tests: `vault-reverse-flow-route.test.js` grew from 14 → 18 cases
+  (single-tenant non-scoping, multi-tenant read+write scoping, the 403
+  guard, and the `updated_at` bump). Full suite green (862 tests).
+
+The flag remains **OFF**. This change only makes enabling it safe later.
+
 ## 2026-06-20 (Phase F vault reverse-flow stack landed — INERT, flag OFF)
 
 Merged the Phase F vault → cloud reverse-sync stack (former PRs #2 + #3,
@@ -20,11 +47,12 @@ collapsed) onto main in a **dormant** state. Nothing activates in prod:
   any live path.
 - New deps: `chokidar`, `gray-matter`, `diff3`.
 
-**Known follow-up before the flag is ever enabled:** the upsert route
+**Known follow-up before the flag is ever enabled:** ~~the upsert route
 writes by `id` with the anon key and does **not** scope by `user_id` —
 must add owner scoping + an `updated_at` bump once `MULTI_TENANT_READS`
-is live. Do NOT enable Phase F until that lands. (Safe to merge now
-precisely because it is inert.)
+is live.~~ **RESOLVED** — see the "Phase F hardening" entry above. Owner
+scoping + the `updated_at` bump landed; the flag is still OFF. (Safe to
+merge now precisely because it is inert.)
 
 ## 2026-06-20 (Fix — cloud-back 要事矩阵 + milestones so domains stop diverging)
 
