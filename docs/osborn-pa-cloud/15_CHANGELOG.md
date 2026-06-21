@@ -1,5 +1,43 @@
 # 15 Changelog
 
+## 2026-06-20 (Fix — cloud-back 要事矩阵 + milestones so domains stop diverging)
+
+### Why
+
+After adding the `osbornpa.com` domain, the **要事矩阵** (ProjectPriorityMatrix
+items) and **milestones** showed different content on osbornpa.com vs
+humaner.me. Root cause: those two surfaces stored their data **only in
+browser localStorage**, which is scoped per-origin — so each domain (and
+each browser) had its own separate copy. Everything else (goals / schedule
+/ knowledge) is Supabase-backed and was always identical.
+
+### What ships
+
+| File | Purpose |
+|---|---|
+| `apps/web/scripts/migrations/0012-app-state.sql` (NEW) | Generic `app_state(user_id, key, value jsonb)` per-user cloud state table |
+| `apps/web/app/api/app-state/route.js` (NEW) | GET/PUT, key-allowlisted (`project-priority-v2`, `milestones`), user-scoped via the resolve-user foundation |
+| `apps/web/lib/app-state-sync.js` (NEW) | Client helper: cloud read/write + **safe one-time per-browser consolidation** of legacy localStorage |
+| `apps/web/components/ProjectPriorityMatrix.jsx` + `MilestoneView.jsx` | Items now load/save via the cloud helper |
+| `apps/web/__tests__/app-state-sync.test.js` + `app-state-route.test.js` | 17 tests incl. the no-loss migration cases |
+
+### Migration safety (no data loss)
+
+- **localStorage is never deleted** — it stays as a write-through cache + offline fallback.
+- First load per browser **unions** that browser's local items into the cloud (by `id`), so humaner.me's accumulated set **and** osbornpa.com's set both survive, regardless of load order.
+- A per-browser flag stops later loads from resurrecting deleted items; after consolidation the cloud is the single source of truth for every domain + device.
+
+### Operator steps
+1. Apply migration 0012 (Supabase dashboard SQL).
+2. Deploy.
+3. Open humaner.me once **and** osbornpa.com once in your daily browser → each browser's items auto-consolidate into Supabase; from then on both domains show the union.
+
+### Tests
+- +17 assertions; full suite **796 / 796**; local `next build` green.
+
+---
+
+
 ## 2026-06-20 (Feature — daily Supabase JSON backup to external SSD)
 
 ### Why

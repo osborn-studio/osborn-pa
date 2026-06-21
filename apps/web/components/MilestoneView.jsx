@@ -1,10 +1,14 @@
 'use client';
 // MilestoneView.jsx — 项目里程碑卡片 + 倒计时 (P2)
 // 替换 GanttView，数据存于 localStorage key: humaner_milestones
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { I, S, toLocalDateString } from "./lib";
+import { loadSyncedList, saveSyncedList } from "../lib/app-state-sync";
 
+// Cloud-backed: milestones now live in Supabase app_state (key "milestones"),
+// with the legacy localStorage key as a write-through cache + migration source.
 const STORAGE_KEY = "humaner_milestones";
+const MILESTONES_CLOUD_KEY = "milestones";
 
 const STATUS_CFG = {
   upcoming: { label: "待完成", color: "#4285f4", icon: "⏳" },
@@ -114,18 +118,23 @@ export default function MilestoneView() {
   const [editing, setEditing] = useState(null); // null | "new" | milestone object
   const [filter, setFilter] = useState("all"); // "all" | "upcoming" | "active" | "done"
 
+  // Cloud-backed load: shared across domains/devices, consolidating any
+  // legacy per-origin localStorage on first load (non-destructive).
+  const hydratedRef = useRef(false);
   useEffect(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
-      setMilestones(Array.isArray(saved) ? saved : []);
-    } catch {
-      setMilestones([]);
-    }
+    let mounted = true;
+    loadSyncedList(MILESTONES_CLOUD_KEY, STORAGE_KEY).then(({ list }) => {
+      if (!mounted) return;
+      setMilestones(Array.isArray(list) ? list : []);
+      hydratedRef.current = true;
+    });
+    return () => { mounted = false; };
   }, []);
 
+  // Write-through to cloud + localStorage.
   const save = (list) => {
     setMilestones(list);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    saveSyncedList(MILESTONES_CLOUD_KEY, STORAGE_KEY, list);
   };
 
   const handleSave = (data) => {
