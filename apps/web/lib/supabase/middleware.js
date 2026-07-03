@@ -24,8 +24,24 @@ function isPublicPath(pathname) {
   );
 }
 
+// Phase 0 hardening (blueprint v2 §14.6): /register is only reachable when
+// SIGNUPS_ENABLED=true. Defense-in-depth on top of the Supabase-side
+// disable_signup toggle — a console misclick must not reopen registration
+// while RLS / MULTI_TENANT_READS are still off (design doc 37, Phase 3).
+function signupsEnabled() {
+  return process.env.SIGNUPS_ENABLED === 'true';
+}
+
+function isRegisterPath(pathname) {
+  return pathname === '/register' || pathname.startsWith('/register/');
+}
+
 export async function updateSession(request) {
   let response = NextResponse.next({ request });
+
+  if (isRegisterPath(request.nextUrl.pathname) && !signupsEnabled()) {
+    return NextResponse.redirect(new URL('/login', request.url));
+  }
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY;
