@@ -1,12 +1,18 @@
 #!/bin/bash
 set -e
+
+# ⚠️ DEPRECATED（Phase 0，blueprint v2 §15）：该 GCP 栈计划退役，
+# 生产 Telegram webhook 将收敛到 apps/web /api/webhook（Vercel）。
+# 切换步骤见 docs/osborn-pa-cloud/38_PHASE0_TELEGRAM_CUTOVER_RUNBOOK.md。
+# 除非明确要回滚到 GCP 栈，否则不要再运行本脚本。
+
 PROJECT_ID="osbornhello-calendar-api"
 REGION="us-central1"
-: "${TELEGRAM_TOKEN:?Set TELEGRAM_TOKEN in env}"
+# Secrets 一律从环境读取，禁止写回本文件（历史上曾明文提交，token 已计划轮换）
+: "${TELEGRAM_TOKEN:?Set TELEGRAM_TOKEN in env (e.g. source .env.deploy)}"
 : "${AUTHORIZED_CHAT_ID:?Set AUTHORIZED_CHAT_ID in env}"
-# humaner.me API（Notion 后端）
-HUMANER_URL="https://humaner.me"
 : "${HUMANER_INBOX_TOKEN:?Set HUMANER_INBOX_TOKEN in env}"
+HUMANER_URL="${HUMANER_URL:-https://humaner.me}"
 # Claude Vision + NLU（图片识别 + 自然语言理解）
 ANTHROPIC_API_KEY="${ANTHROPIC_API_KEY:-}"
 # OpenAI Whisper（语音转文字 STT）
