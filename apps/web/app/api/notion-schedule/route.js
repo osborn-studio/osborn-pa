@@ -28,6 +28,7 @@ import {
 } from "../lib/services/canonical-schedule.js";
 import { getSupabase } from "../lib/knowledge/supabase.js";
 import { isCanonicalEnabled } from "../life/_canonical-flag.js";
+import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -102,7 +103,8 @@ export async function GET(request) {
 
   if (isCanonicalEnabled()) {
     try {
-      return NextResponse.json(await listScheduleCanonical({ date, from, to }));
+      const { userId } = await resolveUserIdOrOwner(request);
+      return NextResponse.json(await listScheduleCanonical({ date, from, to }, buildScope({ userId })));
     } catch (err) {
       console.error("[notion-schedule] canonical GET error:", err.message);
       return NextResponse.json({ error: "internal_error", message: err.message }, { status: 500 });
@@ -148,7 +150,8 @@ export async function POST(request) {
 
   if (isCanonicalEnabled()) {
     try {
-      const created = await createScheduleCanonical(body);
+      const { userId } = await resolveUserIdOrOwner(request);
+      const created = await createScheduleCanonical(body, buildScope({ userId }));
       await mirrorScheduleCreate(payload, created.id);
       return NextResponse.json(created, { status: 201 });
     } catch (err) {
@@ -200,7 +203,8 @@ export async function PATCH(request) {
       if (!resolved) {
         return NextResponse.json({ error: "not_found", message: "日程不存在" }, { status: 404 });
       }
-      const updated = await updateScheduleCanonical(resolved.id, body);
+      const { userId } = await resolveUserIdOrOwner(request);
+      const updated = await updateScheduleCanonical(resolved.id, body, buildScope({ userId }));
       await mirrorScheduleUpdate(resolved.notion_page_id, payload);
       return NextResponse.json(updated);
     } catch (err) {
@@ -255,7 +259,8 @@ export async function DELETE(request) {
       }
       const notionPageId = resolved?.notion_page_id
         || (UUID_RE.test(reqId) ? await getScheduleNotionPageId(supabaseId) : reqId);
-      await deleteScheduleCanonical(supabaseId);
+      const { userId } = await resolveUserIdOrOwner(request);
+      await deleteScheduleCanonical(supabaseId, buildScope({ userId }));
       if (notionPageId) {
         await withTimeout((async () => {
           try {

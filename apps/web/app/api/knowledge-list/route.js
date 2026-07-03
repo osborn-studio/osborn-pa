@@ -3,7 +3,8 @@
 // Auth: Bearer INBOX_TOKEN
 
 import { NextResponse } from "next/server";
-import { getSupabase } from "../lib/knowledge/supabase.js";
+import { getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
+import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 
 function auth(request) {
   const token = process.env.INBOX_TOKEN;
@@ -16,6 +17,9 @@ export async function GET(request) {
   if (!auth(request)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const { userId } = await resolveUserIdOrOwner(request);
+  const scope = buildScope({ userId });
 
   try {
     const url = new URL(request.url);
@@ -62,13 +66,16 @@ export async function GET(request) {
       .order("created_at", { ascending: false })
       .range(from, from + limit - 1);
 
+    query = applyReadScope(query, scope);
+
     const { data, count, error } = await query;
     if (error) throw error;
 
     // Extract unique folders and tags for filter UI
-    const { data: allTags } = await sb
-      .from("saved_urls")
-      .select("tags");
+    const { data: allTags } = await applyReadScope(
+      sb.from("saved_urls").select("tags"),
+      scope
+    );
 
     const tagSet = new Set();
     const folderSet = new Set();
@@ -85,9 +92,10 @@ export async function GET(request) {
     });
 
     // Get all folders (separate query for full list)
-    const { data: allPaths } = await sb
-      .from("saved_urls")
-      .select("obsidian_path");
+    const { data: allPaths } = await applyReadScope(
+      sb.from("saved_urls").select("obsidian_path"),
+      scope
+    );
     (allPaths || []).forEach((row) => {
       if (row.obsidian_path) {
         const f = row.obsidian_path.split("/")[0];

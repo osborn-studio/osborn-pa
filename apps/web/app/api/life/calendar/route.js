@@ -10,6 +10,7 @@ import {
   updateScheduleItem,
 } from "../../lib/services/canonical-schedule.js";
 import { isCanonicalEnabled, canonicalDisabledResponse } from "../_canonical-flag.js";
+import { resolveUserIdOrOwner, buildScope } from "../../lib/auth/resolve-user.js";
 
 export async function GET(request) {
   if (!auth(request)) return unauthorized();
@@ -19,7 +20,8 @@ export async function GET(request) {
   const from = url.searchParams.get("from");
   const to = url.searchParams.get("to");
   try {
-    return NextResponse.json(await listScheduleItems({ date, from, to }));
+    const { userId } = await resolveUserIdOrOwner(request);
+    return NextResponse.json(await listScheduleItems({ date, from, to }, buildScope({ userId })));
   } catch (err) {
     return NextResponse.json({ error: "internal_error", message: err.message }, { status: 500 });
   }
@@ -33,7 +35,8 @@ export async function POST(request) {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
   try {
-    return NextResponse.json(await createScheduleItem(body), { status: 201 });
+    const { userId } = await resolveUserIdOrOwner(request);
+    return NextResponse.json(await createScheduleItem(body, buildScope({ userId })), { status: 201 });
   } catch (err) {
     return NextResponse.json(
       { error: err.statusCode === 400 ? "validation_error" : "internal_error", message: err.message },
@@ -54,7 +57,8 @@ export async function PATCH(request) {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
   try {
-    return NextResponse.json(await updateScheduleItem(id, body));
+    const { userId } = await resolveUserIdOrOwner(request);
+    return NextResponse.json(await updateScheduleItem(id, body, buildScope({ userId })));
   } catch (err) {
     return NextResponse.json(
       {

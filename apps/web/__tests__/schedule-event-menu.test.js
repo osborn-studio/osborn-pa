@@ -215,7 +215,8 @@ describe('Backend — DELETE /api/notion-schedule', () => {
 
 describe('Backend — canonical-schedule.deleteScheduleItem', () => {
   it('exports deleteScheduleItem that hard-deletes the Supabase row', () => {
-    expect(CANON).toMatch(/export\s+async\s+function\s+deleteScheduleItem\(id\)/);
+    // Phase 3 scoping added an optional scope param — accept both signatures.
+    expect(CANON).toMatch(/export\s+async\s+function\s+deleteScheduleItem\(id(,\s*scope\s*=\s*\{\})?\)/);
     expect(CANON).toMatch(/\.from\(["']calendar_events["']\)/);
     expect(CANON).toMatch(/\.delete\(\)/);
     expect(CANON).toMatch(/\.eq\(["']id["'],\s*id\)/);

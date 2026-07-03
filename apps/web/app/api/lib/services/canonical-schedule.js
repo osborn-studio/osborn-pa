@@ -64,8 +64,13 @@ export function rowToWireFormat(row) {
   };
 }
 
+// Phase 3 (design doc 37)：与 canonical-goals.js 相同的 scope 约定 —
+//   { userId, scopeReads }
+// - userId     → 写入 stamp user_id（flag OFF 时也无害）
+// - scopeReads → true 时读/定点更新/删除追加 .eq('user_id')
+
 /** GET — list events; supports `date=YYYY-MM-DD` or `from=...&to=...` range. */
-export async function listScheduleItems({ date, from, to } = {}) {
+export async function listScheduleItems({ date, from, to } = {}, scope = {}) {
   const sb = getSupabaseClient();
   let q = sb.from("calendar_events").select("*");
   if (date) {
@@ -73,44 +78,48 @@ export async function listScheduleItems({ date, from, to } = {}) {
   } else if (from && to) {
     q = q.gte("date", from).lte("date", to);
   }
+  if (scope.scopeReads && scope.userId) q = q.eq("user_id", scope.userId);
   q = q.order("date", { ascending: true }).order("start_at", { ascending: true });
   const { data, error } = await q;
   if (error) throw new Error(`supabase: ${error.message}`);
   return (data || []).map(rowToWireFormat);
 }
 
-export async function createScheduleItem(payload) {
+export async function createScheduleItem(payload, scope = {}) {
   if (!payload?.title || !payload?.date) {
     const err = new Error("title and date are required");
     err.statusCode = 400;
     throw err;
   }
   const sb = getSupabaseClient();
+  const insert = {
+    title: payload.title,
+    date: payload.date,
+    start_at: composeIso(payload.date, payload.timeStart),
+    end_at: composeIso(payload.date, payload.timeEnd),
+    category: payload.category || null,
+    notes: payload.notes || null,
+    timezone: payload.timezone || "Asia/Shanghai",
+    source_channel: payload.source || "web",
+  };
+  if (scope.userId) insert.user_id = scope.userId;
   const { data, error } = await sb
     .from("calendar_events")
-    .insert({
-      title: payload.title,
-      date: payload.date,
-      start_at: composeIso(payload.date, payload.timeStart),
-      end_at: composeIso(payload.date, payload.timeEnd),
-      category: payload.category || null,
-      notes: payload.notes || null,
-      timezone: payload.timezone || "Asia/Shanghai",
-      source_channel: payload.source || "web",
-    })
+    .insert(insert)
     .select("*")
     .single();
   if (error) throw new Error(`supabase: ${error.message}`);
   return rowToWireFormat(data);
 }
 
-export async function updateScheduleItem(id, patch) {
+export async function updateScheduleItem(id, patch, scope = {}) {
   if (!id) {
     const err = new Error("id required");
     err.statusCode = 400;
     throw err;
   }
   const sb = getSupabaseClient();
+  const scoped = (q) => (scope.scopeReads && scope.userId ? q.eq("user_id", scope.userId) : q);
   const row = {};
   let baseDate = null;
   if (patch.title !== undefined) row.title = patch.title;
@@ -118,7 +127,7 @@ export async function updateScheduleItem(id, patch) {
   if (patch.timeStart !== undefined || patch.timeEnd !== undefined) {
     baseDate = patch.date;
     if (!baseDate) {
-      const { data } = await sb.from("calendar_events").select("date").eq("id", id).single();
+      const { data } = await scoped(sb.from("calendar_events").select("date").eq("id", id)).single();
       baseDate = data?.date || null;
     }
   }
@@ -137,10 +146,9 @@ export async function updateScheduleItem(id, patch) {
     throw err;
   }
 
-  const { data, error } = await sb
-    .from("calendar_events")
-    .update(row)
-    .eq("id", id)
+  const { data, error } = await scoped(
+    sb.from("calendar_events").update(row).eq("id", id),
+  )
     .select("*")
     .single();
   if (error) throw new Error(`supabase: ${error.message}`);
@@ -158,19 +166,16 @@ export async function updateScheduleItem(id, patch) {
  * err.statusCode = 404 when no row matched. The caller is responsible
  * for the Notion mirror archive (DELETE route does both).
  */
-export async function deleteScheduleItem(id) {
+export async function deleteScheduleItem(id, scope = {}) {
   if (!id) {
     const err = new Error("id required");
     err.statusCode = 400;
     throw err;
   }
   const sb = getSupabaseClient();
-  const { data, error } = await sb
-    .from("calendar_events")
-    .delete()
-    .eq("id", id)
-    .select("id")
-    .maybeSingle();
+  let del = sb.from("calendar_events").delete().eq("id", id);
+  if (scope.scopeReads && scope.userId) del = del.eq("user_id", scope.userId);
+  const { data, error } = await del.select("id").maybeSingle();
   if (error) throw new Error(`supabase: ${error.message}`);
   if (!data) {
     const err = new Error("not found");

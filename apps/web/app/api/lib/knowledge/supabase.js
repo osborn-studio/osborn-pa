@@ -15,17 +15,31 @@ export function getSupabase() {
 // Reset singleton (for testing)
 export function _resetClient() { _client = null; }
 
+// Phase 3 scoping (design doc 37, blueprint v2 §16 Phase 1)：所有读写接受可选
+// scope = { userId, scopeReads }。
+// - userId     → 写入时 stamp user_id（flag OFF 时也无害）
+// - scopeReads → 为 true 时读查询追加 .eq('user_id')；MULTI_TENANT_READS 打开前恒为 false
+// 与 canonical-goals.js / canonical-schedule.js 的约定完全一致。
+
+/** 给读查询追加 user_id 过滤（scopeReads 时）。链式查询原样返回。 */
+export function applyReadScope(query, scope = {}) {
+  if (scope.scopeReads && scope.userId) return query.eq("user_id", scope.userId);
+  return query;
+}
+
 /**
  * Check if URL already saved. Uses INSERT ON CONFLICT to be atomic.
  * Returns { isDuplicate: boolean, existingRecord?: object }
  */
-export async function checkDuplicate(url) {
+export async function checkDuplicate(url, scope = {}) {
   const sb = getSupabase();
-  const { data: existing } = await sb
-    .from("saved_urls")
-    .select("id, url, title, tags, obsidian_path, created_at, archived_at")
-    .eq("url", url)
-    .maybeSingle();
+  const { data: existing } = await applyReadScope(
+    sb
+      .from("saved_urls")
+      .select("id, url, title, tags, obsidian_path, created_at, archived_at")
+      .eq("url", url),
+    scope,
+  ).maybeSingle();
 
   if (existing) {
     // Archived articles can be overwritten — delete old record so new one takes its place
@@ -41,7 +55,7 @@ export async function checkDuplicate(url) {
 /**
  * Record a saved URL for dedup tracking
  */
-export async function recordSavedUrl({ url, title, tags, obsidianPath, summary, channel, content, sourceType }) {
+export async function recordSavedUrl({ url, title, tags, obsidianPath, summary, channel, content, sourceType }, scope = {}) {
   const sb = getSupabase();
   // For text notes without a URL, generate a unique pseudo-URL
   // (saved_urls.url has NOT NULL constraint)
@@ -56,6 +70,7 @@ export async function recordSavedUrl({ url, title, tags, obsidianPath, summary, 
     content: content || null,
     source_type: sourceType || null,
   };
+  if (scope.userId) payload.user_id = scope.userId;
 
   const { data, error } = await sb
     .from("saved_urls")
@@ -68,11 +83,13 @@ export async function recordSavedUrl({ url, title, tags, obsidianPath, summary, 
   }
   if (data) return data;
   if (error?.message?.includes("duplicate")) {
-    const { data: existing, error: fetchError } = await sb
-      .from("saved_urls")
-      .select("id, url, title, tags, obsidian_path, created_at, channel, source_type")
-      .eq("url", effectiveUrl)
-      .maybeSingle();
+    const { data: existing, error: fetchError } = await applyReadScope(
+      sb
+        .from("saved_urls")
+        .select("id, url, title, tags, obsidian_path, created_at, channel, source_type")
+        .eq("url", effectiveUrl),
+      scope,
+    ).maybeSingle();
     if (fetchError) throw fetchError;
     return existing || null;
   }
@@ -83,7 +100,7 @@ export async function recordSavedUrl({ url, title, tags, obsidianPath, summary, 
  * Auto-generate content digest on save (background, non-blocking).
  * Produces structured digest: oneLiner, keyPoints, outline, takeaway.
  */
-export async function generateDigestOnSave({ url, title, summary, content }) {
+export async function generateDigestOnSave({ url, title, summary, content }, scope = {}) {
   const { chatCompletion } = await import("./llm.js");
 
   const text = content || summary || title || "";
@@ -141,7 +158,7 @@ keyPoints: 3-5 items. outline: max 8 items in reading order. Chinese translation
 
     const sb = getSupabase();
     const effectiveUrl = url || `note://${Date.now()}`;
-    await sb.from("saved_urls").update({ digest }).eq("url", effectiveUrl);
+    await applyReadScope(sb.from("saved_urls").update({ digest }).eq("url", effectiveUrl), scope);
     console.log("[digest-auto] generated for:", title?.slice(0, 40));
   } catch (e) {
     console.error("[digest-auto] failed:", e.message);
@@ -213,17 +230,21 @@ export async function markSynced(id) {
 /**
  * Get unread count and recent titles
  */
-export async function getUnreadStats() {
+export async function getUnreadStats(scope = {}) {
   const sb = getSupabase();
-  const { count } = await sb
-    .from("saved_urls")
-    .select("*", { count: "exact", head: true });
+  const { count } = await applyReadScope(
+    sb.from("saved_urls").select("*", { count: "exact", head: true }),
+    scope,
+  );
 
-  const { data: recent } = await sb
-    .from("saved_urls")
-    .select("title, url, created_at")
-    .order("created_at", { ascending: false })
-    .limit(5);
+  const { data: recent } = await applyReadScope(
+    sb
+      .from("saved_urls")
+      .select("title, url, created_at")
+      .order("created_at", { ascending: false })
+      .limit(5),
+    scope,
+  );
 
   return { count: count || 0, recent: recent || [] };
 }
@@ -231,15 +252,18 @@ export async function getUnreadStats() {
 /**
  * Get weekly stats for digest
  */
-export async function getWeeklyStats() {
+export async function getWeeklyStats(scope = {}) {
   const sb = getSupabase();
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-  const { data } = await sb
-    .from("saved_urls")
-    .select("title, tags, created_at")
-    .gte("created_at", weekAgo)
-    .order("created_at", { ascending: false });
+  const { data } = await applyReadScope(
+    sb
+      .from("saved_urls")
+      .select("title, tags, created_at")
+      .gte("created_at", weekAgo)
+      .order("created_at", { ascending: false }),
+    scope,
+  );
 
   return data || [];
 }
