@@ -50,11 +50,15 @@ export function createLifeLinkService() {
   };
 }
 
-export function createKnowledgeService() {
-  const repo = createKnowledgeRepository();
+export function createKnowledgeService(scope = {}) {
+  const repo = createKnowledgeRepository(scope);
 
   return {
-    save: (payload) => saveKnowledge(payload, { repo, generateDigestOnSave }),
+    save: (payload) =>
+      saveKnowledge(payload, {
+        repo,
+        generateDigestOnSave: (args) => generateDigestOnSave(args, scope),
+      }),
   };
 }
 

@@ -8,6 +8,7 @@ const { getSupabase, enqueue } = vi.hoisted(() => ({
 vi.mock("../app/api/lib/knowledge/supabase.js", () => ({
   getSupabase,
   enqueue,
+  applyReadScope: (q) => q,
 }));
 
 import {

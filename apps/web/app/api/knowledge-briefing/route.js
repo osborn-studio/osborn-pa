@@ -3,7 +3,8 @@
 // morning: 7 smartly-picked unread articles (2-min listen), ranked by user interest
 // evening: all unread articles overview
 
-import { getSupabase } from "../lib/knowledge/supabase.js";
+import { getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
+import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 import { Redis } from "@upstash/redis";
 
 function auth(request) {
@@ -22,6 +23,9 @@ export const maxDuration = 60;
 
 export async function GET(request) {
   if (!auth(request)) return Response.json({ error: "Unauthorized" }, { status: 401 });
+
+  const { userId } = await resolveUserIdOrOwner(request);
+  const scope = buildScope({ userId });
 
   const { searchParams } = new URL(request.url);
   const mode = searchParams.get("mode") || "evening";
@@ -48,12 +52,15 @@ export async function GET(request) {
     const sb = getSupabase();
 
     // ── Step 1: Get user's reading habits (tag frequency from read articles) ──
-    const { data: readArticles } = await sb
-      .from("saved_urls")
-      .select("tags")
-      .not("read_at", "is", null)
-      .order("read_at", { ascending: false })
-      .limit(100);
+    const { data: readArticles } = await applyReadScope(
+      sb
+        .from("saved_urls")
+        .select("tags")
+        .not("read_at", "is", null)
+        .order("read_at", { ascending: false })
+        .limit(100),
+      scope
+    );
 
     const tagFreq = {};
     (readArticles || []).forEach(a =>
@@ -73,6 +80,8 @@ export async function GET(request) {
     } else {
       query = query.limit(30);
     }
+
+    query = applyReadScope(query, scope);
 
     const { data: articles, error } = await query;
     if (error) throw error;

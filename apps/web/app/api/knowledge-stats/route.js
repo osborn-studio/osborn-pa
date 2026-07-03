@@ -3,6 +3,7 @@
 
 import { NextResponse } from "next/server";
 import { getUnreadStats } from "../lib/knowledge/supabase.js";
+import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 
 function auth(request) {
   const token = process.env.INBOX_TOKEN;
@@ -17,7 +18,8 @@ export async function GET(request) {
   }
 
   try {
-    const stats = await getUnreadStats();
+    const { userId } = await resolveUserIdOrOwner(request);
+    const stats = await getUnreadStats(buildScope({ userId }));
     return NextResponse.json(stats);
   } catch (err) {
     console.error("[knowledge-stats]", err);

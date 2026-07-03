@@ -3,7 +3,8 @@
 // Auth: Bearer INBOX_TOKEN
 
 import { NextResponse } from "next/server";
-import { getSupabase } from "../lib/knowledge/supabase.js";
+import { getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
+import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 
 function auth(request) {
   const token = process.env.INBOX_TOKEN;
@@ -33,6 +34,9 @@ export async function PATCH(request) {
     return NextResponse.json({ error: "id must be a valid UUID" }, { status: 400 });
   }
 
+  const { userId } = await resolveUserIdOrOwner(request);
+  const scope = buildScope({ userId });
+
   try {
     const sb = getSupabase();
     let update = {};
@@ -51,7 +55,7 @@ export async function PATCH(request) {
       update = { starred_at: null };
     }
 
-    const { error } = await sb.from("saved_urls").update(update).eq("id", id);
+    const { error } = await applyReadScope(sb.from("saved_urls").update(update).eq("id", id), scope);
     if (error) throw error;
 
     return NextResponse.json({ ok: true, id, status });
