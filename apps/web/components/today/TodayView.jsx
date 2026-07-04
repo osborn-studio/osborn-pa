@@ -222,20 +222,25 @@ export default function TodayView() {
             padding: '10px 12px', fontFamily: 'var(--font-body)', outline: 'none',
           }}
         />
-        <button
-          type="button"
-          onClick={saveReview}
-          disabled={!reviewNote.trim() || reviewState === 'saving'}
-          style={{
-            marginTop: 8, padding: '8px 18px', fontSize: 13, fontWeight: 600,
-            borderRadius: 'var(--radius-md)', border: '1px solid var(--border-glow)',
-            background: 'var(--glass)', color: 'var(--primary)',
-            cursor: reviewNote.trim() ? 'pointer' : 'default',
-            opacity: reviewNote.trim() ? 1 : 0.5, fontFamily: 'var(--font-body)',
-          }}
-        >
-          {reviewState === 'saved' ? t('reviewSaved') : t('reviewSave')}
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
+          <button
+            type="button"
+            onClick={saveReview}
+            disabled={!reviewNote.trim() || reviewState === 'saving'}
+            style={{
+              padding: '8px 18px', fontSize: 13, fontWeight: 600,
+              borderRadius: 'var(--radius-md)', border: '1px solid var(--border-glow)',
+              background: 'var(--glass)', color: 'var(--primary)',
+              cursor: reviewNote.trim() ? 'pointer' : 'default',
+              opacity: reviewNote.trim() ? 1 : 0.5, fontFamily: 'var(--font-body)',
+            }}
+          >
+            {reviewState === 'saved' ? t('reviewSaved') : t('reviewSave')}
+          </button>
+          <a href="/review" style={{ fontSize: 12, color: 'var(--primary)', textDecoration: 'none' }}>
+            {t('weeklyReviewLink')} →
+          </a>
+        </div>
       </section>
     </div>
   );
