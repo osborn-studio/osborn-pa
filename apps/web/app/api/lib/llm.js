@@ -5,6 +5,21 @@
 const DEFAULT_TIMEOUT = 15_000;
 const DEFAULT_MAX_TOKENS = 800;
 
+// ── 调用计量埋点（blueprint v2 PR7，为 Phase 6 entitlements 预热）──────────────
+// 默认输出结构化日志行；Phase 6 接 audit_log/quota 时用 setLLMMeter 替换。
+let _meter = (event) => {
+  try { console.log("[llm.meter]", JSON.stringify(event)); } catch { /* never throw */ }
+};
+
+/** Replace the metering sink (e.g. audit_log writer). Pass a function. */
+export function setLLMMeter(fn) {
+  if (typeof fn === "function") _meter = fn;
+}
+
+function recordLLMCall(event) {
+  try { _meter(event); } catch { /* metering must never break a call */ }
+}
+
 // ── 提供商配置 ──────────────────────────────────────────────────────────────────
 
 function getProviders() {
@@ -51,18 +66,21 @@ async function callOpenAICompat(apiKey, endpoint, model, messages, opts) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeout);
 
+  const body = {
+    model,
+    max_tokens: opts.maxTokens,
+    temperature: opts.temperature,
+    messages,
+  };
+  if (opts.response_format) body.response_format = opts.response_format;
+
   const res = await fetch(endpoint, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
     },
-    body: JSON.stringify({
-      model,
-      max_tokens: opts.maxTokens,
-      temperature: opts.temperature,
-      messages,
-    }),
+    body: JSON.stringify(body),
     signal: controller.signal,
   });
 
@@ -151,6 +169,7 @@ export async function callLLM(opts) {
 
   const callOpts = { model, qwenModel, geminiModel, maxTokens, timeout, temperature };
 
+  const t0 = Date.now();
   for (const provider of providers) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -162,11 +181,13 @@ export async function callLLM(opts) {
         }
 
         if (isRefusal(raw)) {
+          recordLLMCall({ fn: "callLLM", provider: provider.name, ok: false, reason: "refusal", ms: Date.now() - t0 });
           return { ok: false, error: "refusal", raw, provider: provider.name };
         }
 
         const parsed = extractJSON(raw);
         if (parsed) {
+          recordLLMCall({ fn: "callLLM", provider: provider.name, ok: true, ms: Date.now() - t0 });
           return { ok: true, data: parsed, raw, provider: provider.name };
         }
 
@@ -185,7 +206,56 @@ export async function callLLM(opts) {
     console.warn(`[llm] ${provider.name} 失败，尝试下一个 provider...`);
   }
 
+  recordLLMCall({ fn: "callLLM", provider: null, ok: false, reason: "all_failed", ms: Date.now() - t0 });
   return { ok: false, error: "所有 LLM 提供商均失败" };
+}
+
+// ── chatCompletion — 原 knowledge/llm.js 的入口，迁入统一 provider 基建 ────────
+// （blueprint v2 PR7）语义保持：OpenAI gpt-4o-mini 优先，失败落到 DashScope
+// 美区端点；DashScope 不保证支持 response_format，落链时剥离。返回裸字符串，
+// 空响应视为失败。knowledge 管线 5 个调用方经 knowledge/llm.js re-export 使用。
+
+const KNOWLEDGE_FALLBACK_URL = "https://dashscope-us.aliyuncs.com/compatible-mode/v1/chat/completions";
+const KNOWLEDGE_FALLBACK_MODEL = "qwen3-asr-flash-us";
+
+export async function chatCompletion({ messages, max_tokens = 1024, temperature = 0.3, response_format, timeout = 30_000 }) {
+  const openaiKey = process.env.OPENAI_API_KEY;
+  const dashscopeKey = process.env.DASHSCOPE_API_KEY;
+  const opts = { maxTokens: max_tokens, temperature, timeout, response_format };
+
+  if (openaiKey) {
+    const t0 = Date.now();
+    try {
+      const content = await callOpenAICompat(
+        openaiKey, "https://api.openai.com/v1/chat/completions", "gpt-4o-mini", messages, opts,
+      );
+      if (!content) throw new Error("gpt-4o-mini: empty response");
+      recordLLMCall({ fn: "chatCompletion", provider: "openai", model: "gpt-4o-mini", ok: true, ms: Date.now() - t0 });
+      return content;
+    } catch (e) {
+      recordLLMCall({ fn: "chatCompletion", provider: "openai", model: "gpt-4o-mini", ok: false, ms: Date.now() - t0 });
+      console.warn("[llm] OpenAI failed, trying Qwen fallback:", e.message);
+    }
+  }
+
+  if (dashscopeKey) {
+    const t0 = Date.now();
+    try {
+      const content = await callOpenAICompat(
+        dashscopeKey, KNOWLEDGE_FALLBACK_URL, KNOWLEDGE_FALLBACK_MODEL, messages,
+        { ...opts, response_format: null },
+      );
+      if (!content) throw new Error(`${KNOWLEDGE_FALLBACK_MODEL}: empty response`);
+      recordLLMCall({ fn: "chatCompletion", provider: "qwen", model: KNOWLEDGE_FALLBACK_MODEL, ok: true, ms: Date.now() - t0 });
+      return content;
+    } catch (e) {
+      recordLLMCall({ fn: "chatCompletion", provider: "qwen", model: KNOWLEDGE_FALLBACK_MODEL, ok: false, ms: Date.now() - t0 });
+      console.error("[llm] Qwen fallback also failed:", e.message);
+      throw e;
+    }
+  }
+
+  throw new Error("No LLM API key configured (OPENAI_API_KEY or DASHSCOPE_API_KEY)");
 }
 
 // ── Vision 调用（带 fallback）────────────────────────────────────────────────
@@ -197,12 +267,17 @@ export async function callLLM(opts) {
 export async function callVision(systemPrompt, base64Image, mimeType, userText, opts = {}) {
   const timeout = opts.timeout || 30_000;
   const errors = [];
+  const t0 = Date.now();
+  const metered = (result, provider) => {
+    recordLLMCall({ fn: "callVision", provider, ok: !!result.ok, ms: Date.now() - t0 });
+    return result;
+  };
 
   // 1. OpenAI GPT-4o-mini Vision
   const openaiKey = process.env.OPENAI_API_KEY;
   if (openaiKey) {
     const result = await callOpenAIVision(openaiKey, systemPrompt, base64Image, mimeType, userText, timeout);
-    if (result.ok) return { ...result, provider: "openai" };
+    if (result.ok) return metered({ ...result, provider: "openai" }, "openai");
     errors.push(`openai: ${result.error}`);
     console.warn("[vision] OpenAI 失败，尝试 Qwen-VL...");
   }
@@ -215,7 +290,7 @@ export async function callVision(systemPrompt, base64Image, mimeType, userText, 
       "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
       opts.qwenVisionModel || "qwen-vl-plus",
     );
-    if (result.ok) return { ...result, provider: "qwen" };
+    if (result.ok) return metered({ ...result, provider: "qwen" }, "qwen");
     errors.push(`qwen: ${result.error}`);
     console.warn("[vision] Qwen-VL 失败，尝试 Gemini...");
   }
@@ -224,11 +299,11 @@ export async function callVision(systemPrompt, base64Image, mimeType, userText, 
   const geminiKey = process.env.GEMINI_API_KEY;
   if (geminiKey) {
     const result = await callGeminiVision(systemPrompt, base64Image, mimeType, userText, { timeout });
-    if (result.ok) return { ...result, provider: "gemini" };
+    if (result.ok) return metered({ ...result, provider: "gemini" }, "gemini");
     errors.push(`gemini: ${result.error}`);
   }
 
-  return { ok: false, error: `所有 Vision 提供商均失败: ${errors.join("; ")}` };
+  return metered({ ok: false, error: `所有 Vision 提供商均失败: ${errors.join("; ")}` }, null);
 }
 
 async function callOpenAIVision(apiKey, systemPrompt, base64, mime, userText, timeout, endpoint, model) {
