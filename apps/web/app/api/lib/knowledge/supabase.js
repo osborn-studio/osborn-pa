@@ -6,9 +6,13 @@ let _client = null;
 export function getSupabase() {
   if (_client) return _client;
   const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_ANON_KEY;
+  // Service-role first: this singleton runs server-side with no user JWT,
+  // so once RLS is on (migration 0013) the anon key would see
+  // auth.uid() = null and every query would be rejected. Isolation is
+  // enforced app-side via { userId, scopeReads } (resolve-user.js).
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
   if (!url || !key) throw new Error("SUPABASE_URL and SUPABASE_ANON_KEY required");
-  _client = createClient(url, key);
+  _client = createClient(url, key, { auth: { persistSession: false } });
   return _client;
 }
 
