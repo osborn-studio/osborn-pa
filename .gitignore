@@ -19,3 +19,6 @@ apps/clipper-safari/**/xcuserdata/
 
 .DS_Store
 .vercel
+
+# Supabase CLI local state (migrations/ IS tracked — deploy channel for prod DDL)
+supabase/.temp/

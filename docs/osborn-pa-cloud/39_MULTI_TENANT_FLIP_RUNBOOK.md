@@ -84,9 +84,18 @@ Any of these three steps individually restores owner-full-access:
 - **Kill the test user** (if 3 above created data you do not want):
 
   ```sql
-  delete from auth.users where email = '<test-user-email>';
-  -- cascades to goals / calendar_events / saved_urls / app_state via user_id fkey
+  -- NOTE (verified 2026-07-03): goals_user_id_fkey has NO on delete cascade,
+  -- so delete the user's rows first or auth.users delete fails with 23503.
+  delete from goals           where user_id = '<test-user-id>';
+  delete from calendar_events where user_id = '<test-user-id>';
+  delete from saved_urls      where user_id = '<test-user-id>';
+  delete from app_state       where user_id = '<test-user-id>';
+  delete from auth.users      where id      = '<test-user-id>';
   ```
+
+  This same gap affects the future GDPR account-deletion flow (blueprint
+  §14) — either add `on delete cascade` to the 0011-era fkeys or ship an
+  explicit cleanup routine before opening signups.
 
 ## What is *not* covered by this flip
 
@@ -99,3 +108,25 @@ Any of these three steps individually restores owner-full-access:
 _(append here after each flip attempt)_
 
 - 2026-07-03 — migration + runbook authored, not yet applied to prod.
+- 2026-07-03 19:00–19:30 PDT — **flip executed and verified.** Deviations
+  from the sequence above, all now reflected in the repo:
+  1. **Pre-req discovered:** the runtime queried Supabase through a bare
+     anon client (no user JWT), so RLS-on would have nulled `auth.uid()`
+     for every server-side query — bot/cron/clipper included. PR #36
+     shipped first: `getSupabase()` prefers `SUPABASE_SERVICE_ROLE_KEY`;
+     isolation stays app-side via `{ userId, scopeReads }`, RLS is
+     defense-in-depth. PowerSync unaffected (BYPASSRLS, 0010).
+  2. **0014 split:** column/backfill/index applied *before* the deploy
+     (old code kept working via owner default); RLS+policy applied after.
+  3. **Channel:** migrations executed via `supabase db push`
+     (`supabase/migrations/`, ledger baselined at 202606270001) — the
+     CLI authenticates through the Management API, no `SUPABASE_DB_URL`
+     needed. 0013/0014/0015/0016 all applied.
+  4. Env: `SUPABASE_SERVICE_ROLE_KEY` + `MULTI_TENANT_READS=on` set in
+     Vercel prod; deployed from main (b94430d).
+  5. **Verification:** fresh backup 19:06 (849 rows); anon PostgREST
+     reads return `[]` on all 9 tables; owner API smoke green
+     (knowledge-stats 215, life/goals, life/calendar, calendar.ics);
+     fresh test account saw 0 rows, own insert 201, cross-tenant insert
+     rejected 42501, owner API unaffected; test user deleted (needed
+     manual row cleanup first — see rollback note above).
