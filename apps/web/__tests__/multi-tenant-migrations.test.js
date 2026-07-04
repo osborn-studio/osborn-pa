@@ -84,3 +84,14 @@ describe('0015-multi-tenant-tables.sql', () => {
     expect(sql).not.toMatch(/token\s+text\s+not null/i);
   });
 });
+
+describe('0016-articles-queue-drop-owner-default.sql', () => {
+  const sql = M('0016-articles-queue-drop-owner-default.sql');
+  it('drops the owner default from articles_queue.user_id', () => {
+    expect(sql).toMatch(/alter table articles_queue\s+alter column user_id drop default/i);
+  });
+  it('does not accidentally drop the column or disable RLS', () => {
+    expect(sql).not.toMatch(/drop column .*user_id/i);
+    expect(sql).not.toMatch(/disable row level security/i);
+  });
+});

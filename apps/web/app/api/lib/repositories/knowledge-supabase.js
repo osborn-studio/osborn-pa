@@ -27,7 +27,7 @@ export function createKnowledgeRepository(scope = {}) {
       if (error) throw error;
       return { ok: true };
     },
-    enqueue: async (article) => enqueue(article),
+    enqueue: async (article) => enqueue(article, scope),
   };
 
   return assertRepositoryContract("knowledge", repo);

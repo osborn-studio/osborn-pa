@@ -166,23 +166,30 @@ keyPoints: 3-5 items. outline: max 8 items in reading order. Chinese translation
 }
 
 /**
- * Enqueue article for offline sync
+ * Enqueue article for offline sync.
+ *
+ * `scope.userId`, when present, stamps `user_id` on the insert so the
+ * row is owned by the caller instead of falling back to the `articles_queue`
+ * owner default (migration 0014). Once every caller passes a real user
+ * the default can be dropped from the column.
  */
-export async function enqueue(article) {
+export async function enqueue(article, scope = {}) {
   const sb = getSupabase();
+  const payload = {
+    source_url: article.sourceUrl || null,
+    title: article.title,
+    summary: article.summary || null,
+    content: article.content,
+    folder: article.folder,
+    filename: article.filename,
+    tags: article.tags || [],
+    input_type: article.inputType || "article",
+    channel: article.channel || "telegram",
+  };
+  if (scope.userId) payload.user_id = scope.userId;
   const { data, error } = await sb
     .from("articles_queue")
-    .insert({
-      source_url: article.sourceUrl || null,
-      title: article.title,
-      summary: article.summary || null,
-      content: article.content,
-      folder: article.folder,
-      filename: article.filename,
-      tags: article.tags || [],
-      input_type: article.inputType || "article",
-      channel: article.channel || "telegram",
-    })
+    .insert(payload)
     .select("id")
     .single();
 
