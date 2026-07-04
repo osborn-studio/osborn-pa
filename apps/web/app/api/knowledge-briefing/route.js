@@ -5,6 +5,8 @@
 
 import { getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
 import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
+import { getUserTimezone } from "../lib/user-settings.js";
+import { localDateISO } from "../../../lib/i18n/timezone.js";
 import { Redis } from "@upstash/redis";
 
 function auth(request) {
@@ -38,8 +40,10 @@ export async function GET(request) {
     if (url && token) redis = new Redis({ url, token });
   } catch {}
 
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Shanghai" }); // YYYY-MM-DD
-  const cacheKey = `briefing:${mode}:${today}`;
+  const today = localDateISO(await getUserTimezone(userId)); // YYYY-MM-DD
+  // Keyed by user — a shared key would leak one user's cached briefing
+  // to everyone else now that MULTI_TENANT_READS is on.
+  const cacheKey = `briefing:${userId}:${mode}:${today}`;
 
   if (redis && mode === "morning") {
     try {

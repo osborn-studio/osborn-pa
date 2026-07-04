@@ -6,7 +6,7 @@
 // Frontmatter contracts come from 16_LOCAL_FIRST_ARCHITECTURE.md §4.3.
 // Canonical paths come from 07_STORAGE_AND_FILE_STRUCTURE.md.
 
-const ASIA_SHANGHAI = 'Asia/Shanghai';
+import { DEFAULT_TIMEZONE, localDateISO } from '../i18n/timezone.js';
 
 // ── path + slug helpers ─────────────────────────────────────────────────────
 
@@ -52,7 +52,7 @@ export function quarterLabel(isoDate) {
  *   1. goal.dueDate / due_at         (when explicit deadline exists)
  *   2. goal.targetDate / target_date
  *   3. goal.createdAt / created_at
- *   4. fallback: current date in Asia/Shanghai
+ *   4. fallback: current date in DEFAULT_TIMEZONE
  */
 export function goalQuarterAnchor(goal, now = new Date()) {
   const candidates = [
@@ -68,12 +68,8 @@ export function goalQuarterAnchor(goal, now = new Date()) {
     const iso = String(c).slice(0, 10);
     if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
   }
-  // Fallback — Asia/Shanghai today as ISO date.
-  const sh = new Date(now.toLocaleString('en-US', { timeZone: ASIA_SHANGHAI }));
-  const y = sh.getFullYear();
-  const m = String(sh.getMonth() + 1).padStart(2, '0');
-  const d = String(sh.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  // Fallback — today as ISO date in the vault's timezone.
+  return localDateISO(DEFAULT_TIMEZONE, now);
 }
 
 export function goalCanonicalPath(goal, now) {
@@ -188,7 +184,7 @@ export function buildScheduleNote(event, { now = new Date() } = {}) {
     ['date', event.date || null],
     ['start_at', start_at],
     ['end_at', end_at],
-    ['timezone', event.timezone || ASIA_SHANGHAI],
+    ['timezone', event.timezone || DEFAULT_TIMEZONE],
     ['category', event.category || null],
     ['done', !!event.done],
     ['source', 'humaner.me'],
@@ -319,4 +315,4 @@ export function shouldRewriteNote(currentOnDisk, freshContent) {
   return norm(currentOnDisk) !== norm(freshContent);
 }
 
-export const _internals = { ASIA_SHANGHAI };
+export const _internals = { ASIA_SHANGHAI: DEFAULT_TIMEZONE };

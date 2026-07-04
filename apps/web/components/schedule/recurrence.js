@@ -7,12 +7,11 @@ export const DELETE_SCOPES = {
   all: "all",
 };
 
+import { addDaysToISODate } from "../../lib/i18n/timezone.js";
+
+// 纯日历日算术，与时区无关（旧版锚 +08:00 再按上海格式化，等价但只对上海自洽）。
 export function addDaysIso(dateIso, days) {
-  if (!dateIso) return "";
-  const d = new Date(`${dateIso}T00:00:00+08:00`);
-  if (Number.isNaN(d.getTime())) return "";
-  d.setDate(d.getDate() + days);
-  return d.toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
+  return addDaysToISODate(dateIso, days);
 }
 
 export function defaultRecurrenceUntil(dateIso) {

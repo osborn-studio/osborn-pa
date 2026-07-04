@@ -8,6 +8,7 @@ export const ld=async(k,fb)=>{try{const v=localStorage.getItem(k);return v?JSON.
 export const sv=async(k,d)=>{try{localStorage.setItem(k,JSON.stringify(d));}catch(e){console.error(e);}};
 
 // --- 时区管理 ---
+import { DEFAULT_TIMEZONE, localDateISO, localWeekday, addDaysToISODate } from "../lib/i18n/timezone.js";
 export const TIMEZONES=[
   {value:"Asia/Shanghai",label:"北京 / 上海 (UTC+8)"},
   {value:"Asia/Hong_Kong",label:"香港 (UTC+8)"},
@@ -20,7 +21,7 @@ export const TIMEZONES=[
   {value:"America/Los_Angeles",label:"洛杉矶 (UTC-8/-7)"},
   {value:"America/Chicago",label:"芝加哥 (UTC-6/-5)"},
 ];
-let _tz="Asia/Shanghai";
+let _tz=DEFAULT_TIMEZONE;
 export const setTZ=(tz)=>{_tz=tz;};
 export const getTZ=()=>_tz;
 // 用 sv-SE locale 获取 YYYY-MM-DD 格式的当前时区日期
@@ -30,7 +31,9 @@ const _inTZ=()=>{const s=new Date().toLocaleDateString("sv-SE",{timeZone:_tz});c
 const _p=n=>String(n).padStart(2,"0");
 export const todayStr=()=>{const{y,m,d}=_inTZ();return`${y}-${_p(m)}-${_p(d)}`;};
 export const todayLabel=()=>{const{y,m,d,wd}=_inTZ();const w=["日","一","二","三","四","五","六"];return`${y}年${m}月${d}日 星期${w[wd]}`;};
-export const DD={parse:s=>new Date(s+"T00:00:00+08:00"),fmt:d=>`${d.getFullYear()}-${_p(d.getMonth()+1)}-${_p(d.getDate())}`,add:(d,n)=>{const r=new Date(d);r.setDate(r.getDate()+n);return r;},diff:(a,b)=>Math.round((b-a)/864e5),short:d=>`${d.getMonth()+1}/${d.getDate()}`};
+// DD.parse 锚在本地正午：parse→fmt 在任何机器时区都能无损往返（旧版锚 +08:00
+// 只在上海时区的机器上自洽），DST 也移不动日期。
+export const DD={parse:s=>new Date(s+"T12:00:00"),fmt:d=>`${d.getFullYear()}-${_p(d.getMonth()+1)}-${_p(d.getDate())}`,add:(d,n)=>{const r=new Date(d);r.setDate(r.getDate()+n);return r;},diff:(a,b)=>Math.round((b-a)/864e5),short:d=>`${d.getMonth()+1}/${d.getDate()}`};
 
 // 2026-05-16 — Defensive date-string normaliser (design doc 31, bug-4).
 // Re-exported from ../lib/date-utils.js so vitest can import the helper
@@ -152,15 +155,10 @@ export const S={
 
 // --- 周日期工具（WeekGridView / WeekScheduleView 共享）---
 export function getWeekDays(weekOffset = 0) {
-  const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
-  const dow = now.getDay(); // 0=Sun
-  const mon = new Date(now);
-  mon.setDate(now.getDate() - ((dow + 6) % 7) + weekOffset * 7); // 该周周一
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(mon);
-    d.setDate(mon.getDate() + i);
-    return d.toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
-  });
+  const today = localDateISO(_tz);
+  const dow = localWeekday(_tz); // 0=Sun
+  const monday = addDaysToISODate(today, -((dow + 6) % 7) + weekOffset * 7); // 该周周一
+  return Array.from({ length: 7 }, (_, i) => addDaysToISODate(monday, i));
 }
 
 export function formatWeekRange(days) {
