@@ -1,0 +1,3 @@
+-- Baseline marker matching the migration ledger already on the remote
+-- (pmdexudremfmsanuvnze). Applied before this repo adopted `supabase db push`;
+-- real DDL history lives in apps/web/scripts/migrations/0001–0012.
