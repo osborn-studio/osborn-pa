@@ -143,3 +143,39 @@ body {
 @supports (padding-top: env(safe-area-inset-top)) {
   body { padding-top: env(safe-area-inset-top); }
 }
+
+/* ── BottomNav（blueprint v2 §7 设计原则③）——真 media query 控制显隐 ── */
+.pa-bottom-nav {
+  display: none;
+}
+@media (max-width: 767px) {
+  .pa-bottom-nav {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 900;
+    display: flex;
+    justify-content: space-around;
+    align-items: stretch;
+    height: calc(56px + env(safe-area-inset-bottom, 0px));
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: var(--glass);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-top: 1px solid var(--border-glow);
+  }
+}
+.pa-bottom-nav-item {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  color: var(--text-dim);
+  font-family: var(--font-body);
+}
+.pa-bottom-nav-active {
+  color: var(--primary);
+}
