@@ -11,6 +11,7 @@ vi.mock("../app/api/lib/knowledge/classify.js", () => ({
 import { saveKnowledge } from "../app/api/lib/services/knowledge-save.js";
 import { extractContent, isInternalUrl } from "../app/api/lib/knowledge/extract.js";
 import { classifyContent, generateTitle } from "../app/api/lib/knowledge/classify.js";
+import { deriveCanonicalIdentity } from "../app/api/lib/knowledge/canonical-identity.js";
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
@@ -177,5 +178,93 @@ describe("saveKnowledge service", () => {
     expect(result.result.title).toBe("Clipper Title");
     expect(result.result.folder).toBe("00-inbox");
     expect(result.result.canonical.id).toBe("saved-2");
+  });
+});
+
+describe("saveKnowledge — canonical identity (M1)", () => {
+  it("stamps a stable canonical_id derived from title+url, not from the row id", async () => {
+    const repo = makeRepo();
+    isInternalUrl.mockReturnValueOnce(false);
+    repo.getByUrl.mockResolvedValueOnce(null);
+    classifyContent.mockResolvedValueOnce({
+      folder: "05-knowledge",
+      tags: ["AI"],
+      one_line_summary: "summary",
+    });
+    mockFetch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: true });
+    repo.create.mockResolvedValueOnce({
+      id: "row-abc",
+      url: "https://example.com/graphrag",
+      obsidian_path: "05-knowledge/GraphRAG-20260420.md",
+      created_at: "2026-04-20T12:00:00.000Z",
+    });
+
+    const result = await saveKnowledge({
+      type: "url",
+      content: "https://example.com/graphrag",
+      channel: "chrome_clipper",
+      extracted: { title: "GraphRAG explained", content: "Body text long enough to skip refetching and keep exactly as extracted." },
+    }, { repo, generateDigestOnSave: vi.fn().mockResolvedValue(undefined) });
+
+    const expected = deriveCanonicalIdentity({
+      title: "GraphRAG explained",
+      url: "https://example.com/graphrag",
+    }).canonicalId;
+
+    expect(result.result.canonical.canonical_id).toBe(expected);
+    // stable id is NOT the mutable row id
+    expect(result.result.canonical.canonical_id).not.toBe("row-abc");
+    expect(result.result.canonical.identity_signal).toBe("url");
+  });
+
+  it("reuses the same canonical_id when a known URL is re-saved (duplicate path)", async () => {
+    const repo = makeRepo();
+    isInternalUrl.mockReturnValueOnce(false);
+    repo.getByUrl.mockResolvedValueOnce({
+      id: "existing-9",
+      url: "https://example.com/dup",
+      title: "Dup Title",
+      tags: [],
+      obsidian_path: "05-knowledge/dup.md",
+      created_at: "2026-04-20T10:00:00.000Z",
+    });
+
+    const result = await saveKnowledge({
+      type: "url",
+      content: "https://example.com/dup",
+      channel: "telegram",
+    }, { repo });
+
+    const expected = deriveCanonicalIdentity({
+      title: "Dup Title",
+      url: "https://example.com/dup",
+    }).canonicalId;
+
+    expect(result.result.status).toBe("duplicate");
+    expect(result.result.canonical.canonical_id).toBe(expected);
+  });
+
+  it("never breaks a save when identity cannot be derived (fail-safe)", async () => {
+    const repo = makeRepo();
+    generateTitle.mockResolvedValueOnce("");
+    classifyContent.mockResolvedValueOnce({ folder: "00-inbox", tags: [], one_line_summary: "" });
+    mockFetch.mockResolvedValueOnce({ ok: false });
+    repo.enqueue.mockResolvedValueOnce({ id: "q-1" });
+    repo.create.mockResolvedValueOnce({
+      id: "row-empty",
+      url: null,
+      obsidian_path: "00-inbox/x.md",
+      created_at: "2026-04-20T12:00:00.000Z",
+    });
+
+    // text note with empty title AND empty content → no identity signal
+    const result = await saveKnowledge({
+      type: "text",
+      content: "   ",
+      channel: "mobile_clip",
+    }, { repo, generateDigestOnSave: vi.fn().mockResolvedValue(undefined) });
+
+    expect(result.result.ok).toBe(true);
+    expect(result.result.canonical.canonical_id).toBeNull();
   });
 });

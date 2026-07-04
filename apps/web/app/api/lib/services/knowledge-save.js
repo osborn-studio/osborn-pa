@@ -1,7 +1,19 @@
 import { extractContent, isInternalUrl } from "../knowledge/extract.js";
 import { classifyContent, generateTitle } from "../knowledge/classify.js";
 import { buildKnowledgeMarkdown } from "../knowledge/markdown.js";
+import { deriveCanonicalIdentity } from "../knowledge/canonical-identity.js";
 import { createKnowledgeRepository } from "../repositories/knowledge-supabase.js";
+
+// Fail-safe wrapper: the stable canonical_id is a nice-to-have enrichment on
+// the response, never a reason to fail a save. An item with no usable identity
+// signal (empty title + empty body + no URL) yields nulls instead of throwing.
+function safeDeriveIdentity(item) {
+  try {
+    return deriveCanonicalIdentity(item);
+  } catch {
+    return { canonicalId: null, canonicalKey: null, signal: null };
+  }
+}
 
 function sanitizeFilename(title) {
   return title
@@ -18,9 +30,15 @@ function buildDeepLinkCandidates({ id, sourceUrl, obsidianPath }) {
   };
 }
 
-function buildCanonicalMetadata({ id, sourceUrl, obsidianPath, createdAt }) {
+function buildCanonicalMetadata({ id, sourceUrl, obsidianPath, createdAt, identity = null }) {
   return {
     id: id || null,
+    // M1: stable canonical identity — deterministic from the dedup signals, so
+    // the same source keeps one canonical_id across re-saves, overwrites, and
+    // note renames (unlike `id`, which is the mutable saved_urls row PK).
+    canonical_id: identity?.canonicalId || null,
+    canonical_key: identity?.canonicalKey || null,
+    identity_signal: identity?.signal || null,
     source_url: sourceUrl || null,
     obsidian_path: obsidianPath || null,
     canonical_path: obsidianPath || null,
@@ -143,6 +161,7 @@ export async function saveKnowledge(payload, deps = {}) {
               sourceUrl: existingRecord?.url || content,
               obsidianPath: existingRecord?.obsidian_path,
               createdAt: existingRecord?.created_at,
+              identity: safeDeriveIdentity({ title: existingRecord?.title, url: existingRecord?.url || content }),
             }),
             materialization: buildMaterializationMetadata({ status: "duplicate_skipped" }),
             duplicate: {
@@ -173,6 +192,7 @@ export async function saveKnowledge(payload, deps = {}) {
               sourceUrl: existingRecord?.url || content,
               obsidianPath: existingRecord?.obsidian_path,
               createdAt: existingRecord?.created_at,
+              identity: safeDeriveIdentity({ title: existingRecord?.title, url: existingRecord?.url || content }),
             }),
             materialization: buildMaterializationMetadata({ status: "duplicate_needs_decision" }),
             duplicate: {
@@ -214,6 +234,7 @@ export async function saveKnowledge(payload, deps = {}) {
               sourceUrl: existingRecord?.url || content,
               obsidianPath: existingRecord?.obsidian_path,
               createdAt: existingRecord?.created_at,
+              identity: safeDeriveIdentity({ title: existingRecord?.title, url: existingRecord?.url || content }),
             }),
             materialization: buildMaterializationMetadata({ status: "duplicate" }),
             duplicate: {
@@ -281,6 +302,7 @@ export async function saveKnowledge(payload, deps = {}) {
           sourceUrl: savedRecord?.url || content,
           obsidianPath: savedRecord?.obsidian_path || obsidianPath,
           createdAt: savedRecord?.created_at || null,
+          identity: safeDeriveIdentity({ title: extracted.title, url: content, content: extracted.content }),
         }),
         materialization: buildMaterializationMetadata({
           status,
@@ -330,6 +352,7 @@ export async function saveKnowledge(payload, deps = {}) {
         sourceUrl: savedRecord?.url || null,
         obsidianPath: savedRecord?.obsidian_path || obsidianPath,
         createdAt: savedRecord?.created_at || null,
+        identity: safeDeriveIdentity({ title, content }),
       }),
       materialization: buildMaterializationMetadata({
         status,
