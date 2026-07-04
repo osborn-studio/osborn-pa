@@ -13,10 +13,20 @@ import { fileURLToPath } from 'node:url';
 import { resolve, dirname } from 'node:path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const SRC = readFileSync(
-  resolve(__dirname, '..', 'app/knowledge/page.js'),
+// 2026-07-04 PR9: the knowledge page was split into components. The icon
+// set now lives in components/knowledge/icons.jsx and the pager markup in
+// components/knowledge/Pager.jsx — same structural contract, new files.
+// SRC concatenates both so every assertion below keeps guarding the same
+// shapes it did when everything lived in app/knowledge/page.js.
+const ICONS_SRC = readFileSync(
+  resolve(__dirname, '..', 'components/knowledge/icons.jsx'),
   'utf-8',
 );
+const PAGER_SRC = readFileSync(
+  resolve(__dirname, '..', 'components/knowledge/Pager.jsx'),
+  'utf-8',
+);
+const SRC = ICONS_SRC + '\n' + PAGER_SRC;
 
 describe('Icons — I.First / I.Last (chevrons-left / chevrons-right)', () => {
   it('defines I.First as a JSX function', () => {
