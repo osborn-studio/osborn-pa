@@ -213,7 +213,7 @@ export async function POST(request) {
             sourceUrl: article.url, title: article.title, summary: article.summary,
             content: bilingualContent, folder, filename,
             tags: article.tags || [], inputType: "article", channel: article.channel || "reader",
-          });
+          }, scope);
         } catch (e) { console.warn("[translate] enqueue failed:", e.message); }
 
         // Send final result
