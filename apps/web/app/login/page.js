@@ -1,13 +1,16 @@
 'use client';
 // app/login/page.js — email + password login via Supabase Auth
 // (design doc 37, Phase 1). Replaces the single shared-password gate.
+// i18n via next-intl (blueprint v2 PR8) — all copy lives in messages/.
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { getBrowserSupabase } from '../../lib/supabase/client';
 import { AUTH_S, onInputFocus, onInputBlur } from '../auth-ui';
 
 export default function LoginPage() {
+  const t = useTranslations('auth');
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
   const [err, setErr] = useState('');
@@ -27,17 +30,17 @@ export default function LoginPage() {
       if (error) {
         setErr(
           error.message === 'Invalid login credentials'
-            ? '邮箱或密码错误'
+            ? t('invalidCredentials')
             : error.message === 'Email not confirmed'
-              ? '请先到邮箱点击确认链接后再登录'
-              : error.message || '登录失败',
+              ? t('emailNotConfirmed')
+              : error.message || t('signInFailed'),
         );
         return;
       }
       router.push('/');
       router.refresh();
     } catch (e2) {
-      setErr(e2?.message || '连接失败，请重试');
+      setErr(e2?.message || t('connectionFailed'));
     } finally {
       setLoading(false);
     }
@@ -48,14 +51,14 @@ export default function LoginPage() {
       <div style={AUTH_S.glow} />
       <div style={AUTH_S.card}>
         <img src="/avatars/osborn.png" alt="OSBORN" style={AUTH_S.logo} />
-        <h1 style={AUTH_S.title}>OSBORN PA</h1>
-        <p style={AUTH_S.subtitle}>登录 · SIGN IN</p>
+        <h1 style={AUTH_S.title}>{t('appName')}</h1>
+        <p style={AUTH_S.subtitle}>{t('signInSubtitle')}</p>
 
         <form onSubmit={submit}>
-          <label style={AUTH_S.label}>邮箱</label>
+          <label style={AUTH_S.label}>{t('email')}</label>
           <input
             type="email"
-            placeholder="you@example.com"
+            placeholder={t('emailPlaceholder')}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             autoFocus
@@ -64,10 +67,10 @@ export default function LoginPage() {
             onFocus={onInputFocus}
             onBlur={onInputBlur}
           />
-          <label style={AUTH_S.label}>密码</label>
+          <label style={AUTH_S.label}>{t('password')}</label>
           <input
             type="password"
-            placeholder="密码"
+            placeholder={t('passwordPlaceholder')}
             value={pw}
             onChange={(e) => setPw(e.target.value)}
             autoComplete="current-password"
@@ -77,14 +80,14 @@ export default function LoginPage() {
           />
           {err && <p style={AUTH_S.err}>{err}</p>}
           <button type="submit" disabled={loading || !email || !pw} style={AUTH_S.primaryBtn(loading || !email || !pw)}>
-            {loading ? '登录中…' : '登录'}
+            {loading ? t('signingIn') : t('signIn')}
           </button>
         </form>
 
         <p style={AUTH_S.footer}>
-          还没有账号？<a href="/register" style={AUTH_S.link}>注册</a>
+          {t('noAccount')}<a href="/register" style={AUTH_S.link}>{t('register')}</a>
           <span style={{ margin: '0 8px', opacity: 0.4 }}>·</span>
-          <a href="/auth/reset" style={AUTH_S.link}>忘记密码？</a>
+          <a href="/auth/reset" style={AUTH_S.link}>{t('forgotPassword')}</a>
         </p>
       </div>
     </div>
