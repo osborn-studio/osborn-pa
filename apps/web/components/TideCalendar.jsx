@@ -305,10 +305,10 @@ function splitGoals(all) {
 const SHELL_VIEW_VALUES = new Set(["schedule", "workspace", "board", "priority", "matrix", "diary", "gantt"]);
 const MODULE_NAV_ITEMS = [
   { k: "schedule", href: "/calendar", icon: <I.Cal />,     label: "日程" },
-  { k: "workspace", href: "/", icon: <I.Wave />,           label: "工作台" },
+  { k: "workspace", href: "/workspace", icon: <I.Wave />,  label: "工作台" },
   { k: "board", href: "/goal", icon: <I.Board />,          label: "目标" },
-  { k: "priority", href: "/?view=priority", icon: <I.Diamond />, label: "轻重缓急" },
-  { k: "matrix", href: "/?view=matrix", icon: <I.Gantt />, label: "要事矩阵" },
+  { k: "priority", href: "/workspace?view=priority", icon: <I.Diamond />, label: "轻重缓急" },
+  { k: "matrix", href: "/workspace?view=matrix", icon: <I.Gantt />, label: "要事矩阵" },
 ];
 function readShellViewFromUrl() {
   if (typeof window === "undefined") return null;
@@ -880,11 +880,11 @@ export default function TideCalendar({ surface = "shell" }) {
           <a href="/today" style={{ ...S.hBtn, textDecoration: "none" }} title="Today 首屏" aria-label="Today 首屏"><I.Clock /></a>
           <a href="/morning" style={{ ...S.hBtn, textDecoration: "none" }} title="晨间要事" aria-label="晨间要事"><I.Sun /></a>
           <a href="/calendar" style={{ ...S.hBtn, textDecoration: "none" }} title="日程" aria-label="日程"><I.Cal /></a>
-          <a href="/" style={{ ...S.hBtn, textDecoration: "none" }} title="工作台" aria-label="工作台"><I.Wave /></a>
+          <a href="/workspace" style={{ ...S.hBtn, textDecoration: "none" }} title="工作台" aria-label="工作台"><I.Wave /></a>
           <a href="/goal" style={{ ...S.hBtn, textDecoration: "none" }} title="目标" aria-label="目标"><I.Board /></a>
-          <a href="/?view=priority" style={{ ...S.hBtn, textDecoration: "none" }} title="轻重缓急" aria-label="轻重缓急"><I.Diamond /></a>
-          <a href="/?view=matrix" style={{ ...S.hBtn, textDecoration: "none" }} title="要事矩阵" aria-label="要事矩阵"><I.Gantt /></a>
-          <a href="/?view=diary" style={{ ...S.hBtn, textDecoration: "none" }} title="日记" aria-label="日记"><I.Archive /></a>
+          <a href="/workspace?view=priority" style={{ ...S.hBtn, textDecoration: "none" }} title="轻重缓急" aria-label="轻重缓急"><I.Diamond /></a>
+          <a href="/workspace?view=matrix" style={{ ...S.hBtn, textDecoration: "none" }} title="要事矩阵" aria-label="要事矩阵"><I.Gantt /></a>
+          <a href="/workspace?view=diary" style={{ ...S.hBtn, textDecoration: "none" }} title="日记" aria-label="日记"><I.Archive /></a>
           <button style={S.hBtn} onClick={() => setShowSearch(!showSearch)} aria-label="搜索" title="搜索"><I.Search /></button>
           <a href="/knowledge" style={{ ...S.hBtn, textDecoration: "none" }} title="知识库" aria-label="知识库"><I.Book /></a>
           <a href="/summary" style={{ ...S.hBtn, textDecoration: "none" }} title="每日摘要" aria-label="每日摘要"><I.Summary /></a>

@@ -70,7 +70,8 @@ describe('TideCalendar — top-RIGHT module shortcuts and global tools', () => {
     const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
     expect(headerBlock).toMatch(/href=["']\/morning["'][^>]*aria-label=["']晨间要事["']/);
     expect(headerBlock).toMatch(/href=["']\/calendar["'][^>]*aria-label=["']日程["']/);
-    expect(headerBlock).toMatch(/href=["']\/["'][^>]*aria-label=["']工作台["']/);
+    // 2026-07-04 — `/` redirects to Today; 工作台 links to /workspace directly.
+    expect(headerBlock).toMatch(/href=["']\/workspace["'][^>]*aria-label=["']工作台["']/);
     expect(headerBlock).toMatch(/href=["']\/goal["'][^>]*aria-label=["']目标["']/);
   });
 
