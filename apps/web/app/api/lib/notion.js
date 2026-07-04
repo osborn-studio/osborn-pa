@@ -3,6 +3,7 @@
 
 import { NextResponse } from "next/server";
 import { Client } from "@notionhq/client";
+import { DEFAULT_TIMEZONE, localDateISO } from "../../../lib/i18n/timezone.js";
 
 // ── Bearer token 鉴权 ────────────────────────────────────────────────────────
 export function auth(request) {
@@ -28,9 +29,12 @@ export function getNotion(dbEnvKey = "NOTION_GOALS_DATABASE_ID") {
   return { client: new Client({ auth: token }), dbId };
 }
 
-// ── 上海时间今日日期（YYYY-MM-DD）────────────────────────────────────────────
+// ── 今日日期（YYYY-MM-DD，DEFAULT_TIMEZONE）──────────────────────────────────
+// Legacy name kept for the ~20 Notion-era call sites; the Notion layer
+// retires with blueprint ADR-006. New code should call localDateISO with
+// a resolved user timezone (api/lib/user-settings.js) instead.
 export function shanghaiToday() {
-  return new Date().toLocaleDateString("sv", { timeZone: "Asia/Shanghai" }).slice(0, 10);
+  return localDateISO(DEFAULT_TIMEZONE);
 }
 
 // ── schema 验证缓存（模块级，避免每次 GET 都 retrieve DB）────────────────────

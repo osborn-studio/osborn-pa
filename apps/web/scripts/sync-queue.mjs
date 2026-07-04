@@ -15,6 +15,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import dns from "node:dns";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_TIMEZONE, shiftedDateISO } from "../lib/i18n/timezone.js";
 import { buildKnowledgeMarkdown } from "../app/api/lib/knowledge/markdown.js";
 import {
   buildGoalNote,
@@ -478,22 +479,16 @@ async function materializeSchedule({ daysBack = 30, daysAhead = 60 } = {}) {
   try { ({ createScheduleService } = await import("../app/api/lib/runtime/composition.js")); }
   catch (e) { console.warn("[sync-queue] schedule materializer skipped:", e.message); return; }
 
-  // Window: rolling daysBack...daysAhead around Asia/Shanghai today so the
-  // worker doesn't try to materialize the entire calendar history each tick.
-  const today = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
-  const fmt = (d) => {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
-  };
-  const from = new Date(today); from.setDate(from.getDate() - daysBack);
-  const to = new Date(today); to.setDate(to.getDate() + daysAhead);
+  // Window: rolling daysBack...daysAhead around the vault timezone's today
+  // so the worker doesn't try to materialize the entire calendar history
+  // each tick.
+  const from = shiftedDateISO(DEFAULT_TIMEZONE, -daysBack);
+  const to = shiftedDateISO(DEFAULT_TIMEZONE, daysAhead);
 
   let events = [];
   try {
     const svc = createScheduleService();
-    events = await svc.list({ from: fmt(from), to: fmt(to) });
+    events = await svc.list({ from, to });
   } catch (e) {
     console.warn("[sync-queue] schedule list failed:", e.message);
     return;

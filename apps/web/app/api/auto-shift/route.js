@@ -19,6 +19,8 @@
 
 import { NextResponse } from "next/server";
 import { cronAuth, getNotion, shanghaiToday } from "../lib/notion";
+import { getOwnerTimezone } from "../lib/user-settings.js";
+import { localDateISO, localWeekday } from "../../../lib/i18n/timezone.js";
 
 const SLEEP_MS = 350; // Notion 免费版 3 req/s 限流缓冲
 
@@ -67,12 +69,12 @@ async function shiftGoals(client, goals, targetColumn) {
   return shifted;
 }
 
-// ── 获取上海时间信息 ─────────────────────────────────────────────────────────
-function shanghaiInfo() {
-  const dateStr = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
-  const [, , dayStr] = dateStr.split("-");
-  const weekday = new Date(dateStr + "T12:00:00+08:00").getDay(); // 0=日, 1=一
-  const dayOfMonth = parseInt(dayStr, 10);
+// ── 当前用户时区的今日信息 ───────────────────────────────────────────────────
+function localInfo(tz) {
+  const now = new Date();
+  const dateStr = localDateISO(tz, now);
+  const weekday = localWeekday(tz, now); // 0=日, 1=一
+  const dayOfMonth = parseInt(dateStr.split("-")[2], 10);
   return { dateStr, weekday, dayOfMonth };
 }
 
@@ -87,7 +89,7 @@ export async function POST(request) {
     return NextResponse.json({ error: "notion_unavailable", message: "NOTION_GOALS_DATABASE_ID 未配置" }, { status: 503 });
   }
 
-  const { dateStr, weekday, dayOfMonth } = shanghaiInfo();
+  const { dateStr, weekday, dayOfMonth } = localInfo(await getOwnerTimezone());
   const isMonday = weekday === 1;  // 周一 = 每周第一天
   const isFirstOfMonth = dayOfMonth === 1;
 

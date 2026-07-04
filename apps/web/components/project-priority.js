@@ -1,4 +1,5 @@
 import PROJ_DATA from "../data/projects.json";
+import { DEFAULT_TIMEZONE, localDateISO, shiftedDateISO } from "../lib/i18n/timezone.js";
 
 export const PROJECT_PRIORITY_STORAGE_KEY = "tidecal:project-priority-v2";
 
@@ -33,9 +34,12 @@ export function clampPriorityValue(value) {
 
 export function daysUntil(dateIso, now = new Date()) {
   if (!dateIso) return null;
-  const target = new Date(`${dateIso}T00:00:00+08:00`);
+  // 日历日差值（DEFAULT_TIMEZONE 的"今天"到目标日）：正午 UTC 锚点做纯
+  // 日期算术，与旧版"到下一个 +08:00 午夜的 ceil"语义完全一致。
+  const target = new Date(`${dateIso}T12:00:00Z`);
   if (Number.isNaN(target.getTime())) return null;
-  return Math.ceil((target.getTime() - now.getTime()) / 86400000);
+  const today = new Date(`${localDateISO(DEFAULT_TIMEZONE, now)}T12:00:00Z`);
+  return Math.round((target.getTime() - today.getTime()) / 86400000);
 }
 
 export function calculateDeadlinePressure(dueAt, now = new Date()) {
@@ -115,9 +119,7 @@ export function sortProjectPriorityItems(items, now = new Date()) {
 }
 
 function offsetDate(days) {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return d.toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
+  return shiftedDateISO(DEFAULT_TIMEZONE, days);
 }
 
 export function buildDefaultProjectPriorityItems() {

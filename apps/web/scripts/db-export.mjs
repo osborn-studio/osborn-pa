@@ -35,6 +35,7 @@
 import { existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
+import { DEFAULT_TIMEZONE, localDateISO } from '../lib/i18n/timezone.js';
 
 const DEFAULT_TABLES = ['goals', 'calendar_events', 'saved_urls'];
 const PAGE = 1000;
@@ -69,10 +70,12 @@ function parseArgs(argv) {
 }
 
 function todayLocal() {
-  // YYYY-MM-DD in the machine's local timezone (Mac mini = Asia/Shanghai).
-  const d = new Date();
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  // YYYY-MM-DD in DEFAULT_TIMEZONE — deterministic snapshot naming
+  // regardless of which machine's cron runs the export. (The old
+  // machine-local version dated dirs by whatever tz the host happened
+  // to be in; the switchover may produce one extra same-day dir, which
+  // the --keep pruning absorbs.)
+  return localDateISO(DEFAULT_TIMEZONE);
 }
 
 async function fetchAll(sbUrl, sbKey, table) {

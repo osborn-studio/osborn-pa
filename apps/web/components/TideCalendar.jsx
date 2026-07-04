@@ -9,6 +9,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { SK, ld, sv, todayStr, todayLabel, I, S, COLS, TIMEZONES, setTZ, getTZ } from "./lib";
+import { DEFAULT_TIMEZONE, localHHMM } from "../lib/i18n/timezone.js";
 import GoalBoard from "./GoalBoard";
 import WeekScheduleView from "./WeekScheduleView";
 import WeekGridView from "./WeekGridView";
@@ -32,8 +33,7 @@ const DEMO_G = [
 
 // --- 时段判断 ---
 function getTimeMode(tz) {
-  const now = new Date().toLocaleString("en-US", { timeZone: tz || "Asia/Shanghai" });
-  const hour = new Date(now).getHours();
+  const hour = Number(localHHMM(tz || DEFAULT_TIMEZONE).split(":")[0]);
   if (hour >= 6 && hour < 12) return "morning";
   if (hour >= 20) return "evening";
   return "default";
@@ -326,7 +326,7 @@ export default function TideCalendar({ surface = "shell" }) {
   const isCalendarSurface = surface === "calendar";
   const isMorningSurface = surface === "morning";
   const isShellSurface = !isGoalSurface && !isCalendarSurface && !isMorningSurface;
-  const initMode = getTimeMode("Asia/Shanghai");
+  const initMode = getTimeMode(DEFAULT_TIMEZONE);
   // On the shell, prefer ?view=<x> from the URL. Sub-surfaces ignore the
   // query param so their own initial view stays authoritative.
   const initialView = isGoalSurface
@@ -346,7 +346,7 @@ export default function TideCalendar({ surface = "shell" }) {
   // 2026-05-16 — showSummary state removed; 每日摘要 is now a standalone page at /summary.
   const [loaded, setLoaded] = useState(false);
   const [animIn, setAnimIn] = useState(false);
-  const [tz, setTzState] = useState("Asia/Shanghai");
+  const [tz, setTzState] = useState(DEFAULT_TIMEZONE);
   const [, setTimeMode] = useState(initMode); // morning / evening / default
   const [notionToast, setNotionToast] = useState(null);
   const [scheduleView, setScheduleView] = useState("grid"); // "strip" | "grid" — default to weekly grid
@@ -409,7 +409,7 @@ export default function TideCalendar({ surface = "shell" }) {
   // ── 初始加载：stale-while-revalidate ─────────────────────────────────────
   useEffect(() => {
     (async () => {
-      const savedTz = await ld(SK.TZ, "Asia/Shanghai");
+      const savedTz = await ld(SK.TZ, DEFAULT_TIMEZONE);
       setTZ(savedTz);
       setTzState(savedTz);
       setTimeMode(getTimeMode(savedTz));

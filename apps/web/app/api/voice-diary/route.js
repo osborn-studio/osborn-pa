@@ -3,6 +3,8 @@
 // Stores as JSONL in Supabase (or fallback to in-memory log)
 
 import { NextResponse } from "next/server";
+import { getOwnerTimezone } from "../lib/user-settings.js";
+import { localDateISO } from "../../../lib/i18n/timezone.js";
 
 export async function POST(request) {
   try {
@@ -13,7 +15,7 @@ export async function POST(request) {
     }
 
     const now = new Date();
-    const date = now.toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" }); // YYYY-MM-DD
+    const date = localDateISO(await getOwnerTimezone(), now); // YYYY-MM-DD
     const entry = {
       id: `voice-${Date.now()}`,
       timestamp: now.toISOString(),

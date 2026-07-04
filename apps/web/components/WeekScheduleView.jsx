@@ -5,7 +5,8 @@
 
 import { useState, useEffect, useMemo } from "react";
 import DailyScheduleView from "./DailyScheduleView";
-import { getWeekDays, formatWeekRange } from "./lib";
+import { getWeekDays, formatWeekRange, getTZ } from "./lib";
+import { localDateISO } from "../lib/i18n/timezone.js";
 import { collectGoalDueDatesFromEvents } from "./goal-metadata";
 import scheduleRepo from "../lib/local/repos/schedule";
 
@@ -16,17 +17,6 @@ const CATEGORY_COLORS = {
 };
 
 const NAV_BTN = { background: "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.18)", borderRadius: 6, color: "rgba(232,230,225,.7)", fontSize: 12, padding: "3px 8px", cursor: "pointer", lineHeight: 1.2 };
-
-function todaySh() {
-  return new Date().toLocaleString("en-US", { timeZone: "Asia/Shanghai" }).split(",")[0]
-    .split("/").map((s, i) => i === 2 ? s : s.padStart(2, "0"))
-    .join("-");
-}
-// 将 M/D/YYYY → YYYY-MM-DD
-function localeToISO(locale) {
-  const [m, d, y] = locale.split("/");
-  return `${y}-${m.padStart(2,"0")}-${d.padStart(2,"0")}`;
-}
 
 const DAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"];
 
@@ -44,9 +34,7 @@ function broadcastGoalDueDates(events) {
 }
 
 export default function WeekScheduleView({ inboxToken, onAddLinkedGoal }) {
-  const todayISO = useMemo(() => localeToISO(
-    new Date().toLocaleString("en-US", { timeZone: "Asia/Shanghai" }).split(",")[0]
-  ), []);
+  const todayISO = useMemo(() => localDateISO(getTZ()), []);
 
   const [weekOffset, setWeekOffset]     = useState(0);
   const weekDays = useMemo(() => getWeekDays(weekOffset), [weekOffset]);
