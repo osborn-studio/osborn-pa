@@ -33,6 +33,7 @@
     "jszip": "^3.10.1",
     "mammoth": "^1.12.0",
     "next": "14.2.29",
+    "next-intl": "^3.26.5",
     "pdf-parse": "^2.4.5",
     "playwright": "^1.58.2",
     "react": "^18",
