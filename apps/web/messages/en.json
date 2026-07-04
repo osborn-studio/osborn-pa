@@ -48,6 +48,38 @@
     "resetFailed": "Reset failed",
     "resetSuccess": "Password reset — redirecting to sign in…"
   },
+  "nav": {
+    "mainNav": "Main navigation",
+    "today": "Today",
+    "calendar": "Calendar",
+    "goals": "Goals",
+    "knowledge": "Knowledge",
+    "me": "Me"
+  },
+  "today": {
+    "greetingMorning": "Good morning, Osborn",
+    "greetingAfternoon": "Good afternoon, Osborn",
+    "greetingEvening": "Good evening, Osborn",
+    "loading": "Loading…",
+    "focusTitle": "Today's focus",
+    "focusEmpty": "Nothing queued for today — pick three on the goal board",
+    "timelineTitle": "Timeline",
+    "timelineEmpty": "No events scheduled today",
+    "allDay": "All day",
+    "viewCalendar": "Open full calendar",
+    "energyTitle": "Energy budget",
+    "energyKind_energy": "Energy",
+    "energyKind_mood": "Mood",
+    "energyKind_focus": "Focus",
+    "resumeTitle": "Pick up where you left off",
+    "resumeGoal": "In progress: ",
+    "resumeCapture": "Last capture: ",
+    "resumeEmpty": "No goal in progress",
+    "reviewTitle": "Quick review",
+    "reviewPlaceholder": "How did today go? Jot it down…",
+    "reviewSave": "Save",
+    "reviewSaved": "Saved ✓"
+  },
   "settings": {
     "back": "← Back",
     "accountTitle": "Account settings",

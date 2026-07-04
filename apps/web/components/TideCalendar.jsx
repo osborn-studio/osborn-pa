@@ -877,6 +877,7 @@ export default function TideCalendar({ surface = "shell" }) {
           </div>
         </div>
         <div style={{ display: "flex", gap: 5 }}>
+          <a href="/today" style={{ ...S.hBtn, textDecoration: "none" }} title="Today 首屏" aria-label="Today 首屏"><I.Clock /></a>
           <a href="/morning" style={{ ...S.hBtn, textDecoration: "none" }} title="晨间要事" aria-label="晨间要事"><I.Sun /></a>
           <a href="/calendar" style={{ ...S.hBtn, textDecoration: "none" }} title="日程" aria-label="日程"><I.Cal /></a>
           <a href="/" style={{ ...S.hBtn, textDecoration: "none" }} title="工作台" aria-label="工作台"><I.Wave /></a>

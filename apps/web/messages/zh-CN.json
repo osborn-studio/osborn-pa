@@ -48,6 +48,38 @@
     "resetFailed": "重置失败",
     "resetSuccess": "密码已重置，正在跳转登录…"
   },
+  "nav": {
+    "mainNav": "主导航",
+    "today": "今天",
+    "calendar": "日程",
+    "goals": "目标",
+    "knowledge": "知识",
+    "me": "我的"
+  },
+  "today": {
+    "greetingMorning": "早上好，Osborn",
+    "greetingAfternoon": "下午好，Osborn",
+    "greetingEvening": "晚上好，Osborn",
+    "loading": "加载中…",
+    "focusTitle": "今日聚焦",
+    "focusEmpty": "今日暂无目标 — 去目标板挑三件事",
+    "timelineTitle": "今日时间线",
+    "timelineEmpty": "今天没有日程安排",
+    "allDay": "全天",
+    "viewCalendar": "查看完整日程",
+    "energyTitle": "精力预算",
+    "energyKind_energy": "精力",
+    "energyKind_mood": "心情",
+    "energyKind_focus": "专注",
+    "resumeTitle": "从上次继续",
+    "resumeGoal": "进行中：",
+    "resumeCapture": "最近收藏：",
+    "resumeEmpty": "没有进行中的目标",
+    "reviewTitle": "快速复盘",
+    "reviewPlaceholder": "今天过得怎么样？记一笔…",
+    "reviewSave": "保存",
+    "reviewSaved": "已保存 ✓"
+  },
   "settings": {
     "back": "← 返回",
     "accountTitle": "账号设置",
