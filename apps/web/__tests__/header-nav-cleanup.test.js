@@ -21,6 +21,9 @@ const TIDE = read('components/TideCalendar.jsx');
 const SUMMARY = read('app/summary/page.js');
 const PORTAL = read('app/portal/page.js');
 const KNOWLEDGE = read('app/knowledge/page.js');
+// 2026-07-04 PR9: knowledge page split — its local icon set moved to
+// components/knowledge/icons.jsx (still page-scoped, not shared lib.js).
+const KNOWLEDGE_ICONS = read('components/knowledge/icons.jsx');
 
 const HOUSE_PATH = 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z';
 
@@ -143,8 +146,11 @@ describe('/portal uses house SVG instead of ← arrow', () => {
 });
 
 describe('Knowledge page — its local I.Home definition is preserved (no regression)', () => {
-  it('app/knowledge/page.js still defines its own Home icon locally', () => {
-    expect(KNOWLEDGE).toMatch(/Home\s*:\s*\(\)\s*=>\s*<svg/);
+  // 2026-07-04 PR9: the knowledge page was split into components. Its icon
+  // set (still knowledge-scoped, NOT the shared components/lib.js) now lives
+  // in components/knowledge/icons.jsx; the render site stays in page.js.
+  it('knowledge module still defines its own Home icon locally (components/knowledge/icons.jsx)', () => {
+    expect(KNOWLEDGE_ICONS).toMatch(/Home\s*:\s*\(\)\s*=>\s*<svg/);
   });
 
   it('Knowledge still renders an <I.Home /> in its header', () => {
@@ -152,7 +158,7 @@ describe('Knowledge page — its local I.Home definition is preserved (no regres
   });
 
   it('Knowledge\'s house icon uses the same canonical SVG path as lib.js (visual consistency)', () => {
-    expect(KNOWLEDGE).toContain(HOUSE_PATH);
+    expect(KNOWLEDGE_ICONS).toContain(HOUSE_PATH);
   });
 });
 

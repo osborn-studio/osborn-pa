@@ -1,0 +1,214 @@
+'use client';
+import { useEffect, useRef } from 'react';
+import { ytId, md2html, fl, ago } from './helpers';
+import { I } from './icons';
+import { S } from './styles';
+import DigestCard from './DigestCard';
+import TtsPlayerBar from './TtsPlayerBar';
+
+// ── Reading Panel (shared between desktop right-pane and mobile full-screen) ──
+export default function ReadingPanel({ article, content, loading, onClose, onToggleRead, onArchive, onToggleStar, onTranslate, translating, digest, onTtsToggle, onTtsStop, ttsState, ttsProps, isMobile }) {
+  const readTimerRef = useRef(null);
+  const vid = ytId(article.url);
+  const folder = article.obsidian_path?.split('/')[0] || '00-inbox';
+
+  // Auto-mark-read after 30s
+  useEffect(() => {
+    if (!article.read_at) {
+      readTimerRef.current = setTimeout(() => onToggleRead(article, true), 30000);
+    }
+    return () => { if (readTimerRef.current) clearTimeout(readTimerRef.current); };
+  }, [article, onToggleRead]);
+
+  return (
+    <div style={isMobile ? S.mobileReader : S.readerPane}>
+      {/* Top bar */}
+      {isMobile && (
+        <div style={S.mobileTopBar}>
+          <button style={S.backBtn} onClick={onClose}><I.Back /></button>
+          <span style={S.mobileTopTitle}>{fl(folder)}</span>
+          <button style={{ ...S.readToggle, color: article.starred_at ? 'var(--yellow)' : 'rgba(232,230,225,0.2)' }} onClick={() => onToggleStar(article)}>
+            <I.Star filled={!!article.starred_at} />
+          </button>
+          <button style={{ ...S.readToggle, color: 'rgba(232,230,225,0.3)' }} onClick={() => onArchive(article)}>
+            <I.Archive />
+          </button>
+          <button
+            style={{ ...S.readToggle, color: translating ? 'var(--accent)' : 'rgba(232,230,225,0.3)', opacity: translating ? 0.6 : 1 }}
+            onClick={() => !translating && onTranslate(article)}
+            disabled={translating}
+          >
+            <I.Translate /> {translating ? '…' : ''}
+          </button>
+          <button
+            style={{ ...S.readToggle, color: ttsState !== 'idle' ? 'var(--primary)' : 'rgba(232,230,225,0.3)', opacity: ttsState === 'loading' ? 0.5 : 1 }}
+            onClick={onTtsToggle}
+            disabled={ttsState === 'loading' || !content}
+          >
+            {ttsState === 'playing' ? <I.Pause /> : ttsState === 'paused' ? <I.PlayFill /> : <I.Speaker />}
+          </button>
+          <button
+            style={{ ...S.readToggle, color: article.read_at ? 'var(--primary)' : 'rgba(232,230,225,0.4)' }}
+            onClick={() => onToggleRead(article)}
+          >
+            {article.read_at ? <I.Check /> : <I.Circle />}
+            <span>{article.read_at ? '已读' : '未读'}</span>
+          </button>
+        </div>
+      )}
+
+      <div style={isMobile ? S.mobileScroll : S.readerScroll}>
+        {/* Title */}
+        <h1 style={S.readerTitle}>{article.title || '无标题'}</h1>
+
+        {/* Source info: author + account */}
+        {(article.source_name || article.author) && (
+          <div style={S.sourceInfo}>
+            {article.source_name && <span style={S.sourceName}>{article.source_name}</span>}
+            {article.author && <span style={S.sourceAuthor}>{article.source_name ? ' · ' : ''}{article.author}</span>}
+          </div>
+        )}
+
+        {/* Meta */}
+        <div style={S.readerMeta}>
+          <span style={S.rMetaFolder}>{fl(folder)}</span>
+          <span style={S.rMetaTime}>{ago(article.created_at)}</span>
+          {article.channel && <span style={S.rMetaChannel}>{article.channel}</span>}
+          {article.url && (
+            <a href={article.url} target="_blank" rel="noopener noreferrer" style={S.rMetaLink}>
+              <I.Ext /> 原文链接
+            </a>
+          )}
+        </div>
+
+        {/* Tags */}
+        {article.tags?.length > 0 && (
+          <div style={S.rTags}>
+            {article.tags.map(t => <span key={t} style={S.rTag}>{t}</span>)}
+          </div>
+        )}
+
+        {/* AI 摘要 — digest (structured) or legacy summary (plain text) */}
+        {digest ? (
+          <DigestCard digest={digest} />
+        ) : article.summary ? (
+          <div style={S.digestCard}>
+            <div style={S.digestHeader}>
+              <I.Sparkle /> <span>AI 摘要</span>
+            </div>
+            <p style={{ ...S.digestOneLiner, fontWeight: 400 }}>{article.summary}</p>
+          </div>
+        ) : null}
+
+        {/* YouTube embed */}
+        {vid && (
+          <div style={S.ytWrap}>
+            <iframe
+              src={`https://www.youtube.com/embed/${vid}?rel=0`}
+              style={S.ytFrame}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+              allowFullScreen
+              title="YouTube"
+            />
+          </div>
+        )}
+
+        {/* Full content */}
+        {loading ? (
+          <div style={S.contentLoading}>加载全文...</div>
+        ) : content ? (
+          <div
+            style={S.contentBody}
+            dangerouslySetInnerHTML={{ __html: `<p style="margin:10px 0;line-height:1.8">${md2html(content)}</p>` }}
+          />
+        ) : (
+          <div style={S.noContent}>
+            <p style={S.noContentText}>
+              {article.source_type === 'bookmark' ? '内容未能抓取（来源可能有反爬虫保护）' : '全文内容尚未存储'}
+            </p>
+            {article.url && (
+              <a href={article.url} target="_blank" rel="noopener noreferrer" style={S.noContentLink}>
+                在浏览器中打开原文阅读 →
+              </a>
+            )}
+          </div>
+        )}
+
+        {/* Bottom actions (desktop) */}
+        {!isMobile && (
+          <div style={S.readerBottom}>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                style={{ ...S.markReadBtn, background: article.read_at ? 'rgba(255,255,255,0.04)' : 'rgba(78,205,196,0.12)', color: article.read_at ? 'rgba(232,230,225,0.4)' : 'var(--primary)' }}
+                onClick={() => onToggleRead(article)}
+              >
+                {article.read_at ? '标为未读' : '✓ 标为已读'}
+              </button>
+              <button
+                style={{ ...S.starBtn, color: article.starred_at ? 'var(--yellow)' : 'rgba(232,230,225,0.3)' }}
+                onClick={() => onToggleStar(article)}
+                title={article.starred_at ? '取消收藏' : '收藏'}
+              >
+                <I.Star filled={!!article.starred_at} /> {article.starred_at ? '已收藏' : '收藏'}
+              </button>
+              <button
+                style={{ ...S.archiveBtn }}
+                onClick={() => onArchive(article)}
+                title="归档 — 从目录移除"
+              >
+                <I.Archive /> 归档
+              </button>
+              <button
+                style={{ ...S.translateBtn, opacity: translating ? 0.5 : 1 }}
+                onClick={() => !translating && onTranslate(article)}
+                disabled={translating}
+                title="翻译为双语版本"
+              >
+                <I.Translate /> {translating ? '翻译中…' : '翻译'}
+              </button>
+              <button
+                style={{
+                  ...S.ttsBtn,
+                  ...(ttsState !== 'idle' ? { background: 'rgba(78,205,196,0.18)', borderColor: 'rgba(78,205,196,0.4)', color: 'var(--primary)' } : {}),
+                }}
+                onClick={onTtsToggle}
+                disabled={!content}
+                title={ttsState === 'idle' ? '朗读文章' : ttsState === 'playing' ? '暂停朗读' : '继续朗读'}
+              >
+                {ttsState === 'playing' ? <><I.Pause /> 暂停</> :
+                 ttsState === 'paused' ? <><I.PlayFill /> 继续</> :
+                 <><I.Speaker /> 朗读</>}
+              </button>
+              {ttsState !== 'idle' && (
+                <button style={S.ttsStopBtn} onClick={onTtsStop} title="停止朗读">
+                  <I.Stop />
+                </button>
+              )}
+            </div>
+            {article.url && (
+              <a href={article.url} target="_blank" rel="noopener noreferrer" style={S.openOriginal}>
+                <I.Ext /> 在浏览器打开原文
+              </a>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Floating TTS Player Bar */}
+      {ttsState !== 'idle' && ttsProps && (
+        <TtsPlayerBar
+          ttsState={ttsState}
+          progress={ttsProps.progress}
+          speed={ttsProps.speed}
+          voice={ttsProps.voice}
+          onToggle={onTtsToggle}
+          onStop={onTtsStop}
+          onSeek={ttsProps.seekTo}
+          onSkip={ttsProps.skipForward}
+          onCycleSpeed={ttsProps.cycleSpeed}
+          onChangeVoice={ttsProps.changeVoice}
+        />
+      )}
+    </div>
+  );
+}
