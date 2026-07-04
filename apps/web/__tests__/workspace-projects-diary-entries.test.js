@@ -20,12 +20,14 @@ describe('TideCalendar top-right header tools', () => {
   const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
 
   it('keeps the six module shortcuts in the header', () => {
+    // 2026-07-04 — `/` now redirects to Today; the shell lives at /workspace
+    // and the header shortcuts point there directly.
     expect(headerBlock).toMatch(/href=["']\/morning["'][^>]*aria-label=["']晨间要事["']/);
     expect(headerBlock).toMatch(/href=["']\/calendar["'][^>]*aria-label=["']日程["']/);
-    expect(headerBlock).toMatch(/href=["']\/["'][^>]*aria-label=["']工作台["']/);
+    expect(headerBlock).toMatch(/href=["']\/workspace["'][^>]*aria-label=["']工作台["']/);
     expect(headerBlock).toMatch(/href=["']\/goal["'][^>]*aria-label=["']目标["']/);
-    expect(headerBlock).toMatch(/href=["']\/\?view=priority["'][^>]*aria-label=["']轻重缓急["']/);
-    expect(headerBlock).toMatch(/href=["']\/\?view=matrix["'][^>]*aria-label=["']要事矩阵["']/);
+    expect(headerBlock).toMatch(/href=["']\/workspace\?view=priority["'][^>]*aria-label=["']轻重缓急["']/);
+    expect(headerBlock).toMatch(/href=["']\/workspace\?view=matrix["'][^>]*aria-label=["']要事矩阵["']/);
   });
 
   it('keeps the requested global tools in the header', () => {
@@ -33,7 +35,7 @@ describe('TideCalendar top-right header tools', () => {
     expect(headerBlock).toMatch(/aria-label=["']搜索["']/);
     expect(headerBlock).toMatch(/href=["']\/knowledge["'][^>]*aria-label=["']知识库["']/);
     expect(headerBlock).toMatch(/href=["']\/summary["'][^>]*aria-label=["']每日摘要["']/);
-    expect(headerBlock).toMatch(/href=["']\/\?view=diary["'][^>]*aria-label=["']日记["']/);
+    expect(headerBlock).toMatch(/href=["']\/workspace\?view=diary["'][^>]*aria-label=["']日记["']/);
   });
 
   it('orders module shortcuts and global utilities in the requested sequence', () => {
