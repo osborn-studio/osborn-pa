@@ -8,6 +8,12 @@
 
 import { getSupabase } from "./supabase.js";
 import { extractGrains } from "./grain-extract.js";
+import { embedBatch } from "./embed.js";
+
+// pgvector wants the text literal '[a,b,c]'. Non-array embeddings → null.
+function toVectorLiteral(embedding) {
+  return Array.isArray(embedding) && embedding.length > 0 ? `[${embedding.join(",")}]` : null;
+}
 
 /**
  * Replace the grains for a content_item.
@@ -37,6 +43,7 @@ export async function storeGrains(contentItemId, grains, scope = {}) {
     quote: g.quote || null,
     char_start: Number.isInteger(g.char_start) ? g.char_start : null,
     char_end: Number.isInteger(g.char_end) ? g.char_end : null,
+    embedding: toVectorLiteral(g.embedding),
   }));
 
   const { error: insError } = await sb.from("grain").insert(rows);
@@ -61,7 +68,14 @@ export async function extractAndStoreGrains(args = {}, scope = {}, deps = {}) {
     if (!contentItemId) return { count: 0 };
     const grains = await extractGrains({ title, content }, deps);
     if (grains.length === 0) return { count: 0 };
-    return await storeGrains(contentItemId, grains, scope);
+
+    // Backfill embeddings (best-effort). embedBatch returns nulls on any
+    // failure, so grains still persist (lexical-only) when embeddings are down.
+    const embed = deps.embedBatch || embedBatch;
+    const vectors = await embed(grains.map((g) => g.text), deps.embedOpts || {});
+    const withEmbeddings = grains.map((g, i) => ({ ...g, embedding: Array.isArray(vectors?.[i]) ? vectors[i] : null }));
+
+    return await storeGrains(contentItemId, withEmbeddings, scope);
   } catch (e) {
     console.error("[grain] extract/store failed:", e?.message);
     return { count: 0 };

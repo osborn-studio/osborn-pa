@@ -4,7 +4,7 @@
 // provenance (stable canonical_id + grain id).
 
 import { NextResponse } from "next/server";
-import { searchGrains } from "../../lib/knowledge/search.js";
+import { searchGrains, searchGrainsVector, searchGrainsHybrid } from "../../lib/knowledge/search.js";
 import { resolveUserIdOrOwner, buildScope } from "../../lib/auth/resolve-user.js";
 
 const CORS_HEADERS = {
@@ -39,13 +39,21 @@ export async function GET(request) {
   const q = searchParams.get("q") || searchParams.get("query") || "";
   const limitRaw = parseInt(searchParams.get("limit") || "10", 10);
   const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 100) : 10;
+  // hybrid (default) fuses lexical + vector, degrading to lexical when no
+  // embedding key is configured. lexical / vector force one retriever.
+  const mode = ["lexical", "vector", "hybrid"].includes(searchParams.get("mode")) ? searchParams.get("mode") : "hybrid";
 
   const { userId } = await resolveUserIdOrOwner(request);
   const scope = buildScope({ userId });
 
   try {
-    const { query, hits } = await searchGrains(q, scope, { limit });
-    return withCors(NextResponse.json({ query, count: hits.length, hits }));
+    const result =
+      mode === "lexical"
+        ? { ...(await searchGrains(q, scope, { limit })), mode: "lexical" }
+        : mode === "vector"
+          ? { ...(await searchGrainsVector(q, scope, { limit })), mode: "vector" }
+          : await searchGrainsHybrid(q, scope, { limit });
+    return withCors(NextResponse.json({ query: result.query, mode: result.mode, count: result.hits.length, hits: result.hits }));
   } catch (err) {
     console.error("[knowledge/search]", err);
     return withCors(NextResponse.json({ error: err.message || "Internal error" }, { status: 500 }));
