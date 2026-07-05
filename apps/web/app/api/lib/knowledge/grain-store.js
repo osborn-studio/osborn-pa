@@ -1,0 +1,69 @@
+// app/api/lib/knowledge/grain-store.js
+//
+// OSBORN Knowledge Layer M2 — persist grains for a content_item.
+// Re-extraction REPLACES (delete-by-item, then insert the fresh set) so
+// ordinals stay dense and stable and the unique (content_item_id, ordinal)
+// index never collides. Best-effort like the rest of the canonical layer:
+// grain enrichment must never break a save.
+
+import { getSupabase } from "./supabase.js";
+import { extractGrains } from "./grain-extract.js";
+
+/**
+ * Replace the grains for a content_item.
+ *
+ * @param {string} contentItemId
+ * @param {Array<{ ordinal:number, kind:string, text:string, quote?:string, char_start?:number, char_end?:number }>} grains
+ * @param {{ userId?: string }} [scope]
+ * @returns {Promise<{ count: number }>}
+ */
+export async function storeGrains(contentItemId, grains, scope = {}) {
+  if (!contentItemId) return { count: 0 };
+  if (!scope.userId) return { count: 0 }; // grain.user_id is NOT NULL, RLS-scoped
+  if (!Array.isArray(grains) || grains.length === 0) return { count: 0 };
+
+  const sb = getSupabase();
+
+  // Replace: clear the item's existing grains first.
+  const { error: delError } = await sb.from("grain").delete().eq("content_item_id", contentItemId);
+  if (delError) throw delError;
+
+  const rows = grains.map((g) => ({
+    content_item_id: contentItemId,
+    user_id: scope.userId,
+    ordinal: g.ordinal,
+    kind: g.kind,
+    text: g.text,
+    quote: g.quote || null,
+    char_start: Number.isInteger(g.char_start) ? g.char_start : null,
+    char_end: Number.isInteger(g.char_end) ? g.char_end : null,
+  }));
+
+  const { error: insError } = await sb.from("grain").insert(rows);
+  if (insError) throw insError;
+
+  return { count: rows.length };
+}
+
+/**
+ * Extract grains from a body and persist them. Fail-safe: returns
+ * { count: 0 } and never throws, so it is safe to fire in the background
+ * after a save (like digest generation).
+ *
+ * @param {{ contentItemId?: string, title?: string, content?: string }} args
+ * @param {{ userId?: string }} [scope]
+ * @param {{ chatCompletion?: Function, maxGrains?: number }} [deps]
+ * @returns {Promise<{ count: number }>}
+ */
+export async function extractAndStoreGrains(args = {}, scope = {}, deps = {}) {
+  try {
+    const { contentItemId, title, content } = args;
+    if (!contentItemId) return { count: 0 };
+    const grains = await extractGrains({ title, content }, deps);
+    if (grains.length === 0) return { count: 0 };
+    return await storeGrains(contentItemId, grains, scope);
+  } catch (e) {
+    console.error("[grain] extract/store failed:", e?.message);
+    return { count: 0 };
+  }
+}
