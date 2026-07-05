@@ -58,6 +58,20 @@ describe("storeGrains", () => {
     expect(rows[1].ordinal).toBe(1);
   });
 
+  it("formats an embedding array as a pgvector literal, or null when absent", async () => {
+    await storeGrains(
+      "ci-1",
+      [
+        { ordinal: 0, kind: "data", text: "a", embedding: [0.1, 0.2, 0.3] },
+        { ordinal: 1, kind: "claim", text: "b" },
+      ],
+      { userId: "user-9" },
+    );
+    const rows = state.inserted[0].payload;
+    expect(rows[0].embedding).toBe("[0.1,0.2,0.3]");
+    expect(rows[1].embedding).toBeNull();
+  });
+
   it("no-ops (no delete, no insert) when there are no grains", async () => {
     const res = await storeGrains("ci-1", [], { userId: "user-9" });
     expect(res.count).toBe(0);
@@ -85,6 +99,40 @@ describe("extractAndStoreGrains", () => {
     );
     expect(res.count).toBe(2);
     expect(state.inserted[0].payload).toHaveLength(2);
+  });
+
+  it("backfills embeddings via the injected embedBatch and stores them", async () => {
+    const chatCompletion = vi.fn().mockResolvedValue(
+      JSON.stringify({ grains: [{ kind: "data", text: "Fact one." }, { kind: "claim", text: "Claim two." }] }),
+    );
+    const embedBatch = vi.fn().mockResolvedValue([[0.1, 0.2], [0.3, 0.4]]);
+    const body = "A body long enough to exceed the minimum content threshold so extraction runs and returns two grains here.";
+
+    const res = await extractAndStoreGrains(
+      { contentItemId: "ci-1", title: "t", content: body },
+      { userId: "user-9" },
+      { chatCompletion, embedBatch },
+    );
+
+    expect(res.count).toBe(2);
+    expect(embedBatch).toHaveBeenCalledWith(["Fact one.", "Claim two."], {});
+    const rows = state.inserted[0].payload;
+    expect(rows[0].embedding).toBe("[0.1,0.2]");
+    expect(rows[1].embedding).toBe("[0.3,0.4]");
+  });
+
+  it("stores grains without embeddings when embedBatch returns nulls (fail-safe)", async () => {
+    const chatCompletion = vi.fn().mockResolvedValue(JSON.stringify({ grains: [{ kind: "data", text: "Only fact." }] }));
+    const embedBatch = vi.fn().mockResolvedValue([null]);
+    const body = "A body long enough to exceed the minimum content threshold so extraction actually runs over it now.";
+
+    const res = await extractAndStoreGrains(
+      { contentItemId: "ci-1", title: "t", content: body },
+      { userId: "user-9" },
+      { chatCompletion, embedBatch },
+    );
+    expect(res.count).toBe(1);
+    expect(state.inserted[0].payload[0].embedding).toBeNull();
   });
 
   it("returns { count: 0 } and never throws when contentItemId is missing", async () => {

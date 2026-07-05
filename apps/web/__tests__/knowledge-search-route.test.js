@@ -33,12 +33,14 @@ describe("/api/knowledge/search route", () => {
 
   it("reads q/query + clamps the limit", () => {
     expect(SRC).toMatch(/searchParams\.get\(["']q["']\)/);
+    expect(SRC).toMatch(/q\.length > 500/);
     expect(SRC).toMatch(/Math\.min\(Math\.max\(limitRaw, 1\), 100\)/);
   });
 
-  it("delegates to searchGrains and returns hits + count", () => {
-    expect(SRC).toMatch(/searchGrains\(q, scope, \{ limit \}\)/);
-    expect(SRC).toMatch(/count:\s*hits\.length/);
+  it("supports mode=lexical|vector|hybrid, defaulting to hybrid", () => {
+    expect(SRC).toMatch(/\["lexical", "vector", "hybrid"\]\.includes/);
+    expect(SRC).toMatch(/searchGrainsHybrid\(q, scope, \{ limit \}\)/);
+    expect(SRC).toMatch(/count:\s*result\.hits\.length/);
   });
 });
 
