@@ -32,9 +32,9 @@ describe("/api/knowledge/workspaces/members", () => {
 
 describe("/api/knowledge/workspaces/assign", () => {
   const SRC = read("app/api/knowledge/workspaces/assign/route.js");
-  it("requires both ids and delegates to assignContentToWorkspace", () => {
-    expect(SRC).toMatch(/contentItemId and workspaceId are required/);
-    expect(SRC).toMatch(/assignContentToWorkspace\(contentItemId, workspaceId, scope\)/);
+  it("requires a workspaceId and delegates to assignContentToWorkspace", () => {
+    expect(SRC).toMatch(/workspaceId is required/);
+    expect(SRC).toMatch(/assignContentToWorkspace\(ciId, workspaceId, scope\)/);
   });
 });
 

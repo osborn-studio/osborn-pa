@@ -11,6 +11,7 @@ import ListItem from '../../components/knowledge/ListItem';
 import LoadAllButton from '../../components/knowledge/LoadAllButton';
 import Pager from '../../components/knowledge/Pager';
 import FilterBar from '../../components/knowledge/FilterBar';
+import WorkspaceSwitcher from '../../components/knowledge/WorkspaceSwitcher';
 
 // ── Main ──
 export default function KnowledgePage() {
@@ -268,6 +269,9 @@ export default function KnowledgePage() {
             <LoadAllButton inboxToken={TOKEN} isMobile={isMobile} />
             <span style={S.listCount}>{total}</span>
           </div>
+
+          {/* Workspace switcher (M4 enterprise-view) */}
+          <WorkspaceSwitcher />
 
           {/* Search + Filters */}
           <FilterBar

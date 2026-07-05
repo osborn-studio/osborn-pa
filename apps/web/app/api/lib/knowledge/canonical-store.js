@@ -12,7 +12,37 @@
 
 import { getSupabase, applyReadScope } from "./supabase.js";
 import { normalizeTitle, normalizeUrl, contentHash } from "./dedup.js";
+import { deriveCanonicalIdentity } from "./canonical-identity.js";
 import { stampPersonalWorkspaceIfUnassigned } from "./workspace-store.js";
+
+/**
+ * Resolve (get-or-create) the canonical content_item for an article the UI
+ * knows only by title/url — the bridge that lets the frontend assign a
+ * saved_urls article to a workspace even when no content_item exists yet.
+ * Reuses the M1 identity + upsert; no new schema.
+ *
+ * @returns {Promise<{ id: string, canonical_id: string } | null>}
+ */
+export async function resolveOrCreateContentItem({ title, url, content, channel } = {}, scope = {}) {
+  let identity;
+  try {
+    identity = deriveCanonicalIdentity({ title, url, content });
+  } catch {
+    return null; // no usable identity signal
+  }
+  const item = await upsertContentItem(
+    {
+      canonicalId: identity.canonicalId,
+      titleNorm: normalizeTitle(title),
+      urlNorm: normalizeUrl(url) || null,
+      contentHash: contentHash(content),
+      channel: channel || "web",
+      identitySignal: identity.signal,
+    },
+    scope,
+  );
+  return item?.id ? item : null;
+}
 
 /**
  * Get-or-create the canonical content_item for a derived identity.
