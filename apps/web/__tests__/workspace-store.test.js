@@ -17,6 +17,7 @@ vi.mock("../app/api/lib/knowledge/supabase.js", () => {
       update(p) { ctx.op = "update"; ctx.payload = p; return api; },
       select() { return api; },
       eq(c, v) { ctx.filters[c] = v; return api; },
+      is(c, v) { ctx.filters[c] = v; return api; },
       limit() { return api; },
       maybeSingle() { state.calls.push({ ...ctx }); return Promise.resolve(result()); },
       single() { state.calls.push({ ...ctx }); return Promise.resolve(result()); },
@@ -32,6 +33,8 @@ import {
   createWorkspace,
   addMember,
   assignContentToWorkspace,
+  listWorkspaces,
+  stampPersonalWorkspaceIfUnassigned,
 } from "../app/api/lib/knowledge/workspace-store.js";
 
 beforeEach(() => {
@@ -106,6 +109,48 @@ describe("addMember", () => {
   it("rejects an unknown role without a DB call", async () => {
     await expect(addMember("ws-1", "u2", "superuser", { userId: "o1" })).rejects.toThrow(/role/i);
     expect(state.calls).toHaveLength(0);
+  });
+});
+
+describe("listWorkspaces", () => {
+  it("returns the caller's workspaces with their role, flattened from the join", async () => {
+    state.results["workspace_member:select"] = {
+      data: [
+        { role: "admin", workspace: { id: "ws-p", kind: "personal", name: "Personal" } },
+        { role: "reader", workspace: { id: "ws-o", kind: "org", name: "Acme" } },
+      ],
+      error: null,
+    };
+    const out = await listWorkspaces({ userId: "user-9" });
+    expect(out).toEqual([
+      { id: "ws-p", kind: "personal", name: "Personal", role: "admin" },
+      { id: "ws-o", kind: "org", name: "Acme", role: "reader" },
+    ]);
+    const call = state.calls.find((c) => c.table === "workspace_member");
+    expect(call.filters.user_id).toBe("user-9");
+  });
+
+  it("returns [] without a user id", async () => {
+    expect(await listWorkspaces({})).toEqual([]);
+  });
+});
+
+describe("stampPersonalWorkspaceIfUnassigned", () => {
+  it("stamps the content_item with the personal workspace only where workspace_id is null", async () => {
+    state.results["workspace:select"] = { data: { id: "ws-personal", kind: "personal" }, error: null };
+    state.results["content_item:update"] = { data: null, error: null };
+
+    const wsId = await stampPersonalWorkspaceIfUnassigned("ci-1", { userId: "user-9" });
+    expect(wsId).toBe("ws-personal");
+    const upd = state.calls.find((c) => c.table === "content_item" && c.op === "update");
+    expect(upd.payload).toEqual({ workspace_id: "ws-personal" });
+    expect(upd.filters.id).toBe("ci-1");
+    expect(upd.filters.workspace_id).toBeNull(); // only-if-unassigned guard
+  });
+
+  it("no-ops without user or content id", async () => {
+    expect(await stampPersonalWorkspaceIfUnassigned(null, { userId: "u" })).toBeNull();
+    expect(await stampPersonalWorkspaceIfUnassigned("ci", {})).toBeNull();
   });
 });
 

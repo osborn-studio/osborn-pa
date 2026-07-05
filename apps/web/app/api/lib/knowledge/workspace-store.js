@@ -94,6 +94,44 @@ export async function addMember(workspaceId, userId, role, scope = {}) {
 }
 
 /**
+ * List the workspaces the caller belongs to (owner is auto-enrolled as a
+ * member), flattened to { id, kind, name, role }.
+ */
+export async function listWorkspaces(scope = {}) {
+  if (!scope.userId) return [];
+  const sb = getSupabase();
+  const { data, error } = await sb
+    .from("workspace_member")
+    .select("role, workspace:workspace_id(id, kind, name)")
+    .eq("user_id", scope.userId);
+  if (error) throw error;
+  return (data || [])
+    .filter((r) => r.workspace)
+    .map((r) => ({ id: r.workspace.id, kind: r.workspace.kind, name: r.workspace.name, role: r.role }));
+}
+
+/**
+ * Stamp a content_item with the caller's personal workspace, but ONLY where
+ * it is still unassigned — so a later deliberate assignment to an org
+ * workspace is never clobbered by a re-save. Best-effort; grains stay null
+ * (owner-visible via user_id RLS) until the item is explicitly shared.
+ *
+ * @returns {Promise<string|null>} the personal workspace id, or null.
+ */
+export async function stampPersonalWorkspaceIfUnassigned(contentItemId, scope = {}) {
+  if (!contentItemId || !scope.userId) return null;
+  const ws = await ensurePersonalWorkspace(scope);
+  if (!ws?.id) return null;
+  const sb = getSupabase();
+  await sb
+    .from("content_item")
+    .update({ workspace_id: ws.id })
+    .eq("id", contentItemId)
+    .is("workspace_id", null);
+  return ws.id;
+}
+
+/**
  * Assign a content_item (and all its grains) to a workspace, so workspace
  * members inherit access via RLS. Grains are stamped too because their
  * workspace-read policy checks grain.workspace_id directly.
