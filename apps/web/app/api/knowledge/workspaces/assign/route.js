@@ -32,7 +32,7 @@ export async function POST(request) {
   if (!auth(request)) return withCors(NextResponse.json({ error: "Unauthorized" }, { status: 401 }));
   let body;
   try { body = await request.json(); } catch { return withCors(NextResponse.json({ error: "Invalid JSON" }, { status: 400 })); }
-  const { contentItemId, workspaceId, url, title, content } = body || {};
+  const { contentItemId, workspaceId, url, title, content, savedUrlId } = body || {};
   if (!workspaceId) return withCors(NextResponse.json({ error: "workspaceId is required" }, { status: 400 }));
   if (!contentItemId && !url && !title) {
     return withCors(NextResponse.json({ error: "provide contentItemId, or url/title to resolve one" }, { status: 400 }));
@@ -43,7 +43,7 @@ export async function POST(request) {
   try {
     let ciId = contentItemId;
     if (!ciId) {
-      const item = await resolveOrCreateContentItem({ title, url, content }, scope);
+      const item = await resolveOrCreateContentItem({ title, url, content, savedUrlId }, scope);
       if (!item?.id) return withCors(NextResponse.json({ error: "could not resolve a content item for this article" }, { status: 422 }));
       ciId = item.id;
     }

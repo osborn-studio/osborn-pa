@@ -23,7 +23,7 @@ import { stampPersonalWorkspaceIfUnassigned } from "./workspace-store.js";
  *
  * @returns {Promise<{ id: string, canonical_id: string } | null>}
  */
-export async function resolveOrCreateContentItem({ title, url, content, channel } = {}, scope = {}) {
+export async function resolveOrCreateContentItem({ title, url, content, channel, savedUrlId } = {}, scope = {}) {
   let identity;
   try {
     identity = deriveCanonicalIdentity({ title, url, content });
@@ -38,6 +38,9 @@ export async function resolveOrCreateContentItem({ title, url, content, channel 
       contentHash: contentHash(content),
       channel: channel || "web",
       identitySignal: identity.signal,
+      // Link back to the saved_urls row so the knowledge list can filter by
+      // workspace (content_item.saved_url_id → saved_urls.id).
+      savedUrlId: savedUrlId || null,
     },
     scope,
   );

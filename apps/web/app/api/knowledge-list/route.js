@@ -1,10 +1,16 @@
 // app/api/knowledge-list/route.js — List saved articles with filtering/pagination
 // GET /api/knowledge-list?page=1&limit=20&folder=05-knowledge&tag=AI&q=search&status=unread
+//     &workspace=<id>   — restrict to articles shared into that workspace (M4)
 // Auth: Bearer INBOX_TOKEN
 
 import { NextResponse } from "next/server";
 import { getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
+import { workspaceSavedUrlIds } from "../lib/knowledge/workspace-store.js";
 import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
+
+// A uuid that never matches a real row — used so an empty workspace filter
+// yields an empty list instead of an unfiltered one.
+const NO_MATCH = "00000000-0000-0000-0000-000000000000";
 
 function auth(request) {
   const token = process.env.INBOX_TOKEN;
@@ -29,8 +35,18 @@ export async function GET(request) {
     const tag = url.searchParams.get("tag");
     const q = url.searchParams.get("q");
     const status = url.searchParams.get("status"); // "read" or "unread"
+    const workspace = url.searchParams.get("workspace"); // restrict to a workspace's shared articles
 
     const sb = getSupabase();
+
+    // Workspace filter (M4): restrict to articles shared into `workspace`.
+    // Personal view sends no `workspace` param → full library (unchanged).
+    // Guarded by membership; a non-member or empty workspace → empty list.
+    let workspaceIds = null;
+    if (workspace) {
+      const { member, savedUrlIds } = await workspaceSavedUrlIds(workspace, scope);
+      workspaceIds = member && savedUrlIds.length ? savedUrlIds : [NO_MATCH];
+    }
     let query = sb
       .from("saved_urls")
       .select("id, url, title, summary, tags, obsidian_path, channel, source_type, author, source_name, created_at, read_at, starred_at", { count: "exact" });
@@ -58,6 +74,9 @@ export async function GET(request) {
       query = query.not("read_at", "is", null);
     } else if (status === "starred") {
       query = query.not("starred_at", "is", null);
+    }
+    if (workspaceIds) {
+      query = query.in("id", workspaceIds);
     }
 
     // Pagination

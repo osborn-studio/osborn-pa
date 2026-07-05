@@ -18,6 +18,7 @@ vi.mock("../app/api/lib/knowledge/supabase.js", () => {
       select() { return api; },
       eq(c, v) { ctx.filters[c] = v; return api; },
       is(c, v) { ctx.filters[c] = v; return api; },
+      not(c) { ctx.filters[`not_${c}`] = true; return api; },
       limit() { return api; },
       maybeSingle() { state.calls.push({ ...ctx }); return Promise.resolve(result()); },
       single() { state.calls.push({ ...ctx }); return Promise.resolve(result()); },
@@ -35,6 +36,7 @@ import {
   assignContentToWorkspace,
   listWorkspaces,
   stampPersonalWorkspaceIfUnassigned,
+  workspaceSavedUrlIds,
 } from "../app/api/lib/knowledge/workspace-store.js";
 
 beforeEach(() => {
@@ -151,6 +153,27 @@ describe("stampPersonalWorkspaceIfUnassigned", () => {
   it("no-ops without user or content id", async () => {
     expect(await stampPersonalWorkspaceIfUnassigned(null, { userId: "u" })).toBeNull();
     expect(await stampPersonalWorkspaceIfUnassigned("ci", {})).toBeNull();
+  });
+});
+
+describe("workspaceSavedUrlIds", () => {
+  it("returns the shared saved_url ids (null-filtered) when the caller is a member", async () => {
+    state.results["workspace_member:select"] = { data: { workspace_id: "w1" }, error: null };
+    state.results["content_item:select"] = { data: [{ saved_url_id: "su1" }, { saved_url_id: "su2" }, { saved_url_id: null }], error: null };
+    const out = await workspaceSavedUrlIds("w1", { userId: "user-9" });
+    expect(out).toEqual({ member: true, savedUrlIds: ["su1", "su2"] });
+  });
+
+  it("returns member:false and no content query when the caller is NOT a member", async () => {
+    state.results["workspace_member:select"] = { data: null, error: null };
+    const out = await workspaceSavedUrlIds("w1", { userId: "user-9" });
+    expect(out).toEqual({ member: false, savedUrlIds: [] });
+    expect(state.calls.some((c) => c.table === "content_item")).toBe(false);
+  });
+
+  it("no-ops without a workspace id or user", async () => {
+    expect(await workspaceSavedUrlIds(null, { userId: "u" })).toEqual({ member: false, savedUrlIds: [] });
+    expect(await workspaceSavedUrlIds("w1", {})).toEqual({ member: false, savedUrlIds: [] });
   });
 });
 
