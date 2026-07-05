@@ -37,7 +37,7 @@ export async function ensurePersonalWorkspace(scope = {}) {
 
   const { data: existing } = await sb
     .from("workspace")
-    .select("id, kind")
+    .select("id, kind, name")
     .eq("owner_id", scope.userId)
     .eq("kind", "personal")
     .limit(1)
@@ -47,7 +47,7 @@ export async function ensurePersonalWorkspace(scope = {}) {
   const { data: created, error } = await sb
     .from("workspace")
     .insert({ kind: "personal", name: "Personal", owner_id: scope.userId })
-    .select("id, kind")
+    .select("id, kind, name")
     .single();
   if (error) throw error;
 
@@ -68,7 +68,7 @@ export async function createWorkspace(input, scope = {}) {
   const { data: created, error } = await sb
     .from("workspace")
     .insert({ name: input.name, kind: input.kind || "org", owner_id: scope.userId })
-    .select("id, kind")
+    .select("id, kind, name")
     .single();
   if (error) throw error;
   await sb
