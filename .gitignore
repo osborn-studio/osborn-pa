@@ -22,3 +22,4 @@ apps/clipper-safari/**/xcuserdata/
 
 # Supabase CLI local state (migrations/ IS tracked — deploy channel for prod DDL)
 supabase/.temp/
+supabase/.branches/
