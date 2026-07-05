@@ -141,6 +141,9 @@ export async function saveKnowledge(payload, deps = {}) {
   // Optional dep: when absent (e.g. unit tests with a mock repo) it is skipped,
   // so the canonical write never runs unmocked against a real client in tests.
   const persistCanonical = deps.persistCanonical;
+  // Background grain extraction (M2). Fire-and-forget after the content_item
+  // exists — never awaited, never blocks or fails a save, like the digest.
+  const enrichGrains = deps.enrichGrains;
   const { type, content, channel, extracted: sharedExtracted } = payload;
   // 2026-05-17 (design doc 33) — duplicate-handling strategy.
   // Default "auto" preserves legacy "return duplicate, reuse_existing".
@@ -310,6 +313,11 @@ export async function saveKnowledge(payload, deps = {}) {
         })
       : null;
 
+    if (enrichGrains && urlCanonicalRecord?.contentItemId) {
+      enrichGrains({ contentItemId: urlCanonicalRecord.contentItemId, title: extracted.title, content: extracted.content })
+        .catch((e) => console.error("[save] grain bg error:", e.message));
+    }
+
     return {
       result: {
         ok: true,
@@ -373,6 +381,11 @@ export async function saveKnowledge(payload, deps = {}) {
         savedUrlId: savedRecord?.id || null,
       })
     : null;
+
+  if (enrichGrains && noteCanonicalRecord?.contentItemId) {
+    enrichGrains({ contentItemId: noteCanonicalRecord.contentItemId, title, content })
+      .catch((e) => console.error("[save] grain bg error:", e.message));
+  }
 
   return {
     result: {

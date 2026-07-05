@@ -286,6 +286,56 @@ describe("saveKnowledge — canonical identity (M1)", () => {
     expect(result.result.canonical.canonical_id).toBe(expectedId);
   });
 
+  it("fires background grain enrichment with the content_item_id after canonical persist", async () => {
+    const repo = makeRepo();
+    isInternalUrl.mockReturnValueOnce(false);
+    repo.getByUrl.mockResolvedValueOnce(null);
+    classifyContent.mockResolvedValueOnce({ folder: "05-knowledge", tags: [], one_line_summary: "s" });
+    mockFetch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: true });
+    repo.create.mockResolvedValueOnce({
+      id: "row-g",
+      url: "https://example.com/grain",
+      obsidian_path: "05-knowledge/grain.md",
+      created_at: "2026-04-20T12:00:00.000Z",
+    });
+    const persistCanonical = vi.fn().mockResolvedValue({ contentItemId: "ci-grain", assetId: "sa-1" });
+    const enrichGrains = vi.fn().mockResolvedValue({ count: 3 });
+
+    await saveKnowledge({
+      type: "url",
+      content: "https://example.com/grain",
+      channel: "chrome_clipper",
+      extracted: { title: "Grain Source", content: "Body text long enough to satisfy the fast path and grain extraction alike." },
+    }, { repo, generateDigestOnSave: vi.fn().mockResolvedValue(undefined), persistCanonical, enrichGrains });
+
+    expect(enrichGrains).toHaveBeenCalledOnce();
+    const arg = enrichGrains.mock.calls[0][0];
+    expect(arg.contentItemId).toBe("ci-grain");
+    expect(arg.title).toBe("Grain Source");
+    expect(arg.content).toContain("Body text");
+  });
+
+  it("does not fire grain enrichment when canonical persist yielded no content_item", async () => {
+    const repo = makeRepo();
+    isInternalUrl.mockReturnValueOnce(false);
+    repo.getByUrl.mockResolvedValueOnce(null);
+    classifyContent.mockResolvedValueOnce({ folder: "05-knowledge", tags: [], one_line_summary: "s" });
+    mockFetch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: true });
+    repo.create.mockResolvedValueOnce({
+      id: "row-h", url: "https://example.com/y", obsidian_path: "05-knowledge/y.md", created_at: "2026-04-20T12:00:00.000Z",
+    });
+    const enrichGrains = vi.fn().mockResolvedValue({ count: 0 });
+
+    await saveKnowledge({
+      type: "url",
+      content: "https://example.com/y",
+      channel: "telegram",
+      extracted: { title: "Y", content: "Body text long enough for the fast path but canonical persistence returns null here." },
+    }, { repo, generateDigestOnSave: vi.fn().mockResolvedValue(undefined), persistCanonical: vi.fn().mockResolvedValue(null), enrichGrains });
+
+    expect(enrichGrains).not.toHaveBeenCalled();
+  });
+
   it("still returns ok when canonical persistence returns null (fail-safe wiring)", async () => {
     const repo = makeRepo();
     isInternalUrl.mockReturnValueOnce(false);
