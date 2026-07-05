@@ -137,7 +137,7 @@ describe("persistCanonical (orchestration)", () => {
       { userId: "user-9" },
     );
 
-    expect(out).toEqual({ contentItemId: "ci-1", assetId: "sa-1" });
+    expect(out).toMatchObject({ contentItemId: "ci-1", assetId: "sa-1" }); // + workspaceId (M4, best-effort)
     // url_norm passed to content_item must be the tracking-stripped form
     const itemCall = state.calls.find((c) => c.table === "content_item");
     expect(itemCall.payload.url_norm).toBe("https://e.com/a");

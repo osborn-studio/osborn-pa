@@ -12,6 +12,7 @@
 
 import { getSupabase, applyReadScope } from "./supabase.js";
 import { normalizeTitle, normalizeUrl, contentHash } from "./dedup.js";
+import { stampPersonalWorkspaceIfUnassigned } from "./workspace-store.js";
 
 /**
  * Get-or-create the canonical content_item for a derived identity.
@@ -146,7 +147,17 @@ export async function persistCanonical(args, scope = {}) {
       scope,
     );
 
-    return { contentItemId: item.id, assetId: asset?.id || null };
+    // M4: land the item in the caller's personal workspace by default (only
+    // if still unassigned — a deliberate share to an org workspace wins).
+    // Its own try so a workspace hiccup never drops the content_item result.
+    let workspaceId = null;
+    try {
+      workspaceId = await stampPersonalWorkspaceIfUnassigned(item.id, scope);
+    } catch (e) {
+      console.error("[canonical] personal-workspace stamp failed:", e?.message);
+    }
+
+    return { contentItemId: item.id, assetId: asset?.id || null, workspaceId };
   } catch (e) {
     console.error("[canonical] persist failed:", e?.message);
     return null;
