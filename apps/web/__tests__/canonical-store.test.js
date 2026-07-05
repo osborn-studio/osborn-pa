@@ -43,6 +43,7 @@ vi.mock("../app/api/lib/knowledge/supabase.js", () => {
   }
   return {
     getSupabase: () => ({ from: (table) => chain(table) }),
+    getServiceSupabase: () => ({ from: (table) => chain(table) }),
     applyReadScope: (q) => q,
   };
 });
@@ -51,6 +52,7 @@ import {
   upsertContentItem,
   recordSourceAsset,
   persistCanonical,
+  resolveOrCreateContentItem,
 } from "../app/api/lib/knowledge/canonical-store.js";
 
 beforeEach(() => {
@@ -89,6 +91,32 @@ describe("upsertContentItem", () => {
   it("no-ops when canonicalId is missing", async () => {
     const row = await upsertContentItem({ titleNorm: "x" }, { userId: "user-9" });
     expect(row).toBeNull();
+  });
+});
+
+describe("resolveOrCreateContentItem", () => {
+  it("links only a saved_urls row owned by the scoped user", async () => {
+    state.existing = { id: "saved-1" };
+    state.upsertResult = { id: "ci-1", canonical_id: "canon-1" };
+    await resolveOrCreateContentItem(
+      { title: "Owned", url: "https://e.com/owned", savedUrlId: "saved-1" },
+      { userId: "user-9" },
+    );
+    const ownership = state.calls.find((c) => c.table === "saved_urls");
+    expect(ownership.filters).toEqual({ id: "saved-1", user_id: "user-9" });
+    const upsert = state.calls.find((c) => c.table === "content_item");
+    expect(upsert.payload.saved_url_id).toBe("saved-1");
+  });
+
+  it("does not persist an unowned savedUrlId", async () => {
+    state.existing = null;
+    state.upsertResult = { id: "ci-1", canonical_id: "canon-1" };
+    await resolveOrCreateContentItem(
+      { title: "Unowned", url: "https://e.com/unowned", savedUrlId: "other-user-row" },
+      { userId: "user-9" },
+    );
+    const upsert = state.calls.find((c) => c.table === "content_item");
+    expect(upsert.payload).not.toHaveProperty("saved_url_id");
   });
 });
 

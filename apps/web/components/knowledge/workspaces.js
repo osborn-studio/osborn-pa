@@ -39,7 +39,9 @@ export async function assignArticleToWorkspace({ article, workspaceId }, hdrs, f
   if (!workspaceId) throw new Error("workspaceId is required");
   const body = article?.content_item_id
     ? { workspaceId, contentItemId: article.content_item_id }
-    : { workspaceId, url: article?.url || null, title: article?.title || null };
+    // savedUrlId links the resolved content_item back to this saved_urls row so
+    // the knowledge list can later filter by workspace.
+    : { workspaceId, url: article?.url || null, title: article?.title || null, savedUrlId: article?.id || null };
   const res = await fetchFn("/api/knowledge/workspaces/assign", {
     method: "POST",
     headers: hdrs,

@@ -17,12 +17,12 @@ export async function POST(request) {
   if (!(await privilegedAuth(request))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   let body;
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }
-  const { contentItemId, workspaceId, url, title, content } = body || {};
+  const { contentItemId, workspaceId, url, title, content, savedUrlId } = body || {};
   if (!workspaceId) return NextResponse.json({ error: "workspaceId is required" }, { status: 400 });
   if (!contentItemId && !url && !title) {
     return NextResponse.json({ error: "provide contentItemId, or url/title to resolve one" }, { status: 400 });
   }
-  if (String(url || "").length > 2_048 || String(title || "").length > 500 || String(content || "").length > 100_000) {
+  if (String(url || "").length > 2_048 || String(title || "").length > 500 || String(content || "").length > 100_000 || String(savedUrlId || "").length > 64) {
     return NextResponse.json({ error: "Article metadata is too large" }, { status: 400 });
   }
 
@@ -32,7 +32,7 @@ export async function POST(request) {
   try {
     let ciId = contentItemId;
     if (!ciId) {
-      const item = await resolveOrCreateContentItem({ title, url, content }, scope);
+      const item = await resolveOrCreateContentItem({ title, url, content, savedUrlId }, scope);
       if (!item?.id) return NextResponse.json({ error: "could not resolve a content item for this article" }, { status: 422 });
       ciId = item.id;
     }

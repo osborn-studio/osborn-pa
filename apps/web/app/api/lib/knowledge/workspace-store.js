@@ -179,3 +179,32 @@ export async function assignContentToWorkspace(contentItemId, workspaceId, scope
   if (gErr) throw gErr;
   return { ok: true };
 }
+
+/**
+ * Resolve the saved_urls ids of articles shared into a workspace, so the
+ * knowledge list can filter to a workspace's content. Guarded: returns
+ * member=false (→ caller shows nothing) unless the scoped user actually
+ * belongs to the workspace, so an arbitrary workspace id can't leak content.
+ *
+ * @returns {Promise<{ member: boolean, savedUrlIds: string[] }>}
+ */
+export async function workspaceSavedUrlIds(workspaceId, scope = {}) {
+  if (!workspaceId || !scope.userId) return { member: false, savedUrlIds: [] };
+  const sb = getServiceSupabase();
+  const { data: mem, error: memberError } = await sb
+    .from("workspace_member")
+    .select("workspace_id")
+    .eq("workspace_id", workspaceId)
+    .eq("user_id", scope.userId)
+    .maybeSingle();
+  if (memberError) throw memberError;
+  if (!mem) return { member: false, savedUrlIds: [] };
+
+  const { data: rows, error: contentError } = await sb
+    .from("content_item")
+    .select("saved_url_id")
+    .eq("workspace_id", workspaceId)
+    .not("saved_url_id", "is", null);
+  if (contentError) throw contentError;
+  return { member: true, savedUrlIds: (rows || []).map((r) => r.saved_url_id).filter(Boolean) };
+}
