@@ -1,5 +1,5 @@
-// app/page.js — 默认首屏是 Today 工作台（blueprint v2 §7 设计原则③④，
-// owner 决策 2026-07-04）。TideCalendar shell 迁至 /workspace。
+// app/page.js — 默认首屏是工作台（/workspace，TideCalendar shell）。
+// owner 决策 2026-07-05：默认进入 /today 显得突兀且不便日常使用，改回工作台。
 //
 // 旧深链保留：`/?view=priority|matrix|diary|…` 系老书签与站内历史链接，
 // 原样转发到 /workspace 同参数，一个不断。
@@ -13,5 +13,5 @@ export default function Home({ searchParams }) {
   if (view && SHELL_VIEWS.has(view)) {
     redirect(`/workspace?view=${view}`);
   }
-  redirect('/today');
+  redirect('/workspace');
 }
