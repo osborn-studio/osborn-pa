@@ -1,5 +1,6 @@
 import { generateDigestOnSave, getServiceSupabase } from "../knowledge/supabase.js";
 import { createActivityRepository } from "../repositories/activity-supabase.js";
+import { persistCanonical } from "../knowledge/canonical-store.js";
 import { createKnowledgeRepository } from "../repositories/knowledge-supabase.js";
 import { createReviewRepository } from "../repositories/review-supabase.js";
 import { createNotionGoalRepository } from "../repositories/notion-goals.js";
@@ -70,6 +71,7 @@ export function createKnowledgeService(scope = {}) {
         reviewRepo,
         activityRepo,
         generateDigestOnSave: (args) => generateDigestOnSave(args, effScope),
+        persistCanonical: (args) => persistCanonical(args, effScope),
         userId,
       });
     },

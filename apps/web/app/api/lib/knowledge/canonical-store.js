@@ -1,0 +1,154 @@
+// app/api/lib/knowledge/canonical-store.js
+//
+// OSBORN Knowledge Layer M1 — persistence for the canonical layer
+// (content_item + source_asset, migration 0020). Sits ALONGSIDE saved_urls;
+// it never replaces it and never blocks a save. Every function here is
+// best-effort: the caller wraps persistCanonical() so a failure logs and the
+// save still succeeds.
+//
+// Scope handling matches knowledge/supabase.js: scope.userId stamps user_id
+// (required — content_item.user_id is NOT NULL with no default), scope.scopeReads
+// gates the read filter.
+
+import { getSupabase, applyReadScope } from "./supabase.js";
+import { normalizeTitle, normalizeUrl, contentHash } from "./dedup.js";
+
+/**
+ * Get-or-create the canonical content_item for a derived identity.
+ *
+ * Upserts on the (user_id, canonical_id) unique key: the first save inserts,
+ * every later save of the same source bumps last_seen_at and refreshes the
+ * latest metadata while keeping the SAME row (stable identity).
+ *
+ * @returns {Promise<{ id: string, canonical_id: string } | null>}
+ */
+export async function upsertContentItem(fields, scope = {}) {
+  const { canonicalId, titleNorm, urlNorm, contentHash: hash, channel, identitySignal, savedUrlId } = fields;
+  if (!canonicalId) return null;
+  if (!scope.userId) return null; // NOT NULL user_id — no owner default on this table
+
+  const sb = getSupabase();
+  const payload = {
+    canonical_id: canonicalId,
+    user_id: scope.userId,
+    title_norm: titleNorm || "",
+    url_norm: urlNorm || null,
+    content_hash: hash || null,
+    channel: channel || null,
+    identity_signal: identitySignal || null,
+    saved_url_id: savedUrlId || null,
+    last_seen_at: new Date().toISOString(),
+    // first_seen_at intentionally omitted: DEFAULT now() on insert, untouched on update.
+  };
+
+  const { data, error } = await sb
+    .from("content_item")
+    .upsert(payload, { onConflict: "user_id,canonical_id" })
+    .select("id, canonical_id")
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * Record a source asset for a content_item. Asset-level dedup is enforced by
+ * the unique index on (content_item_id, coalesce(uri,''), coalesce(byte_hash,''));
+ * a duplicate insert is swallowed and the existing row returned.
+ *
+ * @returns {Promise<{ id: string } | null>}
+ */
+export async function recordSourceAsset(fields, scope = {}) {
+  const { contentItemId, kind, uri, byteHash, metadata } = fields;
+  if (!contentItemId) return null;
+  if (!scope.userId) return null;
+
+  const sb = getSupabase();
+  const payload = {
+    content_item_id: contentItemId,
+    user_id: scope.userId,
+    kind: kind || "unknown",
+    uri: uri || null,
+    byte_hash: byteHash || null,
+    metadata: metadata || {},
+  };
+
+  const { data, error } = await sb
+    .from("source_asset")
+    .insert(payload)
+    .select("id")
+    .single();
+
+  if (data) return data;
+  // Unique-violation on the asset dedup index → fetch and reuse the existing row.
+  if (error && /duplicate|unique/i.test(error.message || "")) {
+    const { data: existing } = await applyReadScope(
+      sb
+        .from("source_asset")
+        .select("id")
+        .eq("content_item_id", contentItemId)
+        .eq("uri", uri || "")
+        .eq("byte_hash", byteHash || ""),
+      scope,
+    ).maybeSingle();
+    return existing || null;
+  }
+  if (error) throw error;
+  return null;
+}
+
+/**
+ * Orchestrate canonical persistence for one save. Best-effort and fail-safe:
+ * returns null (never throws) so the knowledge-save hot path is never broken
+ * by a canonical-layer issue. Reuses dedup.js normalizers so the persisted
+ * signals match what deriveCanonicalIdentity() hashed.
+ *
+ * @param {Object} args
+ * @param {{ canonicalId: string, signal: string }} args.identity
+ * @param {string} [args.title]
+ * @param {string} [args.url]
+ * @param {string} [args.content]
+ * @param {string} [args.channel]
+ * @param {string} [args.sourceType]  drives source_asset.kind
+ * @param {string} [args.savedUrlId]  saved_urls row this materialized from
+ * @param {Object} [scope]
+ * @returns {Promise<{ contentItemId: string, assetId: string|null } | null>}
+ */
+export async function persistCanonical(args, scope = {}) {
+  try {
+    const { identity, title, url, content, channel, sourceType, savedUrlId } = args;
+    if (!identity?.canonicalId) return null;
+
+    const urlNorm = normalizeUrl(url) || null;
+    const hash = contentHash(content);
+
+    const item = await upsertContentItem(
+      {
+        canonicalId: identity.canonicalId,
+        titleNorm: normalizeTitle(title),
+        urlNorm,
+        contentHash: hash,
+        channel,
+        identitySignal: identity.signal,
+        savedUrlId,
+      },
+      scope,
+    );
+    if (!item?.id) return null;
+
+    const asset = await recordSourceAsset(
+      {
+        contentItemId: item.id,
+        kind: sourceType || (url ? "url" : "note"),
+        uri: url || null,
+        byteHash: hash,
+      },
+      scope,
+    );
+
+    return { contentItemId: item.id, assetId: asset?.id || null };
+  } catch (e) {
+    console.error("[canonical] persist failed:", e?.message);
+    return null;
+  }
+}

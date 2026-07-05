@@ -31,7 +31,15 @@ function buildDeepLinkCandidates({ id, sourceUrl, obsidianPath }) {
   };
 }
 
-function buildCanonicalMetadata({ id, sourceUrl, obsidianPath, createdAt, externalId, identity = null }) {
+function buildCanonicalMetadata({
+  id,
+  sourceUrl,
+  obsidianPath,
+  createdAt,
+  externalId,
+  identity = null,
+  canonicalRecord = null,
+}) {
   return {
     id: id || null,
     // M1: stable canonical identity — deterministic from the dedup signals, so
@@ -40,6 +48,10 @@ function buildCanonicalMetadata({ id, sourceUrl, obsidianPath, createdAt, extern
     canonical_id: identity?.canonicalId || null,
     canonical_key: identity?.canonicalKey || null,
     identity_signal: identity?.signal || null,
+    // content_item / source_asset row ids, present when the canonical layer
+    // persisted successfully (best-effort; null when it didn't run or failed).
+    content_item_id: canonicalRecord?.contentItemId || null,
+    source_asset_id: canonicalRecord?.assetId || null,
     source_url: sourceUrl || null,
     obsidian_path: obsidianPath || null,
     canonical_path: obsidianPath || null,
@@ -197,6 +209,10 @@ export async function saveKnowledge(payload, deps = {}) {
   const classify = deps.classifyContent || classifyContent;
   const { type, content, channel, extracted: sharedExtracted, external } = payload;
   const userId = deps.userId || null;
+  // Best-effort canonical-layer persistence (content_item / source_asset).
+  // Optional dep: when absent (e.g. unit tests with a mock repo) it is skipped,
+  // so the canonical write never runs unmocked against a real client in tests.
+  const persistCanonical = deps.persistCanonical;
   // 2026-05-17 (design doc 33) — duplicate-handling strategy.
   // Default "auto" preserves legacy "return duplicate, reuse_existing".
   const strategy = payload.strategy || "auto";
@@ -351,6 +367,19 @@ export async function saveKnowledge(payload, deps = {}) {
     digestGenerator?.({ url: content, title: extracted.title, summary, content: extracted.content })
       .catch((e) => console.error("[save] digest bg error:", e.message));
 
+    const urlIdentity = safeDeriveIdentity({ title: extracted.title, url: content, content: extracted.content });
+    const urlCanonicalRecord = persistCanonical
+      ? await persistCanonical({
+          identity: urlIdentity,
+          title: extracted.title,
+          url: content,
+          content: extracted.content,
+          channel,
+          sourceType: extracted.source_type,
+          savedUrlId: savedRecord?.id || null,
+        })
+      : null;
+
     return {
       result: {
         ok: true,
@@ -365,7 +394,8 @@ export async function saveKnowledge(payload, deps = {}) {
           obsidianPath: savedRecord?.obsidian_path || obsidianPath,
           createdAt: savedRecord?.created_at || null,
           externalId: savedRecord?.external_id || external?.id,
-          identity: safeDeriveIdentity({ title: extracted.title, url: content, content: extracted.content }),
+          identity: urlIdentity,
+          canonicalRecord: urlCanonicalRecord,
         }),
         lifecycle: {
           corpus_state: savedRecord?.corpus_state || "pending",
@@ -424,6 +454,19 @@ export async function saveKnowledge(payload, deps = {}) {
   digestGenerator?.({ url: null, title, summary, content })
     .catch((e) => console.error("[save] digest bg error:", e.message));
 
+  const noteIdentity = safeDeriveIdentity({ title, content });
+  const noteCanonicalRecord = persistCanonical
+    ? await persistCanonical({
+        identity: noteIdentity,
+        title,
+        url: null,
+        content,
+        channel,
+        sourceType: "note_clip",
+        savedUrlId: savedRecord?.id || null,
+      })
+    : null;
+
   return {
     result: {
       ok: true,
@@ -438,7 +481,8 @@ export async function saveKnowledge(payload, deps = {}) {
         obsidianPath: savedRecord?.obsidian_path || obsidianPath,
         createdAt: savedRecord?.created_at || null,
         externalId: savedRecord?.external_id || external?.id,
-        identity: safeDeriveIdentity({ title, content }),
+        identity: noteIdentity,
+        canonicalRecord: noteCanonicalRecord,
       }),
       lifecycle: {
         corpus_state: savedRecord?.corpus_state || "pending",

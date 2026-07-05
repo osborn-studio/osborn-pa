@@ -337,6 +337,73 @@ describe("saveKnowledge — canonical identity (M1)", () => {
     expect(result.result.canonical.canonical_id).toBe(expected);
   });
 
+  it("persists the canonical layer and surfaces content_item_id / source_asset_id", async () => {
+    const repo = makeRepo();
+    isInternalUrl.mockReturnValueOnce(false);
+    repo.getByUrl.mockResolvedValueOnce(null);
+    classifyContent.mockResolvedValueOnce({
+      folder: "05-knowledge",
+      tags: ["AI"],
+      one_line_summary: "summary",
+    });
+    mockFetch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: true });
+    repo.create.mockResolvedValueOnce({
+      id: "row-77",
+      url: "https://example.com/canon",
+      obsidian_path: "05-knowledge/Canon-20260420.md",
+      created_at: "2026-04-20T12:00:00.000Z",
+    });
+
+    const persistCanonical = vi.fn().mockResolvedValue({ contentItemId: "ci-1", assetId: "sa-1" });
+
+    const result = await saveKnowledge({
+      type: "url",
+      content: "https://example.com/canon",
+      channel: "chrome_clipper",
+      extracted: { title: "Canonical Article", content: "Body text that is comfortably longer than the fifty character fast-path threshold so no refetch happens." },
+    }, { repo, generateDigestOnSave: vi.fn().mockResolvedValue(undefined), persistCanonical });
+
+    const expectedId = deriveCanonicalIdentity({
+      title: "Canonical Article",
+      url: "https://example.com/canon",
+    }).canonicalId;
+
+    expect(persistCanonical).toHaveBeenCalledOnce();
+    const arg = persistCanonical.mock.calls[0][0];
+    expect(arg.identity.canonicalId).toBe(expectedId);
+    expect(arg.url).toBe("https://example.com/canon");
+    expect(arg.savedUrlId).toBe("row-77");
+    expect(result.result.canonical.content_item_id).toBe("ci-1");
+    expect(result.result.canonical.source_asset_id).toBe("sa-1");
+    // stable identity still present alongside the row ids
+    expect(result.result.canonical.canonical_id).toBe(expectedId);
+  });
+
+  it("still returns ok when canonical persistence returns null (fail-safe wiring)", async () => {
+    const repo = makeRepo();
+    isInternalUrl.mockReturnValueOnce(false);
+    repo.getByUrl.mockResolvedValueOnce(null);
+    classifyContent.mockResolvedValueOnce({ folder: "05-knowledge", tags: [], one_line_summary: "s" });
+    mockFetch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: true });
+    repo.create.mockResolvedValueOnce({
+      id: "row-88",
+      url: "https://example.com/x",
+      obsidian_path: "05-knowledge/x.md",
+      created_at: "2026-04-20T12:00:00.000Z",
+    });
+
+    const result = await saveKnowledge({
+      type: "url",
+      content: "https://example.com/x",
+      channel: "telegram",
+      extracted: { title: "X", content: "Body text that is comfortably longer than the fifty character fast-path threshold so no refetch occurs." },
+    }, { repo, generateDigestOnSave: vi.fn().mockResolvedValue(undefined), persistCanonical: vi.fn().mockResolvedValue(null) });
+
+    expect(result.result.ok).toBe(true);
+    expect(result.result.canonical.content_item_id).toBeNull();
+    expect(result.result.canonical.canonical_id).toBeTruthy();
+  });
+
   it("never breaks a save when identity cannot be derived (fail-safe)", async () => {
     const repo = makeRepo();
     generateTitle.mockResolvedValueOnce("");
