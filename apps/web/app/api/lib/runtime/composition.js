@@ -1,4 +1,5 @@
 import { generateDigestOnSave } from "../knowledge/supabase.js";
+import { persistCanonical } from "../knowledge/canonical-store.js";
 import { createKnowledgeRepository } from "../repositories/knowledge-supabase.js";
 import { createNotionGoalRepository } from "../repositories/notion-goals.js";
 import { createNotionScheduleRepository } from "../repositories/notion-schedule.js";
@@ -58,6 +59,7 @@ export function createKnowledgeService(scope = {}) {
       saveKnowledge(payload, {
         repo,
         generateDigestOnSave: (args) => generateDigestOnSave(args, scope),
+        persistCanonical: (args) => persistCanonical(args, scope),
       }),
   };
 }
