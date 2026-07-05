@@ -50,12 +50,12 @@ describe("createOrgWorkspace", () => {
 });
 
 describe("assignArticleToWorkspace", () => {
-  it("sends url/title when the article has no content_item_id", async () => {
+  it("sends url/title/savedUrlId when the article has no content_item_id", async () => {
     const fetch = vi.fn().mockResolvedValue(ok({ ok: true, contentItemId: "ci1", workspaceId: "w2" }));
-    await assignArticleToWorkspace({ article: { url: "https://e.com/a", title: "A" }, workspaceId: "w2" }, { Authorization: "Bearer t" }, fetch);
+    await assignArticleToWorkspace({ article: { id: "su9", url: "https://e.com/a", title: "A" }, workspaceId: "w2" }, { Authorization: "Bearer t" }, fetch);
     const [url, init] = fetch.mock.calls[0];
     expect(url).toBe("/api/knowledge/workspaces/assign");
-    expect(JSON.parse(init.body)).toEqual({ workspaceId: "w2", url: "https://e.com/a", title: "A" });
+    expect(JSON.parse(init.body)).toEqual({ workspaceId: "w2", url: "https://e.com/a", title: "A", savedUrlId: "su9" });
   });
   it("prefers a known content_item_id", async () => {
     const fetch = vi.fn().mockResolvedValue(ok({ ok: true }));
@@ -110,7 +110,7 @@ describe("WorkspaceSwitcher JSX (structural)", () => {
 describe("assign route accepts url/title (backend bridge)", () => {
   const SRC = read("app/api/knowledge/workspaces/assign/route.js");
   it("resolves a content_item from url/title when no contentItemId is given", () => {
-    expect(SRC).toMatch(/resolveOrCreateContentItem\(\{ title, url, content \}, scope\)/);
+    expect(SRC).toMatch(/resolveOrCreateContentItem\(\{ title, url, content, savedUrlId \}, scope\)/);
     expect(SRC).toMatch(/provide contentItemId, or url\/title/);
   });
 });

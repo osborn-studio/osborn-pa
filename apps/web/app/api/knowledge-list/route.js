@@ -1,11 +1,17 @@
 // app/api/knowledge-list/route.js — List saved articles with filtering/pagination
 // GET /api/knowledge-list?page=1&limit=20&folder=05-knowledge&tag=AI&q=search&status=unread
-// Auth: Bearer INBOX_TOKEN
+//     &workspace=<id> - restrict to articles shared into that workspace (M4)
+// Auth: owner session or private integration bearer.
 
 import { NextResponse } from "next/server";
 import { getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
-import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
+import { workspaceSavedUrlIds } from "../lib/knowledge/workspace-store.js";
+import { resolveAuthorizedUser, buildScope } from "../lib/auth/resolve-user.js";
+
+// A uuid that never matches a real row. An empty workspace must yield an
+// empty list, never fall back to an unfiltered query.
+const NO_MATCH = "00000000-0000-0000-0000-000000000000";
 
 async function auth(request) {
   return privilegedAuth(request);
@@ -29,7 +35,8 @@ export async function GET(request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { userId } = await resolveUserIdOrOwner(request);
+  const { userId } = await resolveAuthorizedUser(request);
+  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const scope = buildScope({ userId });
 
   try {
@@ -42,10 +49,23 @@ export async function GET(request) {
     const status = url.searchParams.get("status"); // "read" or "unread"
     const corpusState = url.searchParams.get("corpus_state");
     const actionState = url.searchParams.get("action_state");
+    const workspace = url.searchParams.get("workspace");
+    if (q && q.length > 200) return NextResponse.json({ error: "Query too long" }, { status: 400 });
 
     const sb = getSupabase();
     const lifecycleReady = await hasLifecycleColumns(sb);
     const baseCols = "id, url, title, summary, tags, obsidian_path, channel, source_type, author, source_name, created_at, read_at, starred_at";
+
+    // Workspace filter (M4): restrict to articles shared into `workspace`.
+    // Membership authorizes shared rows even when they are owned by another
+    // workspace member, so the ordinary per-user read filter is disabled only
+    // for this explicitly authorized set.
+    let workspaceIds = null;
+    if (workspace) {
+      const { member, savedUrlIds } = await workspaceSavedUrlIds(workspace, scope);
+      workspaceIds = member && savedUrlIds.length ? savedUrlIds : [NO_MATCH];
+    }
+    const readScope = workspaceIds ? { ...scope, scopeReads: false } : scope;
     let query = sb
       .from("saved_urls")
       .select(lifecycleReady ? `${baseCols}, corpus_state, action_state, review_after` : baseCols, { count: "exact" });
@@ -76,6 +96,9 @@ export async function GET(request) {
     } else if (status === "starred") {
       query = query.not("starred_at", "is", null);
     }
+    if (workspaceIds) {
+      query = query.in("id", workspaceIds);
+    }
 
     // Pagination
     const from = (page - 1) * limit;
@@ -83,7 +106,7 @@ export async function GET(request) {
       .order("created_at", { ascending: false })
       .range(from, from + limit - 1);
 
-    query = applyReadScope(query, scope);
+    query = applyReadScope(query, readScope);
 
     const { data, count, error } = await query;
     if (error) throw error;
@@ -93,19 +116,21 @@ export async function GET(request) {
       ? (data || [])
       : (data || []).map((row) => ({ ...row, ...LIFECYCLE_DEFAULTS }));
 
-    const pendingReviewCount = lifecycleReady
-      ? (await sb
-          .from("saved_urls")
-          .select("*", { count: "exact", head: true })
-          .eq("action_state", "pending")
-          .is("archived_at", null)).count
-      : 0;
+    let pendingReviewCount = 0;
+    if (lifecycleReady) {
+      let pendingQuery = sb
+        .from("saved_urls")
+        .select("*", { count: "exact", head: true })
+        .eq("action_state", "pending")
+        .is("archived_at", null);
+      if (workspaceIds) pendingQuery = pendingQuery.in("id", workspaceIds);
+      pendingReviewCount = (await applyReadScope(pendingQuery, readScope)).count || 0;
+    }
 
     // Extract unique folders and tags for filter UI
-    const { data: allTags } = await applyReadScope(
-      sb.from("saved_urls").select("tags"),
-      scope
-    );
+    let tagsQuery = sb.from("saved_urls").select("tags");
+    if (workspaceIds) tagsQuery = tagsQuery.in("id", workspaceIds);
+    const { data: allTags } = await applyReadScope(tagsQuery, readScope);
 
     const tagSet = new Set();
     const folderSet = new Set();
@@ -122,10 +147,9 @@ export async function GET(request) {
     });
 
     // Get all folders (separate query for full list)
-    const { data: allPaths } = await applyReadScope(
-      sb.from("saved_urls").select("obsidian_path"),
-      scope
-    );
+    let pathsQuery = sb.from("saved_urls").select("obsidian_path");
+    if (workspaceIds) pathsQuery = pathsQuery.in("id", workspaceIds);
+    const { data: allPaths } = await applyReadScope(pathsQuery, readScope);
     (allPaths || []).forEach((row) => {
       if (row.obsidian_path) {
         const f = row.obsidian_path.split("/")[0];
@@ -146,7 +170,7 @@ export async function GET(request) {
       },
     });
   } catch (err) {
-    console.error("[knowledge-list]", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error("[knowledge-list]", { code: err?.code || "unavailable" });
+    return NextResponse.json({ error: "Knowledge list unavailable" }, { status: 500 });
   }
 }

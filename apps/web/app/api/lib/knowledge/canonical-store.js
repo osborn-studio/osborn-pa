@@ -10,7 +10,7 @@
 // (required — content_item.user_id is NOT NULL with no default), scope.scopeReads
 // gates the read filter.
 
-import { getSupabase, applyReadScope } from "./supabase.js";
+import { getSupabase, getServiceSupabase, applyReadScope } from "./supabase.js";
 import { normalizeTitle, normalizeUrl, contentHash } from "./dedup.js";
 import { deriveCanonicalIdentity } from "./canonical-identity.js";
 import { stampPersonalWorkspaceIfUnassigned } from "./workspace-store.js";
@@ -23,13 +23,25 @@ import { stampPersonalWorkspaceIfUnassigned } from "./workspace-store.js";
  *
  * @returns {Promise<{ id: string, canonical_id: string } | null>}
  */
-export async function resolveOrCreateContentItem({ title, url, content, channel } = {}, scope = {}) {
+export async function resolveOrCreateContentItem({ title, url, content, channel, savedUrlId } = {}, scope = {}) {
   let identity;
   try {
     identity = deriveCanonicalIdentity({ title, url, content });
   } catch {
     return null; // no usable identity signal
   }
+  let ownedSavedUrlId = null;
+  if (savedUrlId && scope.userId) {
+    const { data, error } = await getServiceSupabase()
+      .from("saved_urls")
+      .select("id")
+      .eq("id", savedUrlId)
+      .eq("user_id", scope.userId)
+      .maybeSingle();
+    if (error) throw error;
+    ownedSavedUrlId = data?.id || null;
+  }
+
   const item = await upsertContentItem(
     {
       canonicalId: identity.canonicalId,
@@ -38,6 +50,9 @@ export async function resolveOrCreateContentItem({ title, url, content, channel 
       contentHash: contentHash(content),
       channel: channel || "web",
       identitySignal: identity.signal,
+      // Link back to the saved_urls row so the knowledge list can filter by
+      // workspace (content_item.saved_url_id → saved_urls.id).
+      savedUrlId: ownedSavedUrlId,
     },
     scope,
   );
@@ -67,7 +82,7 @@ export async function upsertContentItem(fields, scope = {}) {
     content_hash: hash || null,
     channel: channel || null,
     identity_signal: identitySignal || null,
-    saved_url_id: savedUrlId || null,
+    ...(savedUrlId ? { saved_url_id: savedUrlId } : {}),
     last_seen_at: new Date().toISOString(),
     // first_seen_at intentionally omitted: DEFAULT now() on insert, untouched on update.
   };
