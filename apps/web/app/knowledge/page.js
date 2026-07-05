@@ -11,6 +11,7 @@ import ListItem from '../../components/knowledge/ListItem';
 import LoadAllButton from '../../components/knowledge/LoadAllButton';
 import Pager from '../../components/knowledge/Pager';
 import FilterBar from '../../components/knowledge/FilterBar';
+import WorkspaceSwitcher from '../../components/knowledge/WorkspaceSwitcher';
 
 // ── Main ──
 export default function KnowledgePage() {
@@ -277,6 +278,9 @@ export default function KnowledgePage() {
             <a href="/review?lane=knowledge" style={{ ...S.homeLink, width: 'auto', padding: '0 8px', gap: 4, fontSize: 11, textDecoration: 'none' }}>待判断 {pendingReviewCount}</a>
             <span style={S.listCount}>{total}</span>
           </div>
+
+          {/* Workspace switcher (M4 enterprise-view) */}
+          <WorkspaceSwitcher />
 
           {/* Search + Filters */}
           <FilterBar

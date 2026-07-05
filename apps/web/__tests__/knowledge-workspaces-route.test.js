@@ -45,12 +45,13 @@ describe("/api/knowledge/workspaces/members", () => {
 
 describe("/api/knowledge/workspaces/assign", () => {
   const SRC = read("app/api/knowledge/workspaces/assign/route.js");
-  it("requires both ids and delegates to assignContentToWorkspace", () => {
+  it("requires a workspace and content identity before assigning", () => {
     expect(SRC).toMatch(/privilegedAuth\(request\)/);
     expect(SRC).not.toContain("INBOX_TOKEN");
     expect(SRC).not.toContain('Access-Control-Allow-Origin": "*');
-    expect(SRC).toMatch(/contentItemId and workspaceId are required/);
-    expect(SRC).toMatch(/assignContentToWorkspace\(contentItemId, workspaceId, scope\)/);
+    expect(SRC).toMatch(/workspaceId is required/);
+    expect(SRC).toMatch(/provide contentItemId, or url\/title/);
+    expect(SRC).toMatch(/assignContentToWorkspace\(ciId, workspaceId, scope\)/);
   });
 });
 
