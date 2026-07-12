@@ -25,6 +25,18 @@ function nowIso(now) {
 }
 
 /**
+ * Normalize an env value read outside a dotenv parser: `vercel env pull`
+ * writes values whose trailing newline survives as a literal backslash-n
+ * when the file is `source`d by a shell, which silently breaks URL/uuid
+ * comparisons. Exported for tests.
+ */
+export function cleanEnvValue(value) {
+  if (typeof value !== "string") return value ?? null;
+  const cleaned = value.replace(/(\\n)+$/, "").trim();
+  return cleaned || null;
+}
+
+/**
  * Claim and process a single queued run.
  * @param {object} deps
  * @param {object} deps.repo    createRepository(db) instance
@@ -100,7 +112,6 @@ export async function pollLoop(deps) {
 async function main() {
   const { createRepository } = await import("../app/api/lib/strategic-radar/repository.js");
   const { getSupabase } = await import("../app/api/lib/knowledge/supabase.js");
-  const { getOwnerUserId } = await import("../app/api/lib/auth/resolve-user.js");
   const { execFile } = await import("node:child_process");
   const { promisify } = await import("node:util");
   const fs = await import("node:fs/promises");
@@ -109,22 +120,27 @@ async function main() {
   await fs.mkdir(CURSOR_DIR, { recursive: true, mode: 0o700 });
 
   const env = {
-    PA_BASE_URL: process.env.STRATEGIC_RADAR_PA_BASE_URL || process.env.PA_BASE_URL || "http://localhost:3000",
+    PA_BASE_URL: cleanEnvValue(process.env.STRATEGIC_RADAR_PA_BASE_URL) || cleanEnvValue(process.env.PA_BASE_URL) || "http://localhost:3000",
     // The server accepts ONLY the dedicated token (INBOX_TOKEN ships in the
     // public bundle as NEXT_PUBLIC_INBOX_TOKEN and is deliberately rejected),
     // so fail fast instead of polling into guaranteed 401s.
-    STRATEGIC_RADAR_TOKEN: process.env.STRATEGIC_RADAR_TOKEN,
+    STRATEGIC_RADAR_TOKEN: cleanEnvValue(process.env.STRATEGIC_RADAR_TOKEN),
   };
   if (!env.STRATEGIC_RADAR_TOKEN) {
     throw new Error("STRATEGIC_RADAR_TOKEN must be set for the strategic radar worker (INBOX_TOKEN is not accepted by the server)");
   }
-  const userId = getOwnerUserId();
+  // Read OWNER_USER_ID directly: importing resolve-user.js drags in
+  // next/headers, which cannot resolve outside a Next.js build — and this
+  // script runs standalone on the Mac mini. cleanEnvValue also strips the
+  // literal trailing "\n" that vercel-pulled .env files carry when sourced
+  // by a shell instead of a dotenv parser.
+  const userId = cleanEnvValue(process.env.OWNER_USER_ID);
   if (!userId) throw new Error("OWNER_USER_ID must be set for the strategic radar worker");
 
   const repo = createRepository(getSupabase());
   const exec = async (run) => {
     // Invoke the installed Skill; it emits the validated ingestion JSON on stdout.
-    const skillCmd = process.env.STRATEGIC_RADAR_SKILL_CMD || "strategic-blindspot-radar";
+    const skillCmd = cleanEnvValue(process.env.STRATEGIC_RADAR_SKILL_CMD) || "strategic-blindspot-radar";
     const { stdout } = await execFileAsync(
       skillCmd,
       ["--cadence", run.cadence, "--cursor-dir", CURSOR_DIR, "--emit", "ingest-json"],
