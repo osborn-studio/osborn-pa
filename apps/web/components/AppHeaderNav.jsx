@@ -32,10 +32,20 @@ function anchorStyle(currentPath, href) {
     : { ...S.hBtn, textDecoration: "none" };
 }
 
+// Prefix-active predicate for the /today/health entry: the health workspace
+// owns a sub-tree (?section=protocols, ?section=nutrition, …) so a strict
+// currentPath === "/today/health" would drop the active indicator on tabbed
+// sub-views. Sibling exact-match entries like /today stay equality-based so
+// /today/health does not falsely light up 今日简报.
+function isTodayHealthActive(currentPath) {
+  return typeof currentPath === "string" && currentPath.startsWith("/today/health");
+}
+
 export function AppHeaderNav({ currentPath, onSearch, onSettings, settingsRef, settingsOpen }) {
   return (
     <div style={{ display: "flex", gap: 5 }}>
       <a href="/today" style={anchorStyle(currentPath, "/today")} title="今日简报" aria-label="今日简报" aria-current={currentPath === "/today" ? "page" : undefined} data-active={currentPath === "/today" ? "true" : "false"}><I.Clock /></a>
+      <a href="/today/health" style={isTodayHealthActive(currentPath) ? { ...S.hBtn, textDecoration: "none", ...ACTIVE_STYLE } : { ...S.hBtn, textDecoration: "none" }} title="健康工作台" aria-label="健康工作台" aria-current={isTodayHealthActive(currentPath) ? "page" : undefined} data-active={isTodayHealthActive(currentPath) ? "true" : "false"}><I.Pulse /></a>
       <a href="/calendar" style={anchorStyle(currentPath, "/calendar")} title="日程" aria-label="日程" aria-current={currentPath === "/calendar" ? "page" : undefined} data-active={currentPath === "/calendar" ? "true" : "false"}><I.Cal /></a>
       <a href="/workspace" style={anchorStyle(currentPath, "/workspace")} title="工作台" aria-label="工作台" aria-current={currentPath === "/workspace" ? "page" : undefined} data-active={currentPath === "/workspace" ? "true" : "false"}><I.Wave /></a>
       <a href="/goal" style={anchorStyle(currentPath, "/goal")} title="目标" aria-label="目标" aria-current={currentPath === "/goal" ? "page" : undefined} data-active={currentPath === "/goal" ? "true" : "false"}><I.Board /></a>

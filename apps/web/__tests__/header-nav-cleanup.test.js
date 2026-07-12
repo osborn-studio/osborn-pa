@@ -256,3 +256,62 @@ describe('Task 2 — AppHeaderNav is the sole header nav owner', () => {
     expect(APP_HEADER_NAV).not.toMatch(/outline\s*:\s*0/);
   });
 });
+
+// 2026-07-12 Owner amendment (design doc §14) — Health Workspace (/today/health)
+// is promoted to a FIRST-CLASS icon entry in the top-right header cluster,
+// alongside Today (今日简报) and Strategic Radar (战略雷达). Today keeps
+// surfacing health as an in-page module; this is an additional entry, not
+// a reroute.
+describe('Owner amendment — Health Workspace header entry', () => {
+  const HEADER_SOURCE = (TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '') + '\n' + APP_HEADER_NAV;
+
+  it('adds I.Pulse (heartbeat/pulse line) icon to shared lib.js at 16×16 strokeWidth 2', () => {
+    expect(LIB).toMatch(/Pulse\s*:\s*\(\)\s*=>\s*<svg/);
+    const pulseBlock = LIB.match(/Pulse\s*:\s*\(\)\s*=>\s*<svg[^>]+>/)?.[0] || '';
+    expect(pulseBlock).toMatch(/width="16"[\s\S]*height="16"[\s\S]*strokeWidth="2"/);
+  });
+
+  it('renders a /today/health anchor with aria-label + title "健康工作台"', () => {
+    expect(APP_HEADER_NAV).toMatch(/href=["']\/today\/health["'][^>]*aria-label=["']健康工作台["']/);
+    expect(APP_HEADER_NAV).toMatch(/href=["']\/today\/health["'][^>]*title=["']健康工作台["']/);
+    expect(HEADER_SOURCE).toMatch(/href=["']\/today\/health["'][^>]*aria-label=["']健康工作台["']/);
+  });
+
+  it('uses <I.Pulse /> as the icon for the health entry', () => {
+    const anchorBlock = APP_HEADER_NAV.match(/<a href=["']\/today\/health["'][^>]*>[\s\S]*?<\/a>/)?.[0] || '';
+    expect(anchorBlock).toMatch(/<I\.Pulse\s*\/>/);
+  });
+
+  it('places the health entry immediately after /today and before /calendar', () => {
+    const todayIdx = APP_HEADER_NAV.indexOf('href="/today"');
+    const healthIdx = APP_HEADER_NAV.indexOf('href="/today/health"');
+    const calendarIdx = APP_HEADER_NAV.indexOf('href="/calendar"');
+    expect(todayIdx).toBeGreaterThan(-1);
+    expect(healthIdx).toBeGreaterThan(todayIdx);
+    expect(calendarIdx).toBeGreaterThan(healthIdx);
+  });
+
+  it('wires aria-current="page" and data-active for the health entry using the same pattern as siblings', () => {
+    const anchorBlock = APP_HEADER_NAV.match(/<a href=["']\/today\/health["'][^>]*>/)?.[0] || '';
+    expect(anchorBlock).toMatch(/aria-current=\{[^}]*["']page["'][^}]*\}/);
+    expect(anchorBlock).toMatch(/data-active=\{[^}]*["']true["'][^}]*["']false["'][^}]*\}/);
+  });
+
+  it('marks /today/health active when currentPath starts with /today/health (query-string safe)', () => {
+    // The active predicate must handle both bare "/today/health" and query
+    // variants like "/today/health?section=protocols". A strict === would
+    // silently drop the active indicator on tabbed sub-views.
+    expect(APP_HEADER_NAV).toMatch(/["']\/today\/health["']/);
+    expect(APP_HEADER_NAV).toMatch(/startsWith\(["']\/today\/health["']\)/);
+  });
+
+  it('does not disturb the /today entry (今日简报 stays a distinct exact-match anchor)', () => {
+    // /today must remain its own anchor with exact-match active state — a
+    // regex like /today.* would incorrectly light up on /today/health too.
+    expect(APP_HEADER_NAV).toMatch(/href=["']\/today["'][^>]*aria-label=["']今日简报["']/);
+    // The /today anchor's active predicate must be an equality check (not
+    // a prefix / startsWith that would also match /today/health).
+    const todayAnchor = APP_HEADER_NAV.match(/<a href=["']\/today["'][^>]*aria-current=[^>]*>/)?.[0] || '';
+    expect(todayAnchor).not.toMatch(/startsWith\(["']\/today["']\)/);
+  });
+});
