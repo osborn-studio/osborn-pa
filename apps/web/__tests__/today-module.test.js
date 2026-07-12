@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { pickFocusThree, pickResumeGoal } from "../components/today/logic.js";
 
 const read = (p) => readFileSync(join(process.cwd(), p), "utf8");
+const readJSON = (p) => JSON.parse(read(p));
 
 describe("Today route + composition", () => {
   it("exposes /today rendering TodayView", () => {
@@ -66,6 +67,44 @@ describe("BottomNav", () => {
   });
   it("is mounted in the root layout", () => {
     expect(read("app/layout.js")).toMatch(/<BottomNav \/>/);
+  });
+});
+
+describe("Strategic radar navigation wiring (Phase D, Item 1)", () => {
+  // Decision: /review is URL-only, reachable ONLY via a small text link in the
+  // TodayView "Quick review" section — it is NOT a BottomNav tab. We mirror that
+  // treatment exactly for /strategic-radar (a sibling link next to the weekly
+  // review link) and deliberately leave BottomNav's five tabs untouched.
+  const src = read("components/today/TodayView.jsx");
+
+  it("TodayView links to /strategic-radar next to the weekly review link", () => {
+    expect(src).toMatch(/href="\/strategic-radar"/);
+    expect(src).toMatch(/radarLink/);
+  });
+
+  it("the radar link lives in the quick review section alongside weeklyReviewLink", () => {
+    const reviewIdx = src.indexOf("weeklyReviewLink");
+    const radarIdx = src.indexOf("radarLink");
+    expect(reviewIdx).toBeGreaterThan(-1);
+    expect(radarIdx).toBeGreaterThan(-1);
+    // both links sit in the same footer row of the review card
+    expect(Math.abs(radarIdx - reviewIdx)).toBeLessThan(400);
+  });
+
+  it("today.radarLink i18n key exists in both locales", () => {
+    for (const f of ["messages/en.json", "messages/zh-CN.json"]) {
+      const msgs = readJSON(f);
+      expect(msgs.today.radarLink, `missing today.radarLink in ${f}`).toBeTruthy();
+    }
+  });
+
+  it("BottomNav is deliberately unchanged — no /strategic-radar tab", () => {
+    const nav = read("components/BottomNav.jsx");
+    expect(nav).not.toMatch(/strategic-radar/);
+    // still exactly the five canonical tabs
+    for (const href of ["/today", "/calendar", "/goal", "/knowledge", "/settings/account"]) {
+      expect(nav).toContain(`href: '${href}'`);
+    }
   });
 });
 

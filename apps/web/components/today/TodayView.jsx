@@ -237,9 +237,14 @@ export default function TodayView() {
           >
             {reviewState === 'saved' ? t('reviewSaved') : t('reviewSave')}
           </button>
-          <a href="/review" style={{ fontSize: 12, color: 'var(--primary)', textDecoration: 'none' }}>
-            {t('weeklyReviewLink')} →
-          </a>
+          <span style={{ display: 'flex', gap: 14 }}>
+            <a href="/strategic-radar" style={{ fontSize: 12, color: 'var(--primary)', textDecoration: 'none' }}>
+              {t('radarLink')} →
+            </a>
+            <a href="/review" style={{ fontSize: 12, color: 'var(--primary)', textDecoration: 'none' }}>
+              {t('weeklyReviewLink')} →
+            </a>
+          </span>
         </div>
       </section>
     </div>
