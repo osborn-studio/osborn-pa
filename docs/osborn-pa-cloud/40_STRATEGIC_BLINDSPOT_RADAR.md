@@ -213,6 +213,12 @@ using the machine token. This too is design-only for now.
 - **Failed runs.** A Skill or ingest error marks the run `failed` with a
   `error_summary` (≤500 chars) — never a false `succeeded`. Inspect
   `strategic_radar_runs` for `status = 'failed'` rows and their summaries.
+- **Retrying a failed run.** `POST /api/strategic-radar/run` with the same
+  cadence/period re-queues a `failed` run in place (same row → `queued`,
+  error cleared, response carries `requeued: true`); the worker then claims
+  it again. Each POST is one retry — `succeeded`/`queued`/`running` runs
+  stay idempotent no-ops, so an automation that queues once per day retries
+  a failed day at most once per invocation.
 - **Idempotent retry.** Re-enqueuing/reprocessing with the **same
   Idempotency-Key** (`run:<cadence>:<periodKey>` by default) is a no-op:
   the ingest returns `duplicate: true` and does not create a second

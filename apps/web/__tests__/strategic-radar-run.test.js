@@ -135,6 +135,36 @@ describe("queueRadarRun", () => {
     expect(res2.run.run_id).toBe(first.run.run_id);
     expect(db._tables.strategic_radar_runs).toHaveLength(1);
   });
+
+  it("re-queues a FAILED run under the same key (retry path)", async () => {
+    const first = await queueRadarRun({ cadence: "daily", period: "2026-07-12" }, { userId: OWNER }, repo);
+    const row = db._tables.strategic_radar_runs[0];
+    row.status = "failed";
+    row.error_summary = "skill exited 1";
+    row.finished_at = "2026-07-12T03:00:00Z";
+    const res2 = await queueRadarRun({ cadence: "daily", period: "2026-07-12" }, { userId: OWNER }, repo);
+    expect(res2.queued).toBe(true);
+    expect(res2.requeued).toBe(true);
+    expect(res2.duplicate).toBe(false);
+    expect(res2.run.run_id).toBe(first.run.run_id);
+    // same row, reset in place — no second row
+    expect(db._tables.strategic_radar_runs).toHaveLength(1);
+    expect(db._tables.strategic_radar_runs[0].status).toBe("queued");
+    expect(db._tables.strategic_radar_runs[0].error_summary).toBeNull();
+    expect(db._tables.strategic_radar_runs[0].finished_at).toBeNull();
+  });
+
+  it("does NOT re-queue queued or running runs (still duplicate no-ops)", async () => {
+    await queueRadarRun({ cadence: "daily", period: "2026-07-12" }, { userId: OWNER }, repo);
+    const row = db._tables.strategic_radar_runs[0];
+    for (const st of ["queued", "running"]) {
+      row.status = st;
+      const res = await queueRadarRun({ cadence: "daily", period: "2026-07-12" }, { userId: OWNER }, repo);
+      expect(res.queued).toBe(false);
+      expect(res.duplicate).toBe(true);
+    }
+    expect(db._tables.strategic_radar_runs).toHaveLength(1);
+  });
 });
 
 // ── /run route: enqueue only, never the filesystem ───────────────────────
