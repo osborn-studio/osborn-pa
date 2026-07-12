@@ -10,6 +10,7 @@
 
 import { randomUUID } from "node:crypto";
 import { validateDecision } from "./schema.js";
+import { computeLatestOverview } from "./corpus.js";
 
 export const QUADRANT_KEYS = ["known_known", "known_unknown", "unknown_known", "unknown_unknown"];
 
@@ -96,9 +97,22 @@ function computeStaleness(snapshotRow, sourceCoverage, now) {
   return warnings;
 }
 
+// The corpus overview is an ADDITIVE enrichment (requirement §11/§14). It must
+// never break the core radar read: if the corpus subsystem errors (e.g. the
+// table is absent in a legacy fixture), fall back to a null overview.
+async function safeOverview(ctx, repo) {
+  try {
+    return await computeLatestOverview(ctx, repo);
+  } catch {
+    return null;
+  }
+}
+
 export async function getCurrentRadar(ctx, repo, deps = {}) {
   const { userId, workspaceId = "personal" } = ctx;
   const now = deps.now ? new Date(deps.now) : new Date();
+
+  const overview = await safeOverview({ userId, workspaceId }, repo);
 
   const snapshotRow = await repo.latestSnapshot(userId, workspaceId);
   if (!snapshotRow) {
@@ -108,6 +122,7 @@ export async function getCurrentRadar(ctx, repo, deps = {}) {
       decisions: {},
       source_coverage: {},
       staleness_warnings: [{ type: "no_snapshot" }],
+      overview,
     };
   }
 
@@ -121,6 +136,7 @@ export async function getCurrentRadar(ctx, repo, deps = {}) {
     decisions: latestDecisionPerInsight(allDecisions),
     source_coverage: sourceCoverage,
     staleness_warnings: computeStaleness(snapshotRow, sourceCoverage, now),
+    overview,
   };
 }
 

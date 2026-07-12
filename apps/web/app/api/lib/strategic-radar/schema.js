@@ -34,6 +34,15 @@ export const RUN_STATUSES = ["queued", "running", "succeeded", "failed"];
 // design doc §4 — evidence excerpt hard cap, measured in unicode code points.
 export const EVIDENCE_EXCERPT_MAX = 500;
 
+// ── Baseline corpus (requirement §11) ────────────────────────────────────
+// Versioned, immutable source documents behind the structured signal/insight
+// layers. doc_type/ref_type enums + a hard byte cap on stored content.
+export const CORPUS_DOC_TYPES = ["baseline", "overview", "correction", "strategy-doc"];
+export const CORPUS_REF_TYPES = ["signal", "insight"];
+// 512KB byte cap on stored content (measured in UTF-8 bytes). The importer
+// falls back to a direct service-role ingest when the HTTP body is too large.
+export const CORPUS_CONTENT_MAX_BYTES = 512 * 1024;
+
 // ── helpers ──────────────────────────────────────────────────────────────
 function isNonEmptyString(v) {
   return typeof v === "string" && v.trim().length > 0;
@@ -167,6 +176,61 @@ export function validateSnapshotImmutable(existing, incoming) {
   const after = stableStringify(inc.payload ?? null);
   if (before !== after) {
     errors.push(`snapshot ${inc.snapshot_id} is immutable; payload may not be mutated`);
+  }
+  return result(errors);
+}
+
+// ── Corpus document / link (requirement §11) ─────────────────────────────
+// Content immutability is enforced in the service layer (like snapshots), not
+// SQL: a corpus row's content/content_hash is never updated; corrections are
+// NEW documents whose supersedes_corpus_id points at the old one. These
+// validators only guard the incoming shape (enums, required fields). The
+// byte-size cap is checked in corpus.js so it can raise a distinct 413.
+function isPositiveInt(v) {
+  return typeof v === "number" && Number.isInteger(v) && v > 0;
+}
+
+export function validateCorpusDocument(document) {
+  const errors = [];
+  const d = document || {};
+  if (!isNonEmptyString(d.title)) errors.push("document.title is required");
+  if (!CORPUS_DOC_TYPES.includes(d.doc_type)) {
+    errors.push(`document.doc_type must be one of: ${CORPUS_DOC_TYPES.join(", ")}`);
+  }
+  if (!isNonEmptyString(d.source_type)) errors.push("document.source_type is required");
+  if (!isNonEmptyString(d.source_ref)) errors.push("document.source_ref is required");
+  if (!isNonEmptyString(d.content)) errors.push("document.content is required and non-empty");
+  if (!isNonEmptyString(d.captured_at)) errors.push("document.captured_at is required");
+  if (d.effective_at != null && !isNonEmptyString(d.effective_at)) {
+    errors.push("document.effective_at must be a non-empty string when present");
+  }
+  if (d.version != null && !isPositiveInt(d.version)) {
+    errors.push("document.version must be a positive integer");
+  }
+  if (d.source_uri != null && typeof d.source_uri !== "string") {
+    errors.push("document.source_uri must be a string");
+  }
+  if (d.supersedes_corpus_id != null && !isNonEmptyString(d.supersedes_corpus_id)) {
+    errors.push("document.supersedes_corpus_id must be a non-empty string when present");
+  }
+  if (d.sensitivity != null && !isNonEmptyString(d.sensitivity)) {
+    errors.push("document.sensitivity must be a non-empty string when present");
+  }
+  if (d.metadata != null && (typeof d.metadata !== "object" || Array.isArray(d.metadata))) {
+    errors.push("document.metadata must be an object");
+  }
+  return result(errors);
+}
+
+export function validateCorpusLink(link) {
+  const errors = [];
+  const l = link || {};
+  if (!CORPUS_REF_TYPES.includes(l.ref_type)) {
+    errors.push(`link.ref_type must be one of: ${CORPUS_REF_TYPES.join(", ")}`);
+  }
+  if (!isNonEmptyString(l.ref_id)) errors.push("link.ref_id is required");
+  if (l.section_anchor != null && typeof l.section_anchor !== "string") {
+    errors.push("link.section_anchor must be a string when present");
   }
   return result(errors);
 }
