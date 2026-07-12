@@ -29,14 +29,16 @@ function makeDb() {
     let mode = null;
     let payload = null;
     const filters = [];
+    const predicates = [];
     let orderBy = null;
     let limitN = null;
-    const match = (r) => filters.every(([c, v]) => r[c] === v);
+    const match = (r) => filters.every(([c, v]) => r[c] === v) && predicates.every((p) => p(r));
     const api = {
       select() { return api; },
       insert(p) { mode = "insert"; payload = p; return api; },
       update(p) { mode = "update"; payload = p; return api; },
       eq(c, v) { filters.push([c, v]); return api; },
+      in(c, vals) { predicates.push((r) => Array.isArray(vals) && vals.includes(r[c])); return api; },
       order(c, o) { orderBy = [c, o]; return api; },
       limit(n) { limitN = n; return api; },
       _run() {
@@ -352,6 +354,73 @@ describe("worker runOnce", () => {
     const badFetch = async () => ({ ok: false, status: 500, json: async () => ({}), text: async () => "server error" });
     const res = await runOnce({ repo, userId: OWNER, workspaceId: "personal", exec, fetch: badFetch, env: ENV });
     expect(res.status).toBe("failed");
+    expect(db._tables.strategic_radar_runs[0].status).toBe("failed");
+  });
+
+  // ── 413 fallback (2026-07-12 incident) ─────────────────────────────────
+  // A full-history backfill (5.7MB / 1343 signals) exceeded Vercel's function
+  // body limit → FUNCTION_PAYLOAD_TOO_LARGE. The worker already holds the
+  // service-role repo, so it falls back to ingesting directly instead of
+  // needing a hand-written recovery script.
+  it("413 → falls back to direct ingest and the run ends succeeded", async () => {
+    await queueRadarRun({ cadence: "weekly", period: "2026-07-12" }, { userId: OWNER }, repo);
+    let httpAttempts = 0;
+    const exec = async () => ingestPayload();
+    const fetch413 = async () => {
+      httpAttempts += 1;
+      return { ok: false, status: 413, json: async () => ({}), text: async () => "FUNCTION_PAYLOAD_TOO_LARGE" };
+    };
+    const res = await runOnce({ repo, userId: OWNER, workspaceId: "personal", exec, fetch: fetch413, env: ENV });
+    expect(httpAttempts).toBe(1); // HTTP was tried first, THEN the fallback
+    expect(res.status).toBe("succeeded");
+    expect(res.fallback).toBe("direct-ingest");
+    const runRow = db._tables.strategic_radar_runs[0];
+    expect(runRow.status).toBe("succeeded");
+    // The direct ingest actually persisted the payload.
+    expect(db._tables.strategic_radar_signals).toHaveLength(1);
+    expect(db._tables.strategic_radar_snapshots).toHaveLength(1);
+  });
+
+  it("non-413 status whose body says FUNCTION_PAYLOAD_TOO_LARGE also falls back", async () => {
+    await queueRadarRun({ cadence: "weekly", period: "2026-07-12" }, { userId: OWNER }, repo);
+    const exec = async () => ingestPayload();
+    const fetchMarker = async () => ({
+      ok: false,
+      status: 500,
+      json: async () => ({}),
+      text: async () => "Error: FUNCTION_PAYLOAD_TOO_LARGE (body exceeded 4.5MB)",
+    });
+    const res = await runOnce({ repo, userId: OWNER, workspaceId: "personal", exec, fetch: fetchMarker, env: ENV });
+    expect(res.status).toBe("succeeded");
+    expect(res.fallback).toBe("direct-ingest");
+    expect(db._tables.strategic_radar_signals).toHaveLength(1);
+  });
+
+  it("a plain 500 (no oversized marker) still fails and does NOT fall back", async () => {
+    await queueRadarRun({ cadence: "weekly", period: "2026-07-12" }, { userId: OWNER }, repo);
+    const exec = async () => ingestPayload();
+    const badFetch = async () => ({ ok: false, status: 500, json: async () => ({}), text: async () => "server error" });
+    const res = await runOnce({ repo, userId: OWNER, workspaceId: "personal", exec, fetch: badFetch, env: ENV });
+    expect(res.status).toBe("failed");
+    expect(res.fallback).toBeUndefined();
+    // No direct ingest happened — nothing was written.
+    expect(db._tables.strategic_radar_signals).toHaveLength(0);
+    expect(db._tables.strategic_radar_snapshots).toHaveLength(0);
+  });
+
+  it("a failing direct-ingest fallback still marks the run failed (no false success)", async () => {
+    await queueRadarRun({ cadence: "weekly", period: "2026-07-12" }, { userId: OWNER }, repo);
+    const exec = async () => ingestPayload();
+    const fetch413 = async () => ({ ok: false, status: 413, json: async () => ({}), text: async () => "FUNCTION_PAYLOAD_TOO_LARGE" });
+    // Injected ingest that blows up (e.g. a DB error during the direct path).
+    const ingestSnapshot = async () => {
+      throw new Error("direct ingest boom");
+    };
+    const res = await runOnce({
+      repo, userId: OWNER, workspaceId: "personal", exec, fetch: fetch413, env: ENV, ingestSnapshot,
+    });
+    expect(res.status).toBe("failed");
+    expect(res.error).toMatch(/direct ingest boom/);
     expect(db._tables.strategic_radar_runs[0].status).toBe("failed");
   });
 });

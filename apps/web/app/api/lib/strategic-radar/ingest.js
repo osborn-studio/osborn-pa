@@ -88,15 +88,12 @@ export async function ingestSnapshot(payload, ctx = {}) {
     const imm = validateSnapshotImmutable(priorSnapshot, { snapshot_id: snapshot.snapshot_id, payload: snapshot });
     if (!imm.ok) throw conflict(imm.errors.join("; "));
 
-    // 4. Signals: insert / merge / supersede / contradiction.
-    let signalsInserted = 0;
-    let signalsMerged = 0;
-    for (const sig of signals) {
-      const outcome = await upsertSignal(sig, { userId, workspaceId, repo });
-      if (outcome === "inserted") signalsInserted += 1;
-      else if (outcome === "merged") signalsMerged += 1;
-      // "noop" (exact same source_ref) counts as neither.
-    }
+    // 4. Signals: insert / merge / supersede / contradiction (batched).
+    const { signalsInserted, signalsMerged } = await upsertSignals(signals, {
+      userId,
+      workspaceId,
+      repo,
+    });
 
     // 5. Immutable snapshot (skip if an identical one already exists).
     let snapshotInserted = false;
@@ -223,9 +220,50 @@ function baseMetadata(sig) {
   return meta;
 }
 
+// A backfill can carry 1000+ signals; a read + write PER signal to Tokyo
+// Supabase turned a 2026-07-12 backfill into a >10-minute crawl. So the
+// upsert phase batches: bulk-fetch existing rows for the payload's
+// fingerprints, then bulk-insert brand-new rows. Chunked at 200 to stay under
+// Postgres/PostgREST limits on `.in(...)` lists and multi-row inserts.
+const SIGNAL_CHUNK = 200;
+
+function chunk(arr, size) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
+}
+
+function newSignalRow(sig, { userId, workspaceId }) {
+  const meta = baseMetadata(sig);
+  meta.sources = [sourceEntry(sig)];
+  return {
+    user_id: userId,
+    workspace_id: workspaceId,
+    signal_id: sig.signal_id,
+    fingerprint: sig.fingerprint,
+    source_type: sig.source_type,
+    source_ref: sig.source_ref,
+    source_uri: sig.source_uri ?? null,
+    observed_at: sig.observed_at,
+    title: sig.title,
+    summary: sig.summary,
+    evidence_excerpt: sig.evidence_excerpt ?? null,
+    themes: sig.themes || [],
+    business_lines: sig.business_lines || [],
+    sensitivity: sig.sensitivity || "private",
+    confidence: sig.confidence,
+    occurrence_count: 1,
+    first_seen_at: sig.observed_at,
+    last_seen_at: sig.observed_at,
+    metadata: meta,
+  };
+}
+
 /**
- * Dedup/merge for one signal (design doc §3):
- *  - unseen fingerprint            → insert a fresh canonical row;
+ * Batched dedup/merge for a whole payload of signals (design doc §3).
+ * Behaviour is identical to the old per-signal loop — only the DB access
+ * pattern changed (bulk reads + bulk inserts instead of N reads + N writes):
+ *  - unseen fingerprint            → stage a fresh canonical row for bulk insert;
  *  - seen fingerprint, new ref     → merge: occurrence_count+1, append
  *                                    evidence, advance last_seen_at;
  *  - seen fingerprint, same ref    → no-op (idempotent);
@@ -233,62 +271,107 @@ function baseMetadata(sig) {
  *    original is never overwritten (falls out of the "unseen" branch);
  *  - user_confirmed with supersedes_signal_id → new row + flag the prior
  *    inference superseded_by without deleting it.
- * @returns {"inserted"|"merged"|"noop"}
+ *
+ * Intra-payload ordering is preserved: two signals sharing a fingerprint in
+ * one payload still insert-then-merge, because the first one's staged row is
+ * registered in the in-memory map the second one reads.
+ * @returns {{signalsInserted:number, signalsMerged:number}}
  */
-async function upsertSignal(sig, { userId, workspaceId, repo }) {
-  const existing = await repo.findSignalByFingerprint(userId, workspaceId, sig.fingerprint);
+async function upsertSignals(signals, { userId, workspaceId, repo }) {
+  let signalsInserted = 0;
+  let signalsMerged = 0;
+  if (signals.length === 0) return { signalsInserted, signalsMerged };
 
-  if (!existing) {
-    const meta = baseMetadata(sig);
-    meta.sources = [sourceEntry(sig)];
-    await repo.insertSignal({
-      user_id: userId,
-      workspace_id: workspaceId,
-      signal_id: sig.signal_id,
-      fingerprint: sig.fingerprint,
-      source_type: sig.source_type,
-      source_ref: sig.source_ref,
-      source_uri: sig.source_uri ?? null,
-      observed_at: sig.observed_at,
-      title: sig.title,
-      summary: sig.summary,
-      evidence_excerpt: sig.evidence_excerpt ?? null,
-      themes: sig.themes || [],
-      business_lines: sig.business_lines || [],
-      sensitivity: sig.sensitivity || "private",
-      confidence: sig.confidence,
-      occurrence_count: 1,
-      first_seen_at: sig.observed_at,
-      last_seen_at: sig.observed_at,
-      metadata: meta,
-    });
+  // Phase A: bulk-fetch existing canonical rows for these fingerprints.
+  const fingerprints = [...new Set(signals.map((s) => s.fingerprint))];
+  const byFingerprint = new Map(); // fingerprint -> canonical row (persisted or staged)
+  const bySignalId = new Map(); // signal_id -> row (for supersedes resolution)
+  const staged = new Set(); // rows staged for bulk insert (not yet in the DB)
 
-    // User confirmation supersedes a prior inference without deleting it.
-    if (sig.supersedes_signal_id) {
-      const prior = await repo.findSignalBySignalId(userId, workspaceId, sig.supersedes_signal_id);
-      if (prior) {
-        await repo.updateSignal(prior.id, {
-          metadata: { ...(prior.metadata || {}), superseded_by: sig.signal_id },
-        });
-      }
+  for (const group of chunk(fingerprints, SIGNAL_CHUNK)) {
+    // eslint-disable-next-line no-await-in-loop
+    const rows = await repo.findSignalsByFingerprints(userId, workspaceId, group);
+    for (const row of rows) {
+      // Rows arrive ordered by captured_at asc; keep the earliest per
+      // fingerprint (matches findSignalByFingerprint's data[0]).
+      if (!byFingerprint.has(row.fingerprint)) byFingerprint.set(row.fingerprint, row);
+      if (row.signal_id != null && !bySignalId.has(row.signal_id)) bySignalId.set(row.signal_id, row);
     }
-    return "inserted";
   }
 
-  // Same fingerprint already recorded — merge unless this exact source_ref
-  // has been seen before (idempotent no-op).
-  const sources = Array.isArray(existing.metadata?.sources) ? existing.metadata.sources : [];
-  if (sources.some((s) => s.source_ref === sig.source_ref)) return "noop";
+  const toInsert = [];
 
-  const mergedSources = [...sources, sourceEntry(sig)];
-  const lastSeen =
-    new Date(sig.observed_at) > new Date(existing.last_seen_at) ? sig.observed_at : existing.last_seen_at;
-  await repo.updateSignal(existing.id, {
-    occurrence_count: (existing.occurrence_count || 1) + 1,
-    last_seen_at: lastSeen,
-    metadata: { ...(existing.metadata || {}), sources: mergedSources },
-  });
-  return "merged";
+  // Phase B: partition in payload order so intra-payload duplicates merge.
+  for (const sig of signals) {
+    const existing = byFingerprint.get(sig.fingerprint);
+
+    if (!existing) {
+      const row = newSignalRow(sig, { userId, workspaceId });
+      toInsert.push(row);
+      staged.add(row);
+      byFingerprint.set(sig.fingerprint, row);
+      if (sig.signal_id != null) bySignalId.set(sig.signal_id, row);
+      signalsInserted += 1;
+
+      // User confirmation supersedes a prior inference without deleting it.
+      if (sig.supersedes_signal_id) {
+        // eslint-disable-next-line no-await-in-loop
+        await supersedePrior(sig, { userId, workspaceId, repo, bySignalId, staged });
+      }
+      continue;
+    }
+
+    // Same fingerprint already present — merge unless this exact source_ref
+    // was already recorded (idempotent no-op).
+    const sources = Array.isArray(existing.metadata?.sources) ? existing.metadata.sources : [];
+    if (sources.some((s) => s.source_ref === sig.source_ref)) continue;
+
+    const mergedSources = [...sources, sourceEntry(sig)];
+    const lastSeen =
+      new Date(sig.observed_at) > new Date(existing.last_seen_at) ? sig.observed_at : existing.last_seen_at;
+    const occurrenceCount = (existing.occurrence_count || 1) + 1;
+    const mergedMetadata = { ...(existing.metadata || {}), sources: mergedSources };
+
+    // Mutate the in-memory row so later signals in this payload see it.
+    existing.occurrence_count = occurrenceCount;
+    existing.last_seen_at = lastSeen;
+    existing.metadata = mergedMetadata;
+
+    // A staged (not-yet-inserted) row carries the merged state on bulk insert;
+    // a persisted row needs one update (merges are rare — no per-row refetch).
+    if (!staged.has(existing)) {
+      // eslint-disable-next-line no-await-in-loop
+      await repo.updateSignal(existing.id, {
+        occurrence_count: occurrenceCount,
+        last_seen_at: lastSeen,
+        metadata: mergedMetadata,
+      });
+    }
+    signalsMerged += 1;
+  }
+
+  // Phase B insert: bulk-insert the brand-new rows in chunks.
+  for (const group of chunk(toInsert, SIGNAL_CHUNK)) {
+    // eslint-disable-next-line no-await-in-loop
+    await repo.insertSignals(group);
+  }
+
+  return { signalsInserted, signalsMerged };
+}
+
+// Flag the superseded prior inference (never delete it). The prior may be a
+// row inserted earlier in THIS payload (still staged) or a persisted row from
+// an earlier run — the staged/persisted map covers the former, a single
+// signal_id lookup covers the latter.
+async function supersedePrior(sig, { userId, workspaceId, repo, bySignalId, staged }) {
+  let prior = bySignalId.get(sig.supersedes_signal_id);
+  if (!prior) prior = await repo.findSignalBySignalId(userId, workspaceId, sig.supersedes_signal_id);
+  if (!prior) return;
+  const metadata = { ...(prior.metadata || {}), superseded_by: sig.signal_id };
+  prior.metadata = metadata; // keep the in-memory map consistent
+  if (!staged.has(prior)) {
+    await repo.updateSignal(prior.id, { metadata });
+  }
 }
 
 function insightRow(ins, { userId, workspaceId }) {

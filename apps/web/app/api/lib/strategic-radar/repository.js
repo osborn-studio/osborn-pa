@@ -132,8 +132,29 @@ export function createRepository(db) {
       );
       return data || null;
     },
+    // Batch counterpart to findSignalByFingerprint: fetch every canonical row
+    // matching any fingerprint in one round-trip (caller chunks to ≤200).
+    // Ordered by captured_at asc so the caller can keep the earliest row per
+    // fingerprint, exactly as the single-row finder does.
+    async findSignalsByFingerprints(userId, workspaceId, fingerprints) {
+      if (!Array.isArray(fingerprints) || fingerprints.length === 0) return [];
+      return (
+        unwrap(
+          await scoped(TBL.signals, userId, workspaceId)
+            .in("fingerprint", fingerprints)
+            .order("captured_at", { ascending: true }),
+          "findSignalsByFingerprints",
+        ) || []
+      );
+    },
     async insertSignal(row) {
       return unwrap(await db.from(TBL.signals).insert(row).select("*").single(), "insertSignal");
+    },
+    // Bulk insert brand-new signal rows in a single round-trip (caller chunks
+    // to ≤200). Returns the created rows.
+    async insertSignals(rows) {
+      if (!Array.isArray(rows) || rows.length === 0) return [];
+      return unwrap(await db.from(TBL.signals).insert(rows).select("*"), "insertSignals") || [];
     },
     async updateSignal(id, patch) {
       return unwrap(await db.from(TBL.signals).update(patch).eq("id", id).select("*").single(), "updateSignal");

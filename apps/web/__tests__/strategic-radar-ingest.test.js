@@ -22,23 +22,27 @@ function makeDb() {
     strategic_radar_decisions: [],
   };
   let idc = 0;
+  let calls = 0; // DB round-trips (terminal executions) — proves batching
   function from(name) {
     const rows = tables[name];
     let mode = null;
     let payload = null;
     const filters = [];
+    const predicates = [];
     let orderBy = null;
     let limitN = null;
-    const match = (r) => filters.every(([c, v]) => r[c] === v);
+    const match = (r) => filters.every(([c, v]) => r[c] === v) && predicates.every((p) => p(r));
     const api = {
       select() { return api; },
       insert(p) { mode = "insert"; payload = p; return api; },
       update(p) { mode = "update"; payload = p; return api; },
       delete() { mode = "delete"; return api; },
       eq(c, v) { filters.push([c, v]); return api; },
+      in(c, vals) { predicates.push((r) => Array.isArray(vals) && vals.includes(r[c])); return api; },
       order(c, o) { orderBy = [c, o]; return api; },
       limit(n) { limitN = n; return api; },
       _run() {
+        calls += 1;
         if (mode === "insert") {
           const arr = Array.isArray(payload) ? payload : [payload];
           const created = arr.map((p) => {
@@ -71,7 +75,7 @@ function makeDb() {
     };
     return api;
   }
-  return { from, _tables: tables };
+  return { from, _tables: tables, _callCount: () => calls };
 }
 
 function signal(over = {}) {
@@ -324,6 +328,118 @@ describe("partial DB error → run failed, no false success", () => {
     const runRow = db._tables.strategic_radar_runs[0];
     expect(runRow.status).toBe("failed");
     expect(runRow.error_summary).toMatch(/boom/);
+  });
+});
+
+// ── Batched signal upsert (perf, 2026-07-12 incident) ────────────────────
+// A full-history backfill (1300+ signals) must not fan out into one read +
+// one write PER signal. The upsert phase bulk-fetches existing rows by
+// fingerprint (chunks of ≤200) and bulk-inserts brand-new rows (chunks of
+// ≤200), keeping merge/supersede semantics byte-for-byte identical.
+describe("batched signal upsert", () => {
+  function bulkSignals(n, over = () => ({})) {
+    return Array.from({ length: n }, (_, i) =>
+      signal({ signal_id: `sig_${i}`, fingerprint: `fp_${i}`, source_ref: `s:${i}`, ...over(i) }),
+    );
+  }
+
+  it("ingests a 500-signal payload with sub-linear DB calls (chunked, not per-row)", async () => {
+    const N = 500;
+    const before = db._callCount();
+    const res = await run(payload({ signals: bulkSignals(N), insights: [] }), { idempotencyKey: "key-bulk" });
+    const dbCalls = db._callCount() - before;
+
+    expect(res.signals_inserted).toBe(N);
+    expect(res.signals_merged).toBe(0);
+    expect(db._tables.strategic_radar_signals).toHaveLength(N);
+
+    // The old per-row loop was 2 DB calls/signal (~1000). Batched: signal
+    // reads + writes are chunked at 200 (ceil(500/200)=3 each = 6), plus a
+    // handful of run/snapshot calls — a couple dozen total, never ~N.
+    expect(dbCalls).toBeLessThan(30);
+    expect(dbCalls).toBeLessThan(N);
+  });
+
+  it("re-ingesting the identical 300-signal payload (new key) is all no-ops, no row growth", async () => {
+    const N = 300;
+    const sigs = bulkSignals(N);
+    await run(payload({ signals: sigs, insights: [] }), { idempotencyKey: "key-b1" });
+    const res2 = await run(
+      payload({ signals: sigs, insights: [], snapshot: snapshot({ snapshot_id: "snap_b2" }) }),
+      { idempotencyKey: "key-b2" },
+    );
+    expect(res2.signals_inserted).toBe(0);
+    expect(res2.signals_merged).toBe(0);
+    expect(db._tables.strategic_radar_signals).toHaveLength(N);
+  });
+
+  it("counts inserts and merges correctly across a batched mix", async () => {
+    // Seed 100 canonical rows.
+    await run(payload({ signals: bulkSignals(100), insights: [] }), { idempotencyKey: "key-mix0" });
+    // Next batch: 100 brand-new fingerprints + 50 merges (existing fp, NEW ref).
+    const fresh = Array.from({ length: 100 }, (_, i) =>
+      signal({ signal_id: `new_${i}`, fingerprint: `gp_${i}`, source_ref: `t:${i}` }),
+    );
+    const merges = Array.from({ length: 50 }, (_, i) =>
+      signal({ signal_id: `mrg_${i}`, fingerprint: `fp_${i}`, source_ref: `s2:${i}`, observed_at: "2026-07-20T00:00:00Z" }),
+    );
+    const res = await run(
+      payload({ signals: [...fresh, ...merges], insights: [], snapshot: snapshot({ snapshot_id: "snap_mix" }) }),
+      { idempotencyKey: "key-mix1" },
+    );
+    expect(res.signals_inserted).toBe(100);
+    expect(res.signals_merged).toBe(50);
+    // 100 seed + 100 fresh; the 50 merges appended sources, they did not fork.
+    expect(db._tables.strategic_radar_signals).toHaveLength(200);
+    const merged = db._tables.strategic_radar_signals.find((s) => s.fingerprint === "fp_0");
+    expect(merged.occurrence_count).toBe(2);
+    expect(merged.metadata.sources).toHaveLength(2);
+    expect(merged.last_seen_at).toBe("2026-07-20T00:00:00Z");
+  });
+
+  it("preserves sequential semantics for two same-fingerprint signals in ONE payload", async () => {
+    const res = await run(
+      payload({
+        signals: [
+          signal({ signal_id: "p1", fingerprint: "fp_dup", source_ref: "a:1" }),
+          signal({ signal_id: "p2", fingerprint: "fp_dup", source_ref: "a:2", observed_at: "2026-07-14T00:00:00Z" }),
+        ],
+        insights: [],
+      }),
+      { idempotencyKey: "key-dup" },
+    );
+    // First inserts the canonical row, the second merges into it (not a 2nd row).
+    expect(res.signals_inserted).toBe(1);
+    expect(res.signals_merged).toBe(1);
+    const sigs = db._tables.strategic_radar_signals;
+    expect(sigs).toHaveLength(1);
+    expect(sigs[0].occurrence_count).toBe(2);
+    expect(sigs[0].metadata.sources).toHaveLength(2);
+    expect(sigs[0].last_seen_at).toBe("2026-07-14T00:00:00Z");
+  });
+
+  it("resolves supersedes against a row inserted earlier in the SAME payload", async () => {
+    const res = await run(
+      payload({
+        signals: [
+          signal({ signal_id: "base", fingerprint: "fp_base", source_ref: "b:1" }),
+          signal({
+            signal_id: "conf",
+            fingerprint: "fp_conf",
+            source_type: "user_decision",
+            source_ref: "d:1",
+            epistemic_status: "user_confirmed",
+            supersedes_signal_id: "base",
+          }),
+        ],
+        insights: [],
+      }),
+      { idempotencyKey: "key-super" },
+    );
+    expect(res.signals_inserted).toBe(2);
+    const sigs = db._tables.strategic_radar_signals;
+    const base = sigs.find((s) => s.signal_id === "base");
+    expect(base.metadata.superseded_by).toBe("conf");
   });
 });
 
