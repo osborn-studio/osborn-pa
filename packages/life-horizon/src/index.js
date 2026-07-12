@@ -8,3 +8,4 @@ export {
   completenessLevel,
 } from './rules.js';
 export { PROTOCOLS, describeProtocol } from './protocols.js';
+export { toCloudSummary } from './privacy.js';
