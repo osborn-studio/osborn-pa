@@ -1,0 +1,169 @@
+{
+  "generatedAt": "2026-07-12T08:57:00Z",
+  "projectId": null,
+  "projectTitle": "OSBORN PA Life Horizon Today",
+  "status": "blocked_auth",
+  "authError": {
+    "tool": "mcp__stitch__list_projects",
+    "code": 403,
+    "message": "Your application is authenticating by using local Application Default Credentials. The stitch.googleapis.com API requires a quota project, which is not set by default.",
+    "remediation": [
+      "gcloud auth application-default login",
+      "gcloud auth application-default set-quota-project <PROJECT_ID>",
+      "gcloud services enable stitch.googleapis.com --project=<PROJECT_ID>"
+    ]
+  },
+  "designSystemId": null,
+  "modelId": "GEMINI_3_1_PRO",
+  "screens": [
+    {
+      "key": "today_desktop",
+      "name": "(a) /today command center — DESKTOP 1440x1000",
+      "surface": "/today",
+      "device": "DESKTOP",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#a-today-command-center--desktop-1440x1000"
+    },
+    {
+      "key": "today_mobile",
+      "name": "(a-mobile) /today command center — MOBILE 390x844",
+      "surface": "/today",
+      "device": "MOBILE",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#a-mobile-today-command-center--mobile-390x844"
+    },
+    {
+      "key": "health_overview_desktop",
+      "name": "(b) /today/health overview — DESKTOP",
+      "surface": "/today/health",
+      "device": "DESKTOP",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#b-todayhealth-overview--desktop"
+    },
+    {
+      "key": "health_overview_mobile",
+      "name": "(b-mobile) /today/health overview — MOBILE",
+      "surface": "/today/health",
+      "device": "MOBILE",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#b-mobile-todayhealth-overview--mobile"
+    },
+    {
+      "key": "health_reason_desktop",
+      "name": "(c) Life Reason view — DESKTOP",
+      "surface": "/today/health?section=reason",
+      "device": "DESKTOP",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#c-life-reason-view--desktop"
+    },
+    {
+      "key": "health_signals_desktop",
+      "name": "(d) Signals view — DESKTOP",
+      "surface": "/today/health?section=signals",
+      "device": "DESKTOP",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#d-signals-view--desktop"
+    },
+    {
+      "key": "health_nutrition_desktop",
+      "name": "(e) Nutrition view — DESKTOP",
+      "surface": "/today/health?section=nutrition",
+      "device": "DESKTOP",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#e-nutrition-view--desktop"
+    },
+    {
+      "key": "health_protocols_desktop",
+      "name": "(f) Protocols view — DESKTOP",
+      "surface": "/today/health?section=protocols",
+      "device": "DESKTOP",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#f-protocols-view--desktop"
+    },
+    {
+      "key": "health_review_desktop",
+      "name": "(g) Review view — DESKTOP",
+      "surface": "/today/health?section=review",
+      "device": "DESKTOP",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#g-review-view--desktop"
+    },
+    {
+      "key": "radar_list_desktop",
+      "name": "(h) /strategic-radar list — DESKTOP",
+      "surface": "/strategic-radar",
+      "device": "DESKTOP",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#h-strategic-radar-list--desktop"
+    },
+    {
+      "key": "radar_list_mobile",
+      "name": "(h-mobile) /strategic-radar list — MOBILE",
+      "surface": "/strategic-radar",
+      "device": "MOBILE",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#h-mobile-strategic-radar-list--mobile"
+    },
+    {
+      "key": "radar_detail_desktop",
+      "name": "(i) /strategic-radar detail — DESKTOP",
+      "surface": "/strategic-radar/{signalId}",
+      "device": "DESKTOP",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#i-strategic-radar-detail--desktop"
+    },
+    {
+      "key": "suggestion_confirm_desktop",
+      "name": "(j) Suggestion → confirm dialog + success + undo — DESKTOP",
+      "surface": "modal",
+      "device": "DESKTOP",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#j-suggestion--confirm-dialog--success--undo--desktop"
+    },
+    {
+      "key": "suggestion_confirm_mobile",
+      "name": "(j-mobile) Suggestion → confirm dialog + success + undo — MOBILE",
+      "surface": "bottom-sheet",
+      "device": "MOBILE",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#j-mobile-suggestion--confirm-dialog--success--undo--mobile"
+    },
+    {
+      "key": "today_limited_data_desktop",
+      "name": "(k) Limited-data / empty state of /today — DESKTOP",
+      "surface": "/today",
+      "device": "DESKTOP",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#k-limited-data--empty-state-of-today--desktop"
+    },
+    {
+      "key": "today_error_retry_desktop",
+      "name": "(l) Error + retry state of /today — DESKTOP",
+      "surface": "/today",
+      "device": "DESKTOP",
+      "screenId": null,
+      "status": "blocked_auth",
+      "promptRef": "STITCH_PROMPT.md#l-error--retry-state-of-today--desktop"
+    }
+  ],
+  "flowRefs": [
+    "ui-flow.md#flow-1--today--依据--health-workspace--保存--today-刷新",
+    "ui-flow.md#flow-2--建议转目标日程--确认--成功--撤销",
+    "ui-flow.md#flow-3--strategic-radar-list--detail--关联--创建行动"
+  ]
+}
