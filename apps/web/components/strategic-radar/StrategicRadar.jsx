@@ -23,8 +23,11 @@ import { useTranslations } from 'next-intl';
 import QuadrantBoard from './QuadrantBoard';
 import DecisionQueue from './DecisionQueue';
 import RadarHistory from './RadarHistory';
+import OverviewBand from './OverviewBand';
+import CorpusPanel from './CorpusPanel';
 import {
   QUADRANT_KEYS,
+  SECTION_IDS,
   deriveViewState,
   filterInsights,
   groupByQuadrant,
@@ -51,6 +54,16 @@ const PILL = {
 };
 
 const EMPTY_FILTERS = { classification: 'all', epistemic_status: 'all', theme: 'all', business_line: 'all', query: '' };
+
+// Static (greppable, next-intl-resolvable) i18n keys for the sticky section
+// nav — one per SECTION_IDS entry (§12.4).
+const SECTION_NAV_KEY = {
+  overview: 'nav_overview',
+  quadrants: 'nav_quadrants',
+  decisions: 'nav_decisions',
+  corpus: 'nav_corpus',
+  history: 'nav_history',
+};
 
 const CLASSIFICATIONS = ['add', 'maintain', 'observe', 'close', 'drop'];
 const STATUSES = ['fact', 'user_confirmed', 'inference', 'hypothesis', 'open_question'];
@@ -140,14 +153,27 @@ export default function StrategicRadar() {
   const stale = isStale(warnings);
   const partial = hasPartialSource(current?.source_coverage);
 
+  // Command-center derived context (requirement §12.2/§12.3).
+  const overview = current?.overview || null;
+  const hasCorpus = Boolean(overview);
+  const periodStart = current?.snapshot?.period_start || null;
+  const migrations = history?.migrations || [];
+
   const setFilter = (k, v) => setFilters((f) => ({ ...f, [k]: v }));
 
   return (
     <div style={{ maxWidth: 1160, margin: '0 auto', padding: '20px 16px calc(90px + env(safe-area-inset-bottom, 0px))' }}>
-      {/* Responsive: 2-col main+rail on desktop, single column on mobile. */}
+      {/* Sticky section nav (requirement §12.4): jump between the five
+          anchored sections. Kept keyboard-accessible via plain anchors. */}
       <style>{`
-        .sr-body { display: grid; grid-template-columns: minmax(0,1fr) 320px; gap: 16px; align-items: start; }
-        @media (max-width: 900px) { .sr-body { grid-template-columns: 1fr; } .sr-rail { order: -1; } }
+        .sr-secnav { position: sticky; top: 0; z-index: 40; display: flex; flex-wrap: wrap; gap: 6px;
+          padding: 8px 0; margin-bottom: 8px; background: var(--bg-0);
+          border-bottom: 1px solid var(--border); }
+        .sr-secnav a { display: inline-flex; align-items: center; min-height: 36px; padding: 0 12px;
+          font-size: 12px; color: var(--text-dim); text-decoration: none;
+          border: 1px solid var(--border); border-radius: var(--radius-md); background: rgba(255,255,255,0.03); }
+        .sr-secnav a:hover, .sr-secnav a:focus-visible { color: var(--primary); border-color: var(--border-glow); }
+        .sr-section { scroll-margin-top: 60px; }
       `}</style>
 
       {/* ── Header ── */}
@@ -183,6 +209,15 @@ export default function StrategicRadar() {
           </button>
         </div>
       </header>
+
+      {/* ── Sticky section nav (five anchored sections, §12.4) ── */}
+      {viewState === 'ready' && (
+        <nav className="sr-secnav" aria-label={t('overviewTitle')}>
+          {SECTION_IDS.map((id) => (
+            <a key={id} href={`#${id}`}>{t(SECTION_NAV_KEY[id])}</a>
+          ))}
+        </nav>
+      )}
 
       {/* ── Warnings ── */}
       {viewState === 'ready' && stale && (
@@ -227,46 +262,63 @@ export default function StrategicRadar() {
 
       {viewState === 'ready' && (
         <>
-          {/* ── Filters ── */}
-          <div aria-label={t('filters')} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
-            <FilterSelect label={t('filter_classification')} value={filters.classification} onChange={(v) => setFilter('classification', v)}
-              options={[['all', t('filter_all')], ...CLASSIFICATIONS.map((c) => [c, t(`classification_${c}`)])]} />
-            <FilterSelect label={t('filter_status')} value={filters.epistemic_status} onChange={(v) => setFilter('epistemic_status', v)}
-              options={[['all', t('filter_all')], ...STATUSES.map((s) => [s, t(`status_${s}`)])]} />
-            <input
-              type="search"
-              aria-label={t('filter_search')}
-              placeholder={t('filter_search')}
-              value={filters.query}
-              onChange={(e) => setFilter('query', e.target.value)}
-              style={{
-                minHeight: 44, flex: '1 1 200px', minWidth: 160,
-                background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border)',
-                borderRadius: 'var(--radius-md)', color: 'var(--text)', fontSize: 13,
-                padding: '0 12px', fontFamily: 'var(--font-body)', outline: 'none',
-              }}
+          {/* ── 1. 总览 (Overview band; collapses when overview is null) ── */}
+          <div id="overview" className="sr-section">
+            <OverviewBand overview={overview} sourceCoverage={current.source_coverage} lastRun={current.snapshot?.generated_at} />
+          </div>
+
+          {/* ── 2. 四象限 (command-center core) ── */}
+          <section id="quadrants" className="sr-section" aria-label={t('nav_quadrants')} style={{ marginBottom: 20 }}>
+            {/* Filters (design doc §5) drive every quadrant. */}
+            <div aria-label={t('filters')} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+              <FilterSelect label={t('filter_classification')} value={filters.classification} onChange={(v) => setFilter('classification', v)}
+                options={[['all', t('filter_all')], ...CLASSIFICATIONS.map((c) => [c, t(`classification_${c}`)])]} />
+              <FilterSelect label={t('filter_status')} value={filters.epistemic_status} onChange={(v) => setFilter('epistemic_status', v)}
+                options={[['all', t('filter_all')], ...STATUSES.map((s) => [s, t(`status_${s}`)])]} />
+              <input
+                type="search"
+                aria-label={t('filter_search')}
+                placeholder={t('filter_search')}
+                value={filters.query}
+                onChange={(e) => setFilter('query', e.target.value)}
+                style={{
+                  minHeight: 44, flex: '1 1 200px', minWidth: 160,
+                  background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border)',
+                  borderRadius: 'var(--radius-md)', color: 'var(--text)', fontSize: 13,
+                  padding: '0 12px', fontFamily: 'var(--font-body)', outline: 'none',
+                }}
+              />
+            </div>
+
+            <QuadrantBoard
+              quadrants={filteredQuadrants}
+              decisions={current.decisions}
+              periodStart={periodStart}
+              migrations={migrations}
+              hasCorpus={hasCorpus}
+              onDecided={onDecided}
+              onOpenEvidence={setDrawerInsight}
             />
+          </section>
+
+          {/* ── 3. 待决策 ── */}
+          <section id="decisions" className="sr-section" aria-label={t('nav_decisions')} style={{ marginBottom: 20 }}>
+            <DecisionQueue
+              quadrants={filteredQuadrants}
+              decisions={current.decisions}
+              onOpenEvidence={setDrawerInsight}
+            />
+          </section>
+
+          {/* ── 4. 语料与证据 ── */}
+          <div id="corpus" className="sr-section" style={{ marginBottom: 20 }}>
+            <CorpusPanel />
           </div>
 
-          <div className="sr-body">
-            <main>
-              <QuadrantBoard
-                quadrants={filteredQuadrants}
-                decisions={current.decisions}
-                onDecided={onDecided}
-                onOpenEvidence={setDrawerInsight}
-              />
-            </main>
-            <aside className="sr-rail">
-              <DecisionQueue
-                quadrants={filteredQuadrants}
-                decisions={current.decisions}
-                onOpenEvidence={setDrawerInsight}
-              />
-            </aside>
-          </div>
-
-          <RadarHistory current={current} history={history} />
+          {/* ── 5. 历史 ── */}
+          <section id="history" className="sr-section" aria-label={t('nav_history')}>
+            <RadarHistory current={current} history={history} />
+          </section>
         </>
       )}
 

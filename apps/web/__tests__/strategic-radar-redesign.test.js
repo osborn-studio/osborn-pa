@@ -437,9 +437,18 @@ describe("SignalWorkspace component", () => {
 
 // ── 4. Page wiring ───────────────────────────────────────────────────────
 describe("/strategic-radar page wiring", () => {
-  it("swaps in SignalWorkspace as the sole client entry", () => {
+  // 2026-07-12 layout ruling (Fable 5): the page entry is the 四象限指挥台
+  // command center (StrategicRadar container, requirement §12.4). The
+  // SignalWorkspace redesign + its /signals adapter stay in the tree as an
+  // alternate projection (still unit- and structurally-tested above), but the
+  // command center is the owner-facing entry point.
+  it("mounts the StrategicRadar command center as the client entry", () => {
     const src = read("app/strategic-radar/page.js");
-    expect(src).toMatch(/SignalWorkspace/);
+    expect(src).toMatch(/StrategicRadar/);
+  });
+  it("keeps the SignalWorkspace module + /signals adapter available in the tree", () => {
+    expect(existsSync(join(process.cwd(), "components/strategic-radar/SignalWorkspace.jsx"))).toBe(true);
+    expect(existsSync(join(process.cwd(), "app/api/strategic-radar/signals/route.js"))).toBe(true);
   });
 });
 

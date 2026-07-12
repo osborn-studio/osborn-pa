@@ -135,3 +135,95 @@ export function stalenessKey(warning) {
   if (warning.type === "partial_source") return "warn_partial_source";
   return null;
 }
+
+// ── Command center (四象限指挥台) — requirement §12.3/§12.4/§12.6 ──────────
+
+// The five anchored sections of the single-page IA, in reading order
+// (requirement §12.4). Drives the sticky section nav and the section ids.
+export const SECTION_IDS = ["overview", "quadrants", "decisions", "corpus", "history"];
+
+// Cards below this confidence fold behind "展开 N 条低置信/弱信号" so the
+// board never floods (requirement §12.6). Insights only carry a confidence
+// scalar, so weak-signal folding uses it directly.
+export const FOLD_CONFIDENCE_THRESHOLD = 0.5;
+
+// Corpus document types, in the order the panel groups them (mirrors the
+// server CORPUS_DOC_TYPES enum in api/lib/strategic-radar/schema.js).
+export const CORPUS_DOC_TYPES = ["baseline", "overview", "correction", "strategy-doc"];
+
+/**
+ * Per-quadrant header stats (requirement §12.3): total, 新增 (first_seen_at
+ * within the current snapshot period), 待决策 (undecided, or observed past
+ * its review date — mirrors pendingInsights), and 本周迁入/迁出 (from
+ * history.migrations for this quadrant, else 0).
+ */
+export function quadrantStats(insights, decisions, opts = {}) {
+  const { periodStart = null, migrations = [], quadrant = null, now = new Date() } = opts;
+  const list = (insights || []).filter(Boolean);
+  const nowMs = new Date(now).getTime();
+  const startMs = periodStart ? new Date(periodStart).getTime() : null;
+
+  let isNew = 0;
+  let pending = 0;
+  for (const ins of list) {
+    if (startMs != null && ins.first_seen_at && new Date(ins.first_seen_at).getTime() >= startMs) {
+      isNew += 1;
+    }
+    const d = latestDecision(decisions, ins.insight_id);
+    if (!d) {
+      pending += 1;
+    } else if (d.action === "observe" && d.review_at && new Date(d.review_at).getTime() <= nowMs) {
+      pending += 1;
+    }
+  }
+
+  let migratedIn = 0;
+  let migratedOut = 0;
+  if (quadrant) {
+    for (const m of migrations || []) {
+      if (m && m.to === quadrant) migratedIn += 1;
+      if (m && m.from === quadrant) migratedOut += 1;
+    }
+  }
+
+  return { total: list.length, new: isNew, pending, migratedIn, migratedOut };
+}
+
+/**
+ * Split a quadrant's insights into high-value (visible) and weak (folded)
+ * lists at FOLD_CONFIDENCE_THRESHOLD, each sorted by confidence descending
+ * (requirement §12.3: default show high-value cards; fold the rest).
+ */
+export function foldInsights(list, threshold = FOLD_CONFIDENCE_THRESHOLD) {
+  const arr = (list || [])
+    .filter(Boolean)
+    .slice()
+    .sort((a, b) => (b.confidence ?? 0) - (a.confidence ?? 0));
+  const visible = arr.filter((i) => (i.confidence ?? 0) >= threshold);
+  const folded = arr.filter((i) => (i.confidence ?? 0) < threshold);
+  return { visible, folded };
+}
+
+/** Bucket corpus manifests by doc_type in CORPUS_DOC_TYPES order (§12.4). */
+export function groupCorpusByType(documents) {
+  const groups = CORPUS_DOC_TYPES.reduce((acc, k) => ({ ...acc, [k]: [] }), {});
+  for (const d of documents || []) {
+    if (d && groups[d.doc_type]) groups[d.doc_type].push(d);
+  }
+  return groups;
+}
+
+/** Up to three strategic motifs from the corpus overview (§12.2). */
+export function overviewMotifs(overview) {
+  const motifs = overview?.metadata?.motifs;
+  return Array.isArray(motifs) ? motifs.slice(0, 3) : [];
+}
+
+/** Normalized 90-day allocation entries [{share, item}] from the overview. */
+export function overviewAllocation(overview) {
+  const alloc = overview?.metadata?.allocation;
+  if (!Array.isArray(alloc)) return [];
+  return alloc
+    .filter((a) => a && (a.item != null || a.share != null))
+    .map((a) => ({ share: Number(a.share) || 0, item: String(a.item ?? "") }));
+}
