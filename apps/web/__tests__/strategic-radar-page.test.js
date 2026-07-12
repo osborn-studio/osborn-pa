@@ -24,6 +24,14 @@ import {
   hasPartialSource,
   isStale,
   stalenessKey,
+  quadrantStats,
+  foldInsights,
+  FOLD_CONFIDENCE_THRESHOLD,
+  groupCorpusByType,
+  CORPUS_DOC_TYPES,
+  SECTION_IDS,
+  overviewMotifs,
+  overviewAllocation,
 } from "../components/strategic-radar/logic.js";
 
 const read = (p) => readFileSync(join(process.cwd(), p), "utf8");
@@ -40,8 +48,8 @@ const ins = (over = {}) => ({
   rationale: over.rationale || "理由",
   signal_ids: over.signal_ids || ["sig_a"],
   confidence: over.confidence ?? 0.8,
-  first_seen_at: "2026-06-01T00:00:00Z",
-  last_seen_at: "2026-07-12T00:00:00Z",
+  first_seen_at: over.first_seen_at || "2026-06-01T00:00:00Z",
+  last_seen_at: over.last_seen_at || "2026-07-12T00:00:00Z",
   validation_probe: over.validation_probe ?? null,
   trigger_condition: over.trigger_condition ?? null,
   kill_condition: over.kill_condition ?? null,
@@ -187,6 +195,119 @@ describe("coverage + staleness", () => {
   });
 });
 
+// ── Command center: quadrant stats, folding, corpus, sections ────────────
+describe("quadrantStats (command-center header stats)", () => {
+  const decisions = {
+    ins_dec: { insight_id: "ins_dec", action: "accept", decided_at: "2026-07-12T00:00:00Z" },
+    ins_obs: { insight_id: "ins_obs", action: "observe", review_at: "2026-09-01T00:00:00Z", decided_at: "2026-07-12T00:00:00Z" },
+  };
+  it("counts total, new (first_seen within period), and pending", () => {
+    const list = [
+      ins({ insight_id: "ins_new", first_seen_at: "2026-07-10T00:00:00Z" }), // new + undecided
+      ins({ insight_id: "ins_old", first_seen_at: "2026-05-01T00:00:00Z" }), // old + undecided
+      ins({ insight_id: "ins_dec", first_seen_at: "2026-05-01T00:00:00Z" }), // decided (accept) → not pending
+      ins({ insight_id: "ins_obs", first_seen_at: "2026-05-01T00:00:00Z" }), // observe in future → not pending
+    ];
+    const s = quadrantStats(list, decisions, { periodStart: "2026-07-05T00:00:00Z", now: new Date("2026-07-20T00:00:00Z") });
+    expect(s.total).toBe(4);
+    expect(s.new).toBe(1);
+    expect(s.pending).toBe(2); // ins_new + ins_old
+  });
+  it("derives migratedIn/migratedOut from migrations for the quadrant", () => {
+    const migrations = [
+      { insight_id: "a", from: "known_unknown", to: "known_known" },
+      { insight_id: "b", from: "known_known", to: "unknown_known" },
+      { insight_id: "c", from: "unknown_unknown", to: "known_known" },
+    ];
+    const s = quadrantStats([], {}, { migrations, quadrant: "known_known" });
+    expect(s.migratedIn).toBe(2); // a, c → known_known
+    expect(s.migratedOut).toBe(1); // b left known_known
+  });
+  it("tolerates missing args", () => {
+    const s = quadrantStats(null, null, {});
+    expect(s).toEqual({ total: 0, new: 0, pending: 0, migratedIn: 0, migratedOut: 0 });
+  });
+});
+
+describe("foldInsights (§12.6 no-flooding: fold weak/low-confidence)", () => {
+  it("splits at the confidence threshold and sorts visible desc", () => {
+    const list = [
+      ins({ insight_id: "lo", confidence: 0.3 }),
+      ins({ insight_id: "hi", confidence: 0.9 }),
+      ins({ insight_id: "mid", confidence: 0.6 }),
+      ins({ insight_id: "edge", confidence: 0.5 }), // >= threshold stays visible
+    ];
+    const { visible, folded } = foldInsights(list);
+    expect(FOLD_CONFIDENCE_THRESHOLD).toBe(0.5);
+    expect(visible.map((x) => x.insight_id)).toEqual(["hi", "mid", "edge"]);
+    expect(folded.map((x) => x.insight_id)).toEqual(["lo"]);
+  });
+  it("tolerates junk and missing confidence (treated as weak)", () => {
+    expect(foldInsights(null)).toEqual({ visible: [], folded: [] });
+    const { folded } = foldInsights([{ insight_id: "x" }]);
+    expect(folded.map((x) => x.insight_id)).toEqual(["x"]);
+  });
+});
+
+describe("groupCorpusByType (§12.4 corpus panel grouping)", () => {
+  it("buckets manifests by doc_type in the canonical order", () => {
+    expect(CORPUS_DOC_TYPES).toEqual(["baseline", "overview", "correction", "strategy-doc"]);
+    const docs = [
+      { corpus_id: "c1", doc_type: "baseline" },
+      { corpus_id: "c2", doc_type: "strategy-doc" },
+      { corpus_id: "c3", doc_type: "overview" },
+      { corpus_id: "c4", doc_type: "strategy-doc" },
+      { corpus_id: "c5", doc_type: "correction" },
+    ];
+    const g = groupCorpusByType(docs);
+    expect(Object.keys(g)).toEqual(CORPUS_DOC_TYPES);
+    expect(g.baseline.map((d) => d.corpus_id)).toEqual(["c1"]);
+    expect(g["strategy-doc"].map((d) => d.corpus_id)).toEqual(["c2", "c4"]);
+    expect(g.overview.map((d) => d.corpus_id)).toEqual(["c3"]);
+    expect(g.correction.map((d) => d.corpus_id)).toEqual(["c5"]);
+  });
+  it("tolerates junk and drops unknown doc_types", () => {
+    const g = groupCorpusByType([null, { corpus_id: "x", doc_type: "mystery" }]);
+    for (const k of CORPUS_DOC_TYPES) expect(g[k]).toEqual([]);
+  });
+});
+
+describe("overview projection helpers", () => {
+  const overview = {
+    corpus_id: "cor_x",
+    effective_at: "2026-07-12T00:00:00Z",
+    metadata: {
+      motifs: ["母题一", "母题二", "母题三"],
+      verdict: "一句话总判断",
+      allocation: [
+        { share: 60, item: "伴元金融 AI" },
+        { share: 15, item: "大道寰球" },
+      ],
+      paused: ["Vox/iHearU", "TalentSkills"],
+      baseline_coverage: { chatgpt_conversations: 658, codex_sessions: 593 },
+    },
+  };
+  it("overviewMotifs returns the (up to three) motifs", () => {
+    expect(overviewMotifs(overview)).toEqual(["母题一", "母题二", "母题三"]);
+    expect(overviewMotifs(null)).toEqual([]);
+    expect(overviewMotifs({ metadata: {} })).toEqual([]);
+  });
+  it("overviewAllocation normalizes share/item entries", () => {
+    const alloc = overviewAllocation(overview);
+    expect(alloc).toEqual([
+      { share: 60, item: "伴元金融 AI" },
+      { share: 15, item: "大道寰球" },
+    ]);
+    expect(overviewAllocation(null)).toEqual([]);
+  });
+});
+
+describe("SECTION_IDS (§12.4 five anchored sections)", () => {
+  it("declares the five section anchors in IA order", () => {
+    expect(SECTION_IDS).toEqual(["overview", "quadrants", "decisions", "corpus", "history"]);
+  });
+});
+
 // ── Route + composition (structural) ─────────────────────────────────────
 describe("Strategic Radar route + composition", () => {
   it("page metadata title names the feature and renders the workspace", () => {
@@ -307,6 +428,93 @@ describe("Strategic Radar route + composition", () => {
   });
 });
 
+// ── Command center composition (structural) ──────────────────────────────
+describe("四象限指挥台 command-center composition", () => {
+  it("container mounts the five anchored sections + a sticky section nav", () => {
+    const src = read("components/strategic-radar/StrategicRadar.jsx");
+    // sticky section nav with anchor links to each section id
+    expect(src).toMatch(/SECTION_IDS/);
+    expect(src).toMatch(/nav_overview/);
+    expect(src).toMatch(/nav_quadrants/);
+    expect(src).toMatch(/nav_decisions/);
+    expect(src).toMatch(/nav_corpus/);
+    expect(src).toMatch(/nav_history/);
+    // each section is an anchor target: id="overview" … id="history"
+    for (const id of ["overview", "quadrants", "decisions", "corpus", "history"]) {
+      expect(src).toMatch(new RegExp(`id=["'\`]${id}["'\`]|id=\\{['"\`]${id}`));
+    }
+    // new sub-components are mounted
+    expect(src).toMatch(/OverviewBand/);
+    expect(src).toMatch(/CorpusPanel/);
+    // sticky nav
+    expect(src).toMatch(/sticky/);
+  });
+
+  it("OverviewBand renders motifs, verdict, allocation, paused, baseline+live coverage", () => {
+    const src = read("components/strategic-radar/OverviewBand.jsx");
+    expect(src.startsWith("'use client'") || src.startsWith('"use client"')).toBe(true);
+    expect(src).toMatch(/useTranslations\(['"]strategicRadar['"]\)/);
+    // pulls the projection helpers
+    expect(src).toMatch(/overviewMotifs/);
+    expect(src).toMatch(/overviewAllocation/);
+    // verdict is prominent, motifs numbered, paused collapsed via <details>
+    expect(src).toMatch(/verdict/);
+    expect(src).toMatch(/motif/i);
+    expect(src).toMatch(/paused/);
+    expect(src).toMatch(/<details/);
+    // baseline coverage (from overview.metadata) alongside LIVE source_coverage
+    expect(src).toMatch(/baseline_coverage/);
+    expect(src).toMatch(/source_coverage|sourceCoverage/);
+    // null overview must not crash — an early return / guard exists
+    expect(src).toMatch(/overview\s*(===|==)?\s*null|if\s*\(\s*!overview|!overview/);
+    // JARVIS tokens only, no CSS module, no forgeable token/header
+    expect(src).toMatch(/var\(--(bg|text|border|primary|glass|radius|font)/);
+    expect(src).not.toMatch(/\.module\.css/);
+    expect(src).not.toMatch(/NEXT_PUBLIC_INBOX_TOKEN/);
+    expect(src).not.toMatch(/Authorization/);
+  });
+
+  it("CorpusPanel lists manifests, groups by type, and opens a content viewer", () => {
+    const src = read("components/strategic-radar/CorpusPanel.jsx");
+    expect(src.startsWith("'use client'") || src.startsWith('"use client"')).toBe(true);
+    // session-only fetch of the corpus manifest list + single-doc content
+    expect(src).toMatch(/\/api\/strategic-radar\/corpus/);
+    expect(src).toMatch(/corpus_id=/);
+    // grouping + manifest fields
+    expect(src).toMatch(/groupCorpusByType/);
+    expect(src).toMatch(/doc_type/);
+    expect(src).toMatch(/captured_at/);
+    expect(src).toMatch(/superseded/);
+    expect(src).toMatch(/links/);
+    // full-content viewer: preformatted (no new markdown dep), never inline in cards
+    expect(src).toMatch(/whiteSpace|pre-wrap|<pre/);
+    // no forgeable token/header, no CSS module
+    expect(src).not.toMatch(/NEXT_PUBLIC_INBOX_TOKEN/);
+    expect(src).not.toMatch(/Authorization/);
+    expect(src).not.toMatch(/\.module\.css/);
+  });
+
+  it("QuadrantBoard shows per-quadrant stats and folds weak/low-confidence cards", () => {
+    const src = read("components/strategic-radar/QuadrantBoard.jsx");
+    // header stats
+    expect(src).toMatch(/quadrantStats/);
+    expect(src).toMatch(/stat_new|新增/);
+    expect(src).toMatch(/stat_pending|待决策/);
+    // fold behavior with a visible folded count ("展开 N 条…")
+    expect(src).toMatch(/foldInsights/);
+    expect(src).toMatch(/fold_show|展开/);
+  });
+
+  it("InsightCard labels 当前结论 and offers a corpus anchor affordance", () => {
+    const src = read("components/strategic-radar/InsightCard.jsx");
+    // current conclusion label on the rationale (§12.5)
+    expect(src).toMatch(/currentConclusion|当前结论/);
+    // static corpus affordance → #corpus section anchor (no per-insight link
+    // resolution this phase)
+    expect(src).toMatch(/#corpus/);
+  });
+});
+
 // ── i18n namespace ───────────────────────────────────────────────────────
 describe("strategicRadar i18n namespace", () => {
   const REQUIRED = [
@@ -338,6 +546,36 @@ describe("strategicRadar i18n namespace", () => {
     "recurringThemesTitle",
     "githubInspirationTitle",
     "rejectedTitle",
+    // command-center IA (§12.4)
+    "nav_overview",
+    "nav_quadrants",
+    "nav_decisions",
+    "nav_corpus",
+    "nav_history",
+    "overviewTitle",
+    "motifsTitle",
+    "verdictTitle",
+    "allocationTitle",
+    "pausedTitle",
+    "coverageBaseline",
+    "coverageLive",
+    "stat_new",
+    "stat_pending",
+    "stat_migrated_in",
+    "stat_migrated_out",
+    "fold_show",
+    "fold_hide",
+    "corpusTitle",
+    "corpus_doc_type_baseline",
+    "corpus_doc_type_overview",
+    "corpus_doc_type_correction",
+    "corpus_doc_type_strategy-doc",
+    "corpus_superseded",
+    "corpus_links_count",
+    "corpus_view",
+    "corpus_empty",
+    "currentConclusion",
+    "corpusAnchor",
   ];
   it("exists in both locales with all required keys", () => {
     for (const msgs of [enMsgs(), zhMsgs()]) {

@@ -63,7 +63,7 @@ const ACTION_KEY = {
   archive: 'action_archive',
 };
 
-export default function InsightCard({ insight, decision, onDecided, onOpenEvidence }) {
+export default function InsightCard({ insight, decision, hasCorpus, onDecided, onOpenEvidence }) {
   const t = useTranslations('strategicRadar');
   const [pendingAction, setPendingAction] = useState(null); // which action's form is open
   const [reason, setReason] = useState('');
@@ -145,7 +145,11 @@ export default function InsightCard({ insight, decision, onDecided, onOpenEviden
         )}
       </div>
 
-      <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.5 }}>{insight.rationale}</p>
+      {/* 当前结论 — the current conclusion (§12.5), explicitly labelled */}
+      <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--text-dim)', lineHeight: 1.5 }}>
+        <span style={{ fontWeight: 600, color: 'var(--text)' }}>{t('currentConclusion')}: </span>
+        {insight.rationale}
+      </p>
 
       {/* hypothesis-only fields (design doc §2) */}
       {hypothesis && (
@@ -162,14 +166,27 @@ export default function InsightCard({ insight, decision, onDecided, onOpenEviden
         </dl>
       )}
 
-      {/* evidence count → opens the drawer */}
-      <button
-        type="button"
-        onClick={() => onOpenEvidence?.(insight)}
-        style={{ ...BADGE, cursor: 'pointer', background: 'none', minHeight: 28 }}
-      >
-        {t('evidenceCount', { count: evidence })}
-      </button>
+      {/* evidence count → opens the drawer; corpus chip → #corpus section.
+          Per-insight corpus-link resolution is deferred (no new API surface
+          this phase): the chip is a static anchor to the 语料 section, shown
+          only when a baseline corpus overview exists. */}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+        <button
+          type="button"
+          onClick={() => onOpenEvidence?.(insight)}
+          style={{ ...BADGE, cursor: 'pointer', background: 'none', minHeight: 28 }}
+        >
+          {t('evidenceCount', { count: evidence })}
+        </button>
+        {hasCorpus && (
+          <a
+            href="#corpus"
+            style={{ ...BADGE, textDecoration: 'none', minHeight: 28, display: 'inline-flex', alignItems: 'center', color: 'var(--primary)' }}
+          >
+            {t('corpusAnchor')} §
+          </a>
+        )}
+      </div>
 
       {/* actions */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
