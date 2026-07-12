@@ -30,11 +30,13 @@ describe("/workspace shell", () => {
     expect(src).toMatch(/<TideCalendar surface="workspace" \/>/);
   });
   it("header module links point at /workspace, not /", () => {
-    const tide = read("components/TideCalendar.jsx");
-    expect(tide).toMatch(/href="\/workspace\?view=priority"/);
-    expect(tide).toMatch(/href="\/workspace\?view=matrix"/);
-    expect(tide).toMatch(/href="\/workspace\?view=diary"/);
-    expect(tide).not.toMatch(/href="\/\?view=/);
+    // 2026-07-12 Task 2 — the header link cluster (including the /workspace
+    // view deep links) moved out of TideCalendar.jsx into AppHeaderNav.jsx.
+    const nav = read("components/AppHeaderNav.jsx");
+    expect(nav).toMatch(/href="\/workspace\?view=priority"/);
+    expect(nav).toMatch(/href="\/workspace\?view=matrix"/);
+    expect(nav).toMatch(/href="\/workspace\?view=diary"/);
+    expect(nav).not.toMatch(/href="\/\?view=/);
   });
 });
 

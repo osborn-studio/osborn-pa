@@ -15,19 +15,29 @@ import { resolve, dirname } from 'node:path';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const TIDE = readFileSync(resolve(__dirname, '..', 'components/TideCalendar.jsx'), 'utf-8');
+// 2026-07-12 Task 2 — the top-right link cluster moved to AppHeaderNav.jsx.
+const APP_HEADER_NAV = readFileSync(resolve(__dirname, '..', 'components/AppHeaderNav.jsx'), 'utf-8');
 
 describe('TideCalendar top-right header tools', () => {
-  const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
+  // Combined source: TideCalendar's <header> shell + AppHeaderNav's link cluster.
+  const headerBlock = (TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '') + '\n' + APP_HEADER_NAV;
 
-  it('keeps the six module shortcuts in the header', () => {
-    // 2026-07-04 — `/` now redirects to Today; the shell lives at /workspace
-    // and the header shortcuts point there directly.
-    expect(headerBlock).toMatch(/href=["']\/morning["'][^>]*aria-label=["']晨间要事["']/);
+  it('keeps the module shortcuts in the header', () => {
+    // 2026-07-12 Task 2 — 晨间要事 removed as a header entry; 今日简报 (/today)
+    // is the new lead entry and 战略雷达 (/strategic-radar) is a persistent
+    // top-right entry alongside the workspace surfaces.
+    expect(headerBlock).toMatch(/href=["']\/today["'][^>]*aria-label=["']今日简报["']/);
     expect(headerBlock).toMatch(/href=["']\/calendar["'][^>]*aria-label=["']日程["']/);
     expect(headerBlock).toMatch(/href=["']\/workspace["'][^>]*aria-label=["']工作台["']/);
     expect(headerBlock).toMatch(/href=["']\/goal["'][^>]*aria-label=["']目标["']/);
     expect(headerBlock).toMatch(/href=["']\/workspace\?view=priority["'][^>]*aria-label=["']轻重缓急["']/);
     expect(headerBlock).toMatch(/href=["']\/workspace\?view=matrix["'][^>]*aria-label=["']要事矩阵["']/);
+    expect(headerBlock).toMatch(/href=["']\/strategic-radar["'][^>]*aria-label=["']战略雷达["']/);
+  });
+
+  it('has removed the /morning header anchor entirely (no CSS-hidden anchor)', () => {
+    expect(headerBlock).not.toMatch(/href=["']\/morning["']/);
+    expect(headerBlock).not.toMatch(/aria-label=["']晨间要事["']/);
   });
 
   it('keeps the requested global tools in the header', () => {
@@ -39,7 +49,10 @@ describe('TideCalendar top-right header tools', () => {
   });
 
   it('orders module shortcuts and global utilities in the requested sequence', () => {
-    const morningIdx = headerBlock.indexOf('aria-label="晨间要事"');
+    // 2026-07-12 Task 2 — new order:
+    //   Today → Schedule → Workspace → Goal → Priority → Matrix →
+    //   Search → Knowledge → Summary → Radar → Settings
+    const todayIdx = headerBlock.indexOf('aria-label="今日简报"');
     const scheduleIdx = headerBlock.indexOf('aria-label="日程"');
     const workspaceIdx = headerBlock.indexOf('aria-label="工作台"');
     const goalIdx = headerBlock.indexOf('aria-label="目标"');
@@ -48,9 +61,10 @@ describe('TideCalendar top-right header tools', () => {
     const searchIdx = headerBlock.indexOf('aria-label="搜索"');
     const knowledgeIdx = headerBlock.indexOf('aria-label="知识库"');
     const summaryIdx = headerBlock.indexOf('aria-label="每日摘要"');
+    const radarIdx = headerBlock.indexOf('aria-label="战略雷达"');
     const settingsIdx = headerBlock.indexOf('aria-label="设置"');
-    expect(morningIdx).toBeGreaterThan(-1);
-    expect(scheduleIdx).toBeGreaterThan(morningIdx);
+    expect(todayIdx).toBeGreaterThan(-1);
+    expect(scheduleIdx).toBeGreaterThan(todayIdx);
     expect(workspaceIdx).toBeGreaterThan(scheduleIdx);
     expect(goalIdx).toBeGreaterThan(workspaceIdx);
     expect(priorityIdx).toBeGreaterThan(goalIdx);
@@ -58,12 +72,16 @@ describe('TideCalendar top-right header tools', () => {
     expect(searchIdx).toBeGreaterThan(matrixIdx);
     expect(knowledgeIdx).toBeGreaterThan(searchIdx);
     expect(summaryIdx).toBeGreaterThan(knowledgeIdx);
-    expect(settingsIdx).toBeGreaterThan(summaryIdx);
+    expect(radarIdx).toBeGreaterThan(summaryIdx);
+    expect(settingsIdx).toBeGreaterThan(radarIdx);
   });
 
   it('keeps Settings as the rightmost header control', () => {
-    const rightSide = headerBlock.match(/<div style=\{\{ display: "flex", gap: 5 \}\}>[\s\S]*?<\/div>\s*<\/header>/)?.[0] || '';
-    expect(rightSide.trim()).toMatch(/<I\.Gear\s*\/><\/button>\s*<\/div>\s*<\/header>$/);
+    // 2026-07-12 Task 2 — Settings lives inside AppHeaderNav now. It must be
+    // the last <I.*> icon rendered so it stays visually rightmost.
+    const iconRefs = APP_HEADER_NAV.match(/<I\.\w+/g) || [];
+    expect(iconRefs.length).toBeGreaterThan(0);
+    expect(iconRefs[iconRefs.length - 1]).toBe('<I.Gear');
   });
 });
 
