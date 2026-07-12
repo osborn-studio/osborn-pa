@@ -158,6 +158,10 @@ function runWire(row) {
   };
 }
 
+// A deterministic crash must not requeue forever: past this many retries the
+// row stays failed for manual inspection (metadata.retry_count on the run).
+const MAX_RUN_RETRIES = 3;
+
 export async function queueRadarRun(input = {}, ctx = {}, repo, deps = {}) {
   const { userId, workspaceId = "personal" } = ctx;
   if (!userId) throw badRequest("userId is required");
@@ -171,13 +175,19 @@ export async function queueRadarRun(input = {}, ctx = {}, repo, deps = {}) {
   const existing = await repo.findRunByIdempotencyKey(userId, workspaceId, idempotencyKey);
   if (existing) {
     // A failed run is retryable: reset the SAME row to queued so the worker
-    // picks it up again (each POST = one retry; succeeded/queued/running
-    // stay idempotent no-ops). See 40_STRATEGIC_BLINDSPOT_RADAR.md.
+    // picks it up again (each POST = one retry, bounded by MAX_RUN_RETRIES;
+    // succeeded/queued/running stay idempotent no-ops). See
+    // 40_STRATEGIC_BLINDSPOT_RADAR.md.
     if (existing.status === "failed") {
+      const retryCount = Number(existing.metadata?.retry_count) || 0;
+      if (retryCount >= MAX_RUN_RETRIES) {
+        return { ok: true, queued: false, duplicate: true, retries_exhausted: true, run: runWire(existing) };
+      }
       const reset = await repo.updateRun(existing.id, {
         status: "queued",
         error_summary: null,
         finished_at: null,
+        metadata: { ...(existing.metadata || {}), retry_count: retryCount + 1 },
       });
       return { ok: true, queued: true, requeued: true, duplicate: false, run: runWire(reset) };
     }
