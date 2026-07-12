@@ -12,6 +12,8 @@ const TBL = {
   signals: "strategic_radar_signals",
   insights: "strategic_radar_insights",
   decisions: "strategic_radar_decisions",
+  corpusDocs: "strategic_radar_corpus_documents",
+  corpusLinks: "strategic_radar_corpus_links",
 };
 
 function unwrap({ data, error }, ctx) {
@@ -192,6 +194,61 @@ export function createRepository(db) {
           "listDecisions",
         ) || []
       );
+    },
+
+    // ── corpus documents (requirement §11) ──────────────────────────────
+    // Append-only, versioned source documents. content/content_hash are never
+    // updated in place — a correction is a NEW row pointing back via
+    // supersedes_corpus_id (immutability enforced app-side in corpus.js).
+    async findCorpusDocumentByContentHash(userId, workspaceId, contentHash) {
+      const data = unwrap(
+        await scoped(TBL.corpusDocs, userId, workspaceId).eq("content_hash", contentHash).maybeSingle(),
+        "findCorpusDocumentByContentHash",
+      );
+      return data || null;
+    },
+    async findCorpusDocumentByCorpusId(userId, workspaceId, corpusId) {
+      const data = unwrap(
+        await scoped(TBL.corpusDocs, userId, workspaceId).eq("corpus_id", corpusId).maybeSingle(),
+        "findCorpusDocumentByCorpusId",
+      );
+      return data || null;
+    },
+    async insertCorpusDocument(row) {
+      return unwrap(
+        await db.from(TBL.corpusDocs).insert(row).select("*").single(),
+        "insertCorpusDocument",
+      );
+    },
+    async listCorpusDocuments(userId, workspaceId, opts = {}) {
+      let q = scoped(TBL.corpusDocs, userId, workspaceId);
+      if (opts.docType) q = q.eq("doc_type", opts.docType);
+      return unwrap(await q.order("effective_at", { ascending: false }), "listCorpusDocuments") || [];
+    },
+    // The document (if any) that supersedes the given corpus_id — i.e. whose
+    // supersedes_corpus_id points at it. Newest effective_at wins.
+    async findCorpusSupersededBy(userId, workspaceId, corpusId) {
+      const data = unwrap(
+        await scoped(TBL.corpusDocs, userId, workspaceId)
+          .eq("supersedes_corpus_id", corpusId)
+          .order("effective_at", { ascending: false }),
+        "findCorpusSupersededBy",
+      );
+      return (data && data[0]) || null;
+    },
+
+    // ── corpus links (requirement §11) ──────────────────────────────────
+    async listCorpusLinksForDocument(userId, workspaceId, corpusId) {
+      return (
+        unwrap(
+          await scoped(TBL.corpusLinks, userId, workspaceId).eq("corpus_id", corpusId),
+          "listCorpusLinksForDocument",
+        ) || []
+      );
+    },
+    async insertCorpusLinks(rows) {
+      if (!Array.isArray(rows) || rows.length === 0) return [];
+      return unwrap(await db.from(TBL.corpusLinks).insert(rows).select("*"), "insertCorpusLinks") || [];
     },
   };
 }
