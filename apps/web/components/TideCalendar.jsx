@@ -19,6 +19,7 @@ import HumanerDiary from "./HumanerDiary";
 import ErrorBoundary from "./ErrorBoundary";
 import MorningView from "./MorningView";
 import EveningView from "./EveningView";
+import AppHeaderNav from "./AppHeaderNav";
 import { upsertGoalDueDateNote } from "./goal-metadata";
 import goalRepo from "../lib/local/repos/goal";
 import outbox from "../lib/local/outbox";
@@ -876,28 +877,20 @@ export default function TideCalendar({ surface = "shell" }) {
             <p style={S.dateLabel}>{todayLabel()} · {surfaceLabel}</p>
           </div>
         </div>
-        <div style={{ display: "flex", gap: 5 }}>
-          <a href="/today" style={{ ...S.hBtn, textDecoration: "none" }} title="Today 首屏" aria-label="Today 首屏"><I.Clock /></a>
-          <a href="/morning" style={{ ...S.hBtn, textDecoration: "none" }} title="晨间要事" aria-label="晨间要事"><I.Sun /></a>
-          <a href="/calendar" style={{ ...S.hBtn, textDecoration: "none" }} title="日程" aria-label="日程"><I.Cal /></a>
-          <a href="/workspace" style={{ ...S.hBtn, textDecoration: "none" }} title="工作台" aria-label="工作台"><I.Wave /></a>
-          <a href="/goal" style={{ ...S.hBtn, textDecoration: "none" }} title="目标" aria-label="目标"><I.Board /></a>
-          <a href="/workspace?view=priority" style={{ ...S.hBtn, textDecoration: "none" }} title="轻重缓急" aria-label="轻重缓急"><I.Diamond /></a>
-          <a href="/workspace?view=matrix" style={{ ...S.hBtn, textDecoration: "none" }} title="要事矩阵" aria-label="要事矩阵"><I.Gantt /></a>
-          <a href="/workspace?view=diary" style={{ ...S.hBtn, textDecoration: "none" }} title="日记" aria-label="日记"><I.Archive /></a>
-          <button style={S.hBtn} onClick={() => setShowSearch(!showSearch)} aria-label="搜索" title="搜索"><I.Search /></button>
-          <a href="/knowledge" style={{ ...S.hBtn, textDecoration: "none" }} title="知识库" aria-label="知识库"><I.Book /></a>
-          <a href="/summary" style={{ ...S.hBtn, textDecoration: "none" }} title="每日摘要" aria-label="每日摘要"><I.Summary /></a>
-          <button
-            ref={gearRef}
-            style={S.hBtn}
-            onClick={() => setShowSettings(!showSettings)}
-            aria-haspopup="menu"
-            aria-expanded={showSettings}
-            aria-label="设置"
-            title="设置"
-          ><I.Gear /></button>
-        </div>
+        <AppHeaderNav
+          currentPath={
+            isCalendarSurface ? "/calendar"
+            : isGoalSurface ? "/goal"
+            : view === "priority" ? "/workspace?view=priority"
+            : view === "matrix" ? "/workspace?view=matrix"
+            : view === "diary" ? "/workspace?view=diary"
+            : "/workspace"
+          }
+          onSearch={() => setShowSearch(!showSearch)}
+          onSettings={() => setShowSettings(!showSettings)}
+          settingsRef={gearRef}
+          settingsOpen={showSettings}
+        />
       </header>
 
       {/* Toast */}

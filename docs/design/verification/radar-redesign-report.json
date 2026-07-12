@@ -1,0 +1,74 @@
+[
+  {
+    "route": "/workspace",
+    "viewport": "desktop-1440x1000",
+    "status": 200,
+    "overflow": 0,
+    "focusToken": true,
+    "ariaGaps": 1,
+    "error": null
+  },
+  {
+    "route": "/today",
+    "viewport": "desktop-1440x1000",
+    "status": 200,
+    "overflow": 0,
+    "focusToken": true,
+    "ariaGaps": 1,
+    "error": null
+  },
+  {
+    "route": "/today/health",
+    "viewport": "desktop-1440x1000",
+    "status": 200,
+    "overflow": 0,
+    "focusToken": true,
+    "ariaGaps": 1,
+    "error": null
+  },
+  {
+    "route": "/strategic-radar",
+    "viewport": "desktop-1440x1000",
+    "status": 200,
+    "overflow": 0,
+    "focusToken": true,
+    "ariaGaps": 1,
+    "error": null
+  },
+  {
+    "route": "/workspace",
+    "viewport": "mobile-390x844",
+    "status": 200,
+    "overflow": 0,
+    "focusToken": true,
+    "ariaGaps": 1,
+    "error": null
+  },
+  {
+    "route": "/today",
+    "viewport": "mobile-390x844",
+    "status": 200,
+    "overflow": 0,
+    "focusToken": true,
+    "ariaGaps": 1,
+    "error": null
+  },
+  {
+    "route": "/today/health",
+    "viewport": "mobile-390x844",
+    "status": 200,
+    "overflow": 0,
+    "focusToken": true,
+    "ariaGaps": 1,
+    "error": null
+  },
+  {
+    "route": "/strategic-radar",
+    "viewport": "mobile-390x844",
+    "status": 200,
+    "overflow": 0,
+    "focusToken": true,
+    "ariaGaps": 1,
+    "error": null
+  }
+]
