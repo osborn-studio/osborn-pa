@@ -1,0 +1,12 @@
+{
+  "task_id": "task-15-final-verification",
+  "capability": "code.test",
+  "priority": 99,
+  "source": "task_queue",
+  "prompt": "Final pinned verification of the Today/Life Horizon/Strategic Radar integration: run the full OSBORN PA web suite, production build, domain package tests, and Codex skill tests against the completed branch state (Tasks 0-14 committed through cea6af1).",
+  "context": {
+    "plan": "docs/superpowers/plans/2026-07-12-today-life-horizon-strategic-radar.md",
+    "gate": "FINAL",
+    "note": "deterministic execute; implementation already delivered by Opus in commits c2cdd2e..cea6af1"
+  }
+}
