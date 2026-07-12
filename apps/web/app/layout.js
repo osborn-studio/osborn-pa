@@ -3,6 +3,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import VoiceCommandFAB from "../components/VoiceCommandFAB";
 import BottomNav from "../components/BottomNav";
+import OsbornMoneyEntry from "../components/OsbornMoneyEntry";
 import SwRegister from "../components/SwRegister";
 import SyncStatus from "../components/SyncStatus";
 import OutboxReplay from "../components/OutboxReplay";
@@ -41,6 +42,7 @@ export default async function RootLayout({ children }) {
       <body style={{ margin: 0, padding: 0 }}>
         <NextIntlClientProvider locale={locale} messages={messages}>
           {children}
+          <OsbornMoneyEntry />
           <BottomNav />
           <VoiceCommandFAB />
           <SyncStatus />
