@@ -304,6 +304,17 @@ npm run build --workspace human-calendar
 - [ ] Fable 5 writes `docs/reviews/fable-cto-final-review.md`, audits architecture drift/privacy/public API/route compatibility/release evidence, and ends with `CTO_DECISION=APPROVE`.
 - [ ] Verify `test "$(tail -n 1 docs/reviews/fable-cto-final-review.md)" = "CTO_DECISION=APPROVE"` and `rg -n "completed|success" STATE.md`.
 
+## CTO Amendments (2026-07-12, Fable 5 — binding)
+
+Full findings: `docs/reviews/fable-cto-review.md`. These amendments override conflicting text above.
+
+1. **Task 0.5 (new, before Task 1): rebase onto `origin/main`.** The branch base (d9ee878) is 28 commits behind main; main already ships `/today`, `/workspace`, `/strategic-radar` (production radar pipeline #57–#62), `/review`. Rebase the branch (2 docs commits, no conflicts expected), then re-verify plan file references.
+2. **Task 1 is a modification, not creation.** Change `/` redirect target from `/today` to `/workspace` while preserving the existing `?view=schedule|board|priority|matrix|diary|gantt` deep-link forwarding; `/morning` becomes `permanentRedirect('/today')`. `/today` and `/workspace` pages already exist.
+3. **Task 9 replaces `TodayView` explicitly.** Migrate or intentionally retire `components/today/{TodayView,EnergyBudget,logic.js}`; keep `BottomNav` mobile default-entry semantics. No dual Today implementations.
+4. **Gate D uses the local Hub's actual tooling.** `validate_skill.mjs` and `score_skill.mjs` exist; `build_catalog.mjs` and `osstack_publish.test.mjs` do not — use the local catalog toolchain (`catalog_lib.mjs`/`unified_catalog.mjs`/`guard_catalog.mjs`, npm scripts) and `osstack_publish.mjs` equivalents; record actual commands in the final report.
+5. **Path mapping (this machine, SSD-mandated):** osborn-pa work happens in `/Volumes/AIMATE_WORK/Developer/ClaudeCode/01_active/.worktrees/osborn-pa-today-life-horizon`; Life Horizon reference `01_active/sleepenergynurtrition`; OsbornHub `01_active/osborn-studio-skill-hub` with publish worktree at `01_active/.worktrees/osbornhub-life-horizon`; osstack `/Volumes/AIMATE_WORK/Developer/osstack`.
+6. Add `packages/life-horizon` to the root `package.json` workspaces array; run `npm install` in the worktree before the first verifier cycle.
+
 ## Final acceptance
 
 - [ ] `/` redirects to `/workspace`; `/morning` redirects to `/today` and has no navigation entry.
