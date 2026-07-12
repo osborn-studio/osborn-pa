@@ -219,6 +219,12 @@ using the machine token. This too is design-only for now.
   it again. Each POST is one retry — `succeeded`/`queued`/`running` runs
   stay idempotent no-ops, so an automation that queues once per day retries
   a failed day at most once per invocation.
+- **Bounded retries.** Each requeue increments `metadata.retry_count` on the
+  run row; after 3 retries the run stays `failed` (its `error_summary` kept
+  for inspection) and further POSTs return `duplicate: true` with
+  `retries_exhausted: true`, so a deterministic crash cannot loop forever.
+  To retry past the cap once the underlying cause is fixed, clear
+  `metadata.retry_count` on the row (service-role PATCH).
 - **Idempotent retry.** Re-enqueuing/reprocessing with the **same
   Idempotency-Key** (`run:<cadence>:<periodKey>` by default) is a no-op:
   the ingest returns `duplicate: true` and does not create a second

@@ -152,6 +152,60 @@ describe("queueRadarRun", () => {
     expect(db._tables.strategic_radar_runs[0].status).toBe("queued");
     expect(db._tables.strategic_radar_runs[0].error_summary).toBeNull();
     expect(db._tables.strategic_radar_runs[0].finished_at).toBeNull();
+    expect(db._tables.strategic_radar_runs[0].metadata.retry_count).toBe(1);
+  });
+
+  // ── bounded retry (follow-up to the 2026-07-12 incident): a deterministic
+  // crash must not requeue forever — metadata.retry_count caps at 3, after
+  // which the row stays failed for manual inspection.
+  function failRun(row, summary = "skill exited 1") {
+    row.status = "failed";
+    row.error_summary = summary;
+    row.finished_at = "2026-07-12T03:00:00Z";
+  }
+
+  it("increments metadata.retry_count on every retry", async () => {
+    await queueRadarRun({ cadence: "daily", period: "2026-07-12" }, { userId: OWNER }, repo);
+    const row = db._tables.strategic_radar_runs[0];
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      failRun(row, `crash #${attempt}`);
+      const res = await queueRadarRun({ cadence: "daily", period: "2026-07-12" }, { userId: OWNER }, repo);
+      expect(res.requeued).toBe(true);
+      expect(row.metadata.retry_count).toBe(attempt);
+    }
+  });
+
+  it("stops retrying after 3 retries — failed row stays failed with retries_exhausted", async () => {
+    await queueRadarRun({ cadence: "daily", period: "2026-07-12" }, { userId: OWNER }, repo);
+    const row = db._tables.strategic_radar_runs[0];
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      failRun(row);
+      await queueRadarRun({ cadence: "daily", period: "2026-07-12" }, { userId: OWNER }, repo);
+    }
+    failRun(row, "still crashing");
+    const res = await queueRadarRun({ cadence: "daily", period: "2026-07-12" }, { userId: OWNER }, repo);
+    expect(res.queued).toBe(false);
+    expect(res.duplicate).toBe(true);
+    expect(res.retries_exhausted).toBe(true);
+    // the row is untouched: still failed, error kept for inspection
+    expect(row.status).toBe("failed");
+    expect(row.error_summary).toBe("still crashing");
+    expect(row.metadata.retry_count).toBe(3);
+    expect(db._tables.strategic_radar_runs).toHaveLength(1);
+  });
+
+  it("a retried run that later succeeds is a plain duplicate no-op again", async () => {
+    await queueRadarRun({ cadence: "daily", period: "2026-07-12" }, { userId: OWNER }, repo);
+    const row = db._tables.strategic_radar_runs[0];
+    failRun(row);
+    await queueRadarRun({ cadence: "daily", period: "2026-07-12" }, { userId: OWNER }, repo);
+    row.status = "succeeded"; // worker claimed the retry and finished
+    const res = await queueRadarRun({ cadence: "daily", period: "2026-07-12" }, { userId: OWNER }, repo);
+    expect(res.queued).toBe(false);
+    expect(res.duplicate).toBe(true);
+    expect(res.requeued).toBeUndefined();
+    expect(res.retries_exhausted).toBeUndefined();
+    expect(row.status).toBe("succeeded");
   });
 
   it("does NOT re-queue queued or running runs (still duplicate no-ops)", async () => {
@@ -164,6 +218,19 @@ describe("queueRadarRun", () => {
       expect(res.duplicate).toBe(true);
     }
     expect(db._tables.strategic_radar_runs).toHaveLength(1);
+  });
+});
+
+// ── migration: runs table gains metadata jsonb for retry accounting ───────
+describe("strategic_radar_runs metadata migration", () => {
+  it("adds a metadata jsonb column with a {} default (backfills existing rows)", () => {
+    const here = dirname(fileURLToPath(import.meta.url));
+    const SQL = readFileSync(
+      resolve(here, "..", "..", "..", "supabase/migrations/20260713000000_radar_runs_metadata.sql"),
+      "utf8",
+    );
+    expect(SQL).toMatch(/alter table strategic_radar_runs/i);
+    expect(SQL).toMatch(/add column if not exists metadata jsonb not null default '\{\}'::jsonb/i);
   });
 });
 
