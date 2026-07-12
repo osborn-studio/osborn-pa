@@ -10,18 +10,25 @@
 // referencing a different Next.js chunk graph, which shows up as a client-side
 // application error after login.
 
-const SW_VERSION = 'osborn-pa-v3-2026-05-17';
+const SW_VERSION = 'osborn-pa-v4-2026-07-12';
 const SHELL_CACHE = `osborn-shell-${SW_VERSION}`;
 
 // Stable static URLs that are safe to precache. Next.js fingerprinted JS
 // chunks are NOT in this list; they are picked up at runtime by the
 // stale-while-revalidate fetch handler below.
+//
+// Route shells are the canonical Today/Workspace/Radar-era entrypoints.
+// '/' is intentionally omitted — it redirects to '/workspace' and would
+// only cache a 3xx. '/morning' is intentionally omitted — it permanently
+// redirects to '/today'.
 const SHELL_URLS = [
-  '/',
+  '/workspace',
+  '/today',
+  '/today/health',
+  '/strategic-radar',
   '/knowledge',
   '/calendar',
   '/goal',
-  '/morning',
   '/manifest.json',
   '/apple-touch-icon.png',
 ];
@@ -100,7 +107,7 @@ async function networkFirst(req) {
   } catch (err) {
     const cached = await cache.match(req, { ignoreSearch: false });
     return cached
-      || (req.mode === 'navigate' ? cache.match('/') : null)
+      || (req.mode === 'navigate' ? cache.match('/workspace') : null)
       || new Response('', { status: 504, statusText: 'offline' });
   }
 }
@@ -117,7 +124,7 @@ async function staleWhileRevalidate(req) {
     })
     .catch(async () => (
       cached
-      || (req.mode === 'navigate' ? cache.match('/') : null)
+      || (req.mode === 'navigate' ? cache.match('/workspace') : null)
       || new Response('', { status: 504, statusText: 'offline' })
     ));
   return cached || fetchPromise;
