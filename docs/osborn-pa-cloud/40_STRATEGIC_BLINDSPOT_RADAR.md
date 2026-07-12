@@ -225,6 +225,22 @@ using the machine token. This too is design-only for now.
   `retries_exhausted: true`, so a deterministic crash cannot loop forever.
   To retry past the cap once the underlying cause is fixed, clear
   `metadata.retry_count` on the row (service-role PATCH).
+- **Oversized payload (HTTP 413).** A full-history backfill can exceed
+  Vercel's function body limit (`FUNCTION_PAYLOAD_TOO_LARGE`, HTTP 413 — a
+  2026-07-12 backfill of ~1300 signals / 5.7MB hit this). The worker
+  (`runOnce`) now detects a 413 (or a body containing
+  `FUNCTION_PAYLOAD_TOO_LARGE`) and **falls back to ingesting directly** via
+  `ingestSnapshot` with the service-role repo it already holds — same
+  idempotency key, so the run is still marked `succeeded`, identical to the
+  HTTP path. No manual intervention needed for the normal worker flow.
+  - The signal upsert is **batched** (bulk fingerprint fetch + chunked
+    bulk insert, ≤200/chunk), so even a 1300-signal direct ingest completes
+    in seconds rather than the >10-minute per-row crawl of the original
+    recovery.
+  - For a truly manual big-payload replay (outside the worker), the local
+    script `~/.osborn-pa/strategic-radar/ingest-local.mjs` calls
+    `ingestSnapshot` directly against the service-role repo — the same code
+    path the worker fallback uses.
 - **Idempotent retry.** Re-enqueuing/reprocessing with the **same
   Idempotency-Key** (`run:<cadence>:<periodKey>` by default) is a no-op:
   the ingest returns `duplicate: true` and does not create a second

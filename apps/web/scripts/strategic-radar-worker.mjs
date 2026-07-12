@@ -9,6 +9,14 @@
 // failure marks the run failed — never a false success, never a status
 // outside the SQL enum (queued|running|succeeded|failed).
 //
+// Oversized-payload fallback (2026-07-12 incident): a full-history backfill
+// (5.7MB / 1343 signals) exceeded Vercel's function body limit — the POST
+// returned HTTP 413 FUNCTION_PAYLOAD_TOO_LARGE and the run could only be
+// recovered by a hand-written local script. runOnce now detects that case
+// and ingests the payload directly via ingestSnapshot with the service-role
+// repo it already holds (same idempotency key → run marked succeeded),
+// instead of failing. Any other HTTP error still fails the run as before.
+//
 // runOnce() takes fully injected deps (repo, exec, fetch, env) so it is
 // unit-testable with no network and no filesystem. main() wires the real
 // service-role repo, `execFile` skill invocation, global fetch, and the
@@ -16,6 +24,10 @@
 
 import os from "node:os";
 import path from "node:path";
+// Static import is safe standalone: ingest.js only depends on the pure
+// schema.js (no next/headers), so importing it here does not break the Mac
+// mini worker. Used as the 413 fallback path (see runOnce).
+import { ingestSnapshot } from "../app/api/lib/strategic-radar/ingest.js";
 
 // Runtime cursor location (design doc §4 — 0700 dir, never used in tests).
 export const CURSOR_DIR = path.join(os.homedir(), ".osborn-pa", "strategic-radar", "cursors");
@@ -45,10 +57,21 @@ export function cleanEnvValue(value) {
  * @param {(run:object)=>Promise<object>} deps.exec  runs the Skill, resolves the ingestion payload
  * @param {typeof fetch} deps.fetch                  POSTs to /ingest
  * @param {object} deps.env     { PA_BASE_URL, STRATEGIC_RADAR_TOKEN }
+ * @param {(payload:object, ctx:object)=>Promise<object>} [deps.ingestSnapshot] injectable 413-fallback ingest
  * @param {(...a:any)=>void} [deps.log]
  */
 export async function runOnce(deps) {
-  const { repo, userId, workspaceId = "personal", exec, fetch: fetchImpl, env, now, log = () => {} } = deps;
+  const {
+    repo,
+    userId,
+    workspaceId = "personal",
+    exec,
+    fetch: fetchImpl,
+    env,
+    now,
+    ingestSnapshot: ingestDirect = ingestSnapshot,
+    log = () => {},
+  } = deps;
 
   const run = await repo.nextQueuedRun(userId, workspaceId);
   if (!run) return { claimed: false };
@@ -73,6 +96,29 @@ export async function runOnce(deps) {
 
     if (!resp.ok) {
       const text = typeof resp.text === "function" ? await resp.text() : "";
+      // A full-history backfill can exceed Vercel's function body limit
+      // (FUNCTION_PAYLOAD_TOO_LARGE, HTTP 413). The worker already holds the
+      // service-role repo, so it ingests the payload directly instead of
+      // failing the run — the same idempotency key lets the ingest path mark
+      // the run succeeded, identical to the HTTP path.
+      const oversized = resp.status === 413 || /FUNCTION_PAYLOAD_TOO_LARGE/i.test(text);
+      if (oversized) {
+        log(`[radar-worker] payload too large for HTTP ingest (status ${resp.status}); falling back to direct ingest`);
+        const result = await ingestDirect(payload, {
+          userId,
+          workspaceId,
+          idempotencyKey: run.idempotency_key,
+          repo,
+        });
+        log(`[radar-worker] direct-ingested run ${run.run_id} (duplicate=${!!result.duplicate})`);
+        return {
+          claimed: true,
+          runId: run.run_id,
+          status: "succeeded",
+          duplicate: !!result.duplicate,
+          fallback: "direct-ingest",
+        };
+      }
       throw new Error(`ingest HTTP ${resp.status}${text ? `: ${text}` : ""}`);
     }
     const body = await resp.json();
