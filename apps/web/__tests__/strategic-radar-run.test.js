@@ -258,3 +258,31 @@ describe("worker runOnce", () => {
     expect(db._tables.strategic_radar_runs[0].status).toBe("failed");
   });
 });
+
+// ── standalone-safety of the worker script (fix/radar-worker-standalone) ──
+// main() runs outside Next.js on the Mac mini: importing resolve-user.js
+// drags in next/headers and crashes the process, and env values sourced
+// from vercel-pulled .env files carry a literal trailing "\n".
+import { cleanEnvValue } from "../scripts/strategic-radar-worker.mjs";
+
+describe("worker standalone safety", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const WORKER_SRC = readFileSync(resolve(here, "..", "scripts/strategic-radar-worker.mjs"), "utf8");
+
+  it("never imports resolve-user (next/headers cannot resolve outside Next)", () => {
+    // Match import syntax only — explanatory comments may name the modules.
+    expect(WORKER_SRC).not.toMatch(/import\s*\(\s*["'`][^"'`]*resolve-user/);
+    expect(WORKER_SRC).not.toMatch(/from\s+["'][^"']*resolve-user/);
+    expect(WORKER_SRC).not.toMatch(/import\s*\(\s*["'`]next\/headers/);
+    expect(WORKER_SRC).not.toMatch(/from\s+["']next\/headers/);
+  });
+
+  it("cleanEnvValue strips literal trailing \\n from shell-sourced env", () => {
+    expect(cleanEnvValue("https://x.supabase.co\\n")).toBe("https://x.supabase.co");
+    expect(cleanEnvValue("abc\\n\\n")).toBe("abc");
+    expect(cleanEnvValue("  padded \\n")).toBe("padded");
+    expect(cleanEnvValue("plain")).toBe("plain");
+    expect(cleanEnvValue("")).toBeNull();
+    expect(cleanEnvValue(undefined)).toBeNull();
+  });
+});
