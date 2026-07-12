@@ -93,8 +93,12 @@ describe('TideCalendar project view — wrapped in ErrorBoundary (design doc 31,
   });
 
   it('priority and project matrix surfaces are each inside <ErrorBoundary>', () => {
-    const priorityBlock = SRC.match(/view === "priority"[\s\S]*?<\/ErrorBoundary>/)?.[0] || '';
-    const matrixBlock = SRC.match(/view === "matrix"[\s\S]*?<\/ErrorBoundary>/)?.[0] || '';
+    // 2026-07-12 Task 2 — TideCalendar's AppHeaderNav mount contains a
+    // `view === "priority"` / `view === "matrix"` ternary that computes the
+    // active `currentPath`. Anchor the mount-block regex to the JSX mount
+    // pattern `{view === "..." && (` so the header ternary is not captured.
+    const priorityBlock = SRC.match(/\{view === "priority" && \([\s\S]*?<\/ErrorBoundary>/)?.[0] || '';
+    const matrixBlock = SRC.match(/\{view === "matrix" && \([\s\S]*?<\/ErrorBoundary>/)?.[0] || '';
 
     expect(priorityBlock).toMatch(/<ErrorBoundary/);
     expect(priorityBlock).toMatch(/<GoalPriorityMatrix\b|renderGoalPrioritySurface\(\)/);

@@ -91,6 +91,8 @@ describe("Review route + composition", () => {
     expect(src).toMatch(/period=day/);
   });
   it("Today links to the weekly review", () => {
-    expect(read("components/today/TodayView.jsx")).toMatch(/href="\/review"/);
+    // 2026-07-12 Task 9: TodayView retired; the /review link moved to the
+    // TodayCommandCenter feedback footer alongside /strategic-radar.
+    expect(read("components/today/TodayCommandCenter.jsx")).toMatch(/href="\/review"/);
   });
 });

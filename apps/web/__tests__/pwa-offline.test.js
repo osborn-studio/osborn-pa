@@ -23,10 +23,23 @@ describe('PWA offline shell', () => {
     expect(LAYOUT).toMatch(/'apple-mobile-web-app-title':\s*'OSBORN PA'/);
   });
 
-  it('pre-caches the core reading and calendar entrypoints', () => {
-    for (const path of ['/', '/knowledge', '/calendar', '/goal', '/morning']) {
-      expect(SW).toContain(`'${path}'`);
-    }
+  it('pre-caches exactly the canonical route shells (Today/Workspace/Radar era)', () => {
+    const REQUIRED_ROUTES = [
+      '/workspace',
+      '/today',
+      '/today/health',
+      '/strategic-radar',
+      '/knowledge',
+      '/calendar',
+      '/goal',
+    ];
+    const shellUrlsMatch = SW.match(/const\s+SHELL_URLS\s*=\s*\[([\s\S]*?)\];/);
+    expect(shellUrlsMatch).not.toBeNull();
+    const urls = [...shellUrlsMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    const routeUrls = urls.filter((u) => u.startsWith('/') && !u.includes('.'));
+    expect(new Set(routeUrls)).toEqual(new Set(REQUIRED_ROUTES));
+    expect(routeUrls).not.toContain('/morning');
+    expect(routeUrls).not.toContain('/');
   });
 
   it('handles vault images with cache-first before the generic /api bypass', () => {

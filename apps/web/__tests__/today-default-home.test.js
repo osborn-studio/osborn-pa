@@ -1,7 +1,7 @@
 // __tests__/today-default-home.test.js
-// 2026-07-04 owner 决策：Today 是默认首屏（blueprint v2 §7 原则③④）。
-// `/` 重定向到 /today；TideCalendar shell 迁至 /workspace；旧
-// `/?view=…` 深链必须原样转发 — 这是本次迁移的兼容契约。
+// 2026-07-12 Fable 5 CTO Amendment #2 反转 2026-07-04 决策：`/` 直接
+// 重定向到 /workspace（TideCalendar shell 回归默认首屏）；旧
+// `/?view=…` 深链必须原样转发到 /workspace — 兼容契约照旧。
 
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
@@ -9,10 +9,10 @@ import { join } from "node:path";
 
 const read = (p) => readFileSync(join(process.cwd(), p), "utf8");
 
-describe("/ → Today redirect", () => {
+describe("/ → Workspace redirect", () => {
   const src = read("app/page.js");
-  it("redirects the bare root to /today", () => {
-    expect(src).toMatch(/redirect\(['"]\/today['"]\)/);
+  it("redirects the bare root to /workspace", () => {
+    expect(src).toMatch(/redirect\(['"]\/workspace['"]\)/);
     expect(src).not.toMatch(/<TideCalendar/);
   });
   it("forwards legacy ?view= deep links to /workspace", () => {
@@ -27,14 +27,16 @@ describe("/ → Today redirect", () => {
 describe("/workspace shell", () => {
   it("renders the TideCalendar shell", () => {
     const src = read("app/workspace/page.js");
-    expect(src).toMatch(/<TideCalendar \/>/);
+    expect(src).toMatch(/<TideCalendar surface="workspace" \/>/);
   });
   it("header module links point at /workspace, not /", () => {
-    const tide = read("components/TideCalendar.jsx");
-    expect(tide).toMatch(/href="\/workspace\?view=priority"/);
-    expect(tide).toMatch(/href="\/workspace\?view=matrix"/);
-    expect(tide).toMatch(/href="\/workspace\?view=diary"/);
-    expect(tide).not.toMatch(/href="\/\?view=/);
+    // 2026-07-12 Task 2 — the header link cluster (including the /workspace
+    // view deep links) moved out of TideCalendar.jsx into AppHeaderNav.jsx.
+    const nav = read("components/AppHeaderNav.jsx");
+    expect(nav).toMatch(/href="\/workspace\?view=priority"/);
+    expect(nav).toMatch(/href="\/workspace\?view=matrix"/);
+    expect(nav).toMatch(/href="\/workspace\?view=diary"/);
+    expect(nav).not.toMatch(/href="\/\?view=/);
   });
 });
 

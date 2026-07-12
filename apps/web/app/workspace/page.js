@@ -9,5 +9,5 @@ export const metadata = {
 };
 
 export default function WorkspacePage() {
-  return <TideCalendar />;
+  return <TideCalendar surface="workspace" />;
 }

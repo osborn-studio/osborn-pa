@@ -189,10 +189,14 @@ describe("coverage + staleness", () => {
 
 // ── Route + composition (structural) ─────────────────────────────────────
 describe("Strategic Radar route + composition", () => {
-  it("page metadata title names the feature and renders StrategicRadar", () => {
+  it("page metadata title names the feature and renders the workspace", () => {
     const src = read("app/strategic-radar/page.js");
     expect(src).toMatch(/战略盲区雷达|Strategic Radar/);
-    expect(src).toMatch(/components\/strategic-radar\/StrategicRadar/);
+    // Task 12 (2026-07-12): the page now renders the redesigned
+    // SignalWorkspace, which projects the production radar snapshot
+    // through the redesign-adapter. The legacy StrategicRadar container
+    // remains on disk but is no longer the entry point.
+    expect(src).toMatch(/components\/strategic-radar\/(StrategicRadar|SignalWorkspace)/);
     // shares the review page shell tokens
     expect(src).toMatch(/var\(--bg-0\)/);
     expect(src).toMatch(/var\(--font-body\)/);

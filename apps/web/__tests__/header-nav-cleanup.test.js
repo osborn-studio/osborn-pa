@@ -24,6 +24,8 @@ const KNOWLEDGE = read('app/knowledge/page.js');
 // 2026-07-04 PR9: knowledge page split — its local icon set moved to
 // components/knowledge/icons.jsx (still page-scoped, not shared lib.js).
 const KNOWLEDGE_ICONS = read('components/knowledge/icons.jsx');
+// 2026-07-12 Task 2 — shared header navigation component.
+const APP_HEADER_NAV = read('components/AppHeaderNav.jsx');
 
 const HOUSE_PATH = 'M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z';
 
@@ -61,18 +63,25 @@ describe('TideCalendar — top-LEFT persistent home link', () => {
 });
 
 describe('TideCalendar — top-RIGHT module shortcuts and global tools', () => {
+  // 2026-07-12 Task 2 — the top-right link cluster moved into
+  // components/AppHeaderNav.jsx. TideCalendar mounts the shared component
+  // instead of the duplicated link cluster; header assertions read the
+  // combined source so both files contribute to the searchable surface.
+  const HEADER_SOURCE = (TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '') + '\n' + APP_HEADER_NAV;
+
   it('NO more `isShellSurface ?` ternary wrapping module links', () => {
     // Match the OLD problem pattern: `isShellSurface ? ( ... <I.Sun ... ) : ( ... <I.Wave ... )`
     expect(TIDE).not.toMatch(/isShellSurface\s*\?\s*\(\s*<>\s*\n[\s\S]*?<I\.Sun/);
   });
 
-  it('Sun / Cal / Wave / Board module links are present in the header', () => {
-    const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
-    expect(headerBlock).toMatch(/href=["']\/morning["'][^>]*aria-label=["']晨间要事["']/);
-    expect(headerBlock).toMatch(/href=["']\/calendar["'][^>]*aria-label=["']日程["']/);
-    // 2026-07-04 — `/` redirects to Today; 工作台 links to /workspace directly.
-    expect(headerBlock).toMatch(/href=["']\/workspace["'][^>]*aria-label=["']工作台["']/);
-    expect(headerBlock).toMatch(/href=["']\/goal["'][^>]*aria-label=["']目标["']/);
+  it('Today / Cal / Wave / Board / Radar module links are present in the header', () => {
+    // 2026-07-12 Task 2 — /morning was replaced by /today (今日简报) as the
+    // primary daily entry; /strategic-radar is now a persistent top-right entry.
+    expect(HEADER_SOURCE).toMatch(/href=["']\/today["'][^>]*aria-label=["']今日简报["']/);
+    expect(HEADER_SOURCE).toMatch(/href=["']\/calendar["'][^>]*aria-label=["']日程["']/);
+    expect(HEADER_SOURCE).toMatch(/href=["']\/workspace["'][^>]*aria-label=["']工作台["']/);
+    expect(HEADER_SOURCE).toMatch(/href=["']\/goal["'][^>]*aria-label=["']目标["']/);
+    expect(HEADER_SOURCE).toMatch(/href=["']\/strategic-radar["'][^>]*aria-label=["']战略雷达["']/);
   });
 
   it('the I.Wave back-fallback link is gone (top-left house replaces it)', () => {
@@ -80,31 +89,33 @@ describe('TideCalendar — top-RIGHT module shortcuts and global tools', () => {
   });
 
   it('every retained header shortcut carries aria-label for screen readers', () => {
-    const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
-    expect(headerBlock).toMatch(/aria-label=["']日程["']/);
-    expect(headerBlock).toMatch(/aria-label=["']工作台["']/);
-    expect(headerBlock).toMatch(/aria-label=["']晨间要事["']/);
-    expect(headerBlock).toMatch(/aria-label=["']目标["']/);
-    expect(headerBlock).toMatch(/aria-label=["']轻重缓急["']/);
-    expect(headerBlock).toMatch(/aria-label=["']要事矩阵["']/);
-    expect(headerBlock).toMatch(/aria-label=["']设置["']/);
-    expect(headerBlock).toMatch(/aria-label=["']搜索["']/);
-    expect(headerBlock).toMatch(/aria-label=["']知识库["']/);
-    expect(headerBlock).toMatch(/aria-label=["']每日摘要["']/);
-    expect(headerBlock).toMatch(/aria-label=["']日记["']/);
+    expect(HEADER_SOURCE).toMatch(/aria-label=["']日程["']/);
+    expect(HEADER_SOURCE).toMatch(/aria-label=["']工作台["']/);
+    // 2026-07-12 Task 2 — 晨间要事 removed; 今日简报 + 战略雷达 added.
+    expect(HEADER_SOURCE).toMatch(/aria-label=["']今日简报["']/);
+    expect(HEADER_SOURCE).toMatch(/aria-label=["']战略雷达["']/);
+    expect(HEADER_SOURCE).toMatch(/aria-label=["']目标["']/);
+    expect(HEADER_SOURCE).toMatch(/aria-label=["']轻重缓急["']/);
+    expect(HEADER_SOURCE).toMatch(/aria-label=["']要事矩阵["']/);
+    expect(HEADER_SOURCE).toMatch(/aria-label=["']设置["']/);
+    expect(HEADER_SOURCE).toMatch(/aria-label=["']搜索["']/);
+    expect(HEADER_SOURCE).toMatch(/aria-label=["']知识库["']/);
+    expect(HEADER_SOURCE).toMatch(/aria-label=["']每日摘要["']/);
+    expect(HEADER_SOURCE).toMatch(/aria-label=["']日记["']/);
   });
 
   it('places Settings at the far right after Search, Knowledge, and Daily Summary', () => {
-    const headerBlock = TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '';
-    const searchIdx = headerBlock.indexOf('aria-label="搜索"');
-    const knowledgeIdx = headerBlock.indexOf('aria-label="知识库"');
-    const summaryIdx = headerBlock.indexOf('aria-label="每日摘要"');
-    const settingsIdx = headerBlock.indexOf('aria-label="设置"');
+    const searchIdx = APP_HEADER_NAV.indexOf('aria-label="搜索"');
+    const knowledgeIdx = APP_HEADER_NAV.indexOf('aria-label="知识库"');
+    const summaryIdx = APP_HEADER_NAV.indexOf('aria-label="每日摘要"');
+    const settingsIdx = APP_HEADER_NAV.indexOf('aria-label="设置"');
     expect(searchIdx).toBeGreaterThan(-1);
     expect(knowledgeIdx).toBeGreaterThan(searchIdx);
     expect(summaryIdx).toBeGreaterThan(knowledgeIdx);
     expect(settingsIdx).toBeGreaterThan(summaryIdx);
-    expect(headerBlock.trim()).toMatch(/<I\.Gear\s*\/><\/button>\s*<\/div>\s*<\/header>$/);
+    // Settings is the last icon rendered — the tail icon in AppHeaderNav is I.Gear.
+    const iconRefs = APP_HEADER_NAV.match(/<I\.\w+/g) || [];
+    expect(iconRefs[iconRefs.length - 1]).toBe('<I.Gear');
   });
 });
 
@@ -178,5 +189,70 @@ describe('Cross-page consistency — every home link points to "/"', () => {
 
   it('/knowledge home anchor points to "/"', () => {
     expect(KNOWLEDGE).toMatch(/<a href=["']\/["']\s+style=\{S\.homeLink\}><I\.Home\s*\/><\/a>/);
+  });
+});
+
+// 2026-07-12 Task 2 — Shared header navigation (docs plan §Task 2 + CTO amendment).
+// Morning is retired as a header entry (route stays as a permanentRedirect to
+// /today). Today (今日简报) and Strategic Radar (战略雷达) are the new
+// persistent top-right entries; the duplicated top-right link cluster in
+// TideCalendar.jsx is consolidated into a shared <AppHeaderNav /> component.
+describe('Task 2 — Morning entry removed, Today + Strategic Radar added', () => {
+  // Combined source: TideCalendar's <header> shell + AppHeaderNav's link cluster.
+  const HEADER_SOURCE = (TIDE.match(/<header[\s\S]*?<\/header>/)?.[0] || '') + '\n' + APP_HEADER_NAV;
+
+  it('the /morning anchor is deleted from the header (not merely hidden)', () => {
+    expect(HEADER_SOURCE).not.toMatch(/href=["']\/morning["']/);
+    expect(HEADER_SOURCE).not.toMatch(/aria-label=["']晨间要事["']/);
+  });
+
+  it('a /today anchor with aria-label="今日简报" is present in the header', () => {
+    expect(HEADER_SOURCE).toMatch(/href=["']\/today["'][^>]*aria-label=["']今日简报["']/);
+    expect(HEADER_SOURCE).toMatch(/href=["']\/today["'][^>]*title=["']今日简报["']/);
+  });
+
+  it('a /strategic-radar anchor with aria-label="战略雷达" is present in the header', () => {
+    expect(HEADER_SOURCE).toMatch(/href=["']\/strategic-radar["'][^>]*aria-label=["']战略雷达["']/);
+    expect(HEADER_SOURCE).toMatch(/href=["']\/strategic-radar["'][^>]*title=["']战略雷达["']/);
+  });
+});
+
+describe('Task 2 — AppHeaderNav is the sole header nav owner', () => {
+  it('TideCalendar mounts <AppHeaderNav /> instead of the duplicated link cluster', () => {
+    expect(TIDE).toMatch(/<AppHeaderNav\b/);
+    expect(TIDE).toMatch(/from ["']\.\/AppHeaderNav["']/);
+  });
+
+  it('AppHeaderNav.jsx accepts the ({ currentPath, onSearch, onSettings }) prop contract', () => {
+    // Component name is exported (as function, forwardRef, or default) and
+    // its props destructure lists currentPath, onSearch, onSettings.
+    expect(APP_HEADER_NAV).toMatch(/\bAppHeaderNav\b/);
+    expect(APP_HEADER_NAV).toMatch(/currentPath/);
+    expect(APP_HEADER_NAV).toMatch(/onSearch/);
+    expect(APP_HEADER_NAV).toMatch(/onSettings/);
+    expect(APP_HEADER_NAV).toMatch(/export\s+(default\s+)?(function|const)\s+AppHeaderNav\b|export\s*\{[^}]*AppHeaderNav[^}]*\}|export\s+default\s+AppHeaderNav/);
+  });
+
+  it('AppHeaderNav renders native <a> anchors with aria-label + title for every entry it owns', () => {
+    expect(APP_HEADER_NAV).toMatch(/href=["']\/today["'][^>]*aria-label=["']今日简报["']/);
+    expect(APP_HEADER_NAV).toMatch(/href=["']\/strategic-radar["'][^>]*aria-label=["']战略雷达["']/);
+    // Morning entry must not sneak in through the shared component either.
+    expect(APP_HEADER_NAV).not.toMatch(/href=["']\/morning["']/);
+    expect(APP_HEADER_NAV).not.toMatch(/aria-label=["']晨间要事["']/);
+  });
+
+  it('active-page state uses aria-current="page" plus a non-color visible indicator', () => {
+    // WCAG 1.4.1 — "not by color alone". aria-current marks the active route
+    // for AT; a non-color visual token (border / outline / underline / boxShadow)
+    // makes it perceivable to sighted users regardless of hue.
+    expect(APP_HEADER_NAV).toMatch(/aria-current=\{[\s\S]*?["']page["'][\s\S]*?\}/);
+    expect(APP_HEADER_NAV).toMatch(/border|outline|boxShadow|textDecoration/);
+  });
+
+  it('exposes visible focus styles (does NOT strip the default focus outline)', () => {
+    // If a focus rule appears, it must not zero the outline. Absence of any
+    // focus rule is fine — the browser default is a visible outline.
+    expect(APP_HEADER_NAV).not.toMatch(/outline\s*:\s*["']?\s*none\s*["']?/);
+    expect(APP_HEADER_NAV).not.toMatch(/outline\s*:\s*0/);
   });
 });
