@@ -1,11 +1,22 @@
 'use client';
-// components/today/DecisionCard.jsx — Task 9 (plan §Task 9; design context
-// §6.1). Renders a single AI-generated daily decision from the shared
-// @osborn-pa/life-horizon domain: category chip, title, direct action
-// sentence, 依据 evidence line, 置信度 pill + 数据完整度 ratio, and the
-// four canonical action buttons (加入今日目标 / 加入日程 / 已执行 / 忽略).
+// components/today/DecisionCard.jsx — Task 9 + Task 11 (plan §Task 9,
+// §Task 11; design context §6.1, design doc §2, §10). Renders a single
+// AI-generated daily decision from the shared @osborn-pa/life-horizon
+// domain: category chip, title, direct action sentence, 依据 evidence
+// line, 置信度 pill + 数据完整度 ratio, and the four canonical action
+// buttons (加入今日目标 / 加入日程 / 已执行 / 忽略).
 //
-// Props: { decision, onAddGoal, onAddSchedule, onFeedback, busyAction }.
+// Task 11 additions:
+//   • onUndo(decision) — hides the primary/secondary buttons and shows
+//     an "撤销" chip after a reversible action succeeds. The parent
+//     performs the DELETE through the canonical goal/schedule services.
+//   • actionResult — { status, target, message } per suggestion. Drives
+//     the success banner, the retryable-error banner, and the Undo
+//     affordance. Held by the parent so idempotency keys survive the
+//     round-trip.
+//
+// Props: { decision, onAddGoal, onAddSchedule, onFeedback, onUndo,
+//          busyAction, actionResult }.
 //   • decision.category / title / action / why / evidence / confidence /
 //     suggestedTarget map directly to the domain schema.
 //   • busyAction === decision-id gates the whole action row so we never
@@ -134,12 +145,51 @@ function formatConfidence(confidence) {
   return `${pct}%`;
 }
 
-export default function DecisionCard({ decision, onAddGoal, onAddSchedule, onFeedback, busyAction }) {
+const STATUS_BANNER = {
+  fontSize: 12,
+  fontFamily: 'var(--font-mono, monospace)',
+  padding: '6px 10px',
+  borderRadius: 'var(--radius-sm)',
+  marginBottom: 10,
+  border: '1px solid var(--border-glow)',
+};
+
+const STATUS_SUCCESS = {
+  ...STATUS_BANNER,
+  color: 'var(--primary)',
+  background: 'var(--primary-glow, rgba(78,205,196,0.10))',
+};
+
+const STATUS_ERROR = {
+  ...STATUS_BANNER,
+  color: 'var(--accent, #e8a87c)',
+  background: 'rgba(232,168,124,0.10)',
+};
+
+function successCopyFor(target) {
+  if (target === 'goal') return '已加入今日目标';
+  if (target === 'schedule') return '已加入今日日程';
+  return '已保存';
+}
+
+export default function DecisionCard({
+  decision,
+  onAddGoal,
+  onAddSchedule,
+  onFeedback,
+  onUndo,
+  busyAction,
+  actionResult,
+}) {
   if (!decision || typeof decision !== 'object') return null;
   const id = decision.category || decision.title || 'decision';
   const busy = busyAction === id || busyAction === decision.category;
   const evidenceText = describeEvidence(decision.evidence);
   const confidenceText = formatConfidence(decision.confidence);
+  const status = actionResult && typeof actionResult === 'object' ? actionResult.status : null;
+  const target = actionResult && typeof actionResult === 'object' ? actionResult.target : null;
+  const hasSuccessfulAction = status === 'created' || status === 'duplicate';
+  const hasErroredAction = status === 'error';
 
   const call = (handler, kind) => {
     if (busy || typeof handler !== 'function') return;
@@ -161,27 +211,54 @@ export default function DecisionCard({ decision, onAddGoal, onAddSchedule, onFee
           <span style={COMPLETENESS} aria-label="决策原因">{decision.why}</span>
         ) : null}
       </div>
+      {hasSuccessfulAction ? (
+        <div style={STATUS_SUCCESS} role="status" aria-live="polite">
+          {successCopyFor(target)}
+          {actionResult && actionResult.canonicalId ? ` · #${String(actionResult.canonicalId).slice(0, 6)}` : ''}
+        </div>
+      ) : null}
+      {hasErroredAction ? (
+        <div style={STATUS_ERROR} role="alert" aria-live="assertive">
+          写入失败{actionResult && actionResult.retryable ? '，可重试' : ''}
+          {actionResult && actionResult.message ? ` · ${actionResult.message}` : ''}
+        </div>
+      ) : null}
       <div style={ACTION_ROW}>
-        <button
-          type="button"
-          style={buttonStyle('primary', busy)}
-          onClick={() => call(onAddGoal, 'add_goal')}
-          disabled={busy}
-          aria-label={`加入今日目标：${decision.title || decision.category || 'decision'}`}
-          title="加入今日目标"
-        >
-          加入今日目标
-        </button>
-        <button
-          type="button"
-          style={buttonStyle('secondary', busy)}
-          onClick={() => call(onAddSchedule, 'add_schedule')}
-          disabled={busy}
-          aria-label={`加入日程：${decision.title || decision.category || 'decision'}`}
-          title="加入日程"
-        >
-          加入日程
-        </button>
+        {hasSuccessfulAction ? (
+          <button
+            type="button"
+            style={buttonStyle('primary', busy)}
+            onClick={() => call(onUndo, 'undo')}
+            disabled={busy}
+            aria-label={`撤销：${decision.title || decision.category || 'decision'}`}
+            title="撤销刚创建的目标或日程"
+          >
+            撤销
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              style={buttonStyle('primary', busy)}
+              onClick={() => call(onAddGoal, 'add_goal')}
+              disabled={busy}
+              aria-label={`加入今日目标：${decision.title || decision.category || 'decision'}`}
+              title="加入今日目标"
+            >
+              加入今日目标
+            </button>
+            <button
+              type="button"
+              style={buttonStyle('secondary', busy)}
+              onClick={() => call(onAddSchedule, 'add_schedule')}
+              disabled={busy}
+              aria-label={`加入日程：${decision.title || decision.category || 'decision'}`}
+              title="加入日程"
+            >
+              加入日程
+            </button>
+          </>
+        )}
         <button
           type="button"
           style={buttonStyle('ghost', busy)}

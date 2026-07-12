@@ -1,6 +1,7 @@
 'use client';
-// components/today/TodayCommandCenter.jsx — Task 9 (plan §Task 9, CTO
-// Amendment #3; design context §3.1, §4, §5.1, §6, §7).
+// components/today/TodayCommandCenter.jsx — Task 9 + Task 11 (plan
+// §Task 9, §Task 11, CTO Amendment #3; design context §3.1, §4, §5.1,
+// §6, §7; design doc §2, §10).
 //
 // Stable AI 今日简报. Fixed section order — no time-of-day reordering:
 //   1. 今日一件事 (focus)
@@ -15,6 +16,15 @@
 // the last successful brief with a retry button. `/today` never embeds
 // full calendar operations — schedule shows counts and a link to
 // /workspace only.
+//
+// Task 11 — reversible actions:
+// Each 加入今日目标 / 加入日程 click POSTs to
+// /api/life-horizon/actions with { confirmed: true } and a deterministic
+// idempotencyKey `${date}::${category}::${target}`. The response
+// { status, actionId, undoToken, canonicalId } is stored per decision so
+// duplicate clicks are naturally idempotent and the DecisionCard can
+// show "撤销". Undo DELETEs the same route, which routes through the
+// canonical goal/schedule services — never Notion or browser storage.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
@@ -232,6 +242,10 @@ export default function TodayCommandCenter() {
   const [busyAction, setBusyAction] = useState(null);
   const [feedbackAt, setFeedbackAt] = useState(null);
   const [feedbackChoice, setFeedbackChoice] = useState(null);
+  // Task 11: per-decision reversible action state, keyed by decision
+  // category. Shape: { status, target, actionId, undoToken, canonicalId,
+  // retryable, message }.
+  const [actionResults, setActionResults] = useState({});
 
   const fetchDecision = useCallback(async () => {
     setStatus('loading');
@@ -278,24 +292,141 @@ export default function TodayCommandCenter() {
   const knowledgeBriefLine = useMemo(() => formatKnowledgeBrief(activeDecision), [activeDecision]);
   const scheduleLine = useMemo(() => scheduleSummaryLine(activeDecision), [activeDecision]);
 
-  const handleAddGoal = useCallback((d) => {
-    if (!d) return;
-    setBusyAction(d.category || d.title || 'goal');
-    // Actions become reversible writes in Task 11; here we hand off to the
-    // canonical goal service via a full navigation so the confirm-and-undo
-    // flow lives in one place.
-    if (typeof window !== 'undefined') {
-      window.location.assign(`/goal?fromDecision=${encodeURIComponent(d.category || '')}`);
-    }
+  // Task 11 — build the goal/schedule payload from the domain decision.
+  // We only send fields the canonical services already accept; the actions
+  // route rejects anything else at the boundary.
+  const buildGoalPayload = useCallback((d) => {
+    const text = (d && (d.suggestedTarget?.text || d.action || d.title)) || '';
+    return {
+      text: String(text).slice(0, 240),
+      column: 'today',
+      note: typeof d?.why === 'string' ? d.why.slice(0, 500) : undefined,
+      source: 'life-horizon-today',
+    };
   }, []);
 
-  const handleAddSchedule = useCallback((d) => {
+  const buildSchedulePayload = useCallback((d) => {
+    const title = (d && (d.suggestedTarget?.title || d.title)) || '';
+    return {
+      title: String(title).slice(0, 240),
+      date: today,
+      timeStart: d?.suggestedTarget?.timeStart || null,
+      timeEnd: d?.suggestedTarget?.timeEnd || null,
+      category: d?.category || null,
+      timezone: tz,
+      notes: typeof d?.why === 'string' ? d.why.slice(0, 500) : undefined,
+      source: 'life-horizon-today',
+    };
+  }, [today, tz]);
+
+  const runReversibleAction = useCallback(async (d, target) => {
     if (!d) return;
-    setBusyAction(d.category || d.title || 'schedule');
-    if (typeof window !== 'undefined') {
-      window.location.assign(`/workspace?view=schedule&fromDecision=${encodeURIComponent(d.category || '')}`);
+    const decisionId = d.category || d.title || 'decision';
+    // Deterministic idempotencyKey per (date × category × target). A
+    // duplicate click within the same day is a natural no-op — the actions
+    // service returns { status: 'duplicate', ... } with the same actionId.
+    const idempotencyKey = `${today}::${decisionId}::${target}`;
+    const payload = target === 'goal' ? buildGoalPayload(d) : buildSchedulePayload(d);
+    setBusyAction(decisionId);
+    try {
+      const res = await fetch('/api/life-horizon/actions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          decisionId,
+          target,
+          idempotencyKey,
+          confirmed: true,
+          payload,
+        }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setActionResults((prev) => ({
+          ...prev,
+          [decisionId]: {
+            status: 'error',
+            target,
+            retryable: body?.retryable !== false,
+            message: body?.message || `HTTP ${res.status}`,
+          },
+        }));
+        return;
+      }
+      setActionResults((prev) => ({
+        ...prev,
+        [decisionId]: {
+          status: body.status || 'created',
+          target,
+          actionId: body.actionId,
+          undoToken: body.undoToken,
+          canonicalId: body.canonicalId,
+        },
+      }));
+    } catch (err) {
+      setActionResults((prev) => ({
+        ...prev,
+        [decisionId]: {
+          status: 'error',
+          target,
+          retryable: true,
+          message: err?.message || 'network error',
+        },
+      }));
+    } finally {
+      setBusyAction(null);
     }
-  }, []);
+  }, [buildGoalPayload, buildSchedulePayload, today]);
+
+  const handleAddGoal = useCallback((d) => runReversibleAction(d, 'goal'), [runReversibleAction]);
+  const handleAddSchedule = useCallback((d) => runReversibleAction(d, 'schedule'), [runReversibleAction]);
+
+  const handleUndo = useCallback(async (d) => {
+    if (!d) return;
+    const decisionId = d.category || d.title || 'decision';
+    const stored = actionResults[decisionId];
+    if (!stored || !stored.actionId || !stored.undoToken) return;
+    setBusyAction(decisionId);
+    try {
+      const res = await fetch('/api/life-horizon/actions', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ actionId: stored.actionId, undoToken: stored.undoToken }),
+      });
+      if (res.ok) {
+        setActionResults((prev) => {
+          const next = { ...prev };
+          delete next[decisionId];
+          return next;
+        });
+      } else {
+        const body = await res.json().catch(() => ({}));
+        setActionResults((prev) => ({
+          ...prev,
+          [decisionId]: {
+            ...stored,
+            status: 'error',
+            retryable: body?.retryable !== false,
+            message: body?.message || `HTTP ${res.status}`,
+          },
+        }));
+      }
+    } catch (err) {
+      setActionResults((prev) => ({
+        ...prev,
+        [decisionId]: {
+          ...stored,
+          status: 'error',
+          retryable: true,
+          message: err?.message || 'network error',
+        },
+      }));
+    } finally {
+      setBusyAction(null);
+    }
+  }, [actionResults]);
 
   const handleDecisionFeedback = useCallback((d, kind) => {
     if (!d) return;
@@ -425,7 +556,9 @@ export default function TodayCommandCenter() {
                     onAddGoal={handleAddGoal}
                     onAddSchedule={handleAddSchedule}
                     onFeedback={handleDecisionFeedback}
+                    onUndo={handleUndo}
                     busyAction={busyAction}
+                    actionResult={actionResults[d.category || d.title]}
                   />
                 ))
               )}
