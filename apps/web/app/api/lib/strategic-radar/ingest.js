@@ -170,6 +170,17 @@ export async function queueRadarRun(input = {}, ctx = {}, repo, deps = {}) {
 
   const existing = await repo.findRunByIdempotencyKey(userId, workspaceId, idempotencyKey);
   if (existing) {
+    // A failed run is retryable: reset the SAME row to queued so the worker
+    // picks it up again (each POST = one retry; succeeded/queued/running
+    // stay idempotent no-ops). See 40_STRATEGIC_BLINDSPOT_RADAR.md.
+    if (existing.status === "failed") {
+      const reset = await repo.updateRun(existing.id, {
+        status: "queued",
+        error_summary: null,
+        finished_at: null,
+      });
+      return { ok: true, queued: true, requeued: true, duplicate: false, run: runWire(reset) };
+    }
     return { ok: true, queued: false, duplicate: true, run: runWire(existing) };
   }
 
