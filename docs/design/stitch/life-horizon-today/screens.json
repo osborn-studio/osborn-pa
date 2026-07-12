@@ -1,19 +1,10 @@
 {
-  "generatedAt": "2026-07-12T08:57:00Z",
-  "projectId": null,
+  "generatedAt": "2026-07-12T09:20:00Z",
+  "projectId": "5165247251195777378",
   "projectTitle": "OSBORN PA Life Horizon Today",
-  "status": "blocked_auth",
-  "authError": {
-    "tool": "mcp__stitch__list_projects",
-    "code": 403,
-    "message": "Your application is authenticating by using local Application Default Credentials. The stitch.googleapis.com API requires a quota project, which is not set by default.",
-    "remediation": [
-      "gcloud auth application-default login",
-      "gcloud auth application-default set-quota-project <PROJECT_ID>",
-      "gcloud services enable stitch.googleapis.com --project=<PROJECT_ID>"
-    ]
-  },
-  "designSystemId": null,
+  "status": "generated",
+  "designSystemId": "95f05751748b4b4499cebc34dddb961e",
+  "designSystemName": "Technical HUD Assistant",
   "modelId": "GEMINI_3_1_PRO",
   "screens": [
     {
@@ -21,8 +12,8 @@
       "name": "(a) /today command center — DESKTOP 1440x1000",
       "surface": "/today",
       "device": "DESKTOP",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "b918bc68edbc48508071c18b87fcd6a8",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#a-today-command-center--desktop-1440x1000"
     },
     {
@@ -30,8 +21,8 @@
       "name": "(a-mobile) /today command center — MOBILE 390x844",
       "surface": "/today",
       "device": "MOBILE",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "c7a338e7f0024ff888a7f46eab8fbb20",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#a-mobile-today-command-center--mobile-390x844"
     },
     {
@@ -39,8 +30,8 @@
       "name": "(b) /today/health overview — DESKTOP",
       "surface": "/today/health",
       "device": "DESKTOP",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "c30abf9d1a444f6891a36d045d2faa37",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#b-todayhealth-overview--desktop"
     },
     {
@@ -48,8 +39,8 @@
       "name": "(b-mobile) /today/health overview — MOBILE",
       "surface": "/today/health",
       "device": "MOBILE",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "28a28b75dccf4e29a728fbebccd9d150",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#b-mobile-todayhealth-overview--mobile"
     },
     {
@@ -57,8 +48,8 @@
       "name": "(c) Life Reason view — DESKTOP",
       "surface": "/today/health?section=reason",
       "device": "DESKTOP",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "2211f96cfd7f45a08ff29066c583f19a",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#c-life-reason-view--desktop"
     },
     {
@@ -66,8 +57,8 @@
       "name": "(d) Signals view — DESKTOP",
       "surface": "/today/health?section=signals",
       "device": "DESKTOP",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "addf134c2e1443d58b3a8a45591ba401",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#d-signals-view--desktop"
     },
     {
@@ -75,8 +66,8 @@
       "name": "(e) Nutrition view — DESKTOP",
       "surface": "/today/health?section=nutrition",
       "device": "DESKTOP",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "466380080cea4a11a223008985db0a5f",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#e-nutrition-view--desktop"
     },
     {
@@ -84,8 +75,8 @@
       "name": "(f) Protocols view — DESKTOP",
       "surface": "/today/health?section=protocols",
       "device": "DESKTOP",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "12138cbf0fea421f9344f777113f3999",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#f-protocols-view--desktop"
     },
     {
@@ -93,8 +84,8 @@
       "name": "(g) Review view — DESKTOP",
       "surface": "/today/health?section=review",
       "device": "DESKTOP",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "073cbf5e8cbd45d2a4a586a17ed9636f",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#g-review-view--desktop"
     },
     {
@@ -102,8 +93,8 @@
       "name": "(h) /strategic-radar list — DESKTOP",
       "surface": "/strategic-radar",
       "device": "DESKTOP",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "9cf6e734509b405da338de218dad3840",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#h-strategic-radar-list--desktop"
     },
     {
@@ -111,8 +102,8 @@
       "name": "(h-mobile) /strategic-radar list — MOBILE",
       "surface": "/strategic-radar",
       "device": "MOBILE",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "42f7cc9153434d58a1bd595835e4e5de",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#h-mobile-strategic-radar-list--mobile"
     },
     {
@@ -120,8 +111,8 @@
       "name": "(i) /strategic-radar detail — DESKTOP",
       "surface": "/strategic-radar/{signalId}",
       "device": "DESKTOP",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "ca2a39f60cc543ff91d3b8884841bfc4",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#i-strategic-radar-detail--desktop"
     },
     {
@@ -129,8 +120,8 @@
       "name": "(j) Suggestion → confirm dialog + success + undo — DESKTOP",
       "surface": "modal",
       "device": "DESKTOP",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "0c2114e6fd0d4a658207c6090afd83fb",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#j-suggestion--confirm-dialog--success--undo--desktop"
     },
     {
@@ -138,8 +129,8 @@
       "name": "(j-mobile) Suggestion → confirm dialog + success + undo — MOBILE",
       "surface": "bottom-sheet",
       "device": "MOBILE",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "5e2058fce59b4c56853e38d6b6e88063",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#j-mobile-suggestion--confirm-dialog--success--undo--mobile"
     },
     {
@@ -147,8 +138,8 @@
       "name": "(k) Limited-data / empty state of /today — DESKTOP",
       "surface": "/today",
       "device": "DESKTOP",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "f3ee3fb94dca407ba52b3bfb58ed4c2b",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#k-limited-data--empty-state-of-today--desktop"
     },
     {
@@ -156,8 +147,8 @@
       "name": "(l) Error + retry state of /today — DESKTOP",
       "surface": "/today",
       "device": "DESKTOP",
-      "screenId": null,
-      "status": "blocked_auth",
+      "screenId": "275d9f9610c84b3b9b65a3d0c2938d4b",
+      "status": "generated",
       "promptRef": "STITCH_PROMPT.md#l-error--retry-state-of-today--desktop"
     }
   ],
