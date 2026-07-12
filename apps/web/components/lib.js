@@ -100,6 +100,11 @@ export const I={
   // rings + sweep line + center dot; same 16×16 / strokeWidth 2 rhythm as
   // sibling module icons (Sun / Cal / Board / Gantt).
   Radar:()=><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><line x1="12" y1="12" x2="18.36" y2="5.64"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>,
+  // 2026-07-12 — Pulse (heartbeat) icon for the promoted /today/health header
+  // entry (design doc §14 owner amendment). Single horizontal baseline with
+  // an ECG-style QRS spike; matches the 16×16 / strokeWidth 2 rhythm of
+  // sibling module icons (Radar / Board / Cal).
+  Pulse:()=><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 12 7 12 10 5 14 19 17 12 21 12"/></svg>,
 };
 
 
