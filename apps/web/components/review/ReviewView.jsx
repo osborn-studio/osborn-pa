@@ -9,7 +9,10 @@ import { useTranslations } from 'next-intl';
 import { getTZ } from '../lib';
 import { addDaysToISODate } from '../../lib/i18n/timezone.js';
 import { weekStartISO, weekDaysISO, buildEnergyMatrix, summarizeWeek } from './logic.js';
-import { ENERGY_KINDS } from '../today/EnergyBudget';
+
+// Task 9 retires components/today/EnergyBudget; the three-kind vocabulary
+// lives with the /review surface now that /today no longer captures energy.
+export const ENERGY_KINDS = ['energy', 'mood', 'focus'];
 
 const TOKEN = process.env.NEXT_PUBLIC_INBOX_TOKEN;
 const HDRS = TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {};

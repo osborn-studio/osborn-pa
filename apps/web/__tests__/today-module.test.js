@@ -1,48 +1,45 @@
 // __tests__/today-module.test.js
-// Phase 2 Today 模块守卫（blueprint v2 §7）。结构断言 + 纯函数测试。
+// Phase 2 Today 模块守卫 — 2026-07-12 Task 9 rewrote this file: `/today`
+// is now driven by TodayCommandCenter (source of truth for the six fixed
+// sections). TodayView / EnergyBudget / logic.js were retired per CTO
+// Amendment #3, so this file no longer imports pickFocusThree / pickResumeGoal
+// and no longer asserts an EnergyBudget dot row. The BottomNav mobile
+// default-entry contract stays intact — Task 9 preserves the five canonical
+// tabs and the "top-right Radar link only" treatment.
 
 import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pickFocusThree, pickResumeGoal } from "../components/today/logic.js";
 
 const read = (p) => readFileSync(join(process.cwd(), p), "utf8");
 const readJSON = (p) => JSON.parse(read(p));
 
 describe("Today route + composition", () => {
-  it("exposes /today rendering TodayView", () => {
+  it("exposes /today rendering the stable TodayCommandCenter", () => {
     const src = read("app/today/page.js");
-    expect(src).toMatch(/components\/today\/TodayView/);
+    expect(src).toMatch(/components\/today\/TodayCommandCenter/);
+    expect(src).not.toMatch(/components\/today\/TodayView/);
   });
 
-  it("TodayView carries the four blueprint sections + quick review", () => {
-    const src = read("components/today/TodayView.jsx");
-    expect(src).toMatch(/focusTitle/);
-    expect(src).toMatch(/timelineTitle/);
-    expect(src).toMatch(/EnergyBudget/);
-    expect(src).toMatch(/resumeTitle/);
-    expect(src).toMatch(/reviewTitle/);
+  it("TodayCommandCenter carries the six fixed sections", () => {
+    const src = read("components/today/TodayCommandCenter.jsx");
+    expect(src).toMatch(/今日一件事/);
+    expect(src).toMatch(/AI 今日决策/);
+    expect(src).toMatch(/知识简报/);
+    expect(src).toMatch(/建议依据/);
+    expect(src).toMatch(/今日日程摘要/);
+    expect(src).toMatch(/今日反馈/);
   });
 
-  it("reads from canonical /api/life routes", () => {
-    const src = read("components/today/TodayView.jsx");
-    expect(src).toMatch(/\/api\/life\/goals/);
-    expect(src).toMatch(/\/api\/life\/calendar\?date=/);
-    expect(src).toMatch(/\/api\/life\/reviews\?period=day/);
+  it("reads the daily decision from /api/life-horizon/daily-decision (POST)", () => {
+    const src = read("components/today/TodayCommandCenter.jsx");
+    expect(src).toMatch(/\/api\/life-horizon\/daily-decision/);
+    expect(src).toMatch(/method:\s*['"]POST['"]/);
   });
 
   it("is timezone-parameterized (getTZ, not hardcoded)", () => {
-    const src = read("components/today/TodayView.jsx");
+    const src = read("components/today/TodayCommandCenter.jsx");
     expect(src).toMatch(/localDateISO\(getTZ\(\)\)/);
-  });
-});
-
-describe("EnergyBudget", () => {
-  it("upserts to /api/life/energy on tap with slot=day", () => {
-    const src = read("components/today/EnergyBudget.jsx");
-    expect(src).toMatch(/\/api\/life\/energy/);
-    expect(src).toMatch(/slot: 'day'/);
-    expect(src).toMatch(/method: 'POST'/);
   });
 });
 
@@ -52,7 +49,7 @@ describe("BottomNav", () => {
     expect(src).toMatch(/className="pa-bottom-nav"/);
     expect(src).not.toMatch(/window\.innerWidth|matchMedia/);
   });
-  it("covers the five mobile tabs", () => {
+  it("covers the five mobile tabs (Today remains the default entry)", () => {
     for (const href of ["/today", "/calendar", "/goal", "/knowledge", "/settings/account"]) {
       expect(src).toContain(`href: '${href}'`);
     }
@@ -71,23 +68,25 @@ describe("BottomNav", () => {
 });
 
 describe("Strategic radar navigation wiring (Phase D, Item 1)", () => {
-  // Decision: /review is URL-only, reachable ONLY via a small text link in the
-  // TodayView "Quick review" section — it is NOT a BottomNav tab. We mirror that
-  // treatment exactly for /strategic-radar (a sibling link next to the weekly
-  // review link) and deliberately leave BottomNav's five tabs untouched.
-  const src = read("components/today/TodayView.jsx");
+  // Decision: /review is URL-only, reachable ONLY via a small text link in
+  // the TodayCommandCenter feedback footer — it is NOT a BottomNav tab. We
+  // mirror that treatment exactly for /strategic-radar (a sibling link next
+  // to the weekly review link) and deliberately leave BottomNav's five tabs
+  // untouched. AppHeaderNav still carries the persistent top-right Radar
+  // icon on desktop.
+  const src = read("components/today/TodayCommandCenter.jsx");
 
-  it("TodayView links to /strategic-radar next to the weekly review link", () => {
+  it("TodayCommandCenter links to /strategic-radar next to the weekly review link", () => {
     expect(src).toMatch(/href="\/strategic-radar"/);
     expect(src).toMatch(/radarLink/);
   });
 
-  it("the radar link lives in the quick review section alongside weeklyReviewLink", () => {
+  it("the radar link lives in the feedback footer alongside weeklyReviewLink", () => {
     const reviewIdx = src.indexOf("weeklyReviewLink");
     const radarIdx = src.indexOf("radarLink");
     expect(reviewIdx).toBeGreaterThan(-1);
     expect(radarIdx).toBeGreaterThan(-1);
-    // both links sit in the same footer row of the review card
+    // both links sit in the same footer row of the feedback card
     expect(Math.abs(radarIdx - reviewIdx)).toBeLessThan(400);
   });
 
@@ -105,45 +104,5 @@ describe("Strategic radar navigation wiring (Phase D, Item 1)", () => {
     for (const href of ["/today", "/calendar", "/goal", "/knowledge", "/settings/account"]) {
       expect(nav).toContain(`href: '${href}'`);
     }
-  });
-});
-
-describe("pickFocusThree", () => {
-  const g = (id, column, { done = false, archived = false, status = "todo", updatedAt = "2026-07-04" } = {}) =>
-    ({ id, text: id, column, done, archived, status, updatedAt });
-
-  it("prefers today column, in_progress first", () => {
-    const out = pickFocusThree([
-      g("a", "today"),
-      g("b", "today", { status: "in_progress" }),
-      g("c", "today"),
-      g("d", "today"),
-    ]);
-    expect(out).toHaveLength(3);
-    expect(out[0].id).toBe("b");
-  });
-
-  it("backfills from this_week and skips done/archived", () => {
-    const out = pickFocusThree([
-      g("a", "today", { done: true }),
-      g("b", "today", { archived: true }),
-      g("c", "this_week"),
-      g("d", "next_week"),
-    ]);
-    expect(out.map((x) => x.id)).toEqual(["c"]);
-  });
-});
-
-describe("pickResumeGoal", () => {
-  it("returns the most recently updated in_progress goal", () => {
-    const out = pickResumeGoal([
-      { id: "old", status: "in_progress", updatedAt: "2026-07-01" },
-      { id: "new", status: "in_progress", updatedAt: "2026-07-04" },
-      { id: "todo", status: "todo", updatedAt: "2026-07-05" },
-    ]);
-    expect(out.id).toBe("new");
-  });
-  it("null when nothing is in progress", () => {
-    expect(pickResumeGoal([{ id: "t", status: "todo" }])).toBeNull();
   });
 });
