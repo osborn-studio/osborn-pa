@@ -16,7 +16,7 @@ This plan is the first independently shippable PA increment from the approved po
 
 ### New files
 
-- `apps/web/scripts/migrations/0012-knowledge-action-loop.sql`: additive knowledge states, review queue, event ledger, links, review sessions, and journals.
+- `apps/web/scripts/migrations/0017-knowledge-action-loop.sql`: additive knowledge states, review queue, event ledger, links, review sessions, and journals.
 - `apps/web/app/api/lib/repositories/review-supabase.js`: persistence for review items and sessions.
 - `apps/web/app/api/lib/repositories/activity-supabase.js`: append-only activity event persistence.
 - `apps/web/app/api/lib/services/review-queue.js`: review prioritization, resolution, snooze, and summaries.
@@ -67,7 +67,7 @@ This plan is the first independently shippable PA increment from the approved po
 ## Task 1: Add Additive Domain and Database Contracts
 
 **Files:**
-- Create: `apps/web/scripts/migrations/0012-knowledge-action-loop.sql`
+- Create: `apps/web/scripts/migrations/0017-knowledge-action-loop.sql`
 - Modify: `packages/domain/src/values.js`
 - Modify: `packages/domain/src/schemas.js`
 - Modify: `packages/domain/src/index.js`
@@ -253,7 +253,7 @@ Expected: PASS.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add packages/domain/src apps/web/scripts/migrations/0012-knowledge-action-loop.sql apps/web/__tests__/knowledge-action-contracts.test.js
+git add packages/domain/src apps/web/scripts/migrations/0017-knowledge-action-loop.sql apps/web/__tests__/knowledge-action-contracts.test.js
 git commit -m "feat(knowledge): add review and action lifecycle contracts"
 ```
 

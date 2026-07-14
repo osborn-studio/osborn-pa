@@ -149,3 +149,42 @@ describe("portal/diary routes require a privileged caller (round 9)", () => {
     expect(res.status).not.toBe(401);
   });
 });
+
+import { GET as lifeEnergyGET } from "../app/api/life/energy/route.js";
+import { GET as lifeReviewsGET } from "../app/api/life/reviews/route.js";
+import { GET as appStateGET } from "../app/api/app-state/route.js";
+
+describe("async notion-auth gate is awaited on merged life/app-state routes (regression)", () => {
+  // notion.js auth() is async (privilegedAuth). If a handler calls it without
+  // await, the returned Promise is truthy and `!auth(request)` never rejects —
+  // a silent auth bypass. These routes came from a different branch parent and
+  // must await the gate. Static imports: vitest cannot variable-import a
+  // slash-nested route path.
+  beforeEach(() => {
+    vi.stubEnv("INBOX_TOKEN", "inbox-tok");
+    vi.stubEnv("INTEGRATION_TOKEN", "integ-tok");
+    vi.stubEnv("OWNER_USER_ID", "owner-1");
+  });
+
+  const cases = [
+    ["life/energy", lifeEnergyGET, "?date=2026-07-14"],
+    ["life/reviews", lifeReviewsGET, "?date=2026-07-14"],
+    ["app-state", appStateGET, "?key=x"],
+  ];
+
+  for (const [name, handler, qs] of cases) {
+    it(`${name} GET rejects an unauthenticated request (gate is awaited)`, async () => {
+      const res = await handler(new Request(`http://localhost/api/${name}${qs}`, { method: "GET" }));
+      expect(res.status).toBe(401);
+    });
+
+    it(`${name} GET accepts a valid token (gate evaluates, browser keeps working)`, async () => {
+      const res = await handler(new Request(`http://localhost/api/${name}${qs}`, {
+        method: "GET", headers: { authorization: "Bearer inbox-tok" },
+      }));
+      // capture-tier routes (browser sends NEXT_PUBLIC_INBOX_TOKEN) accept the
+      // inbox token; the point is the async-vs-sync gate actually runs.
+      expect(res.status).not.toBe(401);
+    });
+  }
+});

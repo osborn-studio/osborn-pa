@@ -92,7 +92,7 @@ psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 \
   -v owner_id="'$OWNER_USER_ID'" \
   -f apps/web/scripts/migrations/0011-multi-tenant.sql
 psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 \
-  -f apps/web/scripts/migrations/0012-knowledge-action-loop.sql
+  -f apps/web/scripts/migrations/0017-knowledge-action-loop.sql
 ```
 
 Mac mini importer/materializer environment:
