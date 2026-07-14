@@ -6,6 +6,7 @@
 import { NextResponse } from "next/server";
 import { createKnowledgeSavePayload } from "@osborn-pa/sdk";
 import { createKnowledgeService } from "../lib/runtime/composition.js";
+import { resolveUserIdOrOwner } from "../lib/auth/resolve-user.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -54,7 +55,8 @@ export async function POST(request) {
   const service = createKnowledgeService();
 
   try {
-    const { result, error, statusCode = 500 } = await service.save(payload);
+    const { userId } = await resolveUserIdOrOwner(request);
+    const { result, error, statusCode = 500 } = await service.save(payload, { userId });
     if (error) {
       return withCors(NextResponse.json({ error }, { status: statusCode }));
     }

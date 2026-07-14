@@ -2,6 +2,7 @@ import { extractContent, isInternalUrl } from "../knowledge/extract.js";
 import { classifyContent, generateTitle } from "../knowledge/classify.js";
 import { buildKnowledgeMarkdown } from "../knowledge/markdown.js";
 import { createKnowledgeRepository } from "../repositories/knowledge-supabase.js";
+import { enqueueKnowledgeReview } from "./review-queue.js";
 
 function sanitizeFilename(title) {
   return title
@@ -18,14 +19,47 @@ function buildDeepLinkCandidates({ id, sourceUrl, obsidianPath }) {
   };
 }
 
-function buildCanonicalMetadata({ id, sourceUrl, obsidianPath, createdAt }) {
+function buildCanonicalMetadata({ id, sourceUrl, obsidianPath, createdAt, externalId }) {
   return {
     id: id || null,
     source_url: sourceUrl || null,
     obsidian_path: obsidianPath || null,
     canonical_path: obsidianPath || null,
     saved_at: createdAt || null,
+    external_id: externalId || null,
     deep_link_candidates: buildDeepLinkCandidates({ id, sourceUrl, obsidianPath }),
+  };
+}
+
+function buildDuplicateResult(existingRecord, fallbackUrl) {
+  return {
+    result: {
+      ok: true,
+      title: existingRecord?.title || fallbackUrl,
+      folder: "",
+      tags: existingRecord?.tags || [],
+      status: "duplicate",
+      obsidian_path: existingRecord?.obsidian_path || null,
+      canonical: buildCanonicalMetadata({
+        id: existingRecord?.id,
+        sourceUrl: existingRecord?.url || fallbackUrl,
+        obsidianPath: existingRecord?.obsidian_path,
+        createdAt: existingRecord?.created_at,
+        externalId: existingRecord?.external_id,
+      }),
+      lifecycle: {
+        corpus_state: existingRecord?.corpus_state || "pending",
+        action_state: existingRecord?.action_state || "pending",
+        review_status: "pending",
+      },
+      materialization: buildMaterializationMetadata({ status: "duplicate" }),
+      duplicate: {
+        behavior: "reuse_existing",
+        existing_id: existingRecord?.id || null,
+        existing_obsidian_path: existingRecord?.obsidian_path || null,
+        saved_at: existingRecord?.created_at || null,
+      },
+    },
   };
 }
 
@@ -69,7 +103,7 @@ async function writeToObsidian(path, content) {
   return res.ok;
 }
 
-async function persistKnowledge({ repo, sourceUrl, title, summary, content, folder, filename, tags, channel, inputType, sourceType, obsidianPath }) {
+async function persistKnowledge({ repo, sourceUrl, title, summary, content, folder, filename, tags, channel, inputType, sourceType, obsidianPath, userId, external }) {
   const savedRecord = await repo.create({
     url: sourceUrl,
     title,
@@ -79,6 +113,8 @@ async function persistKnowledge({ repo, sourceUrl, title, summary, content, fold
     channel,
     content,
     sourceType,
+    userId,
+    external,
   });
 
   const markdown = buildKnowledgeMarkdown({
@@ -112,13 +148,38 @@ async function persistKnowledge({ repo, sourceUrl, title, summary, content, fold
   return { status, queueRecord, savedRecord };
 }
 
+async function recordKnowledgeLifecycle({ userId, savedRecord, channel, status, external }, deps) {
+  if (!userId || !savedRecord?.id || !deps.reviewRepo || !deps.activityRepo) return null;
+  const review = await enqueueKnowledgeReview({
+    userId,
+    knowledgeId: savedRecord.id,
+    reason: `New ${channel} knowledge needs an action decision`,
+    priority: 50,
+  }, { repo: deps.reviewRepo });
+  await deps.activityRepo.append({
+    user_id: userId,
+    event_type: "knowledge.captured",
+    entity_type: "knowledge",
+    entity_id: savedRecord.id,
+    source_channel: channel,
+    metadata: { status, external_id: external?.id ?? null },
+  });
+  return review;
+}
+
 export async function saveKnowledge(payload, deps = {}) {
   const repo = deps.repo || createKnowledgeRepository();
   const digestGenerator = deps.generateDigestOnSave;
-  const { type, content, channel, extracted: sharedExtracted } = payload;
+  const { type, content, channel, extracted: sharedExtracted, external } = payload;
+  const userId = deps.userId || null;
   // 2026-05-17 (design doc 33) — duplicate-handling strategy.
   // Default "auto" preserves legacy "return duplicate, reuse_existing".
   const strategy = payload.strategy || "auto";
+
+  const existingExternal = external?.id && repo.getByExternalIdentity
+    ? await repo.getByExternalIdentity({ userId, channel, externalId: external.id })
+    : null;
+  if (existingExternal) return buildDuplicateResult(existingExternal, content);
 
   if (type === "url") {
     if (isInternalUrl(content)) {
@@ -201,29 +262,7 @@ export async function saveKnowledge(payload, deps = {}) {
         // Fall through to the extraction + persistence block below.
       } else {
         // ── Strategy: auto (default, LEGACY behavior) ─────────────────────
-        return {
-          result: {
-            ok: true,
-            title: existingRecord?.title || content,
-            folder: "",
-            tags: existingRecord?.tags || [],
-            status: "duplicate",
-            obsidian_path: existingRecord?.obsidian_path || null,
-            canonical: buildCanonicalMetadata({
-              id: existingRecord?.id,
-              sourceUrl: existingRecord?.url || content,
-              obsidianPath: existingRecord?.obsidian_path,
-              createdAt: existingRecord?.created_at,
-            }),
-            materialization: buildMaterializationMetadata({ status: "duplicate" }),
-            duplicate: {
-              behavior: "reuse_existing",
-              existing_id: existingRecord?.id || null,
-              existing_obsidian_path: existingRecord?.obsidian_path || null,
-              saved_at: existingRecord?.created_at || null,
-            },
-          },
-        };
+        return buildDuplicateResult(existingRecord, content);
       }
     }
 
@@ -263,7 +302,17 @@ export async function saveKnowledge(payload, deps = {}) {
       inputType: "article",
       sourceType: extracted.source_type,
       obsidianPath,
+      userId,
+      external,
     });
+
+    const review = await recordKnowledgeLifecycle({
+      userId,
+      savedRecord,
+      channel,
+      status,
+      external,
+    }, deps);
 
     digestGenerator?.({ url: content, title: extracted.title, summary, content: extracted.content })
       .catch((e) => console.error("[save] digest bg error:", e.message));
@@ -281,7 +330,13 @@ export async function saveKnowledge(payload, deps = {}) {
           sourceUrl: savedRecord?.url || content,
           obsidianPath: savedRecord?.obsidian_path || obsidianPath,
           createdAt: savedRecord?.created_at || null,
+          externalId: savedRecord?.external_id || external?.id,
         }),
+        lifecycle: {
+          corpus_state: savedRecord?.corpus_state || "pending",
+          action_state: savedRecord?.action_state || "pending",
+          review_status: review?.status || "pending",
+        },
         materialization: buildMaterializationMetadata({
           status,
           queueId: queueRecord?.id || null,
@@ -312,7 +367,17 @@ export async function saveKnowledge(payload, deps = {}) {
     inputType: "note_clip",
     sourceType: "note_clip",
     obsidianPath,
+    userId,
+    external,
   });
+
+  const review = await recordKnowledgeLifecycle({
+    userId,
+    savedRecord,
+    channel,
+    status,
+    external,
+  }, deps);
 
   digestGenerator?.({ url: null, title, summary, content })
     .catch((e) => console.error("[save] digest bg error:", e.message));
@@ -330,7 +395,13 @@ export async function saveKnowledge(payload, deps = {}) {
         sourceUrl: savedRecord?.url || null,
         obsidianPath: savedRecord?.obsidian_path || obsidianPath,
         createdAt: savedRecord?.created_at || null,
+        externalId: savedRecord?.external_id || external?.id,
       }),
+      lifecycle: {
+        corpus_state: savedRecord?.corpus_state || "pending",
+        action_state: savedRecord?.action_state || "pending",
+        review_status: review?.status || "pending",
+      },
       materialization: buildMaterializationMetadata({
         status,
         queueId: queueRecord?.id || null,
