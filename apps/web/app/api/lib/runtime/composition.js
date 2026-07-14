@@ -1,9 +1,12 @@
-import { generateDigestOnSave } from "../knowledge/supabase.js";
+import { generateDigestOnSave, getSupabase } from "../knowledge/supabase.js";
+import { createActivityRepository } from "../repositories/activity-supabase.js";
 import { createKnowledgeRepository } from "../repositories/knowledge-supabase.js";
+import { createReviewRepository } from "../repositories/review-supabase.js";
 import { createNotionGoalRepository } from "../repositories/notion-goals.js";
 import { createNotionScheduleRepository } from "../repositories/notion-schedule.js";
 import { pullInboxItems, processInboxGoal } from "../services/inbox.js";
 import { saveKnowledge } from "../services/knowledge-save.js";
+import { enqueueKnowledgeReview, listDueReviewItems, resolveReviewItem } from "../services/review-queue.js";
 import { createGoal, listGoals, updateGoal } from "../services/goals.js";
 import { createScheduleItem, listScheduleItems, updateScheduleItem } from "../services/schedule.js";
 import { linkGoalToEvent, removeLinkedEventsForGoal, syncGoalCompletionToLinkedEvent } from "../services/life-links.js";
@@ -55,6 +58,24 @@ export function createKnowledgeService() {
 
   return {
     save: (payload) => saveKnowledge(payload, { repo, generateDigestOnSave }),
+  };
+}
+
+export function createReviewService() {
+  const repo = createReviewRepository(getSupabase());
+
+  return {
+    enqueueKnowledge: (payload) => enqueueKnowledgeReview(payload, { repo }),
+    listDue: (query) => listDueReviewItems(query, { repo }),
+    resolve: (payload) => resolveReviewItem(payload, { repo }),
+  };
+}
+
+export function createActivityService() {
+  const repo = createActivityRepository(getSupabase());
+  return {
+    append: (event) => repo.append(event),
+    listRange: (query) => repo.listRange(query),
   };
 }
 
