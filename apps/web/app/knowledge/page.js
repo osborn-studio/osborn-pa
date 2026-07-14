@@ -885,6 +885,7 @@ export default function KnowledgePage() {
   const [pages, setPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({ tags: [], folders: [] });
+  const [pendingReviewCount, setPendingReviewCount] = useState(0);
 
   const [selectedId, setSelectedId] = useState(null);
   const [content, setContent] = useState(null);
@@ -893,6 +894,8 @@ export default function KnowledgePage() {
   const [activeFolder, setActiveFolder] = useState('');
   const [activeTag, setActiveTag] = useState('');
   const [activeStatus, setActiveStatus] = useState('');
+  const [activeCorpusState, setActiveCorpusState] = useState('');
+  const [activeActionState, setActiveActionState] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [requestedOpenId, setRequestedOpenId] = useState(null);
@@ -918,6 +921,8 @@ export default function KnowledgePage() {
       folder: activeFolder || undefined,
       tag: activeTag || undefined,
       status: activeStatus || undefined,
+      corpus_state: activeCorpusState || undefined,
+      action_state: activeActionState || undefined,
       q: searchQuery || undefined,
     };
 
@@ -938,6 +943,8 @@ export default function KnowledgePage() {
       if (activeFolder) p.set('folder', activeFolder);
       if (activeTag) p.set('tag', activeTag);
       if (activeStatus) p.set('status', activeStatus);
+      if (activeCorpusState) p.set('corpus_state', activeCorpusState);
+      if (activeActionState) p.set('action_state', activeActionState);
       if (searchQuery) p.set('q', searchQuery);
       const res = await fetch(`/api/knowledge-list?${p}`, { headers: hdrs });
       if (!res.ok) throw new Error('fail');
@@ -946,6 +953,7 @@ export default function KnowledgePage() {
       setTotal(data.total || 0);
       setPages(data.pages || 1);
       setFilters(data.filters || { tags: [], folders: [] });
+      setPendingReviewCount(data.pending_review_count || 0);
       knowledgeRepo.replaceArticles(data.articles || []).catch(() => {});
       if (requestedOpenId && !selectedId) {
         const found = (data.articles || []).find((article) => article.id === requestedOpenId);
@@ -953,7 +961,7 @@ export default function KnowledgePage() {
       }
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
-  }, [page, activeFolder, activeTag, activeStatus, searchQuery, requestedOpenId, selectedId]);
+  }, [page, activeFolder, activeTag, activeStatus, activeCorpusState, activeActionState, searchQuery, requestedOpenId, selectedId]);
 
   useEffect(() => { fetchArticles(); }, [fetchArticles]);
 
@@ -1092,8 +1100,8 @@ export default function KnowledgePage() {
   }, [translating]);
 
   const handleSearch = (e) => { e.preventDefault(); setSearchQuery(searchInput); setPage(1); };
-  const clearFilters = () => { setActiveFolder(''); setActiveTag(''); setActiveStatus(''); setSearchQuery(''); setSearchInput(''); setPage(1); };
-  const hasFilters = activeFolder || activeTag || activeStatus || searchQuery;
+  const clearFilters = () => { setActiveFolder(''); setActiveTag(''); setActiveStatus(''); setActiveCorpusState(''); setActiveActionState(''); setSearchQuery(''); setSearchInput(''); setPage(1); };
+  const hasFilters = activeFolder || activeTag || activeStatus || activeCorpusState || activeActionState || searchQuery;
   const selected = articles.find(a => a.id === selectedId);
 
   if (!TOKEN) return <div style={S.shell}><p style={{ color: 'rgba(232,230,225,0.5)', textAlign: 'center', marginTop: 80 }}>未配置 INBOX_TOKEN</p></div>;
@@ -1131,6 +1139,7 @@ export default function KnowledgePage() {
             <a href="/" style={S.homeLink}><I.Home /></a>
             <h1 style={S.listTitle}><I.Book width={16} height={16} /> 知识库</h1>
             <LoadAllButton inboxToken={TOKEN} isMobile={isMobile} />
+            <a href="/review?lane=knowledge" style={{ ...S.homeLink, width: 'auto', padding: '0 8px', gap: 4, fontSize: 11, textDecoration: 'none' }}>待判断 {pendingReviewCount}</a>
             <span style={S.listCount}>{total}</span>
           </div>
 
@@ -1146,6 +1155,12 @@ export default function KnowledgePage() {
           <div style={S.filterRow}>
             <select style={S.sel} value={activeStatus} onChange={e => { setActiveStatus(e.target.value); setPage(1); }}>
               <option value="">全部</option><option value="unread">未读</option><option value="read">已读</option><option value="starred">收藏</option><option value="archived">归档</option>
+            </select>
+            <select style={S.sel} value={activeCorpusState} onChange={e => { setActiveCorpusState(e.target.value); setPage(1); }}>
+              <option value="">语料状态</option><option value="pending">待入语料</option><option value="ready">已入语料</option><option value="skipped">跳过语料</option>
+            </select>
+            <select style={S.sel} value={activeActionState} onChange={e => { setActiveActionState(e.target.value); setPage(1); }}>
+              <option value="">行动状态</option><option value="pending">待判断</option><option value="converted">已行动化</option><option value="dismissed">已忽略</option>
             </select>
             <select style={S.sel} value={activeFolder} onChange={e => { setActiveFolder(e.target.value); setPage(1); }}>
               <option value="">目录</option>

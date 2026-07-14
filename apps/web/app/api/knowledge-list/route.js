@@ -25,11 +25,13 @@ export async function GET(request) {
     const tag = url.searchParams.get("tag");
     const q = url.searchParams.get("q");
     const status = url.searchParams.get("status"); // "read" or "unread"
+    const corpusState = url.searchParams.get("corpus_state");
+    const actionState = url.searchParams.get("action_state");
 
     const sb = getSupabase();
     let query = sb
       .from("saved_urls")
-      .select("id, url, title, summary, tags, obsidian_path, channel, source_type, author, source_name, created_at, read_at, starred_at", { count: "exact" });
+      .select("id, url, title, summary, tags, obsidian_path, channel, source_type, author, source_name, created_at, read_at, starred_at, corpus_state, action_state, review_after", { count: "exact" });
 
     // Archive filter: show archived only when explicitly requested
     if (status === "archived") {
@@ -48,6 +50,8 @@ export async function GET(request) {
     if (q) {
       query = query.ilike("title", `%${q}%`);
     }
+    if (corpusState) query = query.eq("corpus_state", corpusState);
+    if (actionState) query = query.eq("action_state", actionState);
     if (status === "unread") {
       query = query.is("read_at", null);
     } else if (status === "read") {
@@ -64,6 +68,12 @@ export async function GET(request) {
 
     const { data, count, error } = await query;
     if (error) throw error;
+
+    const { count: pendingReviewCount } = await sb
+      .from("saved_urls")
+      .select("*", { count: "exact", head: true })
+      .eq("action_state", "pending")
+      .is("archived_at", null);
 
     // Extract unique folders and tags for filter UI
     const { data: allTags } = await sb
@@ -101,6 +111,7 @@ export async function GET(request) {
       page,
       limit,
       pages: Math.ceil((count || 0) / limit),
+      pending_review_count: pendingReviewCount || 0,
       filters: {
         tags: [...tagSet].sort(),
         folders: [...folderSet].sort(),
