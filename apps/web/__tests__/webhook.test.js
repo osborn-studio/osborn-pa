@@ -15,6 +15,8 @@ vi.mock("../app/api/lib/stt", () => ({
 vi.stubEnv("TELEGRAM_WEBHOOK_SECRET", "test-webhook-secret");
 vi.stubEnv("TELEGRAM_BOT_TOKEN", "123456:ABC");
 vi.stubEnv("TELEGRAM_CHAT_ID", "99999");
+// Phase 0 chat 白名单：本文件的测试消息都来自 chat 12345，显式授权它
+vi.stubEnv("TELEGRAM_ALLOWED_CHAT_IDS", "12345");
 vi.stubEnv("INBOX_TOKEN", "test-token");
 
 import { POST } from "../app/api/webhook/route";

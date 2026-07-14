@@ -1,0 +1,24 @@
+schema_version: 1
+# First-round onboarding: propose-only. osstack may propose branches/PRs but
+# never auto-applies. Category lists follow Doc 16 §7 defaults verbatim.
+mode: propose
+auto_apply: false
+allowed_auto_changes:
+  - docs
+  - tests
+  - lint
+requires_approval:
+  - product_scope
+  - source
+  - dependencies
+  - ci
+  - database_migrations
+  - production_deploy
+forbidden:
+  - secrets
+  - destructive_git
+  - unreviewed_external_actions
+budgets:
+  max_iterations: 5
+  max_runtime_minutes: 45
+  max_cost_usd: 20

@@ -4,7 +4,8 @@
 // 拖拽落地 → PATCH /api/notion-schedule?id=
 
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "react";
-import { enrichTitle, getWeekDays, formatWeekRange } from "./lib";
+import { enrichTitle, getWeekDays, formatWeekRange, getTZ } from "./lib";
+import { localDateISO, localHHMM } from "../lib/i18n/timezone.js";
 import MicButton from "./MicButton";
 import { collectGoalDueDatesFromEvents } from "./goal-metadata";
 import scheduleRepo from "../lib/local/repos/schedule";
@@ -131,7 +132,7 @@ function broadcastGoalDueDates(events) {
 }
 
 function todaySh() {
-  return new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
+  return localDateISO(getTZ());
 }
 
 // ── AddSchModal (内联新增) ────────────────────────────────────────────────────
@@ -501,7 +502,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
             date: eventInput.date,
             time_start: eventInput.timeStart,
             time_end: eventInput.timeEnd,
-            timezone: "Asia/Shanghai",
+            timezone: getTZ(),
           },
           source: "workspace_drag",
           sync_completion: true,
@@ -978,9 +979,8 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
             const allDay  = allDayFor(date);
 
             // Today vertical line position
-            const now = new Date();
-            const shNow = new Date(now.toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
-            const nowY = isToday ? (shNow.getHours() + shNow.getMinutes() / 60 - HOUR_START) * slotH : null;
+            const [nowH, nowM] = localHHMM(getTZ()).split(":").map(Number);
+            const nowY = isToday ? (nowH + nowM / 60 - HOUR_START) * slotH : null;
 
             return (
               <div

@@ -1,7 +1,8 @@
 'use client';
 // app-schedule.jsx — 日程安排：时间线、新增日程 + Google Calendar 拉取 (P1)
 import { useState, useEffect, useCallback } from "react";
-import { I, S, todayStr, enrichTitle } from "./lib";
+import { I, S, todayStr, enrichTitle, getTZ } from "./lib";
+import { localHHMM, shiftedDateISO } from "../lib/i18n/timezone.js";
 import MicButton from "./MicButton";
 
 const GCAL_CACHE_KEY = "humaner_gcal_cache";
@@ -49,7 +50,7 @@ function gcalEventTime(ev, field) {
   const raw = ev[field]?.dateTime;
   if (!raw) return null;
   const d = new Date(raw);
-  return d.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Shanghai" });
+  return localHHMM(getTZ(), d);
 }
 
 // 自动刷新 accessToken（调用服务端代理，credentials 在 Vercel env）
@@ -245,7 +246,7 @@ export default function ScheduleView({schedules,setSchedules,goals,gcal,onGcalUp
 
   const dateLabel = (d) => {
     if (d === today) return "今天";
-    const tomorrow = (() => { const dt = new Date(); dt.setDate(dt.getDate()+1); return dt.toLocaleDateString("sv",{timeZone:"Asia/Shanghai"}).slice(0,10); })();
+    const tomorrow = shiftedDateISO(getTZ(), 1);
     if (d === tomorrow) return "明天";
     const dt = new Date(d+"T00:00:00");
     return dt.toLocaleDateString("zh-CN",{month:"long",day:"numeric",weekday:"short"});

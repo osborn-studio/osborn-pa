@@ -3,7 +3,10 @@
 // morning: 7 smartly-picked unread articles (2-min listen), ranked by user interest
 // evening: all unread articles overview
 
-import { getSupabase } from "../lib/knowledge/supabase.js";
+import { getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
+import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
+import { getUserTimezone } from "../lib/user-settings.js";
+import { localDateISO } from "../../../lib/i18n/timezone.js";
 import { Redis } from "@upstash/redis";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
 
@@ -22,6 +25,9 @@ export const maxDuration = 60;
 export async function GET(request) {
   if (!(await auth(request))) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
+  const { userId } = await resolveUserIdOrOwner(request);
+  const scope = buildScope({ userId });
+
   const { searchParams } = new URL(request.url);
   const mode = searchParams.get("mode") || "evening";
 
@@ -33,8 +39,10 @@ export async function GET(request) {
     if (url && token) redis = new Redis({ url, token });
   } catch {}
 
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Shanghai" }); // YYYY-MM-DD
-  const cacheKey = `briefing:${mode}:${today}`;
+  const today = localDateISO(await getUserTimezone(userId)); // YYYY-MM-DD
+  // Keyed by user — a shared key would leak one user's cached briefing
+  // to everyone else now that MULTI_TENANT_READS is on.
+  const cacheKey = `briefing:${userId}:${mode}:${today}`;
 
   if (redis && mode === "morning") {
     try {
@@ -47,12 +55,15 @@ export async function GET(request) {
     const sb = getSupabase();
 
     // ── Step 1: Get user's reading habits (tag frequency from read articles) ──
-    const { data: readArticles } = await sb
-      .from("saved_urls")
-      .select("tags")
-      .not("read_at", "is", null)
-      .order("read_at", { ascending: false })
-      .limit(100);
+    const { data: readArticles } = await applyReadScope(
+      sb
+        .from("saved_urls")
+        .select("tags")
+        .not("read_at", "is", null)
+        .order("read_at", { ascending: false })
+        .limit(100),
+      scope
+    );
 
     const tagFreq = {};
     (readArticles || []).forEach(a =>
@@ -72,6 +83,8 @@ export async function GET(request) {
     } else {
       query = query.limit(30);
     }
+
+    query = applyReadScope(query, scope);
 
     const { data: articles, error } = await query;
     if (error) throw error;

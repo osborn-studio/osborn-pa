@@ -1,0 +1,19 @@
+schema_version: 1
+product: OsbornPA
+domain: osbornpa.com
+role: core_product
+priority: 100
+default_branch: main
+# THE single CI-equivalent gate. Source: .github/workflows/monorepo-health.yml
+# runs ci:governance -> ci:workspace -> ci:all, and ci:all subsumes the other
+# two (governance + shared packages + web + bot + clipper + safari-clipper).
+# Note: the `test:bot` leg needs Python pytest + apps/bot-telegram/requirements.txt
+# installed (CI installs them before this step).
+verify_command: "npm run ci:all"
+# Deployable app is apps/web (workspace name: human-calendar); Vercel runs
+# `npm run build` (next build) from that root. This is the repo-root equivalent.
+build_command: "npm run build --workspace human-calendar"
+# Deploy reality: apps/web deploys to Vercel (framework nextjs, project root
+# apps/web). Current live production host is https://humaner.me. osbornpa.com is
+# the Doc 16 target domain, NOT yet the live production host as of main @ 1c6331e.
+production_environment: "Vercel (project root apps/web, framework nextjs) — live at https://humaner.me"

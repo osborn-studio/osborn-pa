@@ -1,5 +1,9 @@
 import "./globals.css";
+import { NextIntlClientProvider } from "next-intl";
+import { getLocale, getMessages } from "next-intl/server";
 import VoiceCommandFAB from "../components/VoiceCommandFAB";
+import BottomNav from "../components/BottomNav";
+import OsbornMoneyEntry from "../components/OsbornMoneyEntry";
 import SwRegister from "../components/SwRegister";
 import SyncStatus from "../components/SyncStatus";
 import OutboxReplay from "../components/OutboxReplay";
@@ -24,9 +28,11 @@ export const viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({ children }) {
+export default async function RootLayout({ children }) {
+  const locale = await getLocale();
+  const messages = await getMessages();
   return (
-    <html lang="zh-CN">
+    <html lang={locale}>
       <head>
         <link href="https://api.fontshare.com/v2/css?f[]=satoshi@500,700&display=swap" rel="stylesheet" />
         <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet" />
@@ -34,11 +40,15 @@ export default function RootLayout({ children }) {
         <meta name="theme-color" content="#0a1628" />
       </head>
       <body style={{ margin: 0, padding: 0 }}>
-        {children}
-        <VoiceCommandFAB />
-        <SyncStatus />
-        <SwRegister />
-        <OutboxReplay />
+        <NextIntlClientProvider locale={locale} messages={messages}>
+          {children}
+          <OsbornMoneyEntry />
+          <BottomNav />
+          <VoiceCommandFAB />
+          <SyncStatus />
+          <SwRegister />
+          <OutboxReplay />
+        </NextIntlClientProvider>
       </body>
     </html>
   );

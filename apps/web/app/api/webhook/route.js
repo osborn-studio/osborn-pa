@@ -25,6 +25,22 @@ function verifyWebhook(request) {
   return header === secret;
 }
 
+// ── Chat 白名单（Phase 0 加固）─────────────────────────────────────────────
+// Webhook secret 只证明请求来自 Telegram，不证明发消息的人是 owner。
+// 陌生人给 bot 发的消息会以 owner 身份写入 goals/knowledge，必须拦掉。
+// TELEGRAM_ALLOWED_CHAT_IDS（逗号分隔）优先，回退 TELEGRAM_CHAT_ID；
+// 两者都未配置时放行并告警（保持旧行为，便于灰度）。
+
+function isAllowedChat(chatId) {
+  const raw = process.env.TELEGRAM_ALLOWED_CHAT_IDS || process.env.TELEGRAM_CHAT_ID || "";
+  const allowed = raw.split(",").map((s) => s.trim()).filter(Boolean);
+  if (allowed.length === 0) {
+    console.warn("[webhook] TELEGRAM_ALLOWED_CHAT_IDS/TELEGRAM_CHAT_ID 未配置，跳过 chat 白名单检查");
+    return true;
+  }
+  return allowed.includes(String(chatId));
+}
+
 // ── 调用 /api/understand ────────────────────────────────────────────────────
 
 async function callUnderstand(text, chatId) {
@@ -77,6 +93,12 @@ export async function POST(request) {
 
   const chatId = message.chat?.id;
   if (!chatId) return NextResponse.json({ ok: true });
+
+  // 非授权 chat：静默忽略（不回复，避免向陌生人暴露 bot 行为）
+  if (!isAllowedChat(chatId)) {
+    console.warn(`[webhook] 忽略非授权 chat: ${chatId}`);
+    return NextResponse.json({ ok: true });
+  }
 
   try {
     // 1. 文字消息

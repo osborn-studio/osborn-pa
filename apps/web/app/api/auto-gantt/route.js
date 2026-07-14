@@ -15,6 +15,8 @@
 
 import { NextResponse } from "next/server";
 import PROJ_DATA from "../../../data/projects.json";
+import { getOwnerTimezone } from "../lib/user-settings.js";
+import { localDateISO } from "../../../lib/i18n/timezone.js";
 
 const OWNER   = process.env.GANTT_OWNER      || "陈斌";
 const DAYS    = parseInt(process.env.GANTT_DAYS_AHEAD || "14", 10);
@@ -109,7 +111,7 @@ async function pushToInbox(task) {
 export async function GET(request) {
   if (!cronAuth(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Shanghai" });
+  const today = localDateISO(await getOwnerTimezone());
   const tasks = scanTasks(today);
   return NextResponse.json({ today, owner: OWNER, days: DAYS, tasks });
 }
@@ -118,7 +120,7 @@ export async function GET(request) {
 export async function POST(request) {
   if (!cronAuth(request)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Shanghai" });
+  const today = localDateISO(await getOwnerTimezone());
   const tasks = scanTasks(today);
 
   const redis   = await getRedis();

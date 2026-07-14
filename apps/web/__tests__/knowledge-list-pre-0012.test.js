@@ -5,9 +5,16 @@
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("../app/api/lib/knowledge/supabase.js", () => ({ getSupabase: vi.fn() }));
+vi.mock("../app/api/lib/knowledge/supabase.js", () => ({
+  getSupabase: vi.fn(),
+  applyReadScope: (query) => query,
+}));
 vi.mock("../app/api/lib/auth/integration-auth.js", () => ({
   privilegedAuth: vi.fn(async () => true),
+}));
+vi.mock("../app/api/lib/auth/resolve-user.js", () => ({
+  resolveUserIdOrOwner: vi.fn(async () => ({ userId: "owner-1" })),
+  buildScope: () => ({ userId: "owner-1", scopeReads: false }),
 }));
 
 import { GET } from "../app/api/knowledge-list/route.js";

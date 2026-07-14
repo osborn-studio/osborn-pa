@@ -33,7 +33,7 @@ export async function POST(request) {
     input: body.input || {},
   }, {
     linkRepo: createKnowledgeActionLinkRepository(sb),
-    knowledgeRepo: createKnowledgeRepository({ supabase: sb }),
+    knowledgeRepo: createKnowledgeRepository({}, { supabase: sb }),
     reviewRepo: createReviewRepository(sb),
     activityRepo: createActivityRepository(sb),
     goalService: { create: (payload) => createGoal(payload, buildScope({ userId })) },

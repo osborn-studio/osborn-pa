@@ -146,11 +146,15 @@ describe('TideCalendar.jsx — SummaryPanel removed', () => {
   });
 
   it('header has an <a href="/summary"> link (replaces the toggle button)', () => {
-    expect(SRC).toMatch(/<a href=["']\/summary["'][^>]*>\s*<I\.Summary\s*\/>\s*<\/a>/);
+    // 2026-07-12 Task 2 — the top-right nav cluster (including the /summary
+    // link) moved from TideCalendar.jsx into the shared AppHeaderNav.jsx.
+    const NAV = read('components/AppHeaderNav.jsx');
+    expect(NAV).toMatch(/<a href=["']\/summary["'][^>]*><I\.Summary\s*\/><\/a>/);
   });
 
   it('the new link carries aria-label="每日摘要"', () => {
-    expect(SRC).toMatch(/<a href=["']\/summary["'][^>]*aria-label=["']每日摘要["']/);
+    const NAV = read('components/AppHeaderNav.jsx');
+    expect(NAV).toMatch(/<a href=["']\/summary["'][^>]*aria-label=["']每日摘要["']/);
   });
 
   it('any remaining "SummaryPanel" references are inside comments (audit trail), not code', () => {

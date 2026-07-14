@@ -5,6 +5,7 @@
   "workspaces": [
     "apps/web",
     "packages/domain",
+    "packages/life-horizon",
     "packages/sdk",
     "packages/prompt-kit"
   ],

@@ -30,6 +30,135 @@
 Rollback is code-first and non-destructive: revert the feature commits, stop
 the importer, and retain additive audit tables. PA Cloud remains canonical;
 deleting a materialized Obsidian note never deletes the cloud record.
+## 2026-06-20 (Phase F hardening — owner/user scoping + updated_at bump)
+
+Closes the "Known follow-up" flagged when the Phase F stack landed (see
+the entry below). The reverse-flow upsert route is still inert (flag OFF),
+but is now safe to enable once multi-tenancy goes live:
+
+- `apps/web/app/api/sync/upsert-from-vault/route.js` now resolves the
+  effective user via `resolveUserIdOrOwner` and, **when
+  `MULTI_TENANT_READS` is on**, scopes BOTH the row fetch and the update
+  by `user_id`. A vault POST can no longer read or overwrite another
+  tenant's row just by knowing its `id` (the route uses the anon key).
+  When the flag is on but no user resolves (e.g. `OWNER_USER_ID` unset),
+  the route returns `403` and never touches the DB.
+- While `MULTI_TENANT_READS` is off (today), behaviour is byte-identical
+  to before — no `user_id` predicate is added, because the column does
+  not exist until migration `0011` (Phase 3/4) runs. Mirrors the existing
+  `buildScope` flag pattern.
+- The write now bumps `updated_at` so the next vault sync's conflict
+  check observes the change (a stale `updated_at` would otherwise mask
+  it). The bump is intentionally excluded from the reported
+  `applied_fields` (those stay user-semantic).
+- Tests: `vault-reverse-flow-route.test.js` grew from 14 → 18 cases
+  (single-tenant non-scoping, multi-tenant read+write scoping, the 403
+  guard, and the `updated_at` bump). Full suite green (862 tests).
+
+The flag remains **OFF**. This change only makes enabling it safe later.
+
+## 2026-06-20 (Phase F vault reverse-flow stack landed — INERT, flag OFF)
+
+Merged the Phase F vault → cloud reverse-sync stack (former PRs #2 + #3,
+collapsed) onto main in a **dormant** state. Nothing activates in prod:
+
+- `apps/web/app/api/sync/upsert-from-vault/route.js` is gated behind
+  `FEATURE_PHASE_F_VAULT_REVERSE === 'enabled'`; the env var is unset, so
+  every call returns `501 Not Implemented`. The flag is **not** flipped.
+- `apps/web/scripts/vault-watcher.mjs` (chokidar watcher) is a manual CLI
+  script — it is never imported by the Next app and does not auto-start.
+  Its companion `vault-watcher.plist` ships as a template with
+  `/ABSOLUTE/PATH/TO/...` and `/Users/REPLACE_ME/...` placeholders and is
+  **not** installed in `~/Library/LaunchAgents`, so nothing schedules it.
+  Even if run by hand, every POST hits the 501-gated route above, so no
+  writes occur until the flag is enabled (defense in depth).
+- Pure helpers in `apps/web/lib/local/vault-reverse-flow.js` (whitelist /
+  field mapping / 3-way notes merge) are importable but unreferenced by
+  any live path.
+- New deps: `chokidar`, `gray-matter`, `diff3`.
+
+**Known follow-up before the flag is ever enabled:** ~~the upsert route
+writes by `id` with the anon key and does **not** scope by `user_id` —
+must add owner scoping + an `updated_at` bump once `MULTI_TENANT_READS`
+is live.~~ **RESOLVED** — see the "Phase F hardening" entry above. Owner
+scoping + the `updated_at` bump landed; the flag is still OFF. (Safe to
+merge now precisely because it is inert.)
+
+## 2026-06-20 (Fix — cloud-back 要事矩阵 + milestones so domains stop diverging)
+
+### Why
+
+After adding the `osbornpa.com` domain, the **要事矩阵** (ProjectPriorityMatrix
+items) and **milestones** showed different content on osbornpa.com vs
+humaner.me. Root cause: those two surfaces stored their data **only in
+browser localStorage**, which is scoped per-origin — so each domain (and
+each browser) had its own separate copy. Everything else (goals / schedule
+/ knowledge) is Supabase-backed and was always identical.
+
+### What ships
+
+| File | Purpose |
+|---|---|
+| `apps/web/scripts/migrations/0012-app-state.sql` (NEW) | Generic `app_state(user_id, key, value jsonb)` per-user cloud state table |
+| `apps/web/app/api/app-state/route.js` (NEW) | GET/PUT, key-allowlisted (`project-priority-v2`, `milestones`), user-scoped via the resolve-user foundation |
+| `apps/web/lib/app-state-sync.js` (NEW) | Client helper: cloud read/write + **safe one-time per-browser consolidation** of legacy localStorage |
+| `apps/web/components/ProjectPriorityMatrix.jsx` + `MilestoneView.jsx` | Items now load/save via the cloud helper |
+| `apps/web/__tests__/app-state-sync.test.js` + `app-state-route.test.js` | 17 tests incl. the no-loss migration cases |
+
+### Migration safety (no data loss)
+
+- **localStorage is never deleted** — it stays as a write-through cache + offline fallback.
+- First load per browser **unions** that browser's local items into the cloud (by `id`), so humaner.me's accumulated set **and** osbornpa.com's set both survive, regardless of load order.
+- A per-browser flag stops later loads from resurrecting deleted items; after consolidation the cloud is the single source of truth for every domain + device.
+
+### Operator steps
+1. Apply migration 0012 (Supabase dashboard SQL).
+2. Deploy.
+3. Open humaner.me once **and** osbornpa.com once in your daily browser → each browser's items auto-consolidate into Supabase; from then on both domains show the union.
+
+### Tests
+- +17 assertions; full suite **796 / 796**; local `next build` green.
+
+---
+
+
+## 2026-06-20 (Feature — daily Supabase JSON backup to external SSD)
+
+### Why
+
+The Supabase project is on the **Free plan, which includes no automatic
+database backups** (confirmed in dashboard). Knowledge (`saved_urls`) is
+mirrored to the Obsidian vault, but **goals + calendar_events live only
+in Supabase** — a DB loss would lose them. This adds a real, restorable,
+off-Supabase copy.
+
+### What ships
+
+| File | Purpose |
+|---|---|
+| `apps/web/scripts/db-export.mjs` (NEW) | Dumps `goals` + `calendar_events` + `saved_urls` to timestamped JSON via Supabase REST (anon key; RLS off). Manifest with per-table row counts + sha256. Retention prunes snapshots older than `--keep` (default 30). |
+| `ops/bin/osborn-db-export.sh` (NEW) | Mac mini wrapper — volume-aware (skips cleanly if SSD unmounted), log-rotating. |
+| `ops/launchd/com.osborn.db-export.plist` (NEW) | LaunchAgent — daily 03:00 (just after the 02:00 vault sync). |
+| `apps/web/__tests__/db-export.test.js` (NEW) | 12 structural guards. |
+
+### Output
+
+```
+/Volumes/AIMATE_WORK/osborn-pa-backups/<YYYY-MM-DD>/{goals,calendar_events,saved_urls,manifest}.json
+```
+
+First run: 335 goals + 268 events + 215 articles = 818 rows, ~3.4 MB.
+
+### Related domain-migration items (2026-06-20)
+
+- `APP_URL` env (Vercel prod/preview/dev + Mac mini .env.local) → `https://osbornpa.com`
+- Telegram bot `humaner_app_url` secret → `https://osbornpa.com` (cloud-sync still dormant; no `humaner_inbox_token`)
+- iCal subscription URLs need no change — generated from `window.location.origin`
+- humaner.me kept live as a domain fallback (both domains → same backend)
+
+### Tests
+
+- +12 assertions; full suite **779 / 779**.
 
 ---
 

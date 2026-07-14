@@ -1,0 +1,12 @@
+{
+  "task_id": "task-04-domain-package",
+  "capability": "code.write",
+  "priority": 75,
+  "source": "task_queue",
+  "prompt": "You are Claude Opus, implementation engineer for OSBORN PA. Work only inside the current repository checkout. Before coding, read docs/superpowers/plans/2026-07-12-today-life-horizon-strategic-radar.md (Task 4 + CTO Amendments) and docs/superpowers/specs/2026-07-12-today-life-horizon-strategic-radar-design.md sections 7 and 9. Execute EXACTLY plan Task 4 (Shared Life Horizon package). TDD: (1) Create packages/life-horizon/package.json (name @osborn-pa/life-horizon, type module, private, zero runtime dependencies — the domain core must not depend on React, Next.js, or any framework) and packages/life-horizon/life-horizon.test.mjs with a FAILING node:test that asserts: const value = normalizeDailyContext({ health: { sleepMinutes: 402, rawSamples: [41] } }); assert.equal(value.healthSummary.sleepMinutes, 402); assert.equal('rawSamples' in value.healthSummary, false); Run node --test packages/life-horizon/life-horizon.test.mjs — must FAIL first. (2) Implement packages/life-horizon/src/models.js and src/index.js: export named functions only (no default export). normalizeDailyContext must produce the public context fields date, timezone, goals, scheduleSummary, knowledgeCandidates, weatherSummary, lifeReason, healthSummary, feedbackHistory, and must strip raw health keys (rawSamples and any per-sample arrays) from cloud-safe output. Add packages/life-horizon to the root package.json workspaces array (CTO Amendment #6). Use ONLY synthetic fixture values in tests — never real health data. (3) Run node --test packages/life-horizon/life-horizon.test.mjs — PASS. (4) Run npm test --workspace human-calendar and npm run build --workspace human-calendar — both green. (5) Stage only touched files; commit message: feat: add shared Life Horizon domain package. Constraints: do NOT push; do NOT import anything from apps/web into the package; do not modify STATE.md, LOOP-STATE.json, tasks/. Finish with a one-paragraph summary.",
+  "context": {
+    "plan": "docs/superpowers/plans/2026-07-12-today-life-horizon-strategic-radar.md",
+    "gate": "B",
+    "plan_task": "4"
+  }
+}

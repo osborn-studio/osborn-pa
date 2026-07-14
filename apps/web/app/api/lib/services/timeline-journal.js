@@ -1,4 +1,4 @@
-const SHANGHAI_OFFSET = "+08:00";
+import { DEFAULT_TIMEZONE, composeISO } from "../../../../lib/i18n/timezone.js";
 
 const EVENT_LABELS = {
   "knowledge.captured": "保存了知识",
@@ -12,20 +12,20 @@ const EVENT_LABELS = {
   "goal.completed": "完成了目标",
 };
 
-export function shanghaiDayBounds(date) {
+export function shanghaiDayBounds(date, tz = DEFAULT_TIMEZONE) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "")) throw new Error("invalid_date");
-  const fromDate = new Date(`${date}T00:00:00${SHANGHAI_OFFSET}`);
+  const fromDate = new Date(composeISO(date, "00:00", tz));
   if (Number.isNaN(fromDate.getTime())) throw new Error("invalid_date");
   const toDate = new Date(fromDate.getTime() + 86_400_000);
   return { from: fromDate.toISOString(), to: toDate.toISOString() };
 }
 
-export async function listTimelineDay(date, { repo, userId }) {
-  const bounds = shanghaiDayBounds(date);
+export async function listTimelineDay(date, { repo, userId, tz = DEFAULT_TIMEZONE }) {
+  const bounds = shanghaiDayBounds(date, tz);
   const events = await repo.listRange({ userId, ...bounds });
   return {
     date,
-    timezone: "Asia/Shanghai",
+    timezone: tz,
     events: [...events].sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at)),
   };
 }

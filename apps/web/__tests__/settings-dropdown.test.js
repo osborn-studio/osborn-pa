@@ -88,14 +88,25 @@ describe('SettingsDropdown — close triggers', () => {
 });
 
 describe('Gear button — ARIA + ref wiring', () => {
-  it('uses a gearRef and forwards it to the button via ref={gearRef}', () => {
+  // 2026-07-12 Task 2 — the gear button itself moved into AppHeaderNav.jsx.
+  // TideCalendar still owns `gearRef` (SettingsDropdown positions against it)
+  // and forwards it through the AppHeaderNav `settingsRef` prop; ARIA lives
+  // on the button rendered by AppHeaderNav.
+  const NAV = read('components/AppHeaderNav.jsx');
+
+  it('uses a gearRef and forwards it to AppHeaderNav via settingsRef={gearRef}', () => {
     expect(TIDE).toMatch(/const gearRef\s*=\s*useRef\(null\)/);
-    expect(TIDE).toMatch(/ref=\{gearRef\}/);
+    expect(TIDE).toMatch(/settingsRef=\{gearRef\}/);
+    // Inside AppHeaderNav the forwarded ref reaches the gear button via ref={settingsRef}.
+    expect(NAV).toMatch(/ref=\{settingsRef\}/);
   });
 
-  it('has aria-haspopup="menu" and aria-expanded bound to showSettings', () => {
-    expect(TIDE).toMatch(/aria-haspopup=["']menu["']/);
-    expect(TIDE).toMatch(/aria-expanded=\{showSettings\}/);
+  it('has aria-haspopup="menu" and aria-expanded bound to open state', () => {
+    // TideCalendar wires the open state through as settingsOpen={showSettings}.
+    expect(TIDE).toMatch(/settingsOpen=\{showSettings\}/);
+    // AppHeaderNav applies aria-haspopup + aria-expanded to the gear button.
+    expect(NAV).toMatch(/aria-haspopup=["']menu["']/);
+    expect(NAV).toMatch(/aria-expanded=\{[^}]*settingsOpen[^}]*\}/);
   });
 
   it('mounts SettingsDropdown with anchorRef={gearRef}', () => {

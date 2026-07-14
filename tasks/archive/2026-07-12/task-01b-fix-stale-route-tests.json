@@ -1,0 +1,13 @@
+{
+  "task_id": "task-01b-fix-stale-route-tests",
+  "capability": "code.write",
+  "priority": 92,
+  "source": "task_queue",
+  "prompt": "You are Claude Opus, implementation engineer for OSBORN PA, finishing plan Task 1 (Canonical routes). The route implementation is ALREADY DONE and sits uncommitted in the working tree (apps/web/app/page.js, apps/web/app/morning/page.js, apps/web/app/workspace/page.js, apps/web/__tests__/today-workspace-routes.test.js). Do NOT revert or redo it. The full suite fails ONLY because one pre-existing test file asserts the OLD canonical behavior. Exact failures from vitest: (a) __tests__/today-default-home.test.js > '/ → Today redirect > redirects the bare root to /today' — AssertionError: expected app/page.js source to match /redirect\\(['\"]\\/today['\"]\\)/ — the new canonical behavior (CTO-approved design 2026-07-12) is that '/' redirects to '/workspace'; update this test's name and assertion to require redirect('/workspace'). (b) __tests__/today-default-home.test.js > '/workspace shell > renders the TideCalendar shell' — expected to match /<TideCalendar \\/>/ — workspace now renders <TideCalendar surface=\"workspace\" />; update the assertion to match the surface prop form. Keep every other assertion in that file (especially ?view= deep-link forwarding tests) intact and passing. Steps: (1) Read apps/web/__tests__/today-default-home.test.js. (2) Update ONLY the stale assertions/names described above so the file tests the NEW canonical contract. (3) Run npm test --workspace human-calendar — the FULL suite must pass (91 files). (4) Run npm run build --workspace human-calendar — must pass. (5) Stage apps/web/app/page.js apps/web/app/morning/page.js apps/web/app/workspace/page.js apps/web/__tests__/today-workspace-routes.test.js apps/web/__tests__/today-default-home.test.js and commit with message: feat: establish workspace and today routes. Include in the commit body: 'Updates today-default-home assertions to the 2026-07-12 canonical routing (/ -> /workspace, TideCalendar surface prop).' Do NOT stage or commit LOOP-STATE.json, STATE.md, or tasks/. Do NOT push. Finish with a one-paragraph summary.",
+  "context": {
+    "plan": "docs/superpowers/plans/2026-07-12-today-life-horizon-strategic-radar.md",
+    "gate": "A",
+    "plan_task": "1",
+    "escalation_fix_for": "task-01-canonical-routes"
+  }
+}

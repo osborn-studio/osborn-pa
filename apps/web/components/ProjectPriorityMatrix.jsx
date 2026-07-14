@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { I, ld, sv } from "./lib";
+import { loadSyncedList, saveSyncedList } from "../lib/app-state-sync";
 import GanttView from "./GanttView";
 import MilestoneView from "./MilestoneView";
 import {
@@ -14,6 +15,9 @@ import {
 
 const AXIS_PAD = 34;
 const QINGLVJIAN_ID = "proj-qinglvjian";
+// Cloud-backed: items now live in Supabase app_state (key below), with the
+// legacy localStorage key as a write-through cache + migration source.
+const PROJECT_PRIORITY_CLOUD_KEY = "project-priority-v2";
 const SPLIT_STORAGE_KEY = "tidecal:project-priority-split-v1";
 const PRIORITY_RANK = { P0: 4, P1: 3, P2: 2, P3: 1 };
 
@@ -344,19 +348,27 @@ export default function ProjectPriorityMatrix() {
   const splitDragCleanupRef = useRef(null);
   const layoutRef = useRef(null);
 
+  // Cloud-backed load: pulls from Supabase (shared across domains/devices),
+  // consolidating any legacy per-origin localStorage on first load. Falls
+  // back to the seed defaults only when neither cloud nor local has items.
+  const hydratedRef = useRef(false);
   useEffect(() => {
     let mounted = true;
-    ld(PROJECT_PRIORITY_STORAGE_KEY, null).then(saved => {
+    loadSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY).then(({ list }) => {
       if (!mounted) return;
-      const next = Array.isArray(saved) && saved.length > 0 ? saved : buildDefaultProjectPriorityItems();
+      const next = Array.isArray(list) && list.length > 0 ? list : buildDefaultProjectPriorityItems();
       setItems(next);
       setSelectedId(next[0]?.id || null);
+      hydratedRef.current = true;
     });
     return () => { mounted = false; };
   }, []);
 
+  // Write-through to cloud + localStorage on change — but never during the
+  // initial hydration (that would PUT the just-loaded list straight back).
   useEffect(() => {
-    if (items.length) sv(PROJECT_PRIORITY_STORAGE_KEY, items);
+    if (!hydratedRef.current) return;
+    if (items.length) saveSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY, items);
   }, [items]);
 
   useEffect(() => {
