@@ -1,0 +1,56 @@
+// __tests__/integration-auth.test.js — shared dual-token bearer gate.
+// Trusted-integration routes must accept the private INTEGRATION_TOKEN or
+// the shared INBOX_TOKEN so the two credentials can rotate independently
+// (the inbox token is public via NEXT_PUBLIC_INBOX_TOKEN).
+
+import { describe, it, expect, beforeEach } from "vitest";
+import { integrationBearerAuth } from "../app/api/lib/auth/integration-auth.js";
+
+const INBOX = "shared-inbox-token";
+const INTEG = "private-integration-token";
+
+function req(auth) {
+  const headers = new Map();
+  if (auth) headers.set("authorization", auth);
+  return { headers: { get: (k) => headers.get(k.toLowerCase()) ?? null } };
+}
+
+describe("integrationBearerAuth", () => {
+  beforeEach(() => {
+    vi.stubEnv("INBOX_TOKEN", INBOX);
+    vi.stubEnv("INTEGRATION_TOKEN", INTEG);
+  });
+
+  it("accepts the shared INBOX_TOKEN bearer", () => {
+    expect(integrationBearerAuth(req(`Bearer ${INBOX}`))).toBe(true);
+  });
+
+  it("accepts the private INTEGRATION_TOKEN bearer", () => {
+    expect(integrationBearerAuth(req(`Bearer ${INTEG}`))).toBe(true);
+  });
+
+  it("rejects a token matching neither credential", () => {
+    expect(integrationBearerAuth(req("Bearer nope"))).toBe(false);
+  });
+
+  it("rejects a missing authorization header", () => {
+    expect(integrationBearerAuth(req(null))).toBe(false);
+  });
+
+  it("still accepts INBOX_TOKEN when INTEGRATION_TOKEN is unset", () => {
+    vi.stubEnv("INTEGRATION_TOKEN", "");
+    expect(integrationBearerAuth(req(`Bearer ${INBOX}`))).toBe(true);
+  });
+
+  it("accepts INTEGRATION_TOKEN when INBOX_TOKEN is unset", () => {
+    vi.stubEnv("INBOX_TOKEN", "");
+    expect(integrationBearerAuth(req(`Bearer ${INTEG}`))).toBe(true);
+  });
+
+  it("rejects everything when neither env is configured", () => {
+    vi.stubEnv("INBOX_TOKEN", "");
+    vi.stubEnv("INTEGRATION_TOKEN", "");
+    expect(integrationBearerAuth(req("Bearer anything"))).toBe(false);
+    expect(integrationBearerAuth(req("Bearer "))).toBe(false);
+  });
+});

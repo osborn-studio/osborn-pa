@@ -59,7 +59,7 @@ describe("knowledge ingest provenance", () => {
       userId: "user-1",
       channel: "ima",
       externalId: "ima-42",
-    });
+    }, null);
 
     await repo.updateLifecycle("saved-1", { action_state: "converted" }, { userId: "user-1" });
     expect(from).toHaveBeenCalledWith("saved_urls");

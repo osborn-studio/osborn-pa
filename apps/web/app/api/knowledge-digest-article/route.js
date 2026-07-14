@@ -3,11 +3,10 @@
 // Returns JSON with digest. Uses gpt-4o-mini (cheapest, non-streaming for reliability).
 
 import { getSupabase } from "../lib/knowledge/supabase.js";
+import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
 
 function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  return (request.headers.get("authorization") || "") === `Bearer ${token}`;
+  return integrationBearerAuth(request);
 }
 
 function isChinese(text) {

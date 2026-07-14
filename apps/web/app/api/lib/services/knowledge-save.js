@@ -137,11 +137,11 @@ async function persistKnowledge({ repo, sourceUrl, title, summary, content, fold
   if (isOnline) {
     const written = await writeToObsidian(obsidianPath, markdown);
     if (!written) {
-      queueRecord = await repo.enqueue({ sourceUrl, title, summary, content: markdown, folder, filename, tags, inputType, channel });
+      queueRecord = await repo.enqueue({ sourceUrl, title, summary, content: markdown, folder, filename, tags, inputType, channel, userId });
       status = "queued";
     }
   } else {
-    queueRecord = await repo.enqueue({ sourceUrl, title, summary, content: markdown, folder, filename, tags, inputType, channel });
+    queueRecord = await repo.enqueue({ sourceUrl, title, summary, content: markdown, folder, filename, tags, inputType, channel, userId });
     status = "queued";
   }
 

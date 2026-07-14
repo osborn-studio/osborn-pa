@@ -6,6 +6,7 @@ import { NextResponse } from "next/server";
 import { getServiceSupabase, getSupabase } from "../lib/knowledge/supabase.js";
 import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 import { createActivityRepository } from "../lib/repositories/activity-supabase.js";
+import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
 
 export const KNOWLEDGE_STATUS_EVENTS = {
   read: "knowledge.read",
@@ -17,10 +18,7 @@ export const KNOWLEDGE_STATUS_EVENTS = {
 };
 
 function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  const header = request.headers.get("authorization") || "";
-  return header === `Bearer ${token}`;
+  return integrationBearerAuth(request);
 }
 
 export async function PATCH(request) {

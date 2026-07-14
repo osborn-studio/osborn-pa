@@ -5,11 +5,10 @@
 
 import { getSupabase } from "../lib/knowledge/supabase.js";
 import { Redis } from "@upstash/redis";
+import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
 
 function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  return (request.headers.get("authorization") || "") === `Bearer ${token}`;
+  return integrationBearerAuth(request);
 }
 
 function isChinese(text) {

@@ -56,8 +56,10 @@ async function main() {
   }
 
   const baseUrl = process.env.OSBORN_PA_URL;
-  const token = process.env.INBOX_TOKEN;
-  if (!baseUrl || !token) throw new Error("OSBORN_PA_URL and INBOX_TOKEN are required");
+  const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
+  if (!baseUrl || !token) {
+    throw new Error("OSBORN_PA_URL and INTEGRATION_TOKEN (or INBOX_TOKEN) are required");
+  }
   const endpoint = `${baseUrl.replace(/\/$/, "")}/api/knowledge-save`;
   const result = await importImaRecord(payload, { endpoint, token });
   process.stdout.write(`${JSON.stringify(result)}\n`);

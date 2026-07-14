@@ -4,12 +4,10 @@
 
 import { NextResponse } from "next/server";
 import { getSupabase } from "../lib/knowledge/supabase.js";
+import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
 
 function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  const header = request.headers.get("authorization") || "";
-  return header === `Bearer ${token}`;
+  return integrationBearerAuth(request);
 }
 
 export async function GET(request) {

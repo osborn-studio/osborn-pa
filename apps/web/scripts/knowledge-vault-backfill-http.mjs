@@ -123,9 +123,9 @@ async function main() {
   }
 
   const APP_URL = (flags.appUrl || process.env.APP_URL || 'https://humaner.me').replace(/\/$/, '');
-  const TOKEN = process.env.INBOX_TOKEN;
+  const TOKEN = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
   if (!TOKEN) {
-    console.error('FATAL: INBOX_TOKEN missing from .env.local');
+    console.error('FATAL: INTEGRATION_TOKEN or INBOX_TOKEN missing from .env.local');
     process.exit(2);
   }
   const headers = { Authorization: `Bearer ${TOKEN}`, 'Content-Type': 'application/json' };

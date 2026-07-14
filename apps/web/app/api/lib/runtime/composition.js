@@ -54,11 +54,13 @@ export function createLifeLinkService() {
 }
 
 export function createKnowledgeService() {
-  const repo = createKnowledgeRepository();
-
   return {
     save: (payload, context = {}) => {
+      // Production enables owner-only RLS on saved_urls and articles_queue,
+      // so a user-scoped save must go through the service client; the
+      // repository still stamps user_id on every write.
       const sb = context.userId ? getServiceSupabase() : null;
+      const repo = createKnowledgeRepository(sb ? { supabase: sb } : {});
       const reviewRepo = sb ? createReviewRepository(sb) : null;
       const activityRepo = sb ? createActivityRepository(sb) : null;
       return saveKnowledge(payload, {

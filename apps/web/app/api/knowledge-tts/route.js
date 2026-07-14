@@ -1,3 +1,4 @@
+import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
 // app/api/knowledge-tts/route.js — TTS via MiniMax T2A v2
 // POST /api/knowledge-tts { text, lang?, voice?, speed? }
 // Returns audio/mpeg
@@ -9,9 +10,7 @@ const ALLOWED_VOICES = new Set([
 ]);
 
 function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  return (request.headers.get("authorization") || "") === `Bearer ${token}`;
+  return integrationBearerAuth(request);
 }
 
 export async function POST(request) {

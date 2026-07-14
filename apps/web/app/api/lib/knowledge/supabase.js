@@ -34,8 +34,8 @@ export function _resetClient() { _client = null; _serviceClient = null; }
  * Check if URL already saved. Uses INSERT ON CONFLICT to be atomic.
  * Returns { isDuplicate: boolean, existingRecord?: object }
  */
-export async function checkDuplicate(url) {
-  const sb = getSupabase();
+export async function checkDuplicate(url, client = null) {
+  const sb = client || getSupabase();
   const { data: existing } = await sb
     .from("saved_urls")
     .select("id, url, title, tags, obsidian_path, created_at, archived_at")
@@ -53,9 +53,9 @@ export async function checkDuplicate(url) {
   return { isDuplicate: false };
 }
 
-export async function findByExternalIdentity({ userId, channel, externalId }) {
+export async function findByExternalIdentity({ userId, channel, externalId }, client = null) {
   if (!externalId) return null;
-  let query = getSupabase()
+  let query = (client || getSupabase())
     .from("saved_urls")
     .select("id, url, title, tags, obsidian_path, created_at, external_id, channel")
     .eq("channel", channel)
@@ -80,8 +80,8 @@ export async function recordSavedUrl({
   sourceType,
   userId,
   external,
-}) {
-  const sb = getSupabase();
+}, client = null) {
+  const sb = client || getSupabase();
   // For text notes without a URL, generate a unique pseudo-URL
   // (saved_urls.url has NOT NULL constraint)
   const effectiveUrl = url || `note://${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -195,11 +195,12 @@ keyPoints: 3-5 items. outline: max 8 items in reading order. Chinese translation
 /**
  * Enqueue article for offline sync
  */
-export async function enqueue(article) {
-  const sb = getSupabase();
+export async function enqueue(article, client = null) {
+  const sb = client || getSupabase();
   const { data, error } = await sb
     .from("articles_queue")
     .insert({
+      ...(article.userId ? { user_id: article.userId } : {}),
       source_url: article.sourceUrl || null,
       title: article.title,
       summary: article.summary || null,

@@ -10,14 +10,14 @@ import {
 export function createKnowledgeRepository({ supabase = null } = {}) {
   const repo = {
     getByUrl: async (url) => {
-      const result = await checkDuplicate(url);
+      const result = await checkDuplicate(url, supabase);
       return result.isDuplicate ? result.existingRecord : null;
     },
     getByExternalIdentity: async ({ userId, channel, externalId }) => {
-      return findByExternalIdentity({ userId, channel, externalId });
+      return findByExternalIdentity({ userId, channel, externalId }, supabase);
     },
     create: async (input) => {
-      return (await recordSavedUrl(input)) || { ok: true };
+      return (await recordSavedUrl(input, supabase)) || { ok: true };
     },
     update: async (url, patch) => {
       const sb = supabase || getSupabase();
@@ -33,7 +33,7 @@ export function createKnowledgeRepository({ supabase = null } = {}) {
       if (error) throw error;
       return { ok: true };
     },
-    enqueue: async (article) => enqueue(article),
+    enqueue: async (article) => enqueue(article, supabase),
   };
 
   return assertRepositoryContract("knowledge", repo);
