@@ -82,6 +82,50 @@ describe('resolveUserId — token / cron / none', () => {
   });
 });
 
+describe('resolveUserId — private INTEGRATION_TOKEN decoupled from INBOX_TOKEN', () => {
+  const INTEG = 'private-integration-token';
+
+  it('maps a valid INTEGRATION_TOKEN bearer to the owner with its own source', async () => {
+    const r = await resolveUserId(
+      req({ auth: `Bearer ${INTEG}` }),
+      baseDeps({ integrationToken: INTEG }),
+    );
+    expect(r).toEqual({ userId: OWNER, source: 'integration_token' });
+  });
+
+  it('keeps INBOX_TOKEN working unchanged when both tokens are configured', async () => {
+    const r = await resolveUserId(
+      req({ auth: `Bearer ${TOKEN}` }),
+      baseDeps({ integrationToken: INTEG }),
+    );
+    expect(r).toEqual({ userId: OWNER, source: 'inbox_token' });
+  });
+
+  it('rejects a token matching neither credential', async () => {
+    const r = await resolveUserId(
+      req({ auth: 'Bearer nope' }),
+      baseDeps({ integrationToken: INTEG }),
+    );
+    expect(r).toEqual({ userId: null, source: null });
+  });
+
+  it('accepts INTEGRATION_TOKEN when INBOX_TOKEN is not configured', async () => {
+    const r = await resolveUserId(
+      req({ auth: `Bearer ${INTEG}` }),
+      baseDeps({ inboxToken: undefined, integrationToken: INTEG }),
+    );
+    expect(r).toEqual({ userId: OWNER, source: 'integration_token' });
+  });
+
+  it('an unset INTEGRATION_TOKEN never matches an empty bearer value', async () => {
+    const r = await resolveUserId(
+      req({ auth: 'Bearer ' }),
+      baseDeps({ inboxToken: undefined, integrationToken: undefined }),
+    );
+    expect(r).toEqual({ userId: null, source: null });
+  });
+});
+
 describe('resolveUserId — session (flag on)', () => {
   const sessionDeps = (userId) => baseDeps({
     checkSession: true,
