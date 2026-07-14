@@ -79,25 +79,27 @@ export async function listScheduleItems({ date, from, to } = {}) {
   return (data || []).map(rowToWireFormat);
 }
 
-export async function createScheduleItem(payload) {
+export async function createScheduleItem(payload, scope = {}) {
   if (!payload?.title || !payload?.date) {
     const err = new Error("title and date are required");
     err.statusCode = 400;
     throw err;
   }
   const sb = getSupabaseClient();
+  const insert = {
+    title: payload.title,
+    date: payload.date,
+    start_at: composeIso(payload.date, payload.timeStart),
+    end_at: composeIso(payload.date, payload.timeEnd),
+    category: payload.category || null,
+    notes: payload.notes || null,
+    timezone: payload.timezone || "Asia/Shanghai",
+    source_channel: payload.source || "web",
+  };
+  if (scope.userId) insert.user_id = scope.userId;
   const { data, error } = await sb
     .from("calendar_events")
-    .insert({
-      title: payload.title,
-      date: payload.date,
-      start_at: composeIso(payload.date, payload.timeStart),
-      end_at: composeIso(payload.date, payload.timeEnd),
-      category: payload.category || null,
-      notes: payload.notes || null,
-      timezone: payload.timezone || "Asia/Shanghai",
-      source_channel: payload.source || "web",
-    })
+    .insert(insert)
     .select("*")
     .single();
   if (error) throw new Error(`supabase: ${error.message}`);
