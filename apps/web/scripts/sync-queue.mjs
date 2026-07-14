@@ -537,7 +537,7 @@ async function materializeKnowledge() {
   try {
     const { data, error } = await sb
       .from("saved_urls")
-      .select("id, url, title, summary, content, tags, obsidian_path, channel, source_type, created_at, read_at")
+      .select("id, url, title, summary, content, tags, obsidian_path, channel, source_type, created_at, read_at, external_id, source_path, source_name, corpus_state, action_state, review_after")
       .gte("created_at", sinceIso)
       .order("created_at", { ascending: false })
       .limit(500);

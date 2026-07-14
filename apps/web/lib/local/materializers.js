@@ -286,17 +286,24 @@ export function buildKnowledgeNote(row, opts = {}) {
 
   const content = buildKnowledgeMarkdown({
     id,
+    canonicalId: row.id,
+    externalId: row.external_id || null,
     type: 'knowledge-item',
     title,
     summary: row.summary || '',
     content: row.content || '',
     tags: row.tags || [],
     source: row.url || null,
+    sourcePath: row.source_path || null,
+    sourceName: row.source_name || null,
     saved,
     status,
     channel: row.channel || null,
     sourceType: row.source_type || null,
     canonicalPath: canonical_path,
+    corpusState: row.corpus_state || 'pending',
+    actionState: row.action_state || 'pending',
+    reviewAfter: row.review_after || null,
   });
 
   return { canonical_path, content };
