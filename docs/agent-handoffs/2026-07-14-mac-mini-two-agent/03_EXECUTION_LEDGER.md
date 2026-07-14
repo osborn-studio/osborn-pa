@@ -194,7 +194,35 @@ Canonical plan: [OSBORN PA Knowledge-to-Action](../../superpowers/plans/2026-07-
 
 Canonical plan: [osstack Private Hub Foundation](../../superpowers/plans/2026-07-14-osstack-private-hub-foundation.md)
 
-Phase 2 remains `not_started` until Phase 1 is `done` and osstack creates a
+The plan is split into **Phase 2A (Osborn Hub Independent Foundation)** and
+**Phase 2B (osstack Integration)**.
+
+### Phase 2A — Osborn Hub Independent Foundation — DONE (PR open, not merged)
+
+| Item | Status | Sanitized evidence |
+| --- | --- | --- |
+| Repo / isolation | done | `osborn-studio-skill-hub` (gilosbornhello/osborn-studio-skill-hub); isolated worktree `osbornhub-phase2a`, branch `feat/hub-foundation-phase2a` off `origin/main` @ ccdd567; local main's 1 unpushed intake chore preserved, not used; osstack repo/daemon untouched (read-only PM/router only) |
+| Baseline | done | 32/32 tests green at branch point; zero external deps (pure Node ESM) |
+| Task 1 open package contract | done | `284eb49`+`02a2eef`+`ccc74b7`: public JSON Schema + zero-dep validator; content-identity digest via canonicalJSON binds asset/namespace/source/rights/runtime/evidence/files/gate; canonical file paths only |
+| Task 2 candidate registration | done | `0abd9e1`+`ccc74b7`: external source reference only (no source copy), no auto-promote, idempotent + collision-safe, rights-gated |
+| Task 3 immutable release packages | done | `18e9826`+`efae99a`+`2484de5`: atomic stage→rename, idempotent same-digest, conflict on different bytes, on-disk rehash detects corruption/tamper/undeclared files, mandatory git provenance |
+| Task 4 namespace+rights catalog | done | `1704cf0`+`a3132ef`+`2484de5`: audience-aware `projectCatalogEntry`; public store carries namespace/rights and leaks 0 client_restrictions / 0 captured_from / 0 private paths |
+| Task 5 publish evidence | done | `be4a041`: publish interface returns releaseId/digest/namespace/packagePath only on success; failure states omit release identity |
+| Task 9 (hub-only) | done | `3a4c7e2`: README open-publishing + no-osstack usage; hub-only test scripts |
+| Verification | done | 83/83 tests; contract:test / contract:check / test / check green; hub-only acceptance passed (3rd-party register without osstack, no copy, idempotent, immutable same-digest, conflict rejected, client-rights gate, no public leak) |
+| Independent review | done | codex-cli via osstack, 4 maker/checker rounds; closed real defects (digest binding, path traversal, on-disk tamper, TOCTOU, forged provenance, candidate collision, public ownership/provenance leak); final NO BLOCKING FINDINGS |
+| PR | open (not merged) | https://github.com/gilosbornhello/osborn-studio-skill-hub/pull/1 (base main, head feat/hub-foundation-phase2a) |
+
+### Phase 2B — osstack Integration — NOT STARTED
+
+Deferred and NOT started: osstack Hub contract mirror, `osstack hub candidate`/`publish`
+CLI, loop publish evidence + events, report/proof-pack integration, cross-repo
+end-to-end smoke, and osstack docs. Requires the stricter control-plane
+isolation in `02_OSSTACK_TWO_AGENT_PROTOCOL.md` (separate branch/worktree/home/
+socket/db/launchd); the running osstack must not modify itself. NOT begun this
+round.
+
+Phase 2B remains `not_started` until osstack creates a
 separate branch, worktree, target home, socket, database, and launchd label.
 
 | Task | Status | Owner | Reviewer | Commit or target | Evidence | Rollback | Disposition |
