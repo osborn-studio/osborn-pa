@@ -68,6 +68,16 @@ export function createReviewRepository(sb) {
         .single();
       return throwOnError(result);
     },
+    dismiss: async ({ userId, reviewId }) => {
+      const result = await sb
+        .from("review_items")
+        .update({ status: "dismissed", resolved_action: "dismiss", resolved_at: new Date().toISOString() })
+        .eq("id", reviewId)
+        .eq("user_id", userId)
+        .select("*")
+        .single();
+      return throwOnError(result);
+    },
     startSession: async ({ userId, sessionType }) => {
       const result = await sb
         .from("review_sessions")
