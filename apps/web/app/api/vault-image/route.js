@@ -7,7 +7,7 @@ import { NextResponse } from "next/server";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
-import { privilegedBearerAuth } from "../lib/auth/integration-auth.js";
+import { privilegedAuth } from "../lib/auth/integration-auth.js";
 
 const VAULT = process.env.OBSIDIAN_VAULT_PATH || resolve(process.env.HOME || "/root", "obsidian-vault");
 
@@ -20,17 +20,15 @@ const MIME_TYPES = {
   ".svg": "image/svg+xml",
 };
 
-function auth(request) {
-  // Bearer token (private INTEGRATION_TOKEN only — inbox token is public)
-  if (privilegedBearerAuth(request)) return true;
-  // Session cookie (logged-in web users)
-  const cookie = request.headers.get("cookie") || "";
-  if (cookie.includes("humaner_session=ok")) return true;
-  return false;
+async function auth(request) {
+  // Private INTEGRATION_TOKEN bearer or authenticated Supabase session —
+  // <img> requests carry the session cookies automatically. The legacy
+  // humaner_session=ok static cookie predates Supabase auth and is gone.
+  return privilegedAuth(request);
 }
 
 export async function GET(request) {
-  if (!auth(request)) {
+  if (!(await auth(request))) {
     return new NextResponse("Unauthorized", { status: 401 });
   }
 

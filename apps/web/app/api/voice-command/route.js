@@ -76,7 +76,7 @@ export async function POST(request) {
 
     // Step 2: Execute the action
     let result = { success: true };
-    const token = process.env.INBOX_TOKEN;
+    const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
     const baseUrl = process.env.VERCEL_URL
       ? `https://${process.env.VERCEL_URL}`
       : "http://localhost:3000";

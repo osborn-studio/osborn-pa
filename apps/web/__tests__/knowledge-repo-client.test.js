@@ -28,6 +28,13 @@ describe("createKnowledgeRepository client injection", () => {
     expect(rec.id).toBe("k1");
   });
 
+  it("create() fails closed when the insert returns no canonical record", async () => {
+    const sb = chainMock({ single: { data: null, error: null }, maybeSingle: { data: null, error: null } });
+    const repo = createKnowledgeRepository({ supabase: sb });
+    await expect(repo.create({ url: "https://example.com", title: "T" }))
+      .rejects.toThrow(/no canonical record/);
+  });
+
   it("getByUrl() reads saved_urls through the injected client", async () => {
     const sb = chainMock({ maybeSingle: { data: null, error: null } });
     const repo = createKnowledgeRepository({ supabase: sb });

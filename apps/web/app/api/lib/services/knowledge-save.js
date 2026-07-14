@@ -91,7 +91,7 @@ async function checkObsidianHealth() {
 
 async function writeToObsidian(path, content) {
   const baseUrl = process.env.OBSIDIAN_WRITE_URL || "http://localhost:3000";
-  const token = process.env.INBOX_TOKEN;
+  const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
   const res = await fetch(`${baseUrl}/api/obsidian-write`, {
     method: "POST",
     headers: {

@@ -318,7 +318,7 @@ describe("Offline Fallback", () => {
     });
     mockFetch.mockResolvedValueOnce({ ok: true }); // health OK
     mockFetch.mockResolvedValueOnce({ ok: true }); // write OK
-    recordSavedUrl.mockResolvedValueOnce();
+    recordSavedUrl.mockResolvedValueOnce({ id: "ks13-1", url: "https://example.com/online" });
 
     const res = await POST(
       makeRequest({ type: "url", content: "https://example.com/online", channel: "telegram" })
@@ -342,7 +342,7 @@ describe("Offline Fallback", () => {
     });
     // Health check fails (offline)
     mockFetch.mockRejectedValueOnce(new Error("Connection refused"));
-    recordSavedUrl.mockResolvedValueOnce();
+    recordSavedUrl.mockResolvedValueOnce({ id: "ks14-1", url: "https://example.com/offline" });
     enqueue.mockResolvedValueOnce({ id: "queue-123" });
 
     const res = await POST(
