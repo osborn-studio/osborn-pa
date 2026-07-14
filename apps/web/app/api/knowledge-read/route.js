@@ -67,14 +67,16 @@ export async function PATCH(request) {
 
     let query = sb.from("saved_urls").update(update).eq("id", id);
     if (scopeReads) query = query.eq("user_id", userId);
-    const { error } = await query;
+    const { data: updated, error } = await query.select("id, channel").maybeSingle();
     if (error) throw error;
+    if (!updated) return NextResponse.json({ error: "knowledge_not_found" }, { status: 404 });
 
     await createActivityRepository(sb).append({
       user_id: userId,
       event_type: KNOWLEDGE_STATUS_EVENTS[status],
       entity_type: "knowledge",
       entity_id: id,
+      source_channel: updated.channel || null,
       metadata: {},
     });
 
