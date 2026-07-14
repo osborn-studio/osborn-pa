@@ -9,8 +9,8 @@ import {
 
 export function createKnowledgeRepository({ supabase = null } = {}) {
   const repo = {
-    getByUrl: async (url) => {
-      const result = await checkDuplicate(url, supabase);
+    getByUrl: async (url, scope = {}) => {
+      const result = await checkDuplicate(url, supabase, scope);
       return result.isDuplicate ? result.existingRecord : null;
     },
     getByExternalIdentity: async ({ userId, channel, externalId }) => {

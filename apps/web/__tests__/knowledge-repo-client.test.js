@@ -36,6 +36,13 @@ describe("createKnowledgeRepository client injection", () => {
     expect(sb.maybeSingle).toHaveBeenCalled();
   });
 
+  it("getByUrl() scopes duplicate detection by user_id when a scope is given", async () => {
+    const sb = chainMock({ maybeSingle: { data: null, error: null } });
+    const repo = createKnowledgeRepository({ supabase: sb });
+    await repo.getByUrl("https://example.com", { userId: "u1" });
+    expect(sb.eq).toHaveBeenCalledWith("user_id", "u1");
+  });
+
   it("getByExternalIdentity() reads through the injected client", async () => {
     const sb = chainMock({ maybeSingle: { data: { id: "k1" }, error: null } });
     const repo = createKnowledgeRepository({ supabase: sb });
