@@ -20,6 +20,18 @@ const KNOWLEDGE_SRC = readFileSync(
   resolve(__dirname, '..', 'app/knowledge/page.js'),
   'utf-8',
 );
+// 2026-07-04 PR9: the knowledge page was split into components. The
+// LoadAllButton definition now lives in components/knowledge/LoadAllButton.jsx
+// and the icon set in components/knowledge/icons.jsx; page.js keeps the
+// <LoadAllButton …> usage site in its list header.
+const LOADALL_SRC = readFileSync(
+  resolve(__dirname, '..', 'components/knowledge/LoadAllButton.jsx'),
+  'utf-8',
+);
+const ICONS_SRC = readFileSync(
+  resolve(__dirname, '..', 'components/knowledge/icons.jsx'),
+  'utf-8',
+);
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
@@ -296,14 +308,14 @@ describe('loadAllArticles — only loads active rows', () => {
 // ── 8. LoadAllButton UI structural guards ────────────────────────────────
 
 describe('LoadAllButton — UI source contract', () => {
-  it('app/knowledge/page.js imports loadAllArticles from lib/knowledge-load-all', () => {
-    expect(KNOWLEDGE_SRC).toMatch(
+  it('LoadAllButton.jsx imports loadAllArticles from lib/knowledge-load-all', () => {
+    expect(LOADALL_SRC).toMatch(
       /import\s*\{\s*loadAllArticles\s*\}\s*from\s*['"]\.\.\/\.\.\/lib\/knowledge-load-all['"]/,
     );
   });
 
   it('defines a LoadAllButton component', () => {
-    expect(KNOWLEDGE_SRC).toMatch(/function LoadAllButton\(\{[^}]*inboxToken[^}]*\}\)/);
+    expect(LOADALL_SRC).toMatch(/function LoadAllButton\(\{[^}]*inboxToken[^}]*\}\)/);
   });
 
   it('renders <LoadAllButton> in the list header, between title and count', () => {
@@ -335,29 +347,29 @@ describe('LoadAllButton — UI source contract', () => {
   });
 
   it('LoadAllButton exposes "全部载入" idle label', () => {
-    expect(KNOWLEDGE_SRC).toMatch(/label:\s*['"]全部载入['"]/);
+    expect(LOADALL_SRC).toMatch(/label:\s*['"]全部载入['"]/);
   });
 
   it('LoadAllButton surfaces aria-label="全部载入" for screen readers', () => {
-    expect(KNOWLEDGE_SRC).toMatch(/aria-label=["']全部载入["']/);
+    expect(LOADALL_SRC).toMatch(/aria-label=["']全部载入["']/);
   });
 
   it('LoadAllButton uses aria-live="polite" so progress labels are announced', () => {
-    const block = KNOWLEDGE_SRC.match(/function LoadAllButton[\s\S]*?\n\}\n/)?.[0] || '';
+    const block = LOADALL_SRC.match(/function LoadAllButton[\s\S]*?\n\}\n/)?.[0] || '';
     expect(block).toMatch(/aria-live=["']polite["']/);
   });
 
   it('I.Download icon is defined (used inside the button)', () => {
-    expect(KNOWLEDGE_SRC).toMatch(/Download\s*:\s*\(\)\s*=>\s*<svg/);
+    expect(ICONS_SRC).toMatch(/Download\s*:\s*\(\)\s*=>\s*<svg/);
   });
 
   it('button shows progress phases ("枚举", "载入") and finished states ("已载入" / "已最新" / "重试")', () => {
     // Labels appear inside the LoadAllButton's setState calls.
-    expect(KNOWLEDGE_SRC).toMatch(/枚举/);
-    expect(KNOWLEDGE_SRC).toMatch(/载入/);
-    expect(KNOWLEDGE_SRC).toMatch(/已载入/);
-    expect(KNOWLEDGE_SRC).toMatch(/已最新/);
-    expect(KNOWLEDGE_SRC).toMatch(/重试/);
+    expect(LOADALL_SRC).toMatch(/枚举/);
+    expect(LOADALL_SRC).toMatch(/载入/);
+    expect(LOADALL_SRC).toMatch(/已载入/);
+    expect(LOADALL_SRC).toMatch(/已最新/);
+    expect(LOADALL_SRC).toMatch(/重试/);
   });
 
   // 2026-05-16 — design doc 30, bug-3 fix.
@@ -365,21 +377,21 @@ describe('LoadAllButton — UI source contract', () => {
   // visual (solid teal bg + white text) AND lock the button during done
   // so users can actually register completion before re-clicking.
   it('done-state flash duration is >= 5000ms (was 3000)', () => {
-    const block = KNOWLEDGE_SRC.match(/function LoadAllButton[\s\S]*?\n\}\n/)?.[0] || '';
-    const match = block.match(/DONE_FLASH_MS\s*=\s*(\d+)/) || KNOWLEDGE_SRC.match(/DONE_FLASH_MS\s*=\s*(\d+)/);
+    const block = LOADALL_SRC.match(/function LoadAllButton[\s\S]*?\n\}\n/)?.[0] || '';
+    const match = block.match(/DONE_FLASH_MS\s*=\s*(\d+)/) || LOADALL_SRC.match(/DONE_FLASH_MS\s*=\s*(\d+)/);
     expect(match).toBeTruthy();
     expect(Number(match[1])).toBeGreaterThanOrEqual(5000);
   });
 
   it('done state renders solid teal #5dafb8 background + white text inside LoadAllButton', () => {
-    const block = KNOWLEDGE_SRC.match(/function LoadAllButton[\s\S]*?\n\}\n/)?.[0] || '';
+    const block = LOADALL_SRC.match(/function LoadAllButton[\s\S]*?\n\}\n/)?.[0] || '';
     // The done branch must use the literal hex (not a low-alpha overlay).
     expect(block).toMatch(/done\s*\?\s*['"]#5dafb8['"]/);
     expect(block).toMatch(/done\s*\?\s*['"]#fff['"]/);
   });
 
   it('button is disabled while in done state (so user has time to register)', () => {
-    const block = KNOWLEDGE_SRC.match(/function LoadAllButton[\s\S]*?\n\}\n/)?.[0] || '';
+    const block = LOADALL_SRC.match(/function LoadAllButton[\s\S]*?\n\}\n/)?.[0] || '';
     // Either `busy || done` directly, or an equivalent `disabled` prop
     // that references done.
     expect(block).toMatch(/disabled=\{[^}]*done[^}]*\}/);
@@ -387,11 +399,11 @@ describe('LoadAllButton — UI source contract', () => {
 
   // 2026-05-16 — design doc 30, bug-4 fix. Mobile icon-only variant.
   it('LoadAllButton accepts isMobile prop', () => {
-    expect(KNOWLEDGE_SRC).toMatch(/function LoadAllButton\(\{[^}]*isMobile/);
+    expect(LOADALL_SRC).toMatch(/function LoadAllButton\(\{[^}]*isMobile/);
   });
 
   it('mobile branch renders icon-only with 36×36 tap target', () => {
-    const block = KNOWLEDGE_SRC.match(/function LoadAllButton[\s\S]*?\n\}\n/)?.[0] || '';
+    const block = LOADALL_SRC.match(/function LoadAllButton[\s\S]*?\n\}\n/)?.[0] || '';
     // There must be an `if (isMobile)` early return that uses a 36×36 box.
     expect(block).toMatch(/if\s*\(\s*isMobile\s*\)/);
     expect(block).toMatch(/width:\s*36/);

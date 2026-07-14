@@ -17,6 +17,8 @@
 
 import { NextResponse } from "next/server";
 import { getNotion } from "../lib/notion";
+import { getOwnerTimezone } from "../lib/user-settings.js";
+import { DEFAULT_TIMEZONE, shiftedDateISO, addDaysToISODate } from "../../../lib/i18n/timezone.js";
 
 const CACHE_TTL_S = 3600; // 1 小时
 
@@ -125,7 +127,7 @@ function icsEscape(str) {
     .replace(/\n/g, "\\n");
 }
 
-// DTSTART;TZID=Asia/Shanghai:20260322T090000
+// DTSTART;TZID=<user tz>:20260322T090000
 function icsDateTime(date, time) {
   if (!date) return null;
   if (!time) return `${date.replace(/-/g, "")}`;
@@ -133,7 +135,7 @@ function icsDateTime(date, time) {
   return `${date.replace(/-/g, "")}T${h}${m}00`;
 }
 
-function buildVEvent(event) {
+function buildVEvent(event, tz = DEFAULT_TIMEZONE) {
   const uid = `${event.id}@humaner.me`;
   const dtstart = icsDateTime(event.date, event.timeStart);
   const dtend = icsDateTime(event.date, event.timeEnd || event.timeStart);
@@ -142,18 +144,12 @@ function buildVEvent(event) {
   const lines = ["BEGIN:VEVENT", `UID:${uid}`, `DTSTAMP:${now}`];
 
   if (event.timeStart) {
-    lines.push(`DTSTART;TZID=Asia/Shanghai:${dtstart}`);
-    lines.push(`DTEND;TZID=Asia/Shanghai:${dtend}`);
+    lines.push(`DTSTART;TZID=${tz}:${dtstart}`);
+    lines.push(`DTEND;TZID=${tz}:${dtend}`);
   } else {
-    // 全天事件
+    // 全天事件 — DTEND 是纯日历日 +1，与时区无关
     lines.push(`DTSTART;VALUE=DATE:${dtstart}`);
-    const endDate = new Date(event.date + "T00:00:00+08:00");
-    endDate.setDate(endDate.getDate() + 1);
-    lines.push(
-      `DTEND;VALUE=DATE:${endDate
-        .toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" })
-        .replace(/-/g, "")}`,
-    );
+    lines.push(`DTEND;VALUE=DATE:${addDaysToISODate(event.date, 1).replace(/-/g, "")}`);
   }
 
   lines.push(`SUMMARY:${icsEscape(event.title)}`);
@@ -170,8 +166,8 @@ function buildVEvent(event) {
  * `events` + same `config` always produces the same string (modulo
  * DTSTAMP via `buildVEvent`'s `now`).
  */
-export function buildIcsDocument(events, config) {
-  const vevents = events.map(buildVEvent).join("\r\n");
+export function buildIcsDocument(events, config, tz = DEFAULT_TIMEZONE) {
+  const vevents = events.map((e) => buildVEvent(e, tz)).join("\r\n");
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -179,7 +175,7 @@ export function buildIcsDocument(events, config) {
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     `X-WR-CALNAME:${config.name}`,
-    "X-WR-TIMEZONE:Asia/Shanghai",
+    `X-WR-TIMEZONE:${tz}`,
     // RFC 7986 §5.9 hint (Apple honours; GCal ignores; harmless).
     `COLOR:${config.color}`,
     // Older Apple-specific extension still honoured by macOS / iOS.
@@ -191,16 +187,12 @@ export function buildIcsDocument(events, config) {
 }
 
 // ── 从 Notion 拉取日程（近 30 天 + 未来 90 天）───────────────────────────────
-async function fetchEvents() {
+async function fetchEvents(tz = DEFAULT_TIMEZONE) {
   const n = getNotion("NOTION_SCHEDULE_DATABASE_ID");
   if (!n) return [];
 
-  const past = new Date();
-  past.setDate(past.getDate() - 30);
-  const future = new Date();
-  future.setDate(future.getDate() + 90);
-  const pastDate = past.toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
-  const futureDate = future.toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
+  const pastDate = shiftedDateISO(tz, -30);
+  const futureDate = shiftedDateISO(tz, 90);
 
   const results = [];
   let cursor = undefined;
@@ -275,9 +267,10 @@ export async function GET(request) {
 
   // 缓存未命中，从 Notion 拉取
   try {
-    const events = await fetchEvents();
+    const tz = await getOwnerTimezone();
+    const events = await fetchEvents(tz);
     const filtered = filterByCategory(events, key);
-    const icsContent = buildIcsDocument(filtered, config);
+    const icsContent = buildIcsDocument(filtered, config, tz);
 
     await writeKvCache(config.kv, icsContent);
 

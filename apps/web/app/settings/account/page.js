@@ -1,13 +1,20 @@
 'use client';
 // app/settings/account/page.js — user account settings (design doc 37).
-// Change email, change password, sign out. Requires an active session
-// (middleware enforces it).
+// Change email, change password, language, sign out. Requires an active
+// session (middleware enforces it).
+// i18n via next-intl (blueprint v2 PR8) — all copy lives in messages/.
 
 import { useState, useEffect } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
 import { getBrowserSupabase } from '../../../lib/supabase/client';
 import { AUTH_S, onInputFocus, onInputBlur } from '../../auth-ui';
 
 const MIN_PW = 8;
+
+const LOCALES = [
+  { value: 'zh-CN', label: '中文' },
+  { value: 'en', label: 'English' },
+];
 
 function Section({ title, children }) {
   return (
@@ -27,6 +34,9 @@ function Section({ title, children }) {
 }
 
 export default function AccountSettingsPage() {
+  const t = useTranslations('settings');
+  const ta = useTranslations('auth');
+  const locale = useLocale();
   const [currentEmail, setCurrentEmail] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [pw, setPw] = useState('');
@@ -50,8 +60,8 @@ export default function AccountSettingsPage() {
   const changeEmail = async (e) => {
     e.preventDefault();
     setEmailMsg({ type: '', text: '' });
-    if (!newEmail.includes('@')) { setEmailMsg({ type: 'err', text: '请输入有效的邮箱' }); return; }
-    if (newEmail.trim() === currentEmail) { setEmailMsg({ type: 'err', text: '新邮箱与当前邮箱相同' }); return; }
+    if (!newEmail.includes('@')) { setEmailMsg({ type: 'err', text: ta('invalidEmail') }); return; }
+    if (newEmail.trim() === currentEmail) { setEmailMsg({ type: 'err', text: t('sameEmail') }); return; }
     setBusy(true);
     try {
       const supabase = getBrowserSupabase();
@@ -60,14 +70,14 @@ export default function AccountSettingsPage() {
         { email: newEmail.trim() },
         { emailRedirectTo: `${origin}/auth/callback` },
       );
-      if (error) { setEmailMsg({ type: 'err', text: error.message || '修改失败' }); return; }
+      if (error) { setEmailMsg({ type: 'err', text: error.message || t('changeFailed') }); return; }
       setEmailMsg({
         type: 'ok',
-        text: `确认邮件已发送到 ${newEmail.trim()}，点击确认后生效`,
+        text: t('confirmationSentTo', { email: newEmail.trim() }),
       });
       setNewEmail('');
     } catch (e2) {
-      setEmailMsg({ type: 'err', text: e2?.message || '连接失败' });
+      setEmailMsg({ type: 'err', text: e2?.message || t('connectionFailed') });
     } finally {
       setBusy(false);
     }
@@ -76,21 +86,28 @@ export default function AccountSettingsPage() {
   const changePassword = async (e) => {
     e.preventDefault();
     setPwMsg({ type: '', text: '' });
-    if (pw.length < MIN_PW) { setPwMsg({ type: 'err', text: `密码至少 ${MIN_PW} 位` }); return; }
-    if (pw !== pw2) { setPwMsg({ type: 'err', text: '两次输入的密码不一致' }); return; }
+    if (pw.length < MIN_PW) { setPwMsg({ type: 'err', text: ta('passwordTooShort', { min: MIN_PW }) }); return; }
+    if (pw !== pw2) { setPwMsg({ type: 'err', text: ta('passwordMismatch') }); return; }
     setBusy(true);
     try {
       const supabase = getBrowserSupabase();
       const { error } = await supabase.auth.updateUser({ password: pw });
-      if (error) { setPwMsg({ type: 'err', text: error.message || '修改失败' }); return; }
-      setPwMsg({ type: 'ok', text: '密码已更新' });
+      if (error) { setPwMsg({ type: 'err', text: error.message || t('changeFailed') }); return; }
+      setPwMsg({ type: 'ok', text: t('passwordUpdated') });
       setPw('');
       setPw2('');
     } catch (e2) {
-      setPwMsg({ type: 'err', text: e2?.message || '连接失败' });
+      setPwMsg({ type: 'err', text: e2?.message || t('connectionFailed') });
     } finally {
       setBusy(false);
     }
+  };
+
+  const changeLocale = (next) => {
+    if (!next || next === locale) return;
+    // Cookie-based locale (i18n/request.js) — one year, whole site.
+    document.cookie = `NEXT_LOCALE=${next}; path=/; max-age=31536000; samesite=lax`;
+    window.location.reload();
   };
 
   const signOut = async () => {
@@ -107,22 +124,48 @@ export default function AccountSettingsPage() {
     <div style={{ minHeight: '100dvh', background: 'var(--bg-0)', fontFamily: 'var(--font-body)', padding: '24px 16px' }}>
       <div style={{ maxWidth: 480, margin: '0 auto' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
-          <a href="/" style={{ ...AUTH_S.link, fontSize: 13 }}>← 返回</a>
-          <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text)' }}>账号设置</h1>
+          <a href="/" style={{ ...AUTH_S.link, fontSize: 13 }}>{t('back')}</a>
+          <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text)' }}>{t('accountTitle')}</h1>
         </div>
 
-        <Section title="当前账号">
+        <Section title={t('currentAccount')}>
           <p style={{ margin: 0, fontSize: 13, color: 'var(--text-dim)' }}>
-            邮箱：<b style={{ color: 'var(--text)' }}>{currentEmail || '…'}</b>
+            {t('emailLabel')}<b style={{ color: 'var(--text)' }}>{currentEmail || '…'}</b>
           </p>
         </Section>
 
-        <Section title="修改邮箱">
+        <Section title={t('language')}>
+          <div style={{ display: 'flex', gap: 8 }}>
+            {LOCALES.map((l) => (
+              <button
+                key={l.value}
+                type="button"
+                onClick={() => changeLocale(l.value)}
+                style={{
+                  padding: '8px 16px',
+                  borderRadius: 'var(--radius-md)',
+                  border: `1px solid ${l.value === locale ? 'var(--border-glow)' : 'rgba(255,255,255,0.1)'}`,
+                  background: l.value === locale ? 'var(--glass)' : 'transparent',
+                  color: l.value === locale ? 'var(--text)' : 'var(--text-dim)',
+                  fontSize: 13,
+                  fontWeight: l.value === locale ? 700 : 500,
+                  cursor: 'pointer',
+                  fontFamily: 'var(--font-body)',
+                }}
+              >
+                {l.label}
+              </button>
+            ))}
+          </div>
+          <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--text-dim)' }}>{t('languageHint')}</p>
+        </Section>
+
+        <Section title={t('changeEmail')}>
           <form onSubmit={changeEmail}>
-            <label style={AUTH_S.label}>新邮箱</label>
+            <label style={AUTH_S.label}>{t('newEmail')}</label>
             <input
               type="email"
-              placeholder="new@example.com"
+              placeholder={t('newEmailPlaceholder')}
               value={newEmail}
               onChange={(e) => setNewEmail(e.target.value)}
               autoComplete="email"
@@ -134,17 +177,17 @@ export default function AccountSettingsPage() {
               <p style={emailMsg.type === 'ok' ? AUTH_S.ok : AUTH_S.err}>{emailMsg.text}</p>
             )}
             <button type="submit" disabled={busy || !newEmail} style={AUTH_S.primaryBtn(busy || !newEmail)}>
-              发送确认邮件
+              {t('sendConfirmation')}
             </button>
           </form>
         </Section>
 
-        <Section title="修改密码">
+        <Section title={t('changePassword')}>
           <form onSubmit={changePassword}>
-            <label style={AUTH_S.label}>新密码（至少 {MIN_PW} 位）</label>
+            <label style={AUTH_S.label}>{ta('newPasswordWithMin', { min: MIN_PW })}</label>
             <input
               type="password"
-              placeholder="新密码"
+              placeholder={ta('newPasswordPlaceholder')}
               value={pw}
               onChange={(e) => setPw(e.target.value)}
               autoComplete="new-password"
@@ -152,10 +195,10 @@ export default function AccountSettingsPage() {
               onFocus={onInputFocus}
               onBlur={onInputBlur}
             />
-            <label style={AUTH_S.label}>确认新密码</label>
+            <label style={AUTH_S.label}>{ta('confirmNewPassword')}</label>
             <input
               type="password"
-              placeholder="再次输入"
+              placeholder={ta('retypePlaceholder')}
               value={pw2}
               onChange={(e) => setPw2(e.target.value)}
               autoComplete="new-password"
@@ -167,7 +210,7 @@ export default function AccountSettingsPage() {
               <p style={pwMsg.type === 'ok' ? AUTH_S.ok : AUTH_S.err}>{pwMsg.text}</p>
             )}
             <button type="submit" disabled={busy || !pw || !pw2} style={AUTH_S.primaryBtn(busy || !pw || !pw2)}>
-              更新密码
+              {t('updatePassword')}
             </button>
           </form>
         </Section>
@@ -188,7 +231,7 @@ export default function AccountSettingsPage() {
             fontFamily: 'var(--font-body)',
           }}
         >
-          退出登录
+          {t('signOut')}
         </button>
       </div>
     </div>

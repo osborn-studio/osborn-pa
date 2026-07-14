@@ -7,6 +7,7 @@ const supabase = vi.hoisted(() => ({
   findByExternalIdentity: vi.fn(),
   getSupabase: vi.fn(),
   recordSavedUrl: vi.fn(),
+  applyReadScope: (query) => query,
 }));
 
 vi.mock("../app/api/lib/knowledge/supabase.js", () => supabase);

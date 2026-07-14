@@ -37,6 +37,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { existsSync, readFileSync } from "node:fs";
 import dns from "node:dns";
+import { DEFAULT_TIMEZONE, composeISO } from "../lib/i18n/timezone.js";
 
 dns.setDefaultResultOrder("ipv4first");
 
@@ -200,9 +201,7 @@ async function backfillGoals() {
 // ── Schedule mapping ────────────────────────────────────────────────────────
 
 function composeIso(date, clockTime) {
-  if (!date) return null;
-  if (!clockTime) return null;
-  return `${date}T${clockTime}:00+08:00`;
+  return composeISO(date, clockTime, DEFAULT_TIMEZONE);
 }
 
 function mapScheduleRow(page) {
@@ -218,7 +217,7 @@ function mapScheduleRow(page) {
     date,
     start_at: composeIso(date, timeStart),
     end_at: composeIso(date, timeEnd),
-    timezone: "Asia/Shanghai",
+    timezone: DEFAULT_TIMEZONE,
     category: selectName(props.Category),
     done: checkboxValue(props.Done),
     notes: plainText(props.Notes?.rich_text),

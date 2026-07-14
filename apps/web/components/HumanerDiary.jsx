@@ -8,7 +8,8 @@
 //   or write any "daily-summary" entry into the goals/archived/
 //   schedules feed.
 import { useEffect, useState, useMemo } from "react";
-import { S, I, todayStr, toLocalDateString } from "./lib";
+import { S, I, todayStr, toLocalDateString, getTZ } from "./lib";
+import { shiftedDateISO } from "../lib/i18n/timezone.js";
 
 const COLS = { today:"今天", tomorrow:"明天", this_week:"本周", lifetime:"长期" };
 
@@ -33,7 +34,7 @@ function dateLabel(d) {
 
   const today = todayStr();
   if (norm === today) return "今天";
-  const yesterday = (() => { const dt = new Date(); dt.setDate(dt.getDate()-1); return dt.toLocaleDateString("sv",{timeZone:"Asia/Shanghai"}).slice(0,10); })();
+  const yesterday = shiftedDateISO(getTZ(), -1);
   if (norm === yesterday) return "昨天";
   return new Date(norm+"T00:00:00").toLocaleDateString("zh-CN",{month:"long",day:"numeric",weekday:"short"});
 }
@@ -114,7 +115,7 @@ function DayNarrative({ date, open }) {
 }
 
 function DayCard({ date, doneGoals, archivedGoals, pastSchedules }) {
-  const [open, setOpen] = useState(date >= (() => { const d=new Date(); d.setDate(d.getDate()-7); return d.toLocaleDateString("sv",{timeZone:"Asia/Shanghai"}).slice(0,10); })());
+  const [open, setOpen] = useState(date >= shiftedDateISO(getTZ(), -7));
   const total = doneGoals.length + archivedGoals.length + pastSchedules.length;
   if (total === 0) return null;
   return (
@@ -186,10 +187,9 @@ function StatsBar({ goals, archived, schedules }) {
     ...archived.filter(g => g.archivedAt).map(g => g.archivedAt),
   ]);
   let streak = 0;
-  const d = new Date();
   while (true) {
-    const ds = d.toLocaleDateString("sv", { timeZone: "Asia/Shanghai" }).slice(0, 10);
-    if (doneDates.has(ds)) { streak++; d.setDate(d.getDate()-1); }
+    const ds = shiftedDateISO(getTZ(), -streak);
+    if (doneDates.has(ds)) { streak++; }
     else break;
     if (streak > 365) break;
   }

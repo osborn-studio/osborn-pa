@@ -9,6 +9,7 @@
 import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
 import { createPortal } from "react-dom";
 import { SK, ld, sv, todayStr, todayLabel, I, S, COLS, TIMEZONES, setTZ, getTZ } from "./lib";
+import { DEFAULT_TIMEZONE, localHHMM } from "../lib/i18n/timezone.js";
 import GoalBoard from "./GoalBoard";
 import WeekScheduleView from "./WeekScheduleView";
 import WeekGridView from "./WeekGridView";
@@ -18,6 +19,7 @@ import HumanerDiary from "./HumanerDiary";
 import ErrorBoundary from "./ErrorBoundary";
 import MorningView from "./MorningView";
 import EveningView from "./EveningView";
+import AppHeaderNav from "./AppHeaderNav";
 import { upsertGoalDueDateNote } from "./goal-metadata";
 import goalRepo from "../lib/local/repos/goal";
 import outbox from "../lib/local/outbox";
@@ -32,8 +34,7 @@ const DEMO_G = [
 
 // --- 时段判断 ---
 function getTimeMode(tz) {
-  const now = new Date().toLocaleString("en-US", { timeZone: tz || "Asia/Shanghai" });
-  const hour = new Date(now).getHours();
+  const hour = Number(localHHMM(tz || DEFAULT_TIMEZONE).split(":")[0]);
   if (hour >= 6 && hour < 12) return "morning";
   if (hour >= 20) return "evening";
   return "default";
@@ -310,10 +311,10 @@ function splitGoals(all) {
 const SHELL_VIEW_VALUES = new Set(["schedule", "workspace", "board", "priority", "matrix", "diary", "gantt"]);
 const MODULE_NAV_ITEMS = [
   { k: "schedule", href: "/calendar", icon: <I.Cal />,     label: "日程" },
-  { k: "workspace", href: "/", icon: <I.Wave />,           label: "工作台" },
+  { k: "workspace", href: "/workspace", icon: <I.Wave />,  label: "工作台" },
   { k: "board", href: "/goal", icon: <I.Board />,          label: "目标" },
-  { k: "priority", href: "/?view=priority", icon: <I.Diamond />, label: "轻重缓急" },
-  { k: "matrix", href: "/?view=matrix", icon: <I.Gantt />, label: "要事矩阵" },
+  { k: "priority", href: "/workspace?view=priority", icon: <I.Diamond />, label: "轻重缓急" },
+  { k: "matrix", href: "/workspace?view=matrix", icon: <I.Gantt />, label: "要事矩阵" },
 ];
 function readShellViewFromUrl() {
   if (typeof window === "undefined") return null;
@@ -331,7 +332,7 @@ export default function TideCalendar({ surface = "shell" }) {
   const isCalendarSurface = surface === "calendar";
   const isMorningSurface = surface === "morning";
   const isShellSurface = !isGoalSurface && !isCalendarSurface && !isMorningSurface;
-  const initMode = getTimeMode("Asia/Shanghai");
+  const initMode = getTimeMode(DEFAULT_TIMEZONE);
   // On the shell, prefer ?view=<x> from the URL. Sub-surfaces ignore the
   // query param so their own initial view stays authoritative.
   const initialView = isGoalSurface
@@ -351,7 +352,7 @@ export default function TideCalendar({ surface = "shell" }) {
   // 2026-05-16 — showSummary state removed; 每日摘要 is now a standalone page at /summary.
   const [loaded, setLoaded] = useState(false);
   const [animIn, setAnimIn] = useState(false);
-  const [tz, setTzState] = useState("Asia/Shanghai");
+  const [tz, setTzState] = useState(DEFAULT_TIMEZONE);
   const [, setTimeMode] = useState(initMode); // morning / evening / default
   const [notionToast, setNotionToast] = useState(null);
   const [scheduleView, setScheduleView] = useState("grid"); // "strip" | "grid" — default to weekly grid
@@ -418,7 +419,7 @@ export default function TideCalendar({ surface = "shell" }) {
   // ── 初始加载：stale-while-revalidate ─────────────────────────────────────
   useEffect(() => {
     (async () => {
-      const savedTz = await ld(SK.TZ, "Asia/Shanghai");
+      const savedTz = await ld(SK.TZ, DEFAULT_TIMEZONE);
       setTZ(savedTz);
       setTzState(savedTz);
       setTimeMode(getTimeMode(savedTz));
@@ -885,27 +886,20 @@ export default function TideCalendar({ surface = "shell" }) {
             <p style={S.dateLabel}>{todayLabel()} · {surfaceLabel}</p>
           </div>
         </div>
-        <div style={{ display: "flex", gap: 5 }}>
-          <a href="/morning" style={{ ...S.hBtn, textDecoration: "none" }} title="晨间要事" aria-label="晨间要事"><I.Sun /></a>
-          <a href="/calendar" style={{ ...S.hBtn, textDecoration: "none" }} title="日程" aria-label="日程"><I.Cal /></a>
-          <a href="/" style={{ ...S.hBtn, textDecoration: "none" }} title="工作台" aria-label="工作台"><I.Wave /></a>
-          <a href="/goal" style={{ ...S.hBtn, textDecoration: "none" }} title="目标" aria-label="目标"><I.Board /></a>
-          <a href="/?view=priority" style={{ ...S.hBtn, textDecoration: "none" }} title="轻重缓急" aria-label="轻重缓急"><I.Diamond /></a>
-          <a href="/?view=matrix" style={{ ...S.hBtn, textDecoration: "none" }} title="要事矩阵" aria-label="要事矩阵"><I.Gantt /></a>
-          <a href="/?view=diary" style={{ ...S.hBtn, textDecoration: "none" }} title="日记" aria-label="日记"><I.Archive /></a>
-          <button style={S.hBtn} onClick={() => setShowSearch(!showSearch)} aria-label="搜索" title="搜索"><I.Search /></button>
-          <a href="/knowledge" style={{ ...S.hBtn, textDecoration: "none" }} title="知识库" aria-label="知识库"><I.Book /></a>
-          <a href="/summary" style={{ ...S.hBtn, textDecoration: "none" }} title="每日摘要" aria-label="每日摘要"><I.Summary /></a>
-          <button
-            ref={gearRef}
-            style={S.hBtn}
-            onClick={() => setShowSettings(!showSettings)}
-            aria-haspopup="menu"
-            aria-expanded={showSettings}
-            aria-label="设置"
-            title="设置"
-          ><I.Gear /></button>
-        </div>
+        <AppHeaderNav
+          currentPath={
+            isCalendarSurface ? "/calendar"
+            : isGoalSurface ? "/goal"
+            : view === "priority" ? "/workspace?view=priority"
+            : view === "matrix" ? "/workspace?view=matrix"
+            : view === "diary" ? "/workspace?view=diary"
+            : "/workspace"
+          }
+          onSearch={() => setShowSearch(!showSearch)}
+          onSettings={() => setShowSettings(!showSettings)}
+          settingsRef={gearRef}
+          settingsOpen={showSettings}
+        />
       </header>
 
       {/* Toast */}

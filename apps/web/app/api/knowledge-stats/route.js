@@ -4,6 +4,7 @@
 import { NextResponse } from "next/server";
 import { getUnreadStats } from "../lib/knowledge/supabase.js";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 
 async function auth(request) {
   return privilegedAuth(request);
@@ -15,7 +16,8 @@ export async function GET(request) {
   }
 
   try {
-    const stats = await getUnreadStats();
+    const { userId } = await resolveUserIdOrOwner(request);
+    const stats = await getUnreadStats(buildScope({ userId }));
     return NextResponse.json(stats);
   } catch (err) {
     console.error("[knowledge-stats]", err);

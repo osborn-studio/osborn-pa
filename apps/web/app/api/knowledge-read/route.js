@@ -3,7 +3,7 @@
 // Auth: Bearer INBOX_TOKEN
 
 import { NextResponse } from "next/server";
-import { getServiceSupabase, getSupabase } from "../lib/knowledge/supabase.js";
+import { getServiceSupabase, getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
 import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 import { createActivityRepository } from "../lib/repositories/activity-supabase.js";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
@@ -42,11 +42,12 @@ export async function PATCH(request) {
     return NextResponse.json({ error: "id must be a valid UUID" }, { status: 400 });
   }
 
+  const { userId } = await resolveUserIdOrOwner(request);
+  if (!userId) return NextResponse.json({ error: "user_scope_required" }, { status: 503 });
+  const scope = buildScope({ userId });
+
   try {
     const sb = getSupabase();
-    const { userId } = await resolveUserIdOrOwner(request);
-    if (!userId) return NextResponse.json({ error: "user_scope_required" }, { status: 503 });
-    const { scopeReads } = buildScope({ userId });
     let update = {};
 
     if (status === "read") {
@@ -63,9 +64,10 @@ export async function PATCH(request) {
       update = { starred_at: null };
     }
 
-    let query = sb.from("saved_urls").update(update).eq("id", id);
-    if (scopeReads) query = query.eq("user_id", userId);
-    const { data: updated, error } = await query.select("id, channel").maybeSingle();
+    const { data: updated, error } = await applyReadScope(
+      sb.from("saved_urls").update(update).eq("id", id),
+      scope,
+    ).select("id, channel").maybeSingle();
     if (error) throw error;
     if (!updated) return NextResponse.json({ error: "knowledge_not_found" }, { status: 404 });
 

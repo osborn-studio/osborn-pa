@@ -4,8 +4,9 @@
 // Auth: Bearer INBOX_TOKEN
 
 import { NextResponse } from "next/server";
-import { getSupabase } from "../lib/knowledge/supabase.js";
+import { getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 
 async function auth(request) {
   return privilegedAuth(request);
@@ -26,13 +27,15 @@ export async function GET(request) {
     return NextResponse.json({ error: "id must be a valid UUID" }, { status: 400 });
   }
 
+  const { userId } = await resolveUserIdOrOwner(request);
+  const scope = buildScope({ userId });
+
   try {
     const sb = getSupabase();
-    const { data: article, error } = await sb
-      .from("saved_urls")
-      .select("*")
-      .eq("id", id)
-      .single();
+    const { data: article, error } = await applyReadScope(
+      sb.from("saved_urls").select("*").eq("id", id),
+      scope
+    ).single();
 
     if (error || !article) {
       return NextResponse.json({ error: "Article not found" }, { status: 404 });

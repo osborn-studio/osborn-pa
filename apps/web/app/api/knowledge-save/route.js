@@ -6,7 +6,7 @@
 import { NextResponse } from "next/server";
 import { createKnowledgeSavePayload } from "@osborn-pa/sdk";
 import { createKnowledgeService } from "../lib/runtime/composition.js";
-import { resolveUserIdOrOwner } from "../lib/auth/resolve-user.js";
+import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
 
 const CORS_HEADERS = {
@@ -50,10 +50,12 @@ export async function POST(request) {
     return withCors(NextResponse.json({ error: err.message }, { status: 400 }));
   }
 
-  const service = createKnowledgeService();
+  // Phase 3 scoping：解析请求身份 → 写入 stamp user_id；
+  // MULTI_TENANT_READS 打开前读仍全局（buildScope.scopeReads=false）
+  const { userId } = await resolveUserIdOrOwner(request);
+  const service = createKnowledgeService(buildScope({ userId }));
 
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     const { result, error, statusCode = 500 } = await service.save(payload, { userId });
     if (error) {
       return withCors(NextResponse.json({ error }, { status: statusCode }));

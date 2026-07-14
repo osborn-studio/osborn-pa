@@ -6,14 +6,18 @@
 //     /auth/callback?next=/auth/reset%3Fstage=set
 //   Stage "set": user arrived via the recovery link (now holds a
 //     recovery session) → updateUser({ password }).
+//
+// i18n via next-intl (blueprint v2 PR8) — all copy lives in messages/.
 
 import { useState, useEffect } from 'react';
+import { useTranslations } from 'next-intl';
 import { getBrowserSupabase } from '../../../lib/supabase/client';
 import { AUTH_S, onInputFocus, onInputBlur } from '../../auth-ui';
 
 const MIN_PW = 8;
 
 export default function ResetPage() {
+  const t = useTranslations('auth');
   const [stage, setStage] = useState('request'); // 'request' | 'set'
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
@@ -47,7 +51,7 @@ export default function ResetPage() {
     e.preventDefault();
     setErr('');
     setMsg('');
-    if (!email.includes('@')) { setErr('请输入有效的邮箱'); return; }
+    if (!email.includes('@')) { setErr(t('invalidEmail')); return; }
     setLoading(true);
     try {
       const supabase = getBrowserSupabase();
@@ -55,10 +59,10 @@ export default function ResetPage() {
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
         redirectTo: `${origin}/auth/callback?next=${encodeURIComponent('/auth/reset?stage=set')}`,
       });
-      if (error) { setErr(error.message || '发送失败'); return; }
-      setMsg('重置链接已发送，请查收邮箱');
+      if (error) { setErr(error.message || t('sendFailed')); return; }
+      setMsg(t('resetLinkSent'));
     } catch (e2) {
-      setErr(e2?.message || '连接失败，请重试');
+      setErr(e2?.message || t('connectionFailed'));
     } finally {
       setLoading(false);
     }
@@ -68,17 +72,17 @@ export default function ResetPage() {
     e.preventDefault();
     setErr('');
     setMsg('');
-    if (pw.length < MIN_PW) { setErr(`密码至少 ${MIN_PW} 位`); return; }
-    if (pw !== pw2) { setErr('两次输入的密码不一致'); return; }
+    if (pw.length < MIN_PW) { setErr(t('passwordTooShort', { min: MIN_PW })); return; }
+    if (pw !== pw2) { setErr(t('passwordMismatch')); return; }
     setLoading(true);
     try {
       const supabase = getBrowserSupabase();
       const { error } = await supabase.auth.updateUser({ password: pw });
-      if (error) { setErr(error.message || '重置失败'); return; }
-      setMsg('密码已重置，正在跳转登录…');
+      if (error) { setErr(error.message || t('resetFailed')); return; }
+      setMsg(t('resetSuccess'));
       setTimeout(() => { window.location.href = '/login'; }, 1500);
     } catch (e2) {
-      setErr(e2?.message || '连接失败，请重试');
+      setErr(e2?.message || t('connectionFailed'));
     } finally {
       setLoading(false);
     }
@@ -89,15 +93,15 @@ export default function ResetPage() {
       <div style={AUTH_S.glow} />
       <div style={AUTH_S.card}>
         <img src="/avatars/osborn.png" alt="OSBORN" style={AUTH_S.logo} />
-        <h1 style={AUTH_S.title}>{stage === 'set' ? '设置新密码' : '重置密码'}</h1>
-        <p style={AUTH_S.subtitle}>{stage === 'set' ? 'SET NEW PASSWORD' : 'RESET PASSWORD'}</p>
+        <h1 style={AUTH_S.title}>{stage === 'set' ? t('setNewPasswordTitle') : t('resetTitle')}</h1>
+        <p style={AUTH_S.subtitle}>{stage === 'set' ? t('setNewPasswordSubtitle') : t('resetSubtitle')}</p>
 
         {stage === 'request' ? (
           <form onSubmit={sendReset}>
-            <label style={AUTH_S.label}>邮箱</label>
+            <label style={AUTH_S.label}>{t('email')}</label>
             <input
               type="email"
-              placeholder="you@example.com"
+              placeholder={t('emailPlaceholder')}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               autoFocus
@@ -109,15 +113,15 @@ export default function ResetPage() {
             {err && <p style={AUTH_S.err}>{err}</p>}
             {msg && <p style={AUTH_S.ok}>{msg}</p>}
             <button type="submit" disabled={loading || !email} style={AUTH_S.primaryBtn(loading || !email)}>
-              {loading ? '发送中…' : '发送重置链接'}
+              {loading ? t('sending') : t('sendResetLink')}
             </button>
           </form>
         ) : (
           <form onSubmit={setNewPassword}>
-            <label style={AUTH_S.label}>新密码（至少 {MIN_PW} 位）</label>
+            <label style={AUTH_S.label}>{t('newPasswordWithMin', { min: MIN_PW })}</label>
             <input
               type="password"
-              placeholder="新密码"
+              placeholder={t('newPasswordPlaceholder')}
               value={pw}
               onChange={(e) => setPw(e.target.value)}
               autoFocus
@@ -126,10 +130,10 @@ export default function ResetPage() {
               onFocus={onInputFocus}
               onBlur={onInputBlur}
             />
-            <label style={AUTH_S.label}>确认新密码</label>
+            <label style={AUTH_S.label}>{t('confirmNewPassword')}</label>
             <input
               type="password"
-              placeholder="再次输入"
+              placeholder={t('retypePlaceholder')}
               value={pw2}
               onChange={(e) => setPw2(e.target.value)}
               autoComplete="new-password"
@@ -140,13 +144,13 @@ export default function ResetPage() {
             {err && <p style={AUTH_S.err}>{err}</p>}
             {msg && <p style={AUTH_S.ok}>{msg}</p>}
             <button type="submit" disabled={loading || !pw || !pw2} style={AUTH_S.primaryBtn(loading || !pw || !pw2)}>
-              {loading ? '提交中…' : '重置密码'}
+              {loading ? t('submitting') : t('resetPassword')}
             </button>
           </form>
         )}
 
         <p style={AUTH_S.footer}>
-          <a href="/login" style={AUTH_S.link}>返回登录</a>
+          <a href="/login" style={AUTH_S.link}>{t('backToSignIn')}</a>
         </p>
       </div>
     </div>

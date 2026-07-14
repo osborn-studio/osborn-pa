@@ -1,0 +1,13 @@
+{
+  "task_id": "task-01-canonical-routes",
+  "capability": "code.write",
+  "priority": 90,
+  "source": "task_queue",
+  "prompt": "You are Claude Opus, implementation engineer for OSBORN PA. Work only inside the current repository checkout. Before coding, read: docs/superpowers/plans/2026-07-12-today-life-horizon-strategic-radar.md (Task 1 + 'CTO Amendments' section) and docs/reviews/fable-cto-review.md. Execute EXACTLY plan Task 1 (Canonical routes) as amended by CTO Amendment #2. The routes /today, /workspace, /strategic-radar already exist on this branch — this is a MODIFICATION task, do not scaffold new route trees. TDD steps: (1) Create apps/web/__tests__/today-workspace-routes.test.js with source-contract tests asserting: app/page.js matches /redirect\\([\"']\\/workspace[\"']\\)/ ; app/morning/page.js matches /permanentRedirect\\([\"']\\/today[\"']\\)/ ; app/workspace/page.js matches /surface=[\"']workspace[\"']/. (2) Run: npm test --workspace human-calendar -- __tests__/today-workspace-routes.test.js — it must FAIL first; capture that it failed. (3) Implement: in apps/web/app/page.js change the default redirect target from '/today' to '/workspace' while PRESERVING the existing ?view= deep-link forwarding (SHELL_VIEWS) exactly; replace apps/web/app/morning/page.js content with a server component that calls permanentRedirect('/today') from next/navigation (keep metadata export if trivial); in apps/web/app/workspace/page.js pass surface=\"workspace\" to TideCalendar. Do not touch apps/web/app/today/page.js (TodayView stays until plan Task 9). (4) Re-run the targeted test — PASS. (5) Run the full suite npm test --workspace human-calendar — all tests must pass; if existing tests assert the old '/' -> '/today' behavior, update ONLY those specific assertions to the new canonical behavior and note them in the commit body. (6) Stage only files you touched and commit with message: feat: establish workspace and today routes. Constraints: do NOT push; do NOT refactor unrelated code; do NOT modify STATE.md, LOOP-STATE.json, tasks/, docs/ or anything outside Task 1 scope; no console.log debugging left behind. Finish by printing a one-paragraph summary of what changed and the test results.",
+  "context": {
+    "plan": "docs/superpowers/plans/2026-07-12-today-life-horizon-strategic-radar.md",
+    "cto_review": "docs/reviews/fable-cto-review.md",
+    "gate": "A",
+    "plan_task": "1"
+  }
+}

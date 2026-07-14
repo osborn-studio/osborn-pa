@@ -1,0 +1,15 @@
+{
+  "task_id": "osborn-pa-today-life-horizon",
+  "capability": "code.feature",
+  "prompt": "Execute docs/superpowers/plans/2026-07-12-today-life-horizon-strategic-radar.md exactly. Claude Fable 5 acts only as CTO and must approve Task 0 and the final gate. Route implementation tasks to Claude Opus. Use isolated worktrees, preserve user changes, run every pinned verifier, and publish the shared Life Horizon Skill to OsbornHub without sending raw health data.",
+  "priority": 95,
+  "source": "task_queue",
+  "context": {
+    "design": "docs/superpowers/specs/2026-07-12-today-life-horizon-strategic-radar-design.md",
+    "plan": "docs/superpowers/plans/2026-07-12-today-life-horizon-strategic-radar.md",
+    "cto_agent": "claude-fable-5",
+    "implementation_agent": "claude-opus",
+    "osbornhub_repo": "https://github.com/gilosbornhello/osborn-studio-skill-hub.git",
+    "osstack_repo": "https://github.com/gilosbornhello/osstack.git"
+  }
+}

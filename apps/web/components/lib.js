@@ -8,6 +8,7 @@ export const ld=async(k,fb)=>{try{const v=localStorage.getItem(k);return v?JSON.
 export const sv=async(k,d)=>{try{localStorage.setItem(k,JSON.stringify(d));}catch(e){console.error(e);}};
 
 // --- 时区管理 ---
+import { DEFAULT_TIMEZONE, localDateISO, localWeekday, addDaysToISODate } from "../lib/i18n/timezone.js";
 export const TIMEZONES=[
   {value:"Asia/Shanghai",label:"北京 / 上海 (UTC+8)"},
   {value:"Asia/Hong_Kong",label:"香港 (UTC+8)"},
@@ -20,7 +21,7 @@ export const TIMEZONES=[
   {value:"America/Los_Angeles",label:"洛杉矶 (UTC-8/-7)"},
   {value:"America/Chicago",label:"芝加哥 (UTC-6/-5)"},
 ];
-let _tz="Asia/Shanghai";
+let _tz=DEFAULT_TIMEZONE;
 export const setTZ=(tz)=>{_tz=tz;};
 export const getTZ=()=>_tz;
 // 用 sv-SE locale 获取 YYYY-MM-DD 格式的当前时区日期
@@ -30,7 +31,9 @@ const _inTZ=()=>{const s=new Date().toLocaleDateString("sv-SE",{timeZone:_tz});c
 const _p=n=>String(n).padStart(2,"0");
 export const todayStr=()=>{const{y,m,d}=_inTZ();return`${y}-${_p(m)}-${_p(d)}`;};
 export const todayLabel=()=>{const{y,m,d,wd}=_inTZ();const w=["日","一","二","三","四","五","六"];return`${y}年${m}月${d}日 星期${w[wd]}`;};
-export const DD={parse:s=>new Date(s+"T00:00:00+08:00"),fmt:d=>`${d.getFullYear()}-${_p(d.getMonth()+1)}-${_p(d.getDate())}`,add:(d,n)=>{const r=new Date(d);r.setDate(r.getDate()+n);return r;},diff:(a,b)=>Math.round((b-a)/864e5),short:d=>`${d.getMonth()+1}/${d.getDate()}`};
+// DD.parse 锚在本地正午：parse→fmt 在任何机器时区都能无损往返（旧版锚 +08:00
+// 只在上海时区的机器上自洽），DST 也移不动日期。
+export const DD={parse:s=>new Date(s+"T12:00:00"),fmt:d=>`${d.getFullYear()}-${_p(d.getMonth()+1)}-${_p(d.getDate())}`,add:(d,n)=>{const r=new Date(d);r.setDate(r.getDate()+n);return r;},diff:(a,b)=>Math.round((b-a)/864e5),short:d=>`${d.getMonth()+1}/${d.getDate()}`};
 
 // 2026-05-16 — Defensive date-string normaliser (design doc 31, bug-4).
 // Re-exported from ../lib/date-utils.js so vitest can import the helper
@@ -92,6 +95,16 @@ export const I={
   ChevD:({open})=><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" style={{transform:open?"rotate(0)":"rotate(-90deg)",transition:"transform .15s"}}><polyline points="6 9 12 15 18 9"/></svg>,
   Mic:()=><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>,
   MicOff:()=><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="1" y1="1" x2="23" y2="23"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V4a3 3 0 0 0-5.94-.6"/><path d="M17 16.95A7 7 0 0 1 5 12v-2m14 0v2a7 7 0 0 1-.11 1.23"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>,
+  // 2026-07-12 — Radar sweep icon for the persistent /strategic-radar header
+  // entry (Today / Life Horizon / Strategic Radar plan, Task 2). Concentric
+  // rings + sweep line + center dot; same 16×16 / strokeWidth 2 rhythm as
+  // sibling module icons (Sun / Cal / Board / Gantt).
+  Radar:()=><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><line x1="12" y1="12" x2="18.36" y2="5.64"/><circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none"/></svg>,
+  // 2026-07-12 — Pulse (heartbeat) icon for the promoted /today/health header
+  // entry (design doc §14 owner amendment). Single horizontal baseline with
+  // an ECG-style QRS spike; matches the 16×16 / strokeWidth 2 rhythm of
+  // sibling module icons (Radar / Board / Cal).
+  Pulse:()=><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 12 7 12 10 5 14 19 17 12 21 12"/></svg>,
 };
 
 
@@ -152,15 +165,10 @@ export const S={
 
 // --- 周日期工具（WeekGridView / WeekScheduleView 共享）---
 export function getWeekDays(weekOffset = 0) {
-  const now = new Date(new Date().toLocaleString("en-US", { timeZone: "Asia/Shanghai" }));
-  const dow = now.getDay(); // 0=Sun
-  const mon = new Date(now);
-  mon.setDate(now.getDate() - ((dow + 6) % 7) + weekOffset * 7); // 该周周一
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(mon);
-    d.setDate(mon.getDate() + i);
-    return d.toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
-  });
+  const today = localDateISO(_tz);
+  const dow = localWeekday(_tz); // 0=Sun
+  const monday = addDaysToISODate(today, -((dow + 6) % 7) + weekOffset * 7); // 该周周一
+  return Array.from({ length: 7 }, (_, i) => addDaysToISODate(monday, i));
 }
 
 export function formatWeekRange(days) {

@@ -3,8 +3,9 @@
 // Streams OpenAI response through to client to avoid Vercel timeout.
 // Auth: Bearer INBOX_TOKEN
 
-import { getSupabase, enqueue } from "../lib/knowledge/supabase.js";
+import { getSupabase, enqueue, applyReadScope } from "../lib/knowledge/supabase.js";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 
 async function auth(request) {
   return privilegedAuth(request);
@@ -79,12 +80,15 @@ export async function POST(request) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const { userId } = await resolveUserIdOrOwner(request);
+  const scope = buildScope({ userId });
+
   let article;
   try {
     const { id } = await request.json();
     if (!id) return Response.json({ error: "id required" }, { status: 400 });
     const sb = getSupabase();
-    const { data, error } = await sb.from("saved_urls").select("*").eq("id", id).single();
+    const { data, error } = await applyReadScope(sb.from("saved_urls").select("*").eq("id", id), scope).single();
     if (error || !data) return Response.json({ error: "Article not found" }, { status: 404 });
     article = data;
     if (!article.content) return Response.json({ error: "No content to translate" }, { status: 400 });
@@ -196,7 +200,7 @@ export async function POST(request) {
         // Save to Supabase
         try {
           const sb = getSupabase();
-          await sb.from("saved_urls").update({ content: bilingualContent }).eq("id", article.id);
+          await applyReadScope(sb.from("saved_urls").update({ content: bilingualContent }).eq("id", article.id), scope);
         } catch (e) { console.error("[translate] save failed:", e.message); }
 
         // Enqueue Obsidian sync
@@ -207,7 +211,7 @@ export async function POST(request) {
             sourceUrl: article.url, title: article.title, summary: article.summary,
             content: bilingualContent, folder, filename,
             tags: article.tags || [], inputType: "article", channel: article.channel || "reader",
-          });
+          }, scope);
         } catch (e) { console.warn("[translate] enqueue failed:", e.message); }
 
         // Send final result

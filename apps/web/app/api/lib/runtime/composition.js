@@ -53,22 +53,24 @@ export function createLifeLinkService() {
   };
 }
 
-export function createKnowledgeService() {
+export function createKnowledgeService(scope = {}) {
   return {
     save: (payload, context = {}) => {
       // Production enables owner-only RLS on saved_urls and articles_queue,
       // so a user-scoped save must go through the service client; the
-      // repository still stamps user_id on every write.
-      const sb = context.userId ? getServiceSupabase() : null;
-      const repo = createKnowledgeRepository(sb ? { supabase: sb } : {});
+      // repository still stamps user_id and applies scope on every write.
+      const userId = context.userId || scope.userId || null;
+      const sb = userId ? getServiceSupabase() : null;
+      const effScope = userId ? { userId, scopeReads: true } : scope;
+      const repo = createKnowledgeRepository(effScope, { supabase: sb });
       const reviewRepo = sb ? createReviewRepository(sb) : null;
       const activityRepo = sb ? createActivityRepository(sb) : null;
       return saveKnowledge(payload, {
         repo,
         reviewRepo,
         activityRepo,
-        generateDigestOnSave,
-        userId: context.userId || null,
+        generateDigestOnSave: (args) => generateDigestOnSave(args, effScope),
+        userId,
       });
     },
   };

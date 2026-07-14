@@ -1,5 +1,6 @@
 import { assertRepositoryContract } from "@osborn-pa/domain";
 import {
+  applyReadScope,
   checkDuplicate,
   enqueue,
   findByExternalIdentity,
@@ -7,17 +8,20 @@ import {
   recordSavedUrl,
 } from "../knowledge/supabase.js";
 
-export function createKnowledgeRepository({ supabase = null } = {}) {
+// Phase 3 scoping：scope 在构造时绑定（每请求构造一次），契约方法签名保持
+// 不变（assertRepositoryContract 校验）。`supabase` 让 user-scoped 的
+// knowledge-to-action 写入注入 service client（绕过 RLS），scope 仍做多租户过滤。
+export function createKnowledgeRepository(scope = {}, { supabase = null } = {}) {
   const repo = {
-    getByUrl: async (url, scope = {}) => {
-      const result = await checkDuplicate(url, supabase, scope);
+    getByUrl: async (url) => {
+      const result = await checkDuplicate(url, scope, supabase);
       return result.isDuplicate ? result.existingRecord : null;
     },
     getByExternalIdentity: async ({ userId, channel, externalId }) => {
       return findByExternalIdentity({ userId, channel, externalId }, supabase);
     },
     create: async (input) => {
-      const record = await recordSavedUrl(input, supabase);
+      const record = await recordSavedUrl(input, scope, supabase);
       if (!record?.id) {
         throw new Error("saved_urls insert returned no canonical record");
       }
@@ -25,19 +29,26 @@ export function createKnowledgeRepository({ supabase = null } = {}) {
     },
     update: async (url, patch) => {
       const sb = supabase || getSupabase();
-      const { error } = await sb.from("saved_urls").update(patch).eq("url", url);
+      const { error } = await applyReadScope(
+        sb.from("saved_urls").update(patch).eq("url", url),
+        scope,
+      );
       if (error) throw error;
       return { ok: true };
     },
-    updateLifecycle: async (id, patch, scope = {}) => {
+    updateLifecycle: async (id, patch, lifecycleScope = {}) => {
       const sb = supabase || getSupabase();
+      // Lifecycle writes go through the service client (RLS bypass), so always
+      // scope by user_id when known — independent of the read-only scopeReads
+      // flag — to keep one user's actionize from touching another's row.
+      const scopedUserId = lifecycleScope.userId || scope.userId || null;
       let query = sb.from("saved_urls").update(patch).eq("id", id);
-      if (scope.userId) query = query.eq("user_id", scope.userId);
+      if (scopedUserId) query = query.eq("user_id", scopedUserId);
       const { error } = await query;
       if (error) throw error;
       return { ok: true };
     },
-    enqueue: async (article) => enqueue(article, supabase),
+    enqueue: async (article) => enqueue(article, scope, supabase),
   };
 
   return assertRepositoryContract("knowledge", repo);

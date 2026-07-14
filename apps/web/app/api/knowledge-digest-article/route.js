@@ -2,8 +2,9 @@
 // POST /api/knowledge-digest-article { id }
 // Returns JSON with digest. Uses gpt-4o-mini (cheapest, non-streaming for reliability).
 
-import { getSupabase } from "../lib/knowledge/supabase.js";
+import { getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 
 async function auth(request) {
   return privilegedAuth(request);
@@ -20,12 +21,15 @@ export const maxDuration = 60;
 export async function POST(request) {
   if (!(await auth(request))) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
+  const { userId } = await resolveUserIdOrOwner(request);
+  const scope = buildScope({ userId });
+
   let article;
   try {
     const { id, force } = await request.json();
     if (!id) return Response.json({ error: "id required" }, { status: 400 });
     const sb = getSupabase();
-    const { data, error } = await sb.from("saved_urls").select("*").eq("id", id).single();
+    const { data, error } = await applyReadScope(sb.from("saved_urls").select("*").eq("id", id), scope).single();
     if (error || !data) return Response.json({ error: "Article not found" }, { status: 404 });
     article = data;
 
@@ -115,7 +119,7 @@ Output JSON only:
     // Cache in Supabase
     try {
       const sb = getSupabase();
-      await sb.from("saved_urls").update({ digest }).eq("id", article.id);
+      await applyReadScope(sb.from("saved_urls").update({ digest }).eq("id", article.id), scope);
     } catch (e) {
       console.error("[digest] cache save failed:", e.message);
     }

@@ -7,9 +7,13 @@ let _serviceClient = null;
 export function getSupabase() {
   if (_client) return _client;
   const url = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_ANON_KEY;
+  // Service-role first: this singleton runs server-side with no user JWT,
+  // so once RLS is on (migration 0013) the anon key would see
+  // auth.uid() = null and every query would be rejected. Isolation is
+  // enforced app-side via { userId, scopeReads } (resolve-user.js).
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
   if (!url || !key) throw new Error("SUPABASE_URL and SUPABASE_ANON_KEY required");
-  _client = createClient(url, key);
+  _client = createClient(url, key, { auth: { persistSession: false } });
   return _client;
 }
 
@@ -30,27 +34,42 @@ export function getServiceSupabase() {
 // Reset singleton (for testing)
 export function _resetClient() { _client = null; _serviceClient = null; }
 
+// Phase 3 scoping (design doc 37, blueprint v2 §16 Phase 1)：所有读写接受可选
+// scope = { userId, scopeReads }。
+// - userId     → 写入时 stamp user_id（flag OFF 时也无害）
+// - scopeReads → 为 true 时读查询追加 .eq('user_id')；MULTI_TENANT_READS 打开前恒为 false
+// 与 canonical-goals.js / canonical-schedule.js 的约定完全一致。
+
+/** 给读查询追加 user_id 过滤（scopeReads 时）。链式查询原样返回。 */
+export function applyReadScope(query, scope = {}) {
+  if (scope.scopeReads && scope.userId) return query.eq("user_id", scope.userId);
+  return query;
+}
+
 /**
  * Check if URL already saved. Uses INSERT ON CONFLICT to be atomic.
  * Returns { isDuplicate: boolean, existingRecord?: object }
  */
-export async function checkDuplicate(url, client = null, scope = {}) {
+export async function checkDuplicate(url, scope = {}, client = null) {
+  // `client` lets user-scoped callers pass the service client (which bypasses
+  // RLS) for the knowledge-to-action writes; `scope` applies the multi-tenant
+  // read filter so a service-client caller still only sees its own rows.
   const sb = client || getSupabase();
-  // The service client bypasses RLS, so user-scoped callers must filter by
-  // user_id explicitly or one user could observe/reuse another's record.
-  let query = sb
-    .from("saved_urls")
-    .select("id, url, title, tags, obsidian_path, created_at, archived_at")
-    .eq("url", url);
-  if (scope.userId) query = query.eq("user_id", scope.userId);
-  const { data: existing } = await query.maybeSingle();
+  const { data: existing } = await applyReadScope(
+    sb
+      .from("saved_urls")
+      .select("id, url, title, tags, obsidian_path, created_at, archived_at")
+      .eq("url", url),
+    scope,
+  ).maybeSingle();
 
   if (existing) {
     // Archived articles can be overwritten — delete old record so new one takes its place
     if (existing.archived_at) {
-      let del = sb.from("saved_urls").delete().eq("id", existing.id);
-      if (scope.userId) del = del.eq("user_id", scope.userId);
-      await del;
+      await applyReadScope(
+        sb.from("saved_urls").delete().eq("id", existing.id),
+        scope,
+      );
       return { isDuplicate: false };
     }
     return { isDuplicate: true, existingRecord: existing };
@@ -85,7 +104,7 @@ export async function recordSavedUrl({
   sourceType,
   userId,
   external,
-}, client = null) {
+}, scope = {}, client = null) {
   const sb = client || getSupabase();
   // For text notes without a URL, generate a unique pseudo-URL
   // (saved_urls.url has NOT NULL constraint)
@@ -105,6 +124,7 @@ export async function recordSavedUrl({
     ...(external?.source_name ? { source_name: external.source_name } : {}),
     ...(external?.imported_at ? { imported_at: external.imported_at } : {}),
   };
+  if (scope.userId) payload.user_id = scope.userId;
 
   const { data, error } = await sb
     .from("saved_urls")
@@ -117,12 +137,14 @@ export async function recordSavedUrl({
   }
   if (data) return data;
   if (error?.message?.includes("duplicate")) {
-    let fallback = sb
-      .from("saved_urls")
-      .select("id, url, title, tags, obsidian_path, created_at, channel, source_type")
-      .eq("url", effectiveUrl);
-    if (userId) fallback = fallback.eq("user_id", userId);
-    const { data: existing, error: fetchError } = await fallback.maybeSingle();
+    const scopeForFallback = scope.userId ? scope : (userId ? { userId, scopeReads: true } : scope);
+    const { data: existing, error: fetchError } = await applyReadScope(
+      sb
+        .from("saved_urls")
+        .select("id, url, title, tags, obsidian_path, created_at, channel, source_type")
+        .eq("url", effectiveUrl),
+      scopeForFallback,
+    ).maybeSingle();
     if (fetchError) throw fetchError;
     return existing || null;
   }
@@ -133,7 +155,7 @@ export async function recordSavedUrl({
  * Auto-generate content digest on save (background, non-blocking).
  * Produces structured digest: oneLiner, keyPoints, outline, takeaway.
  */
-export async function generateDigestOnSave({ url, title, summary, content }) {
+export async function generateDigestOnSave({ url, title, summary, content }, scope = {}) {
   const { chatCompletion } = await import("./llm.js");
 
   const text = content || summary || title || "";
@@ -191,7 +213,7 @@ keyPoints: 3-5 items. outline: max 8 items in reading order. Chinese translation
 
     const sb = getSupabase();
     const effectiveUrl = url || `note://${Date.now()}`;
-    await sb.from("saved_urls").update({ digest }).eq("url", effectiveUrl);
+    await applyReadScope(sb.from("saved_urls").update({ digest }).eq("url", effectiveUrl), scope);
     console.log("[digest-auto] generated for:", title?.slice(0, 40));
   } catch (e) {
     console.error("[digest-auto] failed:", e.message);
@@ -199,24 +221,31 @@ keyPoints: 3-5 items. outline: max 8 items in reading order. Chinese translation
 }
 
 /**
- * Enqueue article for offline sync
+ * Enqueue article for offline sync.
+ *
+ * `scope.userId`, when present, stamps `user_id` on the insert so the
+ * row is owned by the caller instead of falling back to the `articles_queue`
+ * owner default (migration 0014). Once every caller passes a real user
+ * the default can be dropped from the column.
  */
-export async function enqueue(article, client = null) {
+export async function enqueue(article, scope = {}, client = null) {
   const sb = client || getSupabase();
+  const payload = {
+    source_url: article.sourceUrl || null,
+    title: article.title,
+    summary: article.summary || null,
+    content: article.content,
+    folder: article.folder,
+    filename: article.filename,
+    tags: article.tags || [],
+    input_type: article.inputType || "article",
+    channel: article.channel || "telegram",
+  };
+  if (article.userId) payload.user_id = article.userId;
+  if (scope.userId) payload.user_id = scope.userId;
   const { data, error } = await sb
     .from("articles_queue")
-    .insert({
-      ...(article.userId ? { user_id: article.userId } : {}),
-      source_url: article.sourceUrl || null,
-      title: article.title,
-      summary: article.summary || null,
-      content: article.content,
-      folder: article.folder,
-      filename: article.filename,
-      tags: article.tags || [],
-      input_type: article.inputType || "article",
-      channel: article.channel || "telegram",
-    })
+    .insert(payload)
     .select("id")
     .single();
 
@@ -264,17 +293,21 @@ export async function markSynced(id) {
 /**
  * Get unread count and recent titles
  */
-export async function getUnreadStats() {
+export async function getUnreadStats(scope = {}) {
   const sb = getSupabase();
-  const { count } = await sb
-    .from("saved_urls")
-    .select("*", { count: "exact", head: true });
+  const { count } = await applyReadScope(
+    sb.from("saved_urls").select("*", { count: "exact", head: true }),
+    scope,
+  );
 
-  const { data: recent } = await sb
-    .from("saved_urls")
-    .select("title, url, created_at")
-    .order("created_at", { ascending: false })
-    .limit(5);
+  const { data: recent } = await applyReadScope(
+    sb
+      .from("saved_urls")
+      .select("title, url, created_at")
+      .order("created_at", { ascending: false })
+      .limit(5),
+    scope,
+  );
 
   return { count: count || 0, recent: recent || [] };
 }
@@ -282,15 +315,18 @@ export async function getUnreadStats() {
 /**
  * Get weekly stats for digest
  */
-export async function getWeeklyStats() {
+export async function getWeeklyStats(scope = {}) {
   const sb = getSupabase();
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
 
-  const { data } = await sb
-    .from("saved_urls")
-    .select("title, tags, created_at")
-    .gte("created_at", weekAgo)
-    .order("created_at", { ascending: false });
+  const { data } = await applyReadScope(
+    sb
+      .from("saved_urls")
+      .select("title, tags, created_at")
+      .gte("created_at", weekAgo)
+      .order("created_at", { ascending: false }),
+    scope,
+  );
 
   return data || [];
 }

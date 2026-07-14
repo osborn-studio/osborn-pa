@@ -4,6 +4,7 @@
 
 import { NextResponse } from "next/server";
 import { getWeeklyStats } from "../lib/knowledge/supabase.js";
+import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 
 export async function GET(request) {
   // Auth (fail-closed): Vercel cron sends CRON_SECRET (query or bearer);
@@ -21,7 +22,8 @@ export async function GET(request) {
   }
 
   try {
-    const articles = await getWeeklyStats();
+    const { userId } = await resolveUserIdOrOwner(request);
+    const articles = await getWeeklyStats(buildScope({ userId }));
     if (!articles.length) {
       return NextResponse.json({ ok: true, message: "No articles this week" });
     }
