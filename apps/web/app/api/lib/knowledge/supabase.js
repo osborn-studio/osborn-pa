@@ -38,10 +38,34 @@ export async function checkDuplicate(url) {
   return { isDuplicate: false };
 }
 
+export async function findByExternalIdentity({ userId, channel, externalId }) {
+  if (!externalId) return null;
+  let query = getSupabase()
+    .from("saved_urls")
+    .select("id, url, title, tags, obsidian_path, created_at, external_id, channel")
+    .eq("channel", channel)
+    .eq("external_id", externalId);
+  if (userId) query = query.eq("user_id", userId);
+  const { data, error } = await query.maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
 /**
  * Record a saved URL for dedup tracking
  */
-export async function recordSavedUrl({ url, title, tags, obsidianPath, summary, channel, content, sourceType }) {
+export async function recordSavedUrl({
+  url,
+  title,
+  tags,
+  obsidianPath,
+  summary,
+  channel,
+  content,
+  sourceType,
+  userId,
+  external,
+}) {
   const sb = getSupabase();
   // For text notes without a URL, generate a unique pseudo-URL
   // (saved_urls.url has NOT NULL constraint)
@@ -55,6 +79,11 @@ export async function recordSavedUrl({ url, title, tags, obsidianPath, summary, 
     channel: channel || null,
     content: content || null,
     source_type: sourceType || null,
+    ...(userId ? { user_id: userId } : {}),
+    ...(external?.id ? { external_id: external.id } : {}),
+    ...(external?.source_path ? { source_path: external.source_path } : {}),
+    ...(external?.source_name ? { source_name: external.source_name } : {}),
+    ...(external?.imported_at ? { imported_at: external.imported_at } : {}),
   };
 
   const { data, error } = await sb
