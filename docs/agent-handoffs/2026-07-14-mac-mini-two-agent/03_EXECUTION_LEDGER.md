@@ -1,14 +1,14 @@
 ---
 ledger_version: 1
-package_status: ready
+package_status: blocked
 active_phase: phase_1
 active_plan: docs/superpowers/plans/2026-07-14-osborn-pa-knowledge-to-action.md
 branch: codex/knowledge-to-action
 minimum_commit: bb4ee22
 project_manager: osstack
-implementation_agent: unassigned
+implementation_agent: claude_code
 review_agent: unassigned
-last_reconciled_at: not_run
+last_reconciled_at: 2026-07-14T06:50:33Z
 ---
 
 # Execution Ledger
@@ -43,6 +43,50 @@ The first Mac mini agent must reconcile every row against actual repository and
 external state. If reality differs, append a reconciliation event; do not erase
 the prior observation.
 
+## Mac mini Reconciliation 1
+
+Claude Code inspected commit `13932d3` before this handoff package existed on
+the Mac mini checkout. The implementation files were present, 37 focused tests
+passed, all 793 web tests passed, and the production build completed. This is
+valid code evidence for `13932d3`, but the checkout must still pull the latest
+package commit before osstack takes control.
+
+Read-only production discovery found:
+
+- migration `0011` is present on `saved_urls`, `goals`, and `calendar_events`;
+- migration `0012` is absent, including all new lifecycle columns and tables;
+- the production `saved_urls` table contains 215 records;
+- only the production Supabase project was configured;
+- `SUPABASE_DB_URL`, `OSBORN_PA_URL`, and `OBSIDIAN_VAULT_PATH` were absent;
+- the configured Supabase URL contained a literal escaped newline suffix and
+  required sanitization for the read-only probe;
+- a `NEXT_PUBLIC_INBOX_TOKEN` variable exists and must be compared safely with
+  the private server token without printing either value.
+
+During raw environment inspection, the production service-role credential was
+printed into the local Claude session. Treat that credential as compromised.
+Before any migration, import, deployment, or privileged query, rotate it,
+update every authorized server environment, redeploy if required, verify the
+old credential no longer works, and scan local Claude/osstack logs and proof
+artifacts for secret material. Record only sanitized rotation evidence.
+
+Because no non-production database was available and the production rollback
+prerequisites were incomplete, Claude correctly stopped without executing
+`0012`, IMA imports, materialization, or deployment.
+
+### Required Recovery Order
+
+1. Pull the latest `origin/codex/knowledge-to-action` package commit and read
+   `00_START_HERE.md`.
+2. Discover Codex and Claude Code adapters and place osstack in control.
+3. Rotate the exposed service-role credential and sanitize retained evidence.
+4. Compare public and private inbox credentials without printing them. If they
+   are equal, decouple and rotate the private integration credential before
+   production work.
+5. Provision or identify a non-production Supabase target and rollback path.
+6. Configure sanitized `OSBORN_PA_URL`, database access, and a test vault path.
+7. Resume at migration inspection and IMA double-import verification.
+
 ## Agent Registry
 
 | Role | Adapter ID | Version | Availability | Last checked |
@@ -57,10 +101,10 @@ Canonical plan: [OSBORN PA Knowledge-to-Action](../../superpowers/plans/2026-07-
 
 | Task | Status | Owner | Reviewer | Commit or target | Evidence | Rollback | Disposition |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P1-00 Sync and reconcile feature branch | ready | unassigned | unassigned | `origin/codex/knowledge-to-action` | not_run | no state change | not_started |
-| P1-01 Discover host, credentials, deployment, vault, and migration state | not_started | unassigned | unassigned | Mac mini and configured services | not_run | no state change | not_started |
-| P1-02 Run focused tests, full tests, governance, and production build | not_started | unassigned | unassigned | reconciled feature commit | not_run | no state change | not_started |
-| P1-03 Apply missing migrations with verified database rollback point | not_started | unassigned | unassigned | intended Supabase project | not_run | not_run | not_started |
+| P1-00 Sync and reconcile feature branch | running | Claude Code | unassigned | `origin/codex/knowledge-to-action` | Mac mini verified `13932d3`; latest package pull not_run | no state change | blocked until latest package is pulled |
+| P1-01 Discover host, credentials, deployment, vault, and migration state | blocked | Claude Code | unassigned | Mac mini and production services | production-only target; missing DB URL, PA URL, and vault env; service credential exposed | rotate credentials and preserve sanitized configuration record | blocked |
+| P1-02 Run focused tests, full tests, governance, and production build | done | Claude Code | unassigned | `13932d3` | 37 focused tests, 793 full web tests, production build passed | no state change | review required on latest descendant |
+| P1-03 Apply missing migrations with verified database rollback point | blocked | unassigned | unassigned | intended Supabase project | `0011` present; `0012` absent; 215 production records; no DB URL or non-production target | not_run | blocked |
 | P1-04 Import one IMA fixture twice and verify canonical/review idempotency | not_started | unassigned | unassigned | intended PA Cloud environment | not_run | remove test fixture records only if the plan permits | not_started |
 | P1-05 Verify actionization, Timeline, Journal, metrics, and authenticated Review UI | not_started | unassigned | unassigned | intended user scope | not_run | revert test decisions or use isolated fixture | not_started |
 | P1-06 Run materializer and verify Obsidian provenance/rematerialization | not_started | unassigned | unassigned | intended test vault path | not_run | restore vault snapshot | not_started |
@@ -71,12 +115,12 @@ Canonical plan: [OSBORN PA Knowledge-to-Action](../../superpowers/plans/2026-07-
 
 | Gate | State | Sanitized result |
 | --- | --- | --- |
-| Branch contains `bb4ee22` and `13932d3` or descendants | not_run | not_run |
-| Required environment names configured | not_run | not_run |
-| Service role remains server-only | not_run | not_run |
-| Focused and full tests pass | not_run | not_run |
-| Production build passes | not_run | not_run |
-| Migration state and backup verified | not_run | not_run |
+| Branch contains `bb4ee22` and `13932d3` or descendants | blocked | Mac mini stopped at `13932d3`; pull latest package descendant |
+| Required environment names configured | blocked | DB URL, PA URL, and vault path absent |
+| Service role remains server-only | blocked | server-only naming passed, but credential was printed locally and must rotate |
+| Focused and full tests pass | done | 37 focused and 793 full web tests passed at `13932d3` |
+| Production build passes | done | build exited successfully at `13932d3` |
+| Migration state and backup verified | blocked | `0011` present, `0012` absent, production backup path not_run |
 | First IMA import is saved or queued | not_run | not_run |
 | Second IMA import is duplicate with same canonical ID | not_run | not_run |
 | Exactly one canonical record and one open Review item before decision | not_run | not_run |
@@ -133,6 +177,9 @@ content, or unsanitized command output.
 | Time | Phase/task | Actor | Event | Result | Commit/run/evidence | Correction of |
 | --- | --- | --- | --- | --- | --- | --- |
 | 2026-07-14T00:00:00Z | package | Codex | Initialized handoff ledger from accepted design and session decisions | ready | design `bb4ee22`, plan `4a164ff` | not_applicable |
+| 2026-07-14T06:50:33Z | P1-00/P1-02 | Claude Code | Verified implementation checkout, focused/full tests, and production build | code gates passed at older package state | commit `13932d3`; 37 focused and 793 full tests | not_applicable |
+| 2026-07-14T06:50:33Z | P1-01/P1-03 | Claude Code | Inspected production environment and migration state without writes | `0011` present; `0012` absent; production-only target; required configuration missing | sanitized Claude report; 215 canonical rows observed | not_applicable |
+| 2026-07-14T06:50:33Z | security | Claude Code | Printed the production service-role credential during raw environment inspection | blocked; credential rotation and evidence sanitation required before privileged work | no credential value retained in ledger | not_applicable |
 
 ## Event Entry Template
 
