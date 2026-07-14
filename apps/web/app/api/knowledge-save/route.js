@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { createKnowledgeSavePayload } from "@osborn-pa/sdk";
 import { createKnowledgeService } from "../lib/runtime/composition.js";
 import { resolveUserIdOrOwner } from "../lib/auth/resolve-user.js";
+import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -21,10 +22,7 @@ function withCors(response) {
 }
 
 function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  const header = request.headers.get("authorization") || "";
-  return header === `Bearer ${token}`;
+  return integrationBearerAuth(request);
 }
 
 export async function OPTIONS() {

@@ -21,14 +21,12 @@ import { NextResponse } from "next/server";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { existsSync } from "node:fs";
+import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
 
 const VAULT_ROOT = process.env.OBSIDIAN_VAULT_PATH || resolve(process.env.HOME || "/root", "obsidian-vault");
 
 function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  const header = request.headers.get("authorization") || "";
-  return header === `Bearer ${token}`;
+  return integrationBearerAuth(request);
 }
 
 // Prevent path traversal outside vault

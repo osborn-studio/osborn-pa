@@ -15,12 +15,10 @@
 import { NextResponse } from "next/server";
 import { createInboxGoalPayload } from "@osborn-pa/sdk";
 import { createInboxService } from "../lib/runtime/composition.js";
+import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
 
 function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  const header = request.headers.get("authorization") || "";
-  return header === `Bearer ${token}`;
+  return integrationBearerAuth(request);
 }
 
 // POST — OpenClaw 推送一条目标

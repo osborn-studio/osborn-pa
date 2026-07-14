@@ -399,8 +399,8 @@ async function downloadImages(markdown, articleId) {
 
 // ── LLM classify (call the API) ──
 async function classify(url, title, content) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return null;
+  const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
+  if (!token) throw new Error("INTEGRATION_TOKEN or INBOX_TOKEN required");
   const appUrl = "https://humaner.me";
   try {
     const res = await fetch(`${appUrl}/api/knowledge-save`, {
