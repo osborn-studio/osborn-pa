@@ -1,5 +1,34 @@
 # 15 Changelog
 
+## 2026-07-14 (Knowledge-to-Action vertical slice)
+
+- Kept `/api/knowledge-save` as the canonical ingest entrypoint and extended
+  its compatible `saved`, `queued`, and `duplicate` responses with stable
+  canonical, provenance, materialization, and review metadata.
+- Added IMA as a thin external capture adapter. Dedupe is keyed by canonical
+  PA Cloud identity, not by local Obsidian state or client path policy.
+- Added knowledge lifecycle fields, Review Queue, activity events, action links,
+  review sessions, and generated journal storage through additive migration
+  `0012-knowledge-action-loop.sql`.
+- Added idempotent decisions for corpus, goal, calendar, Strategic Radar, and
+  archive targets, with execution and knowledge review lanes kept visually
+  separate inside one `/review` entry.
+- Added Personal Timeline, editable AI-generated Journal, and privacy-safe
+  capture-to-action metrics. Journal is a narrative view and does not own review
+  decisions.
+- Extended Obsidian Markdown with canonical ID, external provenance, corpus
+  state, action state, and review timing while preserving the existing
+  `source_path` representation.
+- Verified the complete web test suite and production build locally. Real IMA
+  double-import verification remains a non-production Mac mini deployment gate
+  because this MacBook does not hold its endpoint or credentials.
+
+Rollback is code-first and non-destructive: revert the feature commits, stop
+the importer, and retain additive audit tables. PA Cloud remains canonical;
+deleting a materialized Obsidian note never deletes the cloud record.
+
+---
+
 ## 2026-06-12 (Feature — Multi-tenant auth, Phase 3 foundation: API user-scoping rails, flag-dark)
 
 ### Why
