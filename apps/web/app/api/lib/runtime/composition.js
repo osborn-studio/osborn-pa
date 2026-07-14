@@ -1,4 +1,4 @@
-import { generateDigestOnSave, getSupabase } from "../knowledge/supabase.js";
+import { generateDigestOnSave, getServiceSupabase } from "../knowledge/supabase.js";
 import { createActivityRepository } from "../repositories/activity-supabase.js";
 import { createKnowledgeRepository } from "../repositories/knowledge-supabase.js";
 import { createReviewRepository } from "../repositories/review-supabase.js";
@@ -58,7 +58,7 @@ export function createKnowledgeService() {
 
   return {
     save: (payload, context = {}) => {
-      const sb = context.userId ? getSupabase() : null;
+      const sb = context.userId ? getServiceSupabase() : null;
       const reviewRepo = sb ? createReviewRepository(sb) : null;
       const activityRepo = sb ? createActivityRepository(sb) : null;
       return saveKnowledge(payload, {
@@ -73,7 +73,7 @@ export function createKnowledgeService() {
 }
 
 export function createReviewService() {
-  const repo = createReviewRepository(getSupabase());
+  const repo = createReviewRepository(getServiceSupabase());
 
   return {
     enqueueKnowledge: (payload) => enqueueKnowledgeReview(payload, { repo }),
@@ -83,7 +83,7 @@ export function createReviewService() {
 }
 
 export function createActivityService() {
-  const repo = createActivityRepository(getSupabase());
+  const repo = createActivityRepository(getServiceSupabase());
   return {
     append: (event) => repo.append(event),
     listRange: (query) => repo.listRange(query),

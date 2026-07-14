@@ -1,16 +1,15 @@
 import { NextResponse } from "next/server";
-import { auth, unauthorized } from "../lib/notion.js";
-import { resolveUserIdOrOwner } from "../lib/auth/resolve-user.js";
-import { getSupabase } from "../lib/knowledge/supabase.js";
+import { unauthorized } from "../lib/notion.js";
+import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
+import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { chatCompletion } from "../lib/knowledge/llm.js";
 import { createActivityRepository } from "../lib/repositories/activity-supabase.js";
 import { createJournalRepository, createReviewSessionRepository } from "../lib/repositories/journal-supabase.js";
 import { generateJournalEntry, shanghaiDayBounds } from "../lib/services/timeline-journal.js";
 
 async function scope(request) {
-  if (!auth(request)) return { response: unauthorized() };
-  const { userId } = await resolveUserIdOrOwner(request);
-  if (!userId) return { response: NextResponse.json({ error: "user_scope_required" }, { status: 503 }) };
+  const { userId } = await resolveAuthorizedUser(request);
+  if (!userId) return { response: unauthorized() };
   return { userId };
 }
 
@@ -21,7 +20,7 @@ export async function GET(request) {
   try { shanghaiDayBounds(date); } catch {
     return NextResponse.json({ error: "invalid_date" }, { status: 400 });
   }
-  const entry = await createJournalRepository(getSupabase()).getByDate({ userId: resolved.userId, date });
+  const entry = await createJournalRepository(getServiceSupabase()).getByDate({ userId: resolved.userId, date });
   return NextResponse.json({ entry });
 }
 
@@ -35,7 +34,7 @@ export async function POST(request) {
   try { shanghaiDayBounds(body.date); } catch {
     return NextResponse.json({ error: "invalid_date" }, { status: 400 });
   }
-  const sb = getSupabase();
+  const sb = getServiceSupabase();
   try {
     const entry = await generateJournalEntry({
       date: body.date,

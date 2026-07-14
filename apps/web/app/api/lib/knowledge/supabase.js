@@ -2,6 +2,7 @@
 import { createClient } from "@supabase/supabase-js";
 
 let _client = null;
+let _serviceClient = null;
 
 export function getSupabase() {
   if (_client) return _client;
@@ -12,8 +13,22 @@ export function getSupabase() {
   return _client;
 }
 
+/** Server-only client for authenticated PA Cloud orchestration behind RLS. */
+export function getServiceSupabase() {
+  if (_serviceClient) return _serviceClient;
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) {
+    throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY required for PA Cloud service operations");
+  }
+  _serviceClient = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+  return _serviceClient;
+}
+
 // Reset singleton (for testing)
-export function _resetClient() { _client = null; }
+export function _resetClient() { _client = null; _serviceClient = null; }
 
 /**
  * Check if URL already saved. Uses INSERT ON CONFLICT to be atomic.

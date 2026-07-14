@@ -101,6 +101,15 @@ export async function resolveUserIdOrOwner(request, deps = {}) {
 }
 
 /**
+ * Authenticate a user-facing PA Cloud request without owner fallback.
+ * Browser calls use the Supabase session; trusted integrations may use the
+ * private INBOX_TOKEN or CRON_SECRET and map to OWNER_USER_ID.
+ */
+export async function resolveAuthorizedUser(request, deps = {}) {
+  return resolveUserId(request, { ...deps, checkSession: true });
+}
+
+/**
  * Build the scope object the canonical data services accept.
  * `scopeReads` only filters reads when the master flag is on AND a user
  * was resolved — otherwise reads stay global (today's behaviour) while

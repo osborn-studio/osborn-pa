@@ -5,6 +5,12 @@ import {
   KNOWLEDGE_CORPUS_STATES,
   REVIEW_ACTIONS,
 } from "@osborn-pa/domain";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
+
+const testDir = dirname(fileURLToPath(import.meta.url));
+const read = (path) => readFileSync(resolve(testDir, "..", path), "utf8");
 
 describe("knowledge action contracts", () => {
   it("exports additive channels and lifecycle values", () => {
@@ -20,5 +26,19 @@ describe("knowledge action contracts", () => {
       "snooze",
       "dismiss",
     ]);
+  });
+
+  it("keeps service-role routes behind session or private integration auth", () => {
+    for (const path of [
+      "app/api/review-queue/route.js",
+      "app/api/knowledge-actionize/route.js",
+      "app/api/timeline/route.js",
+      "app/api/journal/route.js",
+      "app/api/product-metrics/route.js",
+    ]) {
+      expect(read(path)).toContain("resolveAuthorizedUser");
+    }
+    expect(read("components/review/ReviewQueue.jsx")).not.toContain("NEXT_PUBLIC_INBOX_TOKEN");
+    expect(read("components/HumanerDiary.jsx")).not.toContain("NEXT_PUBLIC_INBOX_TOKEN");
   });
 });

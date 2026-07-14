@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { REVIEW_ACTIONS } from "@osborn-pa/domain";
-import { auth, unauthorized } from "../lib/notion.js";
-import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
-import { getSupabase } from "../lib/knowledge/supabase.js";
+import { unauthorized } from "../lib/notion.js";
+import { resolveAuthorizedUser, buildScope } from "../lib/auth/resolve-user.js";
+import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { createActivityRepository } from "../lib/repositories/activity-supabase.js";
 import { createKnowledgeActionLinkRepository } from "../lib/repositories/knowledge-action-links-supabase.js";
 import { createKnowledgeRepository } from "../lib/repositories/knowledge-supabase.js";
@@ -12,7 +12,8 @@ import { createScheduleItem } from "../lib/services/canonical-schedule.js";
 import { actionizeKnowledge } from "../lib/services/knowledge-actionize.js";
 
 export async function POST(request) {
-  if (!auth(request)) return unauthorized();
+  const { userId } = await resolveAuthorizedUser(request);
+  if (!userId) return unauthorized();
   let body;
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
@@ -23,9 +24,7 @@ export async function POST(request) {
   if (["snooze", "dismiss"].includes(body.action)) {
     return NextResponse.json({ error: "use_review_queue_for_this_action" }, { status: 400 });
   }
-  const { userId } = await resolveUserIdOrOwner(request);
-  if (!userId) return NextResponse.json({ error: "user_scope_required" }, { status: 503 });
-  const sb = getSupabase();
+  const sb = getServiceSupabase();
   const result = await actionizeKnowledge({
     userId,
     knowledgeId: body.knowledge_id,
@@ -34,7 +33,7 @@ export async function POST(request) {
     input: body.input || {},
   }, {
     linkRepo: createKnowledgeActionLinkRepository(sb),
-    knowledgeRepo: createKnowledgeRepository(),
+    knowledgeRepo: createKnowledgeRepository({ supabase: sb }),
     reviewRepo: createReviewRepository(sb),
     activityRepo: createActivityRepository(sb),
     goalService: { create: (payload) => createGoal(payload, buildScope({ userId })) },

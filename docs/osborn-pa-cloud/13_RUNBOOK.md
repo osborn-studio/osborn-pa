@@ -103,8 +103,13 @@ export INBOX_TOKEN="..."
 export OWNER_USER_ID="..."
 export SUPABASE_URL="..."
 export SUPABASE_ANON_KEY="..."
+export SUPABASE_SERVICE_ROLE_KEY="..."
 export OBSIDIAN_VAULT_PATH="/absolute/path/to/vault"
 ```
+
+`SUPABASE_SERVICE_ROLE_KEY` is server-only and required for PA Cloud to write
+the RLS-protected Review, Activity, Action Link, Session, and Journal tables.
+Never expose it through a `NEXT_PUBLIC_` variable or a capture client.
 
 Import one IMA export through the canonical endpoint:
 
