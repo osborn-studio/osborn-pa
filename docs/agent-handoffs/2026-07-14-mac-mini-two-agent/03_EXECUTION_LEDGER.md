@@ -10,9 +10,10 @@ production_migration: 0012_applied
 project_manager: osstack
 implementation_agent: claude_code
 review_agent: codex_cli
-last_reconciled_at: 2026-07-14T11:26:00Z
+last_reconciled_at: 2026-07-14T11:40:00Z
 credential_incident: closed
 phase_1_release_review: codex NO BLOCKING FINDINGS at 66dc0b3
+repo_closeout: in_progress (merge codex/knowledge-to-action -> main)
 next_task: Phase 2 (osstack Private Hub Foundation) — NOT started; requires separate branch/worktree/isolated control plane per protocol
 ---
 
@@ -176,7 +177,7 @@ Canonical plan: [OSBORN PA Knowledge-to-Action](../../superpowers/plans/2026-07-
 | Service role remains server-only | done | rotated to a new-style server secret key; the exposed legacy key is disabled and rejected (401); no service credential in `NEXT_PUBLIC_`/bundle/logs |
 | Focused and full tests pass | done | 844/844 full + focused at `e39a696`; 845 including pre-0012 fail-soft at `99f554e` |
 | Production build passes | done | build green at `99f554e` |
-| Migration state and backup verified | done | `0011` present, `0012` absent; `0012` validated on local production-schema target; refreshed production backup 215/215 rows sha256 `37dfdaf1...` (0600) |
+| Migration state and backup verified | done | `0011` and `0012` both applied to production (0012 via Management API, verified 5 tables + 8 columns + 5 RLS policies, idempotent re-apply); post-0012 production backup sha256 `9b7e065d...` (0600); pre-0012 rollback dump `37dfdaf1...` retained |
 | First IMA import is saved or queued | done | production: first import `queued` canonical `7c4473c2` |
 | Second IMA import is duplicate with same canonical ID | done | production: second import `duplicate`, same canonical `7c4473c2` |
 | Exactly one canonical record and one open Review item before decision | done | production: 1 canonical row, 1 open review item, 1 captured event |
