@@ -1,17 +1,19 @@
 ---
-ledger_version: 2
-package_status: in_progress
-active_phase: phase_1
+ledger_version: 3
+package_status: phase_1_done
+active_phase: phase_1_complete
 active_plan: docs/superpowers/plans/2026-07-14-osborn-pa-knowledge-to-action.md
 branch: codex/knowledge-to-action
 minimum_commit: bb4ee22
 deployed_commit: 99f554e
+production_migration: 0012_applied
 project_manager: osstack
 implementation_agent: claude_code
 review_agent: codex_cli
-last_reconciled_at: 2026-07-14T10:52:00Z
+last_reconciled_at: 2026-07-14T11:26:00Z
 credential_incident: closed
-next_task: P1-03 apply migration 0012 to production (unblocked)
+phase_1_release_review: codex NO BLOCKING FINDINGS at 66dc0b3
+next_task: Phase 2 (osstack Private Hub Foundation) — NOT started; requires separate branch/worktree/isolated control plane per protocol
 ---
 
 # Execution Ledger
@@ -163,7 +165,7 @@ Canonical plan: [OSBORN PA Knowledge-to-Action](../../superpowers/plans/2026-07-
 | P1-05 Verify actionization, Timeline, Journal, metrics, and authenticated Review UI | done | Claude Code | codex-cli | production humaner.me | `add_to_corpus` actionize (idempotent on repeat): lifecycle → corpus_state `ready`, action_state `converted`, actionized_at set; 1 corpus `knowledge_action_links` row; review item `resolved`; `knowledge.actionized` event; Timeline showed both events ordered with no content leakage; product-metrics returned funnel captured=1/actionized_7d=1/rate=1 with no article body | verify records cleaned | done |
 | P1-06 Run materializer and verify Obsidian provenance/rematerialization | done | Claude Code | codex-cli | test vault `~/.osborn-pa/test-vault` | materialized the production verify row: frontmatter carries canonical_id, external_id, source_path, corpus_state `ready`, action_state `converted`; rematerialization byte-identical; deleting the local note did NOT delete the PA Cloud canonical record | vault note removed | done |
 | P1-07 Deploy exact commit and run authenticated production smoke checks | done | Claude Code | codex-cli | prod `tidecalendar-5ve6nh489` | deployed `99f554e` and redeployed post-0012; 12/12 authenticated humaner.me smoke green (old token dead, new credentials work, privilege split enforced) | rollback deploy `m9uyew6gr` + post-0012 backup `9b7e065d...` | done |
-| P1-08 Independent release review and phase close | not_started | unassigned | unassigned | deployed commit and proof | not_run | rollback if a mandatory gate fails | not_started |
+| P1-08 Independent release review and phase close | done | codex-cli | Claude Code (PM) | deployed `99f554e`, ledger `66dc0b3` | codex Phase 1 release review returned NO BLOCKING FINDINGS after reading the full ledger + plan Completion Gate (113k tokens); every mandatory gate is `done`, credential incident closed, 0012 applied, production smoke green | rollback deploy `m9uyew6gr` + post-0012 backup `9b7e065d...` retained | Phase 1 CLOSED |
 
 ## Phase 1 Mandatory Evidence
 
@@ -266,6 +268,8 @@ content, or unsanitized command output.
 | 2026-07-14T11:00:00Z | P1-03/review | osstack -> codex-cli | Re-review found one residual blocker: the active P1-03 row still cited the stale `17361675` checksum and "blocked until rotation" | reconciled P1-03 to the refreshed `37dfdaf1` dump and unblocked; historical event rows keep their original checksums per append-only | commit `ad96107` | cleared |
 | 2026-07-14T11:13:50Z | P1-03 | Claude Code | Applied migration 0012 to PRODUCTION via Supabase Management API query endpoint | 201; verified 5 tables + 8 `saved_urls` columns + 5 RLS policies + RLS enabled on all 5; 215 rows preserved; idempotent re-apply 201; redeploying production to clear the pre-0012 column-probe cache | rollback dump `37dfdaf1...` | not_applicable |
 | 2026-07-14T11:20:00Z | P1-04/05/06 | Claude Code | Ran the full knowledge-to-action loop against PRODUCTION with a disposable fixture (`ima-prod-verify-20260714`), then cleaned up | double-import idempotency (1 canonical/1 review/1 event), actionize→corpus (idempotent, review resolved, lifecycle converted), Timeline+metrics with no body leakage, materializer frontmatter provenance + rematerialization + local-delete-preserves-cloud; all verify records removed, production back to 215 rows; post-0012 backup captured sha256 `9b7e065d...` (0600) | post-0012 backup as recovery point | not_applicable |
+| 2026-07-14T11:26:00Z | P1-08 | osstack -> codex-cli | Phase 1 independent release review | NO BLOCKING FINDINGS; all Completion Gate items supported by recorded evidence; final production invariants re-verified by Claude (old key 401, new credentials 200, knowledge-list corpus filter 200 post-0012, 215 clean rows, 5 lifecycle tables); last invariant test row cleaned | rollback + post-0012 backup retained | Phase 1 CLOSED |
+| 2026-07-14T11:26:00Z | phase | osstack | Marked Phase 1 done | credential incident closed, 0012 applied, all gates done, release review clean | ledger `phase_1_done` | Phase 2 requires separate isolated control plane per protocol and is NOT started |
 | 2026-07-14T08:30:00Z | security/review | osstack -> codex-cli | Round-4 review of `f1f98a2`: NO BLOCKING FINDINGS; both round-3 findings cleared, no reachable service-client operation omits an available user scope, remaining INBOX-only gates are cron/subscription paths not used by private integrations, UNIQUE(url) deferral accepted for the single-owner rotation scope; codex independently re-ran the two focused suites 8/8 | rotation code prerequisites CLOSED; the operational rotation (env migration to new-style keys, legacy-key disable, inbox-token rotation and clipper re-auth) remains open | commits `9952996`+`865c68d`+`f1f98a2` | not_applicable |
 | 2026-07-14T09:30:00Z | rotation/R1 | Claude Code | Owner approved production incident recovery; osstack kanban cards `card_24375e44/d155e48e/18a09340/3a65fcba` created; target identities confirmed | Vercel project `tidecalendar-web` (`prj_Q5SZ4yYCBJu4BoH6IVqcWylGFLMt`, domains humaner.me + osbornpa.com; stale sibling `human-calendar` NOT the target); Supabase `pmdexudremfmsanuvnze`; rollback deploy `tidecalendar-m9uyew6gr...`; backups re-checksummed (data `17361675...`, schema `ca170e90...`), chmod 600, `_backups/` gitignored in parent repo; Vercel prod env backed up to `~/.osborn-pa/rotation-20260714/` (600) | rollback points recorded | R1 done |
 | 2026-07-14T09:35:00Z | rotation/R1 | Claude Code | Consumer inventory via hash comparison (no values printed) | production `SUPABASE_ANON_KEY` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` ALREADY equal the existing new-style publishable key (zero anon-side change needed); only `SUPABASE_SERVICE_ROLE_KEY` remains legacy JWT; local `.env.local` mirrors production per-var; Mac mini launchd jobs consume THIS checkout's `.env.local`; clipper is a bookmarklet with embedded token; static `/clipper-install.html` publicly embedded the REAL production inbox token; baseline production capture works (200/queued, test row `e5d77a45`) | management API reachable (PAT via keychain), legacy endpoint reports enabled:true | R1 done |
