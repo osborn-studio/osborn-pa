@@ -61,3 +61,61 @@ describe("voice-command privileged gate", () => {
     expect(res.status).not.toBe(401);
   });
 });
+
+describe("webhook fail-closed hardening (round 8)", () => {
+  it("feishu rejects every callback before logging when the credential is unset", async () => {
+    vi.stubEnv("FEISHU_VERIFICATION_TOKEN", "");
+    const { POST } = await import("../app/api/feishu/webhook/route.js");
+    for (const body of [
+      { type: "url_verification", token: "forged", challenge: "x" },
+      { schema: "2.0", header: { event_type: "im.message.receive_v1", token: "forged", event_id: "e1" } },
+      { schema: "2.0", header: { event_type: "some.other.event_v1", token: "forged" } },
+    ]) {
+      const res = await POST(new Request("http://localhost:3000/api/feishu/webhook", {
+        method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+      }));
+      expect(res.status).toBe(403);
+    }
+  });
+
+  it("feishu debug GET requires a privileged caller", async () => {
+    const { GET } = await import("../app/api/feishu/webhook/route.js");
+    const res = await GET(new Request("http://localhost:3000/api/feishu/webhook?debug=1"));
+    expect(res.status).toBe(401);
+  });
+
+  it("auto-gantt fails closed when CRON_SECRET is unset", async () => {
+    vi.stubEnv("CRON_SECRET", "");
+    const { GET } = await import("../app/api/auto-gantt/route.js");
+    const res = await GET(new Request("http://localhost:3000/api/auto-gantt"));
+    expect(res.status).toBe(401);
+  });
+
+  it("facebook GET verification rejects empty verify tokens", async () => {
+    vi.stubEnv("FB_VERIFY_TOKEN", "");
+    const { GET } = await import("../app/api/facebook/webhook/route.js");
+    const res = await GET(new Request("http://localhost:3000/api/facebook/webhook?hub.mode=subscribe&hub.verify_token=&hub.challenge=c"));
+    expect(res.status).toBe(403);
+  });
+
+  it("facebook POST rejects unsigned callbacks", async () => {
+    vi.stubEnv("FB_APP_SECRET", "");
+    const { POST } = await import("../app/api/facebook/webhook/route.js");
+    const res = await POST(new Request("http://localhost:3000/api/facebook/webhook", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ object: "page", entry: [] }),
+    }));
+    expect(res.status).toBe(403);
+  });
+
+  it("facebook POST accepts a correctly signed callback", async () => {
+    const { createHmac } = await import("node:crypto");
+    vi.stubEnv("FB_APP_SECRET", "shh");
+    const raw = JSON.stringify({ object: "page", entry: [] });
+    const sig = "sha256=" + createHmac("sha256", "shh").update(raw).digest("hex");
+    const { POST } = await import("../app/api/facebook/webhook/route.js");
+    const res = await POST(new Request("http://localhost:3000/api/facebook/webhook", {
+      method: "POST", headers: { "content-type": "application/json", "x-hub-signature-256": sig }, body: raw,
+    }));
+    expect(res.status).toBe(200);
+  });
+});
