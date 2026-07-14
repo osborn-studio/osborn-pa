@@ -8,11 +8,10 @@ import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 import { getUserTimezone } from "../lib/user-settings.js";
 import { localDateISO } from "../../../lib/i18n/timezone.js";
 import { Redis } from "@upstash/redis";
+import { privilegedAuth } from "../lib/auth/integration-auth.js";
 
-function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  return (request.headers.get("authorization") || "") === `Bearer ${token}`;
+async function auth(request) {
+  return privilegedAuth(request);
 }
 
 function isChinese(text) {
@@ -24,7 +23,7 @@ function isChinese(text) {
 export const maxDuration = 60;
 
 export async function GET(request) {
-  if (!auth(request)) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await auth(request))) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
   const { userId } = await resolveUserIdOrOwner(request);
   const scope = buildScope({ userId });

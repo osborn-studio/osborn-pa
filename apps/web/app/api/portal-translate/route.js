@@ -3,6 +3,7 @@
 // Uses OpenAI (gpt-4o-mini) — OPENAI_API_KEY already on Vercel
 
 import { NextResponse } from "next/server";
+import { privilegedAuth } from "../lib/auth/integration-auth.js";
 
 const GLOSSARY = {
   soul: "灵魂", identity: "身份", heartbeat: "心跳", memory: "记忆",
@@ -13,6 +14,9 @@ const GLOSSARY = {
 };
 
 export async function POST(request) {
+  if (!(await privilegedAuth(request))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const { text, from, to } = await request.json();
 

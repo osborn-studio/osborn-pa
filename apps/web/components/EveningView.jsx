@@ -57,6 +57,11 @@ export default function EveningView({ goals, onSwitchToDiary, onSwitchToBoard, i
         )}
       </div>
 
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8, marginBottom: 14 }}>
+        <a href="/review?lane=execution" style={{ padding: "11px 12px", border: "1px solid rgba(93,175,184,.22)", borderRadius: 8, color: "#9bc8c3", textDecoration: "none", fontSize: 12, textAlign: "center" }}>执行复盘</a>
+        <a href="/review?lane=knowledge" style={{ padding: "11px 12px", border: "1px solid rgba(124,111,224,.24)", borderRadius: 8, color: "#aaa2e8", textDecoration: "none", fontSize: 12, textAlign: "center" }}>知识复盘</a>
+      </div>
+
       {/* 日记入口 */}
       <button
         onClick={onSwitchToDiary}

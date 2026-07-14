@@ -13,7 +13,7 @@ import { isSupportedDocument, parseDocument } from "../lib/knowledge/docparse.js
 
 export const maxDuration = 60; // Document download + parse + LLM classify needs time
 
-const INBOX_TOKEN = () => process.env.INBOX_TOKEN;
+const INBOX_TOKEN = () => process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
 const WEBHOOK_SECRET = () => process.env.TELEGRAM_WEBHOOK_SECRET;
 
 // ── Telegram webhook secret 验证 ────────────────────────────────────────────

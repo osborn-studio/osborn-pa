@@ -4,16 +4,14 @@
 // Returns: { title, content }
 
 import { NextResponse } from "next/server";
+import { privilegedAuth } from "../lib/auth/integration-auth.js";
 
-function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  const header = request.headers.get("authorization") || "";
-  return header === `Bearer ${token}`;
+async function auth(request) {
+  return privilegedAuth(request);
 }
 
 export async function POST(request) {
-  if (!auth(request)) {
+  if (!(await auth(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

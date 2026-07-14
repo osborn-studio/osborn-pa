@@ -85,19 +85,24 @@ const CALENDAR_FEEDS = [
   { key: "event",  label: "事件 Event",  chip: "#F4C430", suggested: "yellow · 黄色" },
 ];
 
-function buildFeedUrl(origin, inboxToken, key) {
-  const tokenPart = inboxToken
-    ? `token=${encodeURIComponent(inboxToken)}`
-    : "token=INBOX_TOKEN";
-  const catPart = key === "all" ? "" : `&category=${key}`;
-  return `${origin}/api/calendar.ics?${tokenPart}${catPart}`;
-}
+// 2026-07-14 — subscription URLs come from the session-gated
+// /api/calendar-feed-urls endpoint (dedicated revocable feed credential).
+// No credential lives in the browser bundle anymore.
 
 // 2026-05-14 — Settings UI shifted from "accordion that pushes content
 // down" to "dropdown menu anchored to the gear button", to align with
 // the same React-Portal pattern already used by GoalBoard's CardMenuPortal
 // and schedule/EventActionMenu. Design rationale: 22_SETTINGS_DROPDOWN_MENU.md.
-function SettingsDropdown({ tz, inboxToken, onTzChange, onClose, anchorRef }) {
+function SettingsDropdown({ tz, onTzChange, onClose, anchorRef }) {
+  const [feedUrls, setFeedUrls] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/calendar-feed-urls")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (alive) setFeedUrls(j?.feeds || null); })
+      .catch(() => { if (alive) setFeedUrls(null); });
+    return () => { alive = false; };
+  }, []);
   const [tzVal, setTzVal] = useState(tz);
   const [copiedKey, setCopiedKey] = useState(null);
   const [coords, setCoords] = useState(null);
@@ -202,7 +207,7 @@ function SettingsDropdown({ tz, inboxToken, onTzChange, onClose, anchorRef }) {
         </p>
         <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
           {CALENDAR_FEEDS.map((feed) => {
-            const url = buildFeedUrl(origin, inboxToken, feed.key);
+            const url = feedUrls?.[feed.key] || "登录后自动获取订阅链接…";
             const isCopied = copiedKey === feed.key;
             return (
               <div
@@ -227,8 +232,8 @@ function SettingsDropdown({ tz, inboxToken, onTzChange, onClose, anchorRef }) {
                   <button
                     type="button"
                     onClick={() => copy(feed.key, url)}
-                    disabled={!inboxToken}
-                    title={inboxToken ? "复制订阅 URL" : "未登录无法复制 token"}
+                    disabled={!feedUrls}
+                    title={feedUrls ? "复制订阅 URL" : "订阅链接加载中（需登录且已配置日历凭据）"}
                     style={{
                       flexShrink: 0,
                       padding: "2px 8px",
@@ -237,8 +242,8 @@ function SettingsDropdown({ tz, inboxToken, onTzChange, onClose, anchorRef }) {
                       borderRadius: 4,
                       border: `1px solid ${isCopied ? feed.chip : "rgba(255,255,255,.08)"}`,
                       background: isCopied ? `${feed.chip}22` : "transparent",
-                      color: isCopied ? feed.chip : (inboxToken ? "rgba(232,230,225,.55)" : "rgba(232,230,225,.25)"),
-                      cursor: inboxToken ? "pointer" : "not-allowed",
+                      color: isCopied ? feed.chip : (feedUrls ? "rgba(232,230,225,.55)" : "rgba(232,230,225,.25)"),
+                      cursor: feedUrls ? "pointer" : "not-allowed",
                       transition: "all .15s",
                     }}
                   >
@@ -352,8 +357,12 @@ export default function TideCalendar({ surface = "shell" }) {
   const [notionToast, setNotionToast] = useState(null);
   const [scheduleView, setScheduleView] = useState("grid"); // "strip" | "grid" — default to weekly grid
 
-  const inboxToken = process.env.NEXT_PUBLIC_INBOX_TOKEN;
-  const notionHeaders = inboxToken ? { "Content-Type": "application/json", Authorization: `Bearer ${inboxToken}` } : {};
+  // 2026-07-14 token split — /api/notion-* and /api/life/* authenticate via
+  // the Supabase session cookie (this page only renders behind the auth
+  // middleware). The legacy inbox-token gate is permanently satisfied and no
+  // credential is attached to requests anymore.
+  const inboxToken = true;
+  const notionHeaders = { "Content-Type": "application/json" };
 
   // ── Notion 全量拉取 ───────────────────────────────────────────────────────
   // 拉取成功时同时写两份缓存：
@@ -904,7 +913,7 @@ export default function TideCalendar({ surface = "shell" }) {
       {/* 面板 */}
       {showSearch && <SearchPanel goals={goals} archived={archived} onRestore={restoreGoal} onClose={() => setShowSearch(false)} />}
       {/* 2026-05-16 — SummaryPanel mount removed; 每日摘要 lives at /summary now (design doc 26). */}
-      {showSettings && <SettingsDropdown anchorRef={gearRef} tz={tz} inboxToken={inboxToken} onTzChange={handleTzChange} onClose={() => setShowSettings(false)} />}
+      {showSettings && <SettingsDropdown anchorRef={gearRef} tz={tz} onTzChange={handleTzChange} onClose={() => setShowSettings(false)} />}
 
       {isGoalSurface && (
         <>

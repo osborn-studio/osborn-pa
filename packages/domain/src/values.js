@@ -7,6 +7,8 @@ export const INBOX_CHANNELS = [
   "mobile_clip",
   "webhook",
   "manual",
+  "ima",
+  "feishu",
 ];
 
 export const KNOWLEDGE_CHANNEL_ALIASES = {
@@ -92,6 +94,20 @@ export const KNOWLEDGE_STATUSES = [
   "reading",
   "read",
   "archived",
+];
+
+export const KNOWLEDGE_CORPUS_STATES = ["pending", "ready", "skipped"];
+export const KNOWLEDGE_ACTION_STATES = ["pending", "converted", "dismissed"];
+export const REVIEW_LANES = ["execution", "knowledge"];
+export const REVIEW_STATUSES = ["pending", "snoozed", "resolved", "dismissed"];
+export const REVIEW_ACTIONS = [
+  "add_to_corpus",
+  "create_goal",
+  "create_calendar",
+  "create_radar_signal",
+  "archive",
+  "snooze",
+  "dismiss",
 ];
 
 export const UNDERSTAND_INTENT_TYPES = [

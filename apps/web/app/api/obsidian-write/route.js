@@ -21,14 +21,12 @@ import { NextResponse } from "next/server";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { existsSync } from "node:fs";
+import { privilegedAuth } from "../lib/auth/integration-auth.js";
 
 const VAULT_ROOT = process.env.OBSIDIAN_VAULT_PATH || resolve(process.env.HOME || "/root", "obsidian-vault");
 
-function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  const header = request.headers.get("authorization") || "";
-  return header === `Bearer ${token}`;
+async function auth(request) {
+  return privilegedAuth(request);
 }
 
 // Prevent path traversal outside vault
@@ -97,7 +95,7 @@ function appendToSection(existing, sectionHeading, newContent) {
 }
 
 export async function POST(request) {
-  if (!auth(request)) {
+  if (!(await auth(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

@@ -17,7 +17,7 @@ let saved;
 beforeEach(() => {
   saved = process.env[CANONICAL_FLAG_ENV];
   delete process.env[CANONICAL_FLAG_ENV];
-  process.env.INBOX_TOKEN = 'test-token';
+  process.env.INTEGRATION_TOKEN = 'test-token';
 });
 
 afterEach(() => {

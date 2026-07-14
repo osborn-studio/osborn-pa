@@ -3,18 +3,26 @@
 // Auth: Bearer INBOX_TOKEN
 
 import { NextResponse } from "next/server";
-import { getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
+import { getServiceSupabase, getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
 import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
+import { createActivityRepository } from "../lib/repositories/activity-supabase.js";
+import { privilegedAuth } from "../lib/auth/integration-auth.js";
 
-function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  const header = request.headers.get("authorization") || "";
-  return header === `Bearer ${token}`;
+export const KNOWLEDGE_STATUS_EVENTS = {
+  read: "knowledge.read",
+  unread: "knowledge.unread",
+  archive: "knowledge.archived",
+  unarchive: "knowledge.unarchived",
+  star: "knowledge.starred",
+  unstar: "knowledge.unstarred",
+};
+
+async function auth(request) {
+  return privilegedAuth(request);
 }
 
 export async function PATCH(request) {
-  if (!auth(request)) {
+  if (!(await auth(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -35,6 +43,7 @@ export async function PATCH(request) {
   }
 
   const { userId } = await resolveUserIdOrOwner(request);
+  if (!userId) return NextResponse.json({ error: "user_scope_required" }, { status: 503 });
   const scope = buildScope({ userId });
 
   try {
@@ -55,8 +64,27 @@ export async function PATCH(request) {
       update = { starred_at: null };
     }
 
-    const { error } = await applyReadScope(sb.from("saved_urls").update(update).eq("id", id), scope);
+    const { data: updated, error } = await applyReadScope(
+      sb.from("saved_urls").update(update).eq("id", id),
+      scope,
+    ).select("id, channel").maybeSingle();
     if (error) throw error;
+    if (!updated) return NextResponse.json({ error: "knowledge_not_found" }, { status: 404 });
+
+    // Fail-soft: activity_events arrives with migration 0012 — a status
+    // update must succeed even when event recording is unavailable.
+    try {
+      await createActivityRepository(getServiceSupabase()).append({
+        user_id: userId,
+        event_type: KNOWLEDGE_STATUS_EVENTS[status],
+        entity_type: "knowledge",
+        entity_id: id,
+        source_channel: updated.channel || null,
+        metadata: {},
+      });
+    } catch (err) {
+      console.warn("[knowledge-read] event recording skipped:", err.message);
+    }
 
     return NextResponse.json({ ok: true, id, status });
   } catch (err) {

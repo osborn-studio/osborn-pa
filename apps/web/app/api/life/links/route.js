@@ -49,7 +49,7 @@ async function validateLifeOsDatabases() {
 }
 
 export async function POST(request) {
-  if (!auth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
 
   const databaseCheck = await validateLifeOsDatabases();
   if (!databaseCheck.ok) return databaseCheck.response;
@@ -86,7 +86,7 @@ export async function POST(request) {
 }
 
 export async function DELETE(request) {
-  if (!auth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
 
   const databaseCheck = await validateLifeOsDatabases();
   if (!databaseCheck.ok) return databaseCheck.response;

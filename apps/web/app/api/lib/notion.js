@@ -3,14 +3,13 @@
 
 import { NextResponse } from "next/server";
 import { Client } from "@notionhq/client";
+import { privilegedAuth } from "./auth/integration-auth.js";
 import { DEFAULT_TIMEZONE, localDateISO } from "../../../lib/i18n/timezone.js";
 
-// ── Bearer token 鉴权 ────────────────────────────────────────────────────────
-export function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  const header = request.headers.get("authorization") || "";
-  return header === `Bearer ${token}`;
+// ── 特权鉴权（私有 INTEGRATION_TOKEN 或已认证 Supabase session）─────────────
+// 公开的 inbox token（NEXT_PUBLIC_INBOX_TOKEN 同值）在此被明确拒绝。
+export async function auth(request) {
+  return privilegedAuth(request);
 }
 
 // ── CRON_SECRET 鉴权（Vercel cron 自动附加此 header）───────────────────────

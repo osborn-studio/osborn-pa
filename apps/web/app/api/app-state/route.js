@@ -13,6 +13,7 @@
 
 import { NextResponse } from "next/server";
 import { auth, unauthorized } from "../lib/notion";
+import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
 import { getSupabase } from "../lib/knowledge/supabase.js";
 import { resolveUserIdOrOwner } from "../lib/auth/resolve-user.js";
 
@@ -41,7 +42,7 @@ function getKey(request) {
 }
 
 export async function GET(request) {
-  if (!auth(request)) return withCors(unauthorized());
+  if (!integrationBearerAuth(request)) return withCors(unauthorized());
   const key = getKey(request);
   if (!key) return withCors(NextResponse.json({ error: "invalid_key" }, { status: 400 }));
   try {
@@ -61,7 +62,7 @@ export async function GET(request) {
 }
 
 export async function PUT(request) {
-  if (!auth(request)) return withCors(unauthorized());
+  if (!integrationBearerAuth(request)) return withCors(unauthorized());
   const key = getKey(request);
   if (!key) return withCors(NextResponse.json({ error: "invalid_key" }, { status: 400 }));
   let body;

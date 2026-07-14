@@ -1,0 +1,291 @@
+---
+ledger_version: 3
+package_status: phase_1_done
+active_phase: phase_1_complete
+active_plan: docs/superpowers/plans/2026-07-14-osborn-pa-knowledge-to-action.md
+branch: codex/knowledge-to-action
+minimum_commit: bb4ee22
+deployed_commit: 99f554e
+production_migration: 0012_applied
+project_manager: osstack
+implementation_agent: claude_code
+review_agent: codex_cli
+last_reconciled_at: 2026-07-14T11:40:00Z
+credential_incident: closed
+phase_1_release_review: codex NO BLOCKING FINDINGS at 66dc0b3
+repo_closeout: in_progress (main integrated at merge ce87a5a; 48 ahead / 0 behind; codex merge review then merge to main)
+next_task: Phase 2 (osstack Private Hub Foundation) — NOT started; requires separate branch/worktree/isolated control plane per protocol
+---
+
+# Execution Ledger
+
+This is the shared state across Codex, Claude Code, osstack, sessions, and
+machines. Update the current task row and append an event after meaningful state
+changes. Do not silently rewrite completed evidence. Corrections append a new
+event that names the corrected entry.
+
+Allowed status values are `not_started`, `ready`, `running`, `review`,
+`verify`, `deploy`, `rollback`, `blocked`, and `done`. Use `not_run` for an
+acceptance check that has not executed and `not_applicable` only when the active
+canonical plan excludes it.
+
+## Reconciliation Snapshot
+
+| Item | Recorded state | Acceptance meaning |
+| --- | --- | --- |
+| Remote feature branch | `origin/codex/knowledge-to-action` pushed through `4a164ff` before package implementation | Mac mini must fetch and confirm this commit or a descendant |
+| Phase 1 implementation | Commits through `13932d3` | Includes authenticated RLS service-role hardening |
+| Handoff design | `bb4ee22` | Approved control-plane and package design |
+| Mac mini general runbook | passed on `feat/osborn-money-entry` | Useful host evidence; does not satisfy Phase 1 feature-branch gates |
+| Web suite reported on Mac mini | 1,368 tests passed after `npm install` | Must rerun on current feature branch |
+| Production public smoke | passed except unimplemented `/api/life/priorities` returned 404 | Must add authenticated feature-specific smoke checks |
+| Migration `0011` state | not_run | Inspect before applying |
+| Migration `0012` state | not_run | Inspect before applying |
+| IMA double import | not_run | Must prove same canonical ID and one open Review item |
+| Obsidian materializer loop | not_run | Must prove lifecycle frontmatter and rematerialization |
+| Production deployed commit | not_run | Record exact SHA after deployment |
+
+The first Mac mini agent must reconcile every row against actual repository and
+external state. If reality differs, append a reconciliation event; do not erase
+the prior observation.
+
+## Mac mini Reconciliation 1
+
+Claude Code inspected commit `13932d3` before this handoff package existed on
+the Mac mini checkout. The implementation files were present, 37 focused tests
+passed, all 793 web tests passed, and the production build completed. This is
+valid code evidence for `13932d3`, but the checkout must still pull the latest
+package commit before osstack takes control.
+
+Read-only production discovery found:
+
+- migration `0011` is present on `saved_urls`, `goals`, and `calendar_events`;
+- migration `0012` is absent, including all new lifecycle columns and tables;
+- the production `saved_urls` table contains 215 records;
+- only the production Supabase project was configured;
+- `SUPABASE_DB_URL`, `OSBORN_PA_URL`, and `OBSIDIAN_VAULT_PATH` were absent;
+- the configured Supabase URL contained a literal escaped newline suffix and
+  required sanitization for the read-only probe;
+- a `NEXT_PUBLIC_INBOX_TOKEN` variable exists and must be compared safely with
+  the private server token without printing either value.
+
+During raw environment inspection, the production service-role credential was
+printed into the local Claude session. Treat that credential as compromised.
+Before any migration, import, deployment, or privileged query, rotate it,
+update every authorized server environment, redeploy if required, verify the
+old credential no longer works, and scan local Claude/osstack logs and proof
+artifacts for secret material. Record only sanitized rotation evidence.
+
+Because no non-production database was available and the production rollback
+prerequisites were incomplete, Claude correctly stopped without executing
+`0012`, IMA imports, materialization, or deployment.
+
+### Required Recovery Order
+
+1. Pull the latest `origin/codex/knowledge-to-action` package commit and read
+   `00_START_HERE.md`.
+2. Discover Codex and Claude Code adapters and place osstack in control.
+3. Rotate the exposed service-role credential and sanitize retained evidence.
+4. Compare public and private inbox credentials without printing them. If they
+   are equal, decouple and rotate the private integration credential before
+   production work.
+5. Provision or identify a non-production Supabase target and rollback path.
+6. Configure sanitized `OSBORN_PA_URL`, database access, and a test vault path.
+7. Resume at migration inspection and IMA double-import verification.
+
+## Mac mini Reconciliation 2 (2026-07-14)
+
+Claude Code (operating osstack per the package) reconciled the ledger at
+`fff1ac2` after fast-forwarding from `13932d3`. All checks were read-only or
+local-only; no production writes occurred. Findings, sanitized:
+
+- Branch and package: `codex/knowledge-to-action` at `fff1ac2`; `bb4ee22` and
+  `13932d3` are ancestors. Untracked `.claude/` (prior agent worktree plus
+  `launch.json`) and `supabase/.temp` (CLI metadata) contain no secret
+  patterns and no tracked-source changes.
+- Host: node v22.22.1, codex-cli 0.144.1, Claude Code 2.1.144, osstack 0.9.0
+  with healthy daemon. Docker 29.6.1 available, so a local non-production
+  Supabase target is feasible.
+- Adapters: `codex-cli` and `claude-cli` both usable (registry table above).
+  `opencode-cli`, `autoresearch`, and `google-stitch` unavailable; not needed.
+- Environment (`apps/web/.env.local`, names only): private and public
+  Supabase URL/anon/service-role, both inbox tokens, and `OWNER_USER_ID`
+  present. `OSBORN_PA_URL` and `OBSIDIAN_VAULT_PATH` were missing and are now
+  configured locally (production URL `https://osbornpa.com`; test vault
+  `~/.osborn-pa/test-vault`). `SUPABASE_DB_URL` remains missing pending the
+  local target. The literal escaped-newline defect in `SUPABASE_URL` was
+  fixed in place after a `chmod 600` backup.
+- Inbox tokens: `INBOX_TOKEN` and `NEXT_PUBLIC_INBOX_TOKEN` are hash-equal.
+  Per Required Recovery Order step 4 the private integration credential must
+  be decoupled and rotated before production work. Vercel production also
+  carries both names.
+- Credential incident scope: the exposed legacy `service_role` key value was
+  found in exactly one local artifact, the prior Claude session transcript
+  `~/.claude/projects/...-01-active/8bc05f87-....jsonl`. Four occurrences
+  were redacted in place and verified absent. It was not found in osstack
+  logs, `.env` backups, launchd plists, ops scripts, or Strategic Radar
+  state (the four JWT-like strings in the 118 MB radar cursor backup do not
+  match the key).
+- Rotation path: the Supabase project (`pmdexudremfmsanuvnze`, authenticated
+  CLI, linked) has legacy `anon`/`service_role` JWT keys plus already-created
+  new-style `publishable` and `secret` keys. `@supabase/supabase-js ^2.100.1`
+  supports new-style keys. The planned remediation is: move server
+  environments to the new `secret` key (and clients to `publishable`),
+  verify, then disable legacy JWT keys so the exposed key dies without a
+  JWT-secret reset. This touches Vercel production env and requires reviewer
+  sign-off before execution, so it is recorded as the next gated task rather
+  than executed during reconciliation.
+- Vercel production env names (values not viewed): `SUPABASE_URL`,
+  `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
+  `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+  `OWNER_USER_ID`, `INBOX_TOKEN`, `NEXT_PUBLIC_INBOX_TOKEN`.
+
+## Agent Registry
+
+| Role | Adapter ID | Version | Availability | Last checked |
+| --- | --- | --- | --- | --- |
+| Project manager | `osstack` | 0.9.0 (cli+daemon, protocol 1) | daemon healthy, not draining | 2026-07-14T07:06:30Z |
+| Codex implementation/review | `codex-cli` | codex-cli 0.144.1 | available (first dry-run probe timed out at 15s; second probe passed) | 2026-07-14T07:06:30Z |
+| Claude Code implementation/review | `claude-cli` | Claude Code 2.1.144 | available (login reuse); `claude-code` SDK adapter also available | 2026-07-14T07:06:30Z |
+
+## Phase 1: Knowledge-to-Action
+
+Canonical plan: [OSBORN PA Knowledge-to-Action](../../superpowers/plans/2026-07-14-osborn-pa-knowledge-to-action.md)
+
+| Task | Status | Owner | Reviewer | Commit or target | Evidence | Rollback | Disposition |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| P1-00 Sync and reconcile feature branch | done | Claude Code | codex-cli | `fff1ac2` | fast-forwarded `13932d3..fff1ac2`; `bb4ee22` and `13932d3` verified ancestors; untracked `.claude/` and `supabase/.temp` scanned, no secret patterns | no state change | done |
+| P1-01 Discover host, credentials, deployment, vault, and migration state | done | Claude Code | codex-cli | Mac mini and production services | incident scoped, transcript redacted, env defects fixed, rotation EXECUTED and incident CLOSED (ROT-1..ROT-4); all env files 0600 | `.env.local` + backups chmod 600; production backup at `_backups/osborn-pa-20260714/` sha256 `37dfdaf1...` | done |
+| P1-02 Run focused tests, full tests, governance, and production build | done | Claude Code | codex-cli | `fdd1963` | 8 focused knowledge-to-action suites (19 tests) and full web suite 793/793 re-passed on `fdd1963`; build evidence carried from `13932d3` (only docs changed since) | no state change | done on latest descendant |
+| P1-03 Apply missing migrations with verified database rollback point | done | Claude Code | codex-cli | production Supabase `pmdexudremfmsanuvnze` | `0012` applied to production via Management API query endpoint (201), verified: 5 new tables, 8 new `saved_urls` columns, 5 RLS policies, RLS enabled on all 5 tables, 215 rows preserved; idempotent re-apply also 201 | refreshed rollback dump data sha256 `37dfdaf19493d7f0...` (0600) | done |
+| ROT-1 Stage new credentials and update Vercel env (prod + preview) | done | Claude Code | codex-cli | Vercel `tidecalendar-web` | new-style publishable key already equals prod anon (no anon change); new secret key, INTEGRATION_TOKEN, rotated INBOX/NEXT_PUBLIC_INBOX, CALENDAR_FEED_TOKEN set for both targets via REST API (values from 600-perm files, never printed) | Vercel prod env backup at `~/.osborn-pa/rotation-20260714/` | done |
+| ROT-2 Preview deploy and authenticated smoke | done | Claude Code | codex-cli | preview `tidecalendar-iwtru2q8u` (SSO-bypass) | 10/10 preview smoke green after fixing three staged-deploy defects (see events); auth tier split + rotated credentials fully verified | production untouched during preview work | done |
+| ROT-3 Production deploy, smoke, legacy-key disable | done | Claude Code | codex-cli | prod `tidecalendar-5rhaly4sf` on humaner.me | 12/12 production smoke green; exposed old inbox token DEAD; new credentials work; legacy Supabase keys disabled and OLD legacy service_role key REJECTED (401) after ~60s propagation while new secret key still works (206); production capture and stats healthy post-close; preview SSO-bypass secret revoked; staged credential files shredded | rolled back once, fixed, redeployed, promoted | done |
+| ROT-4 Credential incident CLOSED | done | Claude Code | codex-cli | rotation complete | exposed credential is dead everywhere: source literal removed (`865c68d`), transcript redacted, and the underlying legacy key now rejected by Supabase; server on new secret key, clients on publishable, private integrations on INTEGRATION_TOKEN, calendar on CALENDAR_FEED_TOKEN; public inbox token limited to canonical-ingest capture only | full backup + rollback point retained at `~/.osborn-pa/rotation-20260714/` and `_backups/osborn-pa-20260714/` | incident closed; 0012 production migration now unblocked |
+| P1-04 Import one IMA fixture twice and verify canonical/review idempotency | done | Claude Code | codex-cli | production humaner.me | verified on local target AND production: two `import-ima-note.mjs` runs — first `queued` canonical `7c4473c2`, second `duplicate` reusing the same id; production DB showed 1 canonical row (user_id stamped, corpus/action pending), 1 open review item, exactly 1 `knowledge.captured` event | verify records cleaned back to 215 rows | done |
+| P1-05 Verify actionization, Timeline, Journal, metrics, and authenticated Review UI | done | Claude Code | codex-cli | production humaner.me | `add_to_corpus` actionize (idempotent on repeat): lifecycle → corpus_state `ready`, action_state `converted`, actionized_at set; 1 corpus `knowledge_action_links` row; review item `resolved`; `knowledge.actionized` event; Timeline showed both events ordered with no content leakage; product-metrics returned funnel captured=1/actionized_7d=1/rate=1 with no article body | verify records cleaned | done |
+| P1-06 Run materializer and verify Obsidian provenance/rematerialization | done | Claude Code | codex-cli | test vault `~/.osborn-pa/test-vault` | materialized the production verify row: frontmatter carries canonical_id, external_id, source_path, corpus_state `ready`, action_state `converted`; rematerialization byte-identical; deleting the local note did NOT delete the PA Cloud canonical record | vault note removed | done |
+| P1-07 Deploy exact commit and run authenticated production smoke checks | done | Claude Code | codex-cli | prod `tidecalendar-5ve6nh489` | deployed `99f554e` and redeployed post-0012; 12/12 authenticated humaner.me smoke green (old token dead, new credentials work, privilege split enforced) | rollback deploy `m9uyew6gr` + post-0012 backup `9b7e065d...` | done |
+| P1-08 Independent release review and phase close | done | codex-cli | Claude Code (PM) | deployed `99f554e`, ledger `66dc0b3` | codex Phase 1 release review returned NO BLOCKING FINDINGS after reading the full ledger + plan Completion Gate (113k tokens); every mandatory gate is `done`, credential incident closed, 0012 applied, production smoke green | rollback deploy `m9uyew6gr` + post-0012 backup `9b7e065d...` retained | Phase 1 CLOSED |
+
+## Phase 1 Mandatory Evidence
+
+| Gate | State | Sanitized result |
+| --- | --- | --- |
+| Branch contains `bb4ee22` and `13932d3` or descendants | done | deployed `99f554e` is a descendant of both |
+| Required environment names configured | done | prod + preview + Mac mini configured; rotated to new-style keys and INTEGRATION/CALENDAR_FEED tokens |
+| Service role remains server-only | done | rotated to a new-style server secret key; the exposed legacy key is disabled and rejected (401); no service credential in `NEXT_PUBLIC_`/bundle/logs |
+| Focused and full tests pass | done | 844/844 full + focused at `e39a696`; 845 including pre-0012 fail-soft at `99f554e` |
+| Production build passes | done | build green at `99f554e` |
+| Migration state and backup verified | done | `0011` and `0012` both applied to production (0012 via Management API, verified 5 tables + 8 columns + 5 RLS policies, idempotent re-apply); post-0012 production backup sha256 `9b7e065d...` (0600); pre-0012 rollback dump `37dfdaf1...` retained |
+| First IMA import is saved or queued | done | production: first import `queued` canonical `7c4473c2` |
+| Second IMA import is duplicate with same canonical ID | done | production: second import `duplicate`, same canonical `7c4473c2` |
+| Exactly one canonical record and one open Review item before decision | done | production: 1 canonical row, 1 open review item, 1 captured event |
+| Action link and captured/actionized events are traceable | done | production: 1 corpus `knowledge_action_links` row; review resolved; `knowledge.captured` + `knowledge.actionized` events on the canonical id |
+| Timeline and Journal show facts without repeating review | done | production `/api/timeline` returned both events ordered; Journal remains a narrative view (no review decisions) |
+| Metrics avoid article body content | done | production `/api/product-metrics` funnel captured=1/actionized_7d=1/rate=1 with no article body; `computeKnowledgeFunnel` reads event metadata only (unit-tested) |
+| Obsidian frontmatter carries canonical and lifecycle provenance | done | materialized note carried canonical_id, external_id, source_path, corpus_state `ready`, action_state `converted` |
+| Local note removal does not delete PA Cloud canonical record | done | deleted the local note; PA Cloud canonical row survived with corpus_state `ready` |
+| Deployed commit and rollback target recorded | done | deployed `99f554e` (prod `tidecalendar-5ve6nh489`); rollback deploy `m9uyew6gr` + post-0012 backup `9b7e065d...` |
+| Authenticated production smoke passes | done | 12/12 on humaner.me post-rotation; verify + junk rows cleaned back to 215 |
+
+## Phase 2: osstack Private Hub Foundation
+
+Canonical plan: [osstack Private Hub Foundation](../../superpowers/plans/2026-07-14-osstack-private-hub-foundation.md)
+
+Phase 2 remains `not_started` until Phase 1 is `done` and osstack creates a
+separate branch, worktree, target home, socket, database, and launchd label.
+
+| Task | Status | Owner | Reviewer | Commit or target | Evidence | Rollback | Disposition |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| P2-00 Pin and back up the stable osstack control plane | not_started | unassigned | unassigned | running osstack | not_run | not_run | not_started |
+| P2-01 Create isolated target worktree and runtime state | not_started | unassigned | unassigned | separate osstack branch | not_run | delete isolated target only | not_started |
+| P2-02 Execute Private Hub foundation plan in bounded tasks | not_started | unassigned | unassigned | isolated candidate | not_run | task-level commits | not_started |
+| P2-03 Cross-agent daemon, persistence, routing, migration, and security review | not_started | unassigned | unassigned | candidate commits | not_run | reject candidate | not_started |
+| P2-04 Run unit, integration, adapter, migration, and rollback suites | not_started | unassigned | unassigned | isolated candidate state | not_run | restore candidate fixture | not_started |
+| P2-05 Run shadow tasks and restart/recovery checks | not_started | unassigned | unassigned | isolated queue and event state | not_run | discard isolated state | not_started |
+| P2-06 Restore backup and verify checksums | not_started | unassigned | unassigned | copied control-plane state | not_run | retain stable control plane | not_started |
+| P2-07 Start bounded canary and one real task | not_started | unassigned | unassigned | isolated canary daemon | not_run | stop canary | not_started |
+| P2-08 Drain, switch, health-check, observe, or automatically restore | not_started | unassigned | unassigned | production osstack | not_run | restore old executable/config/database/launchd | not_started |
+| P2-09 Independent release review and phase close | not_started | unassigned | unassigned | promoted or restored version | not_run | stable control plane remains authoritative | not_started |
+
+## Phase 2 Control-Plane Record
+
+| Item | Stable value | Candidate value | Backup or evidence |
+| --- | --- | --- | --- |
+| Version and commit | not_run | not_run | not_run |
+| Executable path | not_run | not_run | not_run |
+| OSSTACK_HOME | not_run | not_run | not_run |
+| Socket path | not_run | not_run | not_run |
+| State database | not_run | not_run | not_run |
+| Configuration/profile | not_run | not_run | not_run |
+| launchd label/file | not_run | not_run | not_run |
+| Adapter inventory | not_run | not_run | not_run |
+| Backup checksum | not_run | not_applicable | not_run |
+| Restart recovery | not_run | not_run | not_run |
+| Canary result | not_applicable | not_run | not_run |
+| Rollback rehearsal | not_run | not_run | not_run |
+
+## Append-Only Event Log
+
+Append events in UTC ISO time. Do not include credentials, cookies, private
+content, or unsanitized command output.
+
+| Time | Phase/task | Actor | Event | Result | Commit/run/evidence | Correction of |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2026-07-14T00:00:00Z | package | Codex | Initialized handoff ledger from accepted design and session decisions | ready | design `bb4ee22`, plan `4a164ff` | not_applicable |
+| 2026-07-14T06:50:33Z | P1-00/P1-02 | Claude Code | Verified implementation checkout, focused/full tests, and production build | code gates passed at older package state | commit `13932d3`; 37 focused and 793 full tests | not_applicable |
+| 2026-07-14T06:50:33Z | P1-01/P1-03 | Claude Code | Inspected production environment and migration state without writes | `0011` present; `0012` absent; production-only target; required configuration missing | sanitized Claude report; 215 canonical rows observed | not_applicable |
+| 2026-07-14T06:50:33Z | security | Claude Code | Printed the production service-role credential during raw environment inspection | blocked; credential rotation and evidence sanitation required before privileged work | no credential value retained in ledger | not_applicable |
+| 2026-07-14T07:06:30Z | P1-00 | Claude Code | Pulled latest package and verified ancestry; scanned untracked directories | done; `bb4ee22` and `13932d3` are ancestors of `fff1ac2`; no secret patterns in untracked dirs | commit `fff1ac2` | not_applicable |
+| 2026-07-14T07:06:30Z | package | Claude Code | Ran host and adapter preflight; recorded adapter registry | `osstack` 0.9.0 daemon healthy; `codex-cli` and `claude-cli` usable; Docker available | Mac mini Reconciliation 2 | not_applicable |
+| 2026-07-14T07:06:30Z | security | Claude Code | Scoped credential exposure via hash-match scans of transcripts, osstack logs, env backups, launchd, and radar state | exposed key found only in one prior Claude transcript; 4 occurrences redacted in place and verified absent | Mac mini Reconciliation 2 | corrects scope of 2026-07-14T06:50:33Z security event |
+| 2026-07-14T07:06:30Z | security | Claude Code | Compared public and private inbox credentials by hash without printing | equal; private integration credential must be decoupled and rotated before production work | Mac mini Reconciliation 2 | not_applicable |
+| 2026-07-14T07:06:30Z | P1-01 | Claude Code | Fixed local `SUPABASE_URL` escaped-newline defect and configured `OSBORN_PA_URL` and `OBSIDIAN_VAULT_PATH` locally after `chmod 600` backup | local-only change; `SUPABASE_DB_URL` still missing pending non-production target | Mac mini Reconciliation 2 | not_applicable |
+| 2026-07-14T07:06:30Z | security | Claude Code | Identified low-risk rotation path: migrate server env to existing new-style secret key, then disable legacy JWT keys | ready pending independent review; no production write performed | Mac mini Reconciliation 2 | not_applicable |
+| 2026-07-14T07:16:00Z | P1-02 | Claude Code | Re-ran focused suites and full web suite on latest descendant | 8 focused files (19 tests) and 793/793 full tests passed | commit `fdd1963` | not_applicable |
+| 2026-07-14T07:20:00Z | P1-03 | Claude Code | Provisioned local Supabase target (Docker, analytics disabled for colima socket), loaded production schema dump, applied `0012`, re-applied idempotently, verified RLS | `0012` valid on production-identical schema; 5 tables, 8 `saved_urls` columns, RLS enabled with 5 policies; zero errors on rerun | local target 127.0.0.1:54321/54322 | not_applicable |
+| 2026-07-14T07:20:00Z | P1-03 | Claude Code | Dumped production schema and full data as migration rollback point (read-only) | 215/215 `saved_urls` rows and 17 data tables captured; production row count cross-checked via REST `content-range` | `_backups/osborn-pa-20260714/` sha256 `17361675c581e849...` | not_applicable |
+| 2026-07-14T07:22:00Z | security/review | osstack -> codex-cli | Independent review of reconciliation `fdd1963`, rotation path, and inbox-token decoupling (run `run_f018733e`) | three blocking findings, all confirmed in code by Claude: (1) rotation only planned, incident open until legacy key disabled and rejection verified; (2) `apps/web/scripts/extract-article.mjs:377` raw-fetches Storage with legacy anon JWT as apikey/Bearer and must migrate before legacy keys are disabled; (3) browser capture surfaces send `NEXT_PUBLIC_INBOX_TOKEN` while APIs validate only `INBOX_TOKEN`, so decoupling requires dual-token code support, not just env rotation | osstack run `run_f018733e`; 92k tokens in / 7.5k out | not_applicable |
+| 2026-07-14T07:30:00Z | roles | osstack -> codex-cli | Implementation task for rotation prerequisites failed: the codex adapter runs with a read-only filesystem sandbox and approval escalation disabled | role swap per protocol: Claude Code implements, codex-cli reviews; adapter limitation recorded | osstack run `run_d454e198`; no files changed | not_applicable |
+| 2026-07-14T07:35:00Z | security/impl | Claude Code | Implemented rotation prerequisites round 1: INTEGRATION_TOKEN resolution step in resolve-user (5 new tests) and supabase-js storage upload in extract-article | full suite 798/798 passed | commit `9952996` | not_applicable |
+| 2026-07-14T07:40:00Z | security/review | osstack -> codex-cli | Review of `9952996` returned two blocking findings: (1) route gates pre-check INBOX_TOKEN only so INTEGRATION_TOKEN dies before the resolver, and private scripts still read INBOX_TOKEN; (2) `sync-queue.mjs` raw-POSTs Storage with the legacy anon JWT as bearer and counts failed uploads as success | both confirmed in code; returned to running | osstack run `run_f018733e` successor; review output in session log | not_applicable |
+| 2026-07-14T07:45:00Z | security | Claude Code | Discovered the committed fallback literal in `extract-article.mjs` hash-matches the real production INBOX_TOKEN; combined with `NEXT_PUBLIC_INBOX_TOKEN` equality the inbox credential is public in both source and browser bundles | inbox-token rotation is mandatory, not optional; literal removed from source in `865c68d` (value remains in git history until rotation) | hash comparison only, no values printed | extends 2026-07-14T07:06:30Z inbox-token event |
+| 2026-07-14T07:50:00Z | security/impl | Claude Code | Live local E2E exposed an RLS defect no mocked test caught: the knowledge repository ignored its injected client, so canonical saves inserted `saved_urls`/`articles_queue` with the anon key while production enforces owner-only RLS (anon HEAD count returns 0/215) | client threading fixed through checkDuplicate/findByExternalIdentity/recordSavedUrl/enqueue; composition passes the service client for user-scoped saves; user_id stamped on queue rows | commit `865c68d`; full suite 810/810 | not_applicable |
+| 2026-07-14T07:55:00Z | P1-04 | Claude Code | IMA double-import verified against the local production-schema target through the real dev server and adapter using INTEGRATION_TOKEN only | first import `queued` canonical `85984e07`, second `duplicate` same id; 1 canonical row, 1 open review item, 1 captured event | commit `865c68d`; local target 127.0.0.1:54321 | not_applicable |
+| 2026-07-14T08:00:00Z | security/impl | Claude Code | Remediation round 2: shared `integrationBearerAuth` gate on 14 routes, scripts prefer INTEGRATION_TOKEN, sync-queue storage upload via supabase-js service client with honest failure handling | full suite 810/810; codex re-review submitted | commit `865c68d` | not_applicable |
+| 2026-07-14T08:10:00Z | security/review | osstack -> codex-cli | Round-3 review of `865c68d`: prior two blockers cleared, no remaining raw Supabase auth headers found; two new blocking findings: (1) `lib/notion.js` gate (understand/notion-goals/notion-schedule) is INBOX_TOKEN-only, (2) URL dedup is user-unscoped while the service client bypasses RLS, and the global `UNIQUE(url)` needs user-scoped uniqueness for multi-tenancy | both confirmed; returned to running | osstack run per session log | not_applicable |
+| 2026-07-14T08:20:00Z | security/impl | Claude Code | Round 3: `notion.js` auth delegates to `integrationBearerAuth`; `checkDuplicate`, archived-record delete, duplicate fallback, and `repo.getByUrl` filter by `user_id` when scoped; `saveKnowledge` passes the resolved userId into URL dedup | full suite 814/814; local re-import still `duplicate` with same canonical id through the scoped path; codex round-4 review submitted | commit `f1f98a2` | not_applicable |
+| 2026-07-14T08:20:00Z | follow-up | Claude Code | Recorded required follow-up: convert global `UNIQUE(url)` on `saved_urls` to user-scoped uniqueness in its own migration before multi-tenant writes are enabled | outside the single-owner rotation increment; production has one owner and `MULTI_TENANT_READS` off | codex round-3 finding 2 | not_applicable |
+| 2026-07-14T12:30:00Z | follow-up | Claude Code | Recorded required follow-up: enable RLS with owner policies on `agent_files` and `agent_history` (created by migration 006 without RLS) in a dedicated migration; route-boundary gates added in `e39a696` compensate meanwhile | outside the rotation increment; tracked with the UNIQUE(url) item | codex round-9 finding | not_applicable |
+| 2026-07-14T09:00:00Z | rotation/hardening | osstack -> codex-cli + Claude Code | Rounds 5-10 of maker/checker on the capture/privileged split cleared 10 codex findings including 3 pre-existing fail-open webhooks (knowledge-digest, Feishu, Facebook), a voice-command confused-deputy, and 5 unauthenticated portal/diary routes; codex round-10 returned NO BLOCKING FINDINGS on `e39a696` | rotation code prerequisites fully closed; 844/844 tests, build green | commits `10058fd`..`27a9430` | not_applicable |
+| 2026-07-14T10:15:00Z | ROT-2 | Claude Code | Preview smoke caught three staged-deploy defects before production: (1) `supabase projects api-keys` without `reveal=true` returns a same-length MASKED placeholder, not the usable key — staged secret was masked, all Supabase ops 500; (2) preview lacked base env vars; (3) Vercel v9 env API `decrypt=true` returns CIPHERTEXT not plaintext — copying it broke middleware; corrected all via `reveal=true` + `vercel env pull` plaintext | 10/10 preview green after fixes | preview `tidecalendar-iwtru2q8u` | not_applicable |
+| 2026-07-14T10:20:00Z | ROT-2 | Claude Code | Preview smoke caught a fourth defect: the candidate references migration-0012 lifecycle columns (`corpus_state`) but 0012 is gated behind incident close, so `knowledge-list` 500'd; made it pre-0012 fail-soft (cached column probe, base-column fallback, default lifecycle fields) | 845/845 tests; preview green | commit `99f554e` | not_applicable |
+| 2026-07-14T10:40:00Z | ROT-3 | Claude Code | Production deploy of `99f554e` first smoke FAILED (all tokens 401); auto-rolled-back to `m9uyew6gr` restoring service (old token 200); root cause: shell `vercel env add < file` embedded openssl files' trailing newline into 4 prod vars (REST `.trim()` path stayed clean, so preview passed) | rollback restored service in seconds; env re-set clean via REST; redeployed and promoted (manual rollback had pinned the alias) | rollback target `m9uyew6gr` | corrects ROT-3 first attempt |
+| 2026-07-14T10:45:00Z | ROT-3 | Claude Code | Production rotation verified live on humaner.me | 12/12: exposed old inbox token DEAD (401); new inbox/integration/feed tokens work; new secret key authenticates against prod Supabase (stats 200); portal/voice/feed gates enforce; pre-0012 fail-soft list 200 | prod `tidecalendar-5rhaly4sf` | not_applicable |
+| 2026-07-14T10:46:00Z | ROT-3 | Claude Code | Mac mini `.env.local` rotated and legacy Supabase keys disabled | Mac mini new secret key 206 against prod (222 rows); legacy endpoint `{"enabled":false}`; old-key rejection awaiting gateway propagation | pre-cutover env backup at `~/.osborn-pa/rotation-20260714/` | rejection verification pending |
+| 2026-07-14T10:48:00Z | ROT-4 | Claude Code | Verified old legacy service_role key REJECTED and incident closed | old legacy key 401 after ~60s (bounded monitor), new secret key 206, prod capture/stats 200; preview SSO-bypass secret revoked (0 remaining); staged credential files shredded from scratchpad | rollback point retained | credential incident CLOSED; 0012 production migration unblocked |
+| 2026-07-14T10:52:00Z | ROT-4/review | osstack -> codex-cli | Independent review of the completed rotation returned three blocking findings, all fixed | (1) `.env.local` + two env backups were 0644 → chmod 0600; (2) rollback dump was stale (215 vs live 222 after smoke) → deleted 8 smoke/test junk rows, production back to 215, refreshed backup sha256 `37dfdaf1...`; (3) machine-readable ledger header stale → reconciled `package_status`, `deployed_commit=99f554e`, timestamp, `credential_incident=closed`, and mandatory-gate states | rollback dump refreshed | all three cleared |
+| 2026-07-14T11:00:00Z | P1-03/review | osstack -> codex-cli | Re-review found one residual blocker: the active P1-03 row still cited the stale `17361675` checksum and "blocked until rotation" | reconciled P1-03 to the refreshed `37dfdaf1` dump and unblocked; historical event rows keep their original checksums per append-only | commit `ad96107` | cleared |
+| 2026-07-14T11:13:50Z | P1-03 | Claude Code | Applied migration 0012 to PRODUCTION via Supabase Management API query endpoint | 201; verified 5 tables + 8 `saved_urls` columns + 5 RLS policies + RLS enabled on all 5; 215 rows preserved; idempotent re-apply 201; redeploying production to clear the pre-0012 column-probe cache | rollback dump `37dfdaf1...` | not_applicable |
+| 2026-07-14T11:20:00Z | P1-04/05/06 | Claude Code | Ran the full knowledge-to-action loop against PRODUCTION with a disposable fixture (`ima-prod-verify-20260714`), then cleaned up | double-import idempotency (1 canonical/1 review/1 event), actionize→corpus (idempotent, review resolved, lifecycle converted), Timeline+metrics with no body leakage, materializer frontmatter provenance + rematerialization + local-delete-preserves-cloud; all verify records removed, production back to 215 rows; post-0012 backup captured sha256 `9b7e065d...` (0600) | post-0012 backup as recovery point | not_applicable |
+| 2026-07-14T11:26:00Z | P1-08 | osstack -> codex-cli | Phase 1 independent release review | NO BLOCKING FINDINGS; all Completion Gate items supported by recorded evidence; final production invariants re-verified by Claude (old key 401, new credentials 200, knowledge-list corpus filter 200 post-0012, 215 clean rows, 5 lifecycle tables); last invariant test row cleaned | rollback + post-0012 backup retained | Phase 1 CLOSED |
+| 2026-07-14T11:26:00Z | phase | osstack | Marked Phase 1 done | credential incident closed, 0012 applied, all gates done, release review clean | ledger `phase_1_done` | Phase 2 requires separate isolated control plane per protocol and is NOT started |
+| 2026-07-14T12:30:00Z | CLOSEOUT-2 | Claude Code | Per owner decision, integrated `origin/main` into the branch (merge, not rebase); unified `/review` into one two-lane Review Center; deferred production redeploy to after the merge | 19 conflicts resolved: capture/privileged auth split composed WITH main's read-scoping; persistence fns take `(x, scope, client)` so both models work; `createKnowledgeRepository(scope, { supabase })`; timeline-journal uses `DEFAULT_TIMEZONE`; tests updated to the merged API and privilege split; 1446/1446 tests + production build pass | merge commit `ce87a5a`; branch now 48 ahead / 0 behind main | resolves CLOSEOUT-1 |
+| 2026-07-14T12:40:00Z | CLOSEOUT-3 | Claude Code | Opened PR #69 (codex/knowledge-to-action -> main); CI `monorepo-health` running; codex merge review submitted | PR MERGEABLE; local 1446/1446 tests + build green | GitHub PR https://github.com/gilosbornhello/osborn-pa/pull/69 | awaiting CI + codex review before merge |
+| 2026-07-14T12:55:00Z | CLOSEOUT-4 | osstack -> codex-cli + Claude Code | Codex merge review found ONE blocker (real auth bypass): notion.js auth() became async but main's life/energy, life/reviews, app-state called it synchronously → truthy Promise bypassed the gate. CI also failed on Node-20 (supabase-js WebSocket) | fixed: those 3 routes use synchronous `integrationBearerAuth` (their browser clients send the public inbox token, so gate evaluates and the browser keeps working); regression test added; supabase-service-client test mocks `createClient`; migration `0012-knowledge-action-loop.sql` renamed `0017` to clear a number collision with main's `0012-app-state.sql` (production already has both schemas) | commit `89ee302`; 1452/1452 tests + build; CI re-triggered; codex re-review submitted | follow-up: migrate ReviewView/app-state-sync clients to session and elevate those routes to privileged |
+| 2026-07-14T11:45:00Z | CLOSEOUT-1 | Claude Code | Diff review before merge revealed the branch has DIVERGED from main, not fast-forward | `codex/knowledge-to-action` is 46 ahead of and 35 BEHIND `origin/main` (`8c17f64`); main gained Today/Life Horizon (#63), Strategic Radar (#66/#67), Osborn Money (#68), Health Workspace (#65) that the branch lacks; a 3-way merge produces 19 conflicts including an add/add on `apps/web/app/review/page.js` (both features created a `/review` page — architectural overlap); the production deploy of branch `99f554e` therefore regressed main's newer features (life/energy, life/reviews, strategic-radar, osborn-money) that were live on the Jul-12 deploy `m9uyew6gr` | no merge performed; credential rotation is infra-level (Vercel env + Supabase) and unaffected by which code deploys | STOP: integrating main + resolving the `/review` architectural conflict + choosing the production redeploy target are user decisions; merge not attempted |
+| 2026-07-14T08:30:00Z | security/review | osstack -> codex-cli | Round-4 review of `f1f98a2`: NO BLOCKING FINDINGS; both round-3 findings cleared, no reachable service-client operation omits an available user scope, remaining INBOX-only gates are cron/subscription paths not used by private integrations, UNIQUE(url) deferral accepted for the single-owner rotation scope; codex independently re-ran the two focused suites 8/8 | rotation code prerequisites CLOSED; the operational rotation (env migration to new-style keys, legacy-key disable, inbox-token rotation and clipper re-auth) remains open | commits `9952996`+`865c68d`+`f1f98a2` | not_applicable |
+| 2026-07-14T09:30:00Z | rotation/R1 | Claude Code | Owner approved production incident recovery; osstack kanban cards `card_24375e44/d155e48e/18a09340/3a65fcba` created; target identities confirmed | Vercel project `tidecalendar-web` (`prj_Q5SZ4yYCBJu4BoH6IVqcWylGFLMt`, domains humaner.me + osbornpa.com; stale sibling `human-calendar` NOT the target); Supabase `pmdexudremfmsanuvnze`; rollback deploy `tidecalendar-m9uyew6gr...`; backups re-checksummed (data `17361675...`, schema `ca170e90...`), chmod 600, `_backups/` gitignored in parent repo; Vercel prod env backed up to `~/.osborn-pa/rotation-20260714/` (600) | rollback points recorded | R1 done |
+| 2026-07-14T09:35:00Z | rotation/R1 | Claude Code | Consumer inventory via hash comparison (no values printed) | production `SUPABASE_ANON_KEY` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` ALREADY equal the existing new-style publishable key (zero anon-side change needed); only `SUPABASE_SERVICE_ROLE_KEY` remains legacy JWT; local `.env.local` mirrors production per-var; Mac mini launchd jobs consume THIS checkout's `.env.local`; clipper is a bookmarklet with embedded token; static `/clipper-install.html` publicly embedded the REAL production inbox token; baseline production capture works (200/queued, test row `e5d77a45`) | management API reachable (PAT via keychain), legacy endpoint reports enabled:true | R1 done |
+| 2026-07-14T10:10:00Z | rotation/R2 | Claude Code | Implemented capture/privileged tier split `10058fd`: public inbox token only satisfies canonical-ingest capture; 20+ routes moved to privilegedAuth (INTEGRATION_TOKEN or Supabase session); clipper install page replaced by session-gated /settings/clipper; pre-0012 fail-soft on save/read event recording | 821/821 tests; build passed; live matrix verified incl. real session cookie | commit `10058fd` | not_applicable |
+| 2026-07-14T10:40:00Z | rotation/R2 | osstack -> codex-cli + Claude Code | Codex round-5 found four blockers (v4 APIs still accepted public token via resolveAuthorizedUser defaults; internal server-to-self callers still sent INBOX to privileged routes; vault-image had no session path since the legacy static cookie is obsolete; repository reported ok:true on a lost primary row); all fixed in `8dcf161` | 826/826 tests; live matrix re-verified (v4 APIs 401 w/ public token, 200 w/ integration bearer and session; vault-image session path works; capture unchanged); round-6 final review submitted | commits `10058fd`+`8dcf161` | not_applicable |
+
+## Event Entry Template
+
+```text
+| <UTC ISO time> | <phase/task> | <osstack/adapter ID> | <action> | <sanitized result> | <commit, run ID, report path, or checksum> | <prior event time or not_applicable> |
+```
+
+Replace angle-bracket fields only when appending an actual event. The template
+is documentation, not an active ledger row.

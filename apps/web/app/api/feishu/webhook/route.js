@@ -118,7 +118,7 @@ async function whisperSTT(audioBuffer, filename) {
 
 // ── Call /api/understand (NLU engine for goals/schedules) ──
 async function callUnderstand(text) {
-  const token = process.env.INBOX_TOKEN;
+  const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
   const appUrl = process.env.APP_URL || "https://humaner.me";
   const res = await fetch(`${appUrl}/api/understand`, {
     method: "POST",
@@ -130,7 +130,7 @@ async function callUnderstand(text) {
 
 // ── Knowledge Pipeline ──
 async function knowledgeSave(content, type, channel) {
-  const token = process.env.INBOX_TOKEN;
+  const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
   const appUrl = process.env.APP_URL || "https://humaner.me";
   const res = await fetch(`${appUrl}/api/knowledge-save`, {
     method: "POST",
@@ -141,7 +141,7 @@ async function knowledgeSave(content, type, channel) {
 }
 
 async function knowledgeStats() {
-  const token = process.env.INBOX_TOKEN;
+  const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
   const appUrl = process.env.APP_URL || "https://humaner.me";
   const res = await fetch(`${appUrl}/api/knowledge-stats`, {
     headers: { Authorization: `Bearer ${token}` },
@@ -351,8 +351,12 @@ async function handleMessage(event) {
   }
 }
 
-// ── GET: debug endpoint to see recent events from Supabase ──
+// ── GET: debug endpoint to see recent events from Supabase (privileged) ──
 export async function GET(request) {
+  const { privilegedAuth } = await import("../../lib/auth/integration-auth.js");
+  if (!(await privilegedAuth(request))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   const url = new URL(request.url);
   if (url.searchParams.get("debug") !== "1") {
     return NextResponse.json({ ok: true, hint: "add ?debug=1 to see recent events" });
@@ -376,6 +380,15 @@ export async function POST(request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
+  // Authenticate BEFORE any logging or processing (fail-closed): every
+  // callback type must carry the configured verification token — this
+  // route forwards the private integration credential downstream.
+  const verifyToken = FEISHU_VERIFY_TOKEN();
+  const suppliedToken = body.type === "url_verification" ? body.token : body.header?.token;
+  if (!verifyToken || suppliedToken !== verifyToken) {
+    return NextResponse.json({ error: "Invalid token" }, { status: 403 });
+  }
+
   // Store raw event for debugging (last 10 in memory + Supabase)
   const debugEntry = {
     type: body.type || body.header?.event_type || "unknown",
@@ -390,20 +403,15 @@ export async function POST(request) {
   // Persist to Supabase (fire-and-forget)
   debugLog(debugEntry);
 
-  // URL verification challenge
+  // URL verification challenge (fail-closed: without a configured
+  // verification credential every callback is rejected — this route
+  // forwards the private integration credential downstream).
   if (body.type === "url_verification") {
-    if (FEISHU_VERIFY_TOKEN() && body.token !== FEISHU_VERIFY_TOKEN()) {
-      return NextResponse.json({ error: "Invalid token" }, { status: 403 });
-    }
     return NextResponse.json({ challenge: body.challenge });
   }
 
   // Event callback (schema 2.0)
   if (body.schema === "2.0" && body.header?.event_type === "im.message.receive_v1") {
-    if (FEISHU_VERIFY_TOKEN() && body.header.token !== FEISHU_VERIFY_TOKEN()) {
-      return NextResponse.json({ error: "Invalid token" }, { status: 403 });
-    }
-
     // Dedup
     const eventId = body.header.event_id;
     if (processedEvents.has(eventId)) {
