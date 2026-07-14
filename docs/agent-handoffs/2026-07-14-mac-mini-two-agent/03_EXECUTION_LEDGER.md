@@ -197,7 +197,25 @@ Canonical plan: [osstack Private Hub Foundation](../../superpowers/plans/2026-07
 The plan is split into **Phase 2A (Osborn Hub Independent Foundation)** and
 **Phase 2B (osstack Integration)**.
 
-### Phase 2A — Osborn Hub Independent Foundation — DONE (PR open, not merged)
+### Phase 2A — Osborn Hub Independent Foundation — DONE AND MERGED
+
+Merge closeout (2026-07-14): PR https://github.com/gilosbornhello/osborn-studio-skill-hub/pull/1
+merged to `osborn-studio-skill-hub` main with a **merge commit** (not squash,
+preserving per-Task + fix history). Merge commit `d97fceb`; base branch head
+was `2484de5`; `origin/main` (`d97fceb`) contains `2484de5`. No remote CI is
+configured on the repo — the merge gate was **full local validation +
+codex-cli independent review** (recorded here in lieu of GitHub checks):
+final gates on the PR HEAD `2484de5` all green (contract:test 23/23,
+contract:check valid, hub:foundation:test 47/47, npm test 83/83, npm run
+check), PR-diff hygiene scan clean (no dist/package artifacts, no candidate
+private source — only `.gitkeep`, 0 secrets/tokens/private absolute paths,
+0 hardcoded client restrictions in public-catalog source — restriction values
+exist only in the contract example vector and a projection test fixture by
+design), and a fresh checkout off `origin/main` re-verified green
+(hub:foundation:test 47/47, npm test 83/83, npm run check). Phase 2A status:
+**done_and_merged**.
+
+### Phase 2A — Osborn Hub Independent Foundation — implementation detail
 
 | Item | Status | Sanitized evidence |
 | --- | --- | --- |
@@ -211,7 +229,7 @@ The plan is split into **Phase 2A (Osborn Hub Independent Foundation)** and
 | Task 9 (hub-only) | done | `3a4c7e2`: README open-publishing + no-osstack usage; hub-only test scripts |
 | Verification | done | 83/83 tests; contract:test / contract:check / test / check green; hub-only acceptance passed (3rd-party register without osstack, no copy, idempotent, immutable same-digest, conflict rejected, client-rights gate, no public leak) |
 | Independent review | done | codex-cli via osstack, 4 maker/checker rounds; closed real defects (digest binding, path traversal, on-disk tamper, TOCTOU, forged provenance, candidate collision, public ownership/provenance leak); final NO BLOCKING FINDINGS |
-| PR | open (not merged) | https://github.com/gilosbornhello/osborn-studio-skill-hub/pull/1 (base main, head feat/hub-foundation-phase2a) |
+| PR | merged (merge commit) | PR #1 https://github.com/gilosbornhello/osborn-studio-skill-hub/pull/1 → merge commit `d97fceb` on hub main; not squashed |
 
 ### Phase 2B — osstack Integration — NOT STARTED
 
