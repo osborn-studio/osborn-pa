@@ -25,6 +25,8 @@ function inferSourceName(source, fallback = null) {
 
 export function buildKnowledgeFrontmatter({
   id = null,
+  canonicalId = id,
+  externalId = null,
   type = "knowledge-item",
   source = null,
   sourcePath = null,
@@ -39,12 +41,17 @@ export function buildKnowledgeFrontmatter({
   rootLabel = null,
   confidence = null,
   supersedes = null,
+  corpusState = "pending",
+  actionState = "pending",
+  reviewAfter = null,
 } = {}) {
   const rows = [
     ["id", id],
+    ["canonical_id", canonicalId == null ? null : JSON.stringify(String(canonicalId))],
+    ["external_id", externalId == null ? null : JSON.stringify(String(externalId))],
     ["type", type],
     ["source", source],
-    ["source_path", sourcePath],
+    ["source_path", sourcePath == null ? null : JSON.stringify(String(sourcePath))],
     ["source_name", sourceName || inferSourceName(source)],
     ["saved", saved],
     ["tags", yamlArray(tags)],
@@ -56,6 +63,9 @@ export function buildKnowledgeFrontmatter({
     ["root_label", rootLabel || (canonicalPath ? canonicalPath.split("/")[0] : null)],
     ["confidence", confidence],
     ["supersedes", supersedes],
+    ["corpus_state", JSON.stringify(corpusState)],
+    ["action_state", JSON.stringify(actionState)],
+    ["review_after", reviewAfter == null ? null : JSON.stringify(String(reviewAfter))],
   ].filter(([, value]) => value !== null && value !== undefined);
 
   return [
@@ -67,6 +77,8 @@ export function buildKnowledgeFrontmatter({
 
 export function buildKnowledgeMarkdown({
   id = null,
+  canonicalId = id,
+  externalId = null,
   type = "knowledge-item",
   title,
   summary = "",
@@ -84,10 +96,15 @@ export function buildKnowledgeMarkdown({
   rootLabel = null,
   confidence = null,
   supersedes = null,
+  corpusState = "pending",
+  actionState = "pending",
+  reviewAfter = null,
   bodyHeading = "## 原文内容",
 } = {}) {
   const frontmatter = buildKnowledgeFrontmatter({
     id,
+    canonicalId,
+    externalId,
     type,
     source,
     sourcePath,
@@ -102,6 +119,9 @@ export function buildKnowledgeMarkdown({
     rootLabel,
     confidence,
     supersedes,
+    corpusState,
+    actionState,
+    reviewAfter,
   });
 
   return [

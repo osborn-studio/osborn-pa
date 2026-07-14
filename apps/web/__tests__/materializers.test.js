@@ -13,6 +13,7 @@ import {
   scheduleCanonicalPath,
   buildGoalNote,
   buildScheduleNote,
+  buildKnowledgeNote,
   shouldRewriteNote,
 } from '../lib/local/materializers.js';
 
@@ -36,6 +37,25 @@ describe('slugify', () => {
   it('caps length at 40 chars', () => {
     const long = 'a'.repeat(80);
     expect([...slugify(long)]).toHaveLength(40);
+  });
+});
+
+describe('buildKnowledgeNote lifecycle provenance', () => {
+  it('preserves canonical, external, and action metadata', () => {
+    const note = buildKnowledgeNote({
+      id: 'knowledge-1',
+      title: 'Agent systems',
+      external_id: 'ima-42',
+      source_path: '陈斌的知识库/AI/article.md',
+      corpus_state: 'ready',
+      action_state: 'converted',
+      review_after: '2026-07-15T08:00:00.000Z',
+    });
+    expect(note.content).toContain('external_id: "ima-42"');
+    expect(note.content).toContain('source_path: "陈斌的知识库/AI/article.md"');
+    expect(note.content).toContain('corpus_state: "ready"');
+    expect(note.content).toContain('action_state: "converted"');
+    expect(note.content).toContain('canonical_id: "knowledge-1"');
   });
 });
 

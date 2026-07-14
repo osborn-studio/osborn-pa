@@ -33,6 +33,7 @@ describe("knowledge module smoke", () => {
     const expectedLines = [
       "---",
       "id: smoke-1",
+      'canonical_id: "smoke-1"',
       "type: knowledge-item",
       "source: https://example.com/smoke",
       "source_name: example.com",
@@ -44,6 +45,8 @@ describe("knowledge module smoke", () => {
       "source_type: webpage",
       "canonical_path: 05-knowledge/smoke-title-20260421.md",
       "root_label: 05-knowledge",
+      'corpus_state: "pending"',
+      'action_state: "pending"',
       "---",
       "# Smoke Title",
       "## AI 摘要\nSmoke Summary",
