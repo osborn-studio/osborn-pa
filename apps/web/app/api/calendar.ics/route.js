@@ -58,13 +58,14 @@ const FILTERABLE_KEYS = Object.keys(VARIANTS).filter((k) => k !== "all");
 // ── 鉴权 + 变体解析 ──────────────────────────────────────────────────────────
 
 function auth(request) {
+  // Calendar apps subscribe via URL, so this feed uses its own dedicated,
+  // revocable credential. The public inbox token must not unlock private
+  // calendar data, and the privileged INTEGRATION_TOKEN must never appear
+  // in a URL (log/history leakage), so neither is accepted here.
+  const feedToken = process.env.CALENDAR_FEED_TOKEN;
+  if (!feedToken) return false;
   const { searchParams } = new URL(request.url);
-  const supplied = searchParams.get("token");
-  if (!supplied) return false;
-  const integrationToken = process.env.INTEGRATION_TOKEN;
-  const inboxToken = process.env.INBOX_TOKEN;
-  if (integrationToken && supplied === integrationToken) return true;
-  return Boolean(inboxToken && supplied === inboxToken);
+  return searchParams.get("token") === feedToken;
 }
 
 /**
