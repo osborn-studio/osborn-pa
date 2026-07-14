@@ -3,13 +3,11 @@
 
 import { NextResponse } from "next/server";
 import { Client } from "@notionhq/client";
+import { integrationBearerAuth } from "./auth/integration-auth.js";
 
-// ── Bearer token 鉴权 ────────────────────────────────────────────────────────
+// ── Bearer token 鉴权（私有 INTEGRATION_TOKEN 或共享 INBOX_TOKEN）───────────
 export function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  const header = request.headers.get("authorization") || "";
-  return header === `Bearer ${token}`;
+  return integrationBearerAuth(request);
 }
 
 // ── CRON_SECRET 鉴权（Vercel cron 自动附加此 header）───────────────────────

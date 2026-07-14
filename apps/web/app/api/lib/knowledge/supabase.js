@@ -34,18 +34,23 @@ export function _resetClient() { _client = null; _serviceClient = null; }
  * Check if URL already saved. Uses INSERT ON CONFLICT to be atomic.
  * Returns { isDuplicate: boolean, existingRecord?: object }
  */
-export async function checkDuplicate(url, client = null) {
+export async function checkDuplicate(url, client = null, scope = {}) {
   const sb = client || getSupabase();
-  const { data: existing } = await sb
+  // The service client bypasses RLS, so user-scoped callers must filter by
+  // user_id explicitly or one user could observe/reuse another's record.
+  let query = sb
     .from("saved_urls")
     .select("id, url, title, tags, obsidian_path, created_at, archived_at")
-    .eq("url", url)
-    .maybeSingle();
+    .eq("url", url);
+  if (scope.userId) query = query.eq("user_id", scope.userId);
+  const { data: existing } = await query.maybeSingle();
 
   if (existing) {
     // Archived articles can be overwritten — delete old record so new one takes its place
     if (existing.archived_at) {
-      await sb.from("saved_urls").delete().eq("id", existing.id);
+      let del = sb.from("saved_urls").delete().eq("id", existing.id);
+      if (scope.userId) del = del.eq("user_id", scope.userId);
+      await del;
       return { isDuplicate: false };
     }
     return { isDuplicate: true, existingRecord: existing };
@@ -112,11 +117,12 @@ export async function recordSavedUrl({
   }
   if (data) return data;
   if (error?.message?.includes("duplicate")) {
-    const { data: existing, error: fetchError } = await sb
+    let fallback = sb
       .from("saved_urls")
       .select("id, url, title, tags, obsidian_path, created_at, channel, source_type")
-      .eq("url", effectiveUrl)
-      .maybeSingle();
+      .eq("url", effectiveUrl);
+    if (userId) fallback = fallback.eq("user_id", userId);
+    const { data: existing, error: fetchError } = await fallback.maybeSingle();
     if (fetchError) throw fetchError;
     return existing || null;
   }

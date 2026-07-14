@@ -186,7 +186,7 @@ export async function saveKnowledge(payload, deps = {}) {
       return { error: "Invalid URL (internal address)", statusCode: 400 };
     }
 
-    const existingRecord = await repo.getByUrl(content);
+    const existingRecord = await repo.getByUrl(content, { userId });
     if (existingRecord) {
       // ── Strategy: skip ──────────────────────────────────────────────────
       // Caller explicitly wants nothing done on duplicate.
