@@ -4,13 +4,11 @@
 // Auth: Bearer INBOX_TOKEN
 
 import { getSupabase, enqueue, applyReadScope } from "../lib/knowledge/supabase.js";
+import { privilegedAuth } from "../lib/auth/integration-auth.js";
 import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 
-function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  const header = request.headers.get("authorization") || "";
-  return header === `Bearer ${token}`;
+async function auth(request) {
+  return privilegedAuth(request);
 }
 
 function splitParagraphs(text) {
@@ -78,7 +76,7 @@ export function parseNumberedTranslations(rawTranslation, expectedCount) {
 }
 
 export async function POST(request) {
-  if (!auth(request)) {
+  if (!(await auth(request))) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
 

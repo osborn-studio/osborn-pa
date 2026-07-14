@@ -24,8 +24,10 @@ const PUSHED_TTL = 60 * 24 * 60 * 60; // 60 天（秒）
 
 // ── 认证 ──────────────────────────────────────────────────────────────────────
 function cronAuth(request) {
+  // Fail-closed: an unset CRON_SECRET must never open the gate — this
+  // route previews and mutates project/task state.
   const secret = process.env.CRON_SECRET;
-  if (!secret) return true; // dev mode
+  if (!secret) return false;
   const header = request.headers.get("authorization") || "";
   return header === `Bearer ${secret}`;
 }

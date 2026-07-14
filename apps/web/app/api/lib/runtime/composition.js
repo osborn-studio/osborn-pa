@@ -1,9 +1,12 @@
-import { generateDigestOnSave } from "../knowledge/supabase.js";
+import { generateDigestOnSave, getServiceSupabase } from "../knowledge/supabase.js";
+import { createActivityRepository } from "../repositories/activity-supabase.js";
 import { createKnowledgeRepository } from "../repositories/knowledge-supabase.js";
+import { createReviewRepository } from "../repositories/review-supabase.js";
 import { createNotionGoalRepository } from "../repositories/notion-goals.js";
 import { createNotionScheduleRepository } from "../repositories/notion-schedule.js";
 import { pullInboxItems, processInboxGoal } from "../services/inbox.js";
 import { saveKnowledge } from "../services/knowledge-save.js";
+import { enqueueKnowledgeReview, listDueReviewItems, resolveReviewItem } from "../services/review-queue.js";
 import { createGoal, listGoals, updateGoal } from "../services/goals.js";
 import { createScheduleItem, listScheduleItems, updateScheduleItem } from "../services/schedule.js";
 import { linkGoalToEvent, removeLinkedEventsForGoal, syncGoalCompletionToLinkedEvent } from "../services/life-links.js";
@@ -51,14 +54,43 @@ export function createLifeLinkService() {
 }
 
 export function createKnowledgeService(scope = {}) {
-  const repo = createKnowledgeRepository(scope);
+  return {
+    save: (payload, context = {}) => {
+      // Production enables owner-only RLS on saved_urls and articles_queue,
+      // so a user-scoped save must go through the service client; the
+      // repository still stamps user_id and applies scope on every write.
+      const userId = context.userId || scope.userId || null;
+      const sb = userId ? getServiceSupabase() : null;
+      const effScope = userId ? { userId, scopeReads: true } : scope;
+      const repo = createKnowledgeRepository(effScope, { supabase: sb });
+      const reviewRepo = sb ? createReviewRepository(sb) : null;
+      const activityRepo = sb ? createActivityRepository(sb) : null;
+      return saveKnowledge(payload, {
+        repo,
+        reviewRepo,
+        activityRepo,
+        generateDigestOnSave: (args) => generateDigestOnSave(args, effScope),
+        userId,
+      });
+    },
+  };
+}
+
+export function createReviewService() {
+  const repo = createReviewRepository(getServiceSupabase());
 
   return {
-    save: (payload) =>
-      saveKnowledge(payload, {
-        repo,
-        generateDigestOnSave: (args) => generateDigestOnSave(args, scope),
-      }),
+    enqueueKnowledge: (payload) => enqueueKnowledgeReview(payload, { repo }),
+    listDue: (query) => listDueReviewItems(query, { repo }),
+    resolve: (payload) => resolveReviewItem(payload, { repo }),
+  };
+}
+
+export function createActivityService() {
+  const repo = createActivityRepository(getServiceSupabase());
+  return {
+    append: (event) => repo.append(event),
+    listRange: (query) => repo.listRange(query),
   };
 }
 

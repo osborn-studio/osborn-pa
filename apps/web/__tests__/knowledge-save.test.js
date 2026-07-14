@@ -71,6 +71,22 @@ describe("Auth", () => {
     const res = await POST(req);
     expect(res.status).toBe(401);
   });
+
+  it("KS-02b: private INTEGRATION_TOKEN is accepted at the route gate", async () => {
+    vi.stubEnv("INTEGRATION_TOKEN", "private-integ-token");
+    checkDuplicate.mockResolvedValue({ isDuplicate: false });
+    recordSavedUrl.mockResolvedValue({ id: "id-1", url: "https://example.com" });
+    enqueue.mockResolvedValue({ ok: true });
+    extractContent.mockResolvedValue({ title: "T", content: "C" });
+    classifyContent.mockResolvedValue({ folder: "F", tags: [] });
+    mockFetch.mockResolvedValue({ ok: false });
+    const req = makeRequest(
+      { type: "url", content: "https://example.com" },
+      "private-integ-token",
+    );
+    const res = await POST(req);
+    expect(res.status).not.toBe(401);
+  });
 });
 
 // ── Input Validation ──
@@ -302,7 +318,7 @@ describe("Offline Fallback", () => {
     });
     mockFetch.mockResolvedValueOnce({ ok: true }); // health OK
     mockFetch.mockResolvedValueOnce({ ok: true }); // write OK
-    recordSavedUrl.mockResolvedValueOnce();
+    recordSavedUrl.mockResolvedValueOnce({ id: "ks13-1", url: "https://example.com/online" });
 
     const res = await POST(
       makeRequest({ type: "url", content: "https://example.com/online", channel: "telegram" })
@@ -326,7 +342,7 @@ describe("Offline Fallback", () => {
     });
     // Health check fails (offline)
     mockFetch.mockRejectedValueOnce(new Error("Connection refused"));
-    recordSavedUrl.mockResolvedValueOnce();
+    recordSavedUrl.mockResolvedValueOnce({ id: "ks14-1", url: "https://example.com/offline" });
     enqueue.mockResolvedValueOnce({ id: "queue-123" });
 
     const res = await POST(

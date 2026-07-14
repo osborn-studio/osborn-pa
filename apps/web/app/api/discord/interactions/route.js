@@ -46,7 +46,7 @@ function hexToUint8Array(hex) {
 
 // ── Knowledge Pipeline calls ──
 async function knowledgeSave(content, type, channel) {
-  const token = process.env.INBOX_TOKEN;
+  const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
   const appUrl = process.env.APP_URL || "https://humaner.me";
   const res = await fetch(`${appUrl}/api/knowledge-save`, {
     method: "POST",
@@ -57,7 +57,7 @@ async function knowledgeSave(content, type, channel) {
 }
 
 async function knowledgeStats() {
-  const token = process.env.INBOX_TOKEN;
+  const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
   const appUrl = process.env.APP_URL || "https://humaner.me";
   const res = await fetch(`${appUrl}/api/knowledge-stats`, {
     headers: { Authorization: `Bearer ${token}` },

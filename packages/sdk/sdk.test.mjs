@@ -26,6 +26,38 @@ assert.deepEqual(
 );
 
 assert.deepEqual(
+  createKnowledgeSavePayload({
+    type: "url",
+    content: "https://example.com",
+    channel: "ima",
+    external: {
+      id: " ima-42 ",
+      source_path: " 陈斌的知识库/AI/article.md ",
+      source_name: " IMA ",
+      imported_at: " 2026-07-14T08:00:00.000Z ",
+    },
+  }),
+  {
+    type: "url",
+    content: "https://example.com",
+    channel: "ima",
+    strategy: "auto",
+    extracted: undefined,
+    external: {
+      id: "ima-42",
+      source_path: "陈斌的知识库/AI/article.md",
+      source_name: "IMA",
+      imported_at: "2026-07-14T08:00:00.000Z",
+    },
+  }
+);
+
+assert.equal(
+  createKnowledgeSavePayload({ type: "url", content: "https://example.com" }).external,
+  undefined
+);
+
+assert.deepEqual(
   createInboxGoalPayload({ text: " finish report " }),
   {
     text: "finish report",

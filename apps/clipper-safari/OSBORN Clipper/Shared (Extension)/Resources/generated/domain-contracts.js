@@ -6,7 +6,9 @@ export const KNOWLEDGE_CHANNELS = [
   "safari_clipper",
   "mobile_clip",
   "webhook",
-  "manual"
+  "manual",
+  "ima",
+  "feishu"
 ];
 
 export const KNOWLEDGE_CHANNEL_ALIASES = {

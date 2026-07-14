@@ -13,7 +13,7 @@ import { isCanonicalEnabled, canonicalDisabledResponse } from "../_canonical-fla
 import { resolveUserIdOrOwner, buildScope } from "../../lib/auth/resolve-user.js";
 
 export async function GET(request) {
-  if (!auth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   const url = new URL(request.url);
   const date = url.searchParams.get("date");
@@ -28,7 +28,7 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
-  if (!auth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   let body;
   try { body = await request.json(); } catch {
@@ -46,7 +46,7 @@ export async function POST(request) {
 }
 
 export async function PATCH(request) {
-  if (!auth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   const id = new URL(request.url).searchParams.get("id");
   if (!id) {

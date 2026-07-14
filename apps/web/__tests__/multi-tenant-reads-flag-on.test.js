@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 const OWNER = '9f250d89-20be-47bc-9e69-2d8e64ee88e9';
 const INBOX_TOKEN = 'test-inbox-token';
+const INTEGRATION_TOKEN = 'test-integration-token';
 
 // A minimal chainable stub that records every .eq() call across every
 // query built off the same "from" chain, so nested queries (e.g.
@@ -21,6 +22,7 @@ function makeSupabaseSpy(rows = []) {
     select() { return builder; },
     order() { return builder; },
     range() { return builder; },
+    limit() { return builder; },
     like() { return builder; },
     ilike() { return builder; },
     contains() { return builder; },
@@ -61,7 +63,7 @@ vi.mock('../lib/supabase/server.js', () => ({
 function bearerGet(url) {
   return new Request(url, {
     method: 'GET',
-    headers: { authorization: `Bearer ${INBOX_TOKEN}` },
+    headers: { authorization: `Bearer ${INTEGRATION_TOKEN}` },
   });
 }
 
@@ -69,10 +71,12 @@ const prevEnv = {};
 beforeEach(() => {
   prevEnv.MULTI_TENANT_READS = process.env.MULTI_TENANT_READS;
   prevEnv.INBOX_TOKEN = process.env.INBOX_TOKEN;
+  prevEnv.INTEGRATION_TOKEN = process.env.INTEGRATION_TOKEN;
   prevEnv.OWNER_USER_ID = process.env.OWNER_USER_ID;
   prevEnv.LOCAL_FIRST_CANONICAL = process.env.LOCAL_FIRST_CANONICAL;
   process.env.MULTI_TENANT_READS = 'on';
   process.env.INBOX_TOKEN = INBOX_TOKEN;
+  process.env.INTEGRATION_TOKEN = INTEGRATION_TOKEN;
   process.env.OWNER_USER_ID = OWNER;
   process.env.LOCAL_FIRST_CANONICAL = 'enabled';
   spy = makeSupabaseSpy([]);

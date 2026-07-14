@@ -8,7 +8,9 @@
     "safari_clipper",
     "mobile_clip",
     "webhook",
-    "manual"
+    "manual",
+    "ima",
+    "feishu"
   ],
   "knowledge_channel_aliases": {
     "telegram": "telegram",

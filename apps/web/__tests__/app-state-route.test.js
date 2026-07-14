@@ -18,9 +18,9 @@ describe('/api/app-state route', () => {
     expect(SRC).toMatch(/ALLOWED_KEYS\.has\(k\)/);
   });
 
-  it('requires INBOX_TOKEN auth on GET and PUT', () => {
-    expect(SRC).toMatch(/export async function GET[\s\S]*?if \(!auth\(request\)\) return withCors\(unauthorized\(\)\)/);
-    expect(SRC).toMatch(/export async function PUT[\s\S]*?if \(!auth\(request\)\) return withCors\(unauthorized\(\)\)/);
+  it('requires integration/inbox bearer auth on GET and PUT', () => {
+    expect(SRC).toMatch(/export async function GET[\s\S]*?if \(!integrationBearerAuth\(request\)\) return withCors\(unauthorized\(\)\)/);
+    expect(SRC).toMatch(/export async function PUT[\s\S]*?if \(!integrationBearerAuth\(request\)\) return withCors\(unauthorized\(\)\)/);
   });
 
   it('scopes every read/write by the resolved user_id', () => {

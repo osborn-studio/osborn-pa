@@ -18,6 +18,7 @@ vi.stubGlobal("fetch", mockFetch);
 function makeRepo() {
   return {
     getByUrl: vi.fn(),
+    getByExternalIdentity: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
     enqueue: vi.fn(),
@@ -30,6 +31,98 @@ beforeEach(() => {
 });
 
 describe("saveKnowledge service", () => {
+  it("dedupes external captures and creates traceable review work once", async () => {
+    const repo = makeRepo();
+    const reviewRepo = { upsertOpen: vi.fn().mockResolvedValue({ id: "review-1", status: "pending" }) };
+    const activityRepo = { append: vi.fn().mockResolvedValue({ id: "event-1" }) };
+    isInternalUrl.mockReturnValue(false);
+    repo.getByExternalIdentity.mockResolvedValueOnce(null);
+    repo.getByUrl.mockResolvedValueOnce(null);
+    classifyContent.mockResolvedValueOnce({
+      folder: "05-knowledge",
+      tags: ["AI"],
+      one_line_summary: "summary",
+    });
+    mockFetch.mockResolvedValueOnce({ ok: false });
+    repo.enqueue.mockResolvedValueOnce({ id: "queue-1" });
+    repo.create.mockResolvedValueOnce({
+      id: "knowledge-1",
+      url: "https://example.com/ima",
+      obsidian_path: "05-knowledge/IMA-Article-20260714.md",
+      created_at: "2026-07-14T08:00:00.000Z",
+      external_id: "ima-42",
+    });
+
+    const payload = {
+      type: "url",
+      content: "https://example.com/ima",
+      channel: "ima",
+      extracted: { title: "IMA Article", content: "Long enough IMA article content for direct ingestion and review." },
+      external: { id: "ima-42" },
+    };
+    const result = await saveKnowledge(payload, {
+      repo,
+      reviewRepo,
+      activityRepo,
+      userId: "user-1",
+    });
+
+    expect(result.result).toMatchObject({
+      status: "queued",
+      canonical: { id: "knowledge-1", external_id: "ima-42" },
+      lifecycle: { corpus_state: "pending", action_state: "pending", review_status: "pending" },
+    });
+    expect(reviewRepo.upsertOpen).toHaveBeenCalledTimes(1);
+    expect(activityRepo.append).toHaveBeenCalledWith(expect.objectContaining({
+      event_type: "knowledge.captured",
+    }));
+
+    repo.getByExternalIdentity.mockResolvedValueOnce({
+      id: "knowledge-1",
+      url: payload.content,
+      title: "IMA Article",
+      external_id: "ima-42",
+    });
+    const duplicate = await saveKnowledge(payload, {
+      repo,
+      reviewRepo,
+      activityRepo,
+      userId: "user-1",
+    });
+    expect(duplicate.result.status).toBe("duplicate");
+    expect(repo.create).toHaveBeenCalledTimes(1);
+    expect(reviewRepo.upsertOpen).toHaveBeenCalledTimes(1);
+  });
+
+  it("fail-soft: a save succeeds even when lifecycle recording is unavailable (pre-0012)", async () => {
+    const repo = makeRepo();
+    const reviewRepo = { upsertOpen: vi.fn().mockRejectedValue(new Error('relation "review_items" does not exist')) };
+    const activityRepo = { append: vi.fn().mockRejectedValue(new Error('relation "activity_events" does not exist')) };
+    isInternalUrl.mockReturnValue(false);
+    repo.getByExternalIdentity.mockResolvedValueOnce(null);
+    repo.getByUrl.mockResolvedValueOnce(null);
+    classifyContent.mockResolvedValueOnce({ folder: "05-knowledge", tags: [], one_line_summary: "s" });
+    mockFetch.mockResolvedValueOnce({ ok: false });
+    repo.enqueue.mockResolvedValueOnce({ id: "queue-1" });
+    repo.create.mockResolvedValueOnce({
+      id: "knowledge-2",
+      url: "https://example.com/pre-0012",
+      obsidian_path: "05-knowledge/x.md",
+      created_at: "2026-07-14T08:00:00.000Z",
+    });
+
+    const result = await saveKnowledge({
+      type: "url",
+      content: "https://example.com/pre-0012",
+      channel: "manual",
+      extracted: { title: "T", content: "Body long enough for ingestion checks in this focused test." },
+    }, { repo, reviewRepo, activityRepo, userId: "user-1" });
+
+    expect(result.result.status).toBe("queued");
+    expect(result.result.canonical.id).toBe("knowledge-2");
+    expect(result.result.ok).toBe(true);
+  });
+
   it("returns 400 for internal URL", async () => {
     const repo = makeRepo();
     isInternalUrl.mockReturnValueOnce(true);

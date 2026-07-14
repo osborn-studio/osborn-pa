@@ -7,10 +7,17 @@ import { getWeeklyStats } from "../lib/knowledge/supabase.js";
 import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 
 export async function GET(request) {
-  // Auth: Vercel cron uses CRON_SECRET
+  // Auth (fail-closed): Vercel cron sends CRON_SECRET (query or bearer);
+  // the private INTEGRATION_TOKEN is accepted from the bearer header only —
+  // privileged credentials must never ride in URLs.
   const { searchParams } = new URL(request.url);
-  const secret = searchParams.get("secret") || request.headers.get("authorization")?.replace("Bearer ", "");
-  if (secret !== process.env.CRON_SECRET && secret !== process.env.INBOX_TOKEN) {
+  const qsSecret = searchParams.get("secret");
+  const bearer = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") || null;
+  const cron = process.env.CRON_SECRET;
+  const integ = process.env.INTEGRATION_TOKEN;
+  const cronOk = Boolean(cron && (qsSecret === cron || bearer === cron));
+  const integOk = Boolean(integ && bearer === integ);
+  if (!cronOk && !integOk) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

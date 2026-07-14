@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   resolveUserId,
   resolveUserIdOrOwner,
+  resolveAuthorizedUser,
   getOwnerUserId,
   multiTenantReadsEnabled,
   buildScope,
@@ -81,6 +82,50 @@ describe('resolveUserId — token / cron / none', () => {
   });
 });
 
+describe('resolveUserId — private INTEGRATION_TOKEN decoupled from INBOX_TOKEN', () => {
+  const INTEG = 'private-integration-token';
+
+  it('maps a valid INTEGRATION_TOKEN bearer to the owner with its own source', async () => {
+    const r = await resolveUserId(
+      req({ auth: `Bearer ${INTEG}` }),
+      baseDeps({ integrationToken: INTEG }),
+    );
+    expect(r).toEqual({ userId: OWNER, source: 'integration_token' });
+  });
+
+  it('keeps INBOX_TOKEN working unchanged when both tokens are configured', async () => {
+    const r = await resolveUserId(
+      req({ auth: `Bearer ${TOKEN}` }),
+      baseDeps({ integrationToken: INTEG }),
+    );
+    expect(r).toEqual({ userId: OWNER, source: 'inbox_token' });
+  });
+
+  it('rejects a token matching neither credential', async () => {
+    const r = await resolveUserId(
+      req({ auth: 'Bearer nope' }),
+      baseDeps({ integrationToken: INTEG }),
+    );
+    expect(r).toEqual({ userId: null, source: null });
+  });
+
+  it('accepts INTEGRATION_TOKEN when INBOX_TOKEN is not configured', async () => {
+    const r = await resolveUserId(
+      req({ auth: `Bearer ${INTEG}` }),
+      baseDeps({ inboxToken: undefined, integrationToken: INTEG }),
+    );
+    expect(r).toEqual({ userId: OWNER, source: 'integration_token' });
+  });
+
+  it('an unset INTEGRATION_TOKEN never matches an empty bearer value', async () => {
+    const r = await resolveUserId(
+      req({ auth: 'Bearer ' }),
+      baseDeps({ inboxToken: undefined, integrationToken: undefined }),
+    );
+    expect(r).toEqual({ userId: null, source: null });
+  });
+});
+
 describe('resolveUserId — session (flag on)', () => {
   const sessionDeps = (userId) => baseDeps({
     checkSession: true,
@@ -108,6 +153,54 @@ describe('resolveUserId — session (flag on)', () => {
       getServerSupabaseImpl: async () => { throw new Error('cookies() outside request'); },
     }));
     expect(r.userId).toBe(OWNER);
+  });
+});
+
+describe('resolveAuthorizedUser — session or private integration only', () => {
+  it('always checks the browser session even while scoped reads are dark', async () => {
+    const r = await resolveAuthorizedUser(req(), baseDeps({
+      getServerSupabaseImpl: async () => ({
+        auth: { getUser: async () => ({ data: { user: { id: 'session-user-123' } } }) },
+      }),
+    }));
+    expect(r).toEqual({ userId: 'session-user-123', source: 'session' });
+  });
+
+  it('does not silently fall back to the owner for an unauthenticated request', async () => {
+    const r = await resolveAuthorizedUser(req(), baseDeps({
+      getServerSupabaseImpl: async () => ({
+        auth: { getUser: async () => ({ data: { user: null } }) },
+      }),
+    }));
+    expect(r).toEqual({ userId: null, source: null });
+  });
+
+  it('REJECTS the public inbox token — it ships in browser bundles', async () => {
+    const r = await resolveAuthorizedUser(req({ auth: `Bearer ${TOKEN}` }), baseDeps({
+      getServerSupabaseImpl: async () => ({
+        auth: { getUser: async () => ({ data: { user: null } }) },
+      }),
+    }));
+    expect(r).toEqual({ userId: null, source: null });
+  });
+
+  it('REJECTS the cron secret as an authenticated-user credential', async () => {
+    const r = await resolveAuthorizedUser(req({ cronHeader: CRON }), baseDeps({
+      getServerSupabaseImpl: async () => ({
+        auth: { getUser: async () => ({ data: { user: null } }) },
+      }),
+    }));
+    expect(r).toEqual({ userId: null, source: null });
+  });
+
+  it('accepts the private INTEGRATION_TOKEN and maps to the owner', async () => {
+    const r = await resolveAuthorizedUser(req({ auth: 'Bearer private-integ' }), baseDeps({
+      integrationToken: 'private-integ',
+      getServerSupabaseImpl: async () => ({
+        auth: { getUser: async () => ({ data: { user: null } }) },
+      }),
+    }));
+    expect(r).toEqual({ userId: OWNER, source: 'integration_token' });
   });
 });
 

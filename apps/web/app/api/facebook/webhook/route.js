@@ -3,8 +3,10 @@
 // Docs: https://developers.facebook.com/docs/messenger-platform/webhooks
 
 import { NextResponse } from "next/server";
+import { createHmac, timingSafeEqual } from "node:crypto";
 
 const FB_VERIFY_TOKEN = () => process.env.FB_VERIFY_TOKEN || "";
+const FB_APP_SECRET = () => process.env.FB_APP_SECRET || "";
 const FB_PAGE_TOKEN = () => process.env.FB_PAGE_TOKEN || "";
 const FB_API = "https://graph.facebook.com/v19.0";
 
@@ -15,7 +17,8 @@ export async function GET(request) {
   const token = searchParams.get("hub.verify_token");
   const challenge = searchParams.get("hub.challenge");
 
-  if (mode === "subscribe" && token === FB_VERIFY_TOKEN()) {
+  // Fail-closed: an unset/empty verify token must never match.
+  if (mode === "subscribe" && FB_VERIFY_TOKEN() && token === FB_VERIFY_TOKEN()) {
     console.log("[facebook] Webhook verified");
     return new Response(challenge, { status: 200 });
   }
@@ -24,9 +27,31 @@ export async function GET(request) {
 
 // ── Incoming messages (POST) ─────────────────────────────────────────────────
 export async function POST(request) {
+  // Authenticate the callback before any processing (fail-closed): Facebook
+  // signs every delivery with X-Hub-Signature-256 (HMAC of the raw body
+  // keyed by the app secret). Without a configured secret, reject.
+  const raw = await request.text();
+  const appSecret = FB_APP_SECRET();
+  const signature = request.headers.get("x-hub-signature-256") || "";
+  if (!appSecret || !signature.startsWith("sha256=")) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  const expected = createHmac("sha256", appSecret).update(raw).digest("hex");
+  const supplied = signature.slice(7);
+  const a = Buffer.from(expected, "hex");
+  let b;
+  try {
+    b = Buffer.from(supplied, "hex");
+  } catch {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (a.length !== b.length || !timingSafeEqual(a, b)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
   let body;
   try {
-    body = await request.json();
+    body = JSON.parse(raw);
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }

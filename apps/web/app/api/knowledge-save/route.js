@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { createKnowledgeSavePayload } from "@osborn-pa/sdk";
 import { createKnowledgeService } from "../lib/runtime/composition.js";
 import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
+import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -21,10 +22,7 @@ function withCors(response) {
 }
 
 function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
-  const header = request.headers.get("authorization") || "";
-  return header === `Bearer ${token}`;
+  return integrationBearerAuth(request);
 }
 
 export async function OPTIONS() {
@@ -58,7 +56,7 @@ export async function POST(request) {
   const service = createKnowledgeService(buildScope({ userId }));
 
   try {
-    const { result, error, statusCode = 500 } = await service.save(payload);
+    const { result, error, statusCode = 500 } = await service.save(payload, { userId });
     if (error) {
       return withCors(NextResponse.json({ error }, { status: statusCode }));
     }

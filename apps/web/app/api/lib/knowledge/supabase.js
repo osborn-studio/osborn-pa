@@ -2,6 +2,7 @@
 import { createClient } from "@supabase/supabase-js";
 
 let _client = null;
+let _serviceClient = null;
 
 export function getSupabase() {
   if (_client) return _client;
@@ -16,8 +17,22 @@ export function getSupabase() {
   return _client;
 }
 
+/** Server-only client for authenticated PA Cloud orchestration behind RLS. */
+export function getServiceSupabase() {
+  if (_serviceClient) return _serviceClient;
+  const url = process.env.SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) {
+    throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY required for PA Cloud service operations");
+  }
+  _serviceClient = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+  return _serviceClient;
+}
+
 // Reset singleton (for testing)
-export function _resetClient() { _client = null; }
+export function _resetClient() { _client = null; _serviceClient = null; }
 
 // Phase 3 scoping (design doc 37, blueprint v2 §16 Phase 1)：所有读写接受可选
 // scope = { userId, scopeReads }。
@@ -35,8 +50,11 @@ export function applyReadScope(query, scope = {}) {
  * Check if URL already saved. Uses INSERT ON CONFLICT to be atomic.
  * Returns { isDuplicate: boolean, existingRecord?: object }
  */
-export async function checkDuplicate(url, scope = {}) {
-  const sb = getSupabase();
+export async function checkDuplicate(url, scope = {}, client = null) {
+  // `client` lets user-scoped callers pass the service client (which bypasses
+  // RLS) for the knowledge-to-action writes; `scope` applies the multi-tenant
+  // read filter so a service-client caller still only sees its own rows.
+  const sb = client || getSupabase();
   const { data: existing } = await applyReadScope(
     sb
       .from("saved_urls")
@@ -48,7 +66,10 @@ export async function checkDuplicate(url, scope = {}) {
   if (existing) {
     // Archived articles can be overwritten — delete old record so new one takes its place
     if (existing.archived_at) {
-      await sb.from("saved_urls").delete().eq("id", existing.id);
+      await applyReadScope(
+        sb.from("saved_urls").delete().eq("id", existing.id),
+        scope,
+      );
       return { isDuplicate: false };
     }
     return { isDuplicate: true, existingRecord: existing };
@@ -56,11 +77,35 @@ export async function checkDuplicate(url, scope = {}) {
   return { isDuplicate: false };
 }
 
+export async function findByExternalIdentity({ userId, channel, externalId }, client = null) {
+  if (!externalId) return null;
+  let query = (client || getSupabase())
+    .from("saved_urls")
+    .select("id, url, title, tags, obsidian_path, created_at, external_id, channel")
+    .eq("channel", channel)
+    .eq("external_id", externalId);
+  if (userId) query = query.eq("user_id", userId);
+  const { data, error } = await query.maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
 /**
  * Record a saved URL for dedup tracking
  */
-export async function recordSavedUrl({ url, title, tags, obsidianPath, summary, channel, content, sourceType }, scope = {}) {
-  const sb = getSupabase();
+export async function recordSavedUrl({
+  url,
+  title,
+  tags,
+  obsidianPath,
+  summary,
+  channel,
+  content,
+  sourceType,
+  userId,
+  external,
+}, scope = {}, client = null) {
+  const sb = client || getSupabase();
   // For text notes without a URL, generate a unique pseudo-URL
   // (saved_urls.url has NOT NULL constraint)
   const effectiveUrl = url || `note://${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -73,6 +118,11 @@ export async function recordSavedUrl({ url, title, tags, obsidianPath, summary, 
     channel: channel || null,
     content: content || null,
     source_type: sourceType || null,
+    ...(userId ? { user_id: userId } : {}),
+    ...(external?.id ? { external_id: external.id } : {}),
+    ...(external?.source_path ? { source_path: external.source_path } : {}),
+    ...(external?.source_name ? { source_name: external.source_name } : {}),
+    ...(external?.imported_at ? { imported_at: external.imported_at } : {}),
   };
   if (scope.userId) payload.user_id = scope.userId;
 
@@ -87,12 +137,13 @@ export async function recordSavedUrl({ url, title, tags, obsidianPath, summary, 
   }
   if (data) return data;
   if (error?.message?.includes("duplicate")) {
+    const scopeForFallback = scope.userId ? scope : (userId ? { userId, scopeReads: true } : scope);
     const { data: existing, error: fetchError } = await applyReadScope(
       sb
         .from("saved_urls")
         .select("id, url, title, tags, obsidian_path, created_at, channel, source_type")
         .eq("url", effectiveUrl),
-      scope,
+      scopeForFallback,
     ).maybeSingle();
     if (fetchError) throw fetchError;
     return existing || null;
@@ -177,8 +228,8 @@ keyPoints: 3-5 items. outline: max 8 items in reading order. Chinese translation
  * owner default (migration 0014). Once every caller passes a real user
  * the default can be dropped from the column.
  */
-export async function enqueue(article, scope = {}) {
-  const sb = getSupabase();
+export async function enqueue(article, scope = {}, client = null) {
+  const sb = client || getSupabase();
   const payload = {
     source_url: article.sourceUrl || null,
     title: article.title,
@@ -190,6 +241,7 @@ export async function enqueue(article, scope = {}) {
     input_type: article.inputType || "article",
     channel: article.channel || "telegram",
   };
+  if (article.userId) payload.user_id = article.userId;
   if (scope.userId) payload.user_id = scope.userId;
   const { data, error } = await sb
     .from("articles_queue")

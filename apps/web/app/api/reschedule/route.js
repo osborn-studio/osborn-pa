@@ -11,7 +11,7 @@ import { NextResponse } from "next/server";
 import { auth, unauthorized } from "../lib/notion";
 
 export async function POST(request) {
-  if (!auth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
 
   const apiKey = process.env.OPENAI_API_KEY;
   if (!apiKey) {

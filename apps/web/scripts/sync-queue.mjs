@@ -61,9 +61,11 @@ function getContext() {
   // Goals + schedule keep using VAULT regardless.
   const KNOWLEDGE_VAULT = process.env.KNOWLEDGE_VAULT_PATH || null;
   const SB_URL = process.env.SUPABASE_URL;
-  const SB_KEY = process.env.SUPABASE_ANON_KEY;
+  // Server-only worker: prefer the service key so storage uploads and
+  // RLS-protected tables keep working with new-style (non-JWT) API keys.
+  const SB_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY;
   if (!SB_URL || !SB_KEY) {
-    throw new Error("SUPABASE_URL and SUPABASE_ANON_KEY are required");
+    throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY (or SUPABASE_ANON_KEY) are required");
   }
   _ctx = {
     VAULT,
@@ -348,7 +350,7 @@ function domToMd(node) {
 }
 
 async function processImages(markdown, articleId) {
-  const { ATTACH_DIR, SB_URL, SB_KEY } = getContext();
+  const { ATTACH_DIR, SB_URL, sb } = getContext();
   const imgRegex = /!\[([^\]]*)\]\((https?:\/\/[^)]+)\)/g;
   const images = [...markdown.matchAll(imgRegex)];
   if (!images.length) return markdown;
@@ -382,14 +384,17 @@ async function processImages(markdown, articleId) {
       const stat = readFileSync(filePath);
       if (stat.length < 100) continue;
 
-      // Upload to Supabase Storage
+      // Upload to Supabase Storage; only rewrite the URL on real success
+      // so a failed upload never produces a broken public link.
       const storagePath = `${articleId}/${filename}`;
       const mimeType = ext === ".png" ? "image/png" : ext === ".gif" ? "image/gif" : ext === ".webp" ? "image/webp" : "image/jpeg";
-      await fetch(`${SB_URL}/storage/v1/object/article-images/${storagePath}`, {
-        method: "POST",
-        headers: { apikey: SB_KEY, Authorization: `Bearer ${SB_KEY}`, "Content-Type": mimeType },
-        body: stat,
-      });
+      const { error: uploadError } = await sb.storage
+        .from("article-images")
+        .upload(storagePath, stat, { contentType: mimeType });
+      if (uploadError && !/already exists|duplicate/i.test(uploadError.message || "")) {
+        console.log(`  ⚠ Image upload failed: ${storagePath} (${uploadError.message})`);
+        continue;
+      }
 
       const publicUrl = `${SB_URL}/storage/v1/object/public/article-images/${storagePath}`;
       result = result.replaceAll(url, publicUrl);
@@ -532,7 +537,7 @@ async function materializeKnowledge() {
   try {
     const { data, error } = await sb
       .from("saved_urls")
-      .select("id, url, title, summary, content, tags, obsidian_path, channel, source_type, created_at, read_at")
+      .select("id, url, title, summary, content, tags, obsidian_path, channel, source_type, created_at, read_at, external_id, source_path, source_name, corpus_state, action_state, review_after")
       .gte("created_at", sinceIso)
       .order("created_at", { ascending: false })
       .limit(500);

@@ -37,6 +37,19 @@ export function createKnowledgeSavePayload(input) {
 
   const extractedContent = asOptionalString(input?.extracted?.content);
   const extractedTitle = asOptionalString(input?.extracted?.title);
+  const externalId = asOptionalString(input?.external?.id);
+  const externalSourcePath = asOptionalString(input?.external?.source_path);
+  const externalSourceName = asOptionalString(input?.external?.source_name);
+  const externalImportedAt = asOptionalString(input?.external?.imported_at);
+
+  const external = externalId
+    ? {
+        id: externalId,
+        ...(externalSourcePath ? { source_path: externalSourcePath } : {}),
+        ...(externalSourceName ? { source_name: externalSourceName } : {}),
+        ...(externalImportedAt ? { imported_at: externalImportedAt } : {}),
+      }
+    : undefined;
 
   // 2026-05-17 (design doc 33) — optional duplicate-handling strategy.
   // Default "auto" preserves the legacy "reuse_existing" behavior so
@@ -57,6 +70,7 @@ export function createKnowledgeSavePayload(input) {
           ...(extractedContent ? { content: extractedContent } : {}),
         }
       : undefined,
+    ...(external ? { external } : {}),
   };
 }
 

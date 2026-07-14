@@ -95,7 +95,7 @@ async function resolveCanonicalScheduleId(reqId) {
 
 // ── GET ─────────────────────────────────────────────────────────────────────
 export async function GET(request) {
-  if (!auth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
   const { searchParams } = new URL(request.url);
   const from = searchParams.get("from");
   const to = searchParams.get("to");
@@ -134,7 +134,7 @@ export async function GET(request) {
 
 // ── POST ────────────────────────────────────────────────────────────────────
 export async function POST(request) {
-  if (!auth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
 
   let body;
   try { body = await request.json(); } catch {
@@ -177,7 +177,7 @@ export async function POST(request) {
 
 // ── PATCH ───────────────────────────────────────────────────────────────────
 export async function PATCH(request) {
-  if (!auth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
 
   const { searchParams } = new URL(request.url);
   const reqId = searchParams.get("id");
@@ -243,7 +243,7 @@ export async function PATCH(request) {
 //   * Returns 404 when the row/page is unknown.
 //   * Auth: Bearer INBOX_TOKEN (same as the rest of the route).
 export async function DELETE(request) {
-  if (!auth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
   const { searchParams } = new URL(request.url);
   const reqId = searchParams.get("id");
   if (!reqId) {

@@ -10,6 +10,7 @@
     "test": "vitest run",
     "test:eval": "vitest run __tests__/eval/*.eval.js",
     "test:watch": "vitest"
+    ,"import:ima": "node scripts/import-ima-note.mjs"
   },
   "dependencies": {
     "@chenglou/pretext": "^0.0.3",

@@ -29,7 +29,7 @@ import {
 // ── POST handler ────────────────────────────────────────────────────────────────
 
 export async function POST(request) {
-  if (!auth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
 
   let body;
   try { body = await request.json(); } catch {
