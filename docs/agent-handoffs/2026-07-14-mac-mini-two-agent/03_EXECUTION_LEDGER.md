@@ -1,14 +1,17 @@
 ---
-ledger_version: 1
-package_status: blocked
+ledger_version: 2
+package_status: in_progress
 active_phase: phase_1
 active_plan: docs/superpowers/plans/2026-07-14-osborn-pa-knowledge-to-action.md
 branch: codex/knowledge-to-action
 minimum_commit: bb4ee22
+deployed_commit: 99f554e
 project_manager: osstack
 implementation_agent: claude_code
 review_agent: codex_cli
-last_reconciled_at: 2026-07-14T07:06:30Z
+last_reconciled_at: 2026-07-14T10:52:00Z
+credential_incident: closed
+next_task: P1-03 apply migration 0012 to production (unblocked)
 ---
 
 # Execution Ledger
@@ -149,7 +152,7 @@ Canonical plan: [OSBORN PA Knowledge-to-Action](../../superpowers/plans/2026-07-
 | Task | Status | Owner | Reviewer | Commit or target | Evidence | Rollback | Disposition |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | P1-00 Sync and reconcile feature branch | done | Claude Code | codex-cli | `fff1ac2` | fast-forwarded `13932d3..fff1ac2`; `bb4ee22` and `13932d3` verified ancestors; untracked `.claude/` and `supabase/.temp` scanned, no secret patterns | no state change | done |
-| P1-01 Discover host, credentials, deployment, vault, and migration state | review | Claude Code | codex-cli | Mac mini and production services | incident scoped, transcript redacted, env defects fixed; rotation CODE prerequisites cleared by codex round 4 (`f1f98a2`, NO BLOCKING FINDINGS); rotation EXECUTION (new-key env migration, legacy-key disable, inbox-token rotation) remains and requires owner coordination because installed clippers carry the old inbox token | `.env.local` backed up to `~/.osborn-pa/` (chmod 600); production backup at `_backups/osborn-pa-20260714/` | rotation execution is the last blocker before production writes |
+| P1-01 Discover host, credentials, deployment, vault, and migration state | done | Claude Code | codex-cli | Mac mini and production services | incident scoped, transcript redacted, env defects fixed, rotation EXECUTED and incident CLOSED (ROT-1..ROT-4); all env files 0600 | `.env.local` + backups chmod 600; production backup at `_backups/osborn-pa-20260714/` sha256 `37dfdaf1...` | done |
 | P1-02 Run focused tests, full tests, governance, and production build | done | Claude Code | codex-cli | `fdd1963` | 8 focused knowledge-to-action suites (19 tests) and full web suite 793/793 re-passed on `fdd1963`; build evidence carried from `13932d3` (only docs changed since) | no state change | done on latest descendant |
 | P1-03 Apply missing migrations with verified database rollback point | running | Claude Code | codex-cli | local target validated; production apply gated | `0012` applied cleanly and idempotently on a local Supabase target loaded from the production schema dump; 5 tables + 8 columns + RLS on with 5 policies verified; production schema and full data (215/215 `saved_urls` rows, 17 tables) backed up | `_backups/osborn-pa-20260714/{prod-schema.sql,prod-data.sql}` sha256 `17361675c581e849...` | production apply blocked until credential rotation completes |
 | ROT-1 Stage new credentials and update Vercel env (prod + preview) | done | Claude Code | codex-cli | Vercel `tidecalendar-web` | new-style publishable key already equals prod anon (no anon change); new secret key, INTEGRATION_TOKEN, rotated INBOX/NEXT_PUBLIC_INBOX, CALENDAR_FEED_TOKEN set for both targets via REST API (values from 600-perm files, never printed) | Vercel prod env backup at `~/.osborn-pa/rotation-20260714/` | done |
@@ -166,22 +169,22 @@ Canonical plan: [OSBORN PA Knowledge-to-Action](../../superpowers/plans/2026-07-
 
 | Gate | State | Sanitized result |
 | --- | --- | --- |
-| Branch contains `bb4ee22` and `13932d3` or descendants | blocked | Mac mini stopped at `13932d3`; pull latest package descendant |
-| Required environment names configured | blocked | DB URL, PA URL, and vault path absent |
-| Service role remains server-only | blocked | server-only naming passed, but credential was printed locally and must rotate |
-| Focused and full tests pass | done | 37 focused and 793 full web tests passed at `13932d3`; re-passed (19 focused + 793 full) at `fdd1963` |
-| Production build passes | done | build exited successfully at `13932d3`; only docs changed through `fdd1963` |
-| Migration state and backup verified | done | `0011` present and `0012` absent confirmed via production schema dump; `0012` validated (apply + idempotent rerun + RLS) on local production-schema target; production data backup 215/215 rows at `_backups/osborn-pa-20260714/` |
-| First IMA import is saved or queued | not_run | not_run |
-| Second IMA import is duplicate with same canonical ID | not_run | not_run |
-| Exactly one canonical record and one open Review item before decision | not_run | not_run |
-| Action link and captured/actionized events are traceable | not_run | not_run |
-| Timeline and Journal show facts without repeating review | not_run | not_run |
-| Metrics avoid article body content | not_run | not_run |
-| Obsidian frontmatter carries canonical and lifecycle provenance | not_run | not_run |
-| Local note removal does not delete PA Cloud canonical record | not_run | not_run |
-| Deployed commit and rollback target recorded | not_run | not_run |
-| Authenticated production smoke passes | not_run | not_run |
+| Branch contains `bb4ee22` and `13932d3` or descendants | done | deployed `99f554e` is a descendant of both |
+| Required environment names configured | done | prod + preview + Mac mini configured; rotated to new-style keys and INTEGRATION/CALENDAR_FEED tokens |
+| Service role remains server-only | done | rotated to a new-style server secret key; the exposed legacy key is disabled and rejected (401); no service credential in `NEXT_PUBLIC_`/bundle/logs |
+| Focused and full tests pass | done | 844/844 full + focused at `e39a696`; 845 including pre-0012 fail-soft at `99f554e` |
+| Production build passes | done | build green at `99f554e` |
+| Migration state and backup verified | done | `0011` present, `0012` absent; `0012` validated on local production-schema target; refreshed production backup 215/215 rows sha256 `37dfdaf1...` (0600) |
+| First IMA import is saved or queued | done (local) | verified on local production-schema target; production repeat runs with 0012 |
+| Second IMA import is duplicate with same canonical ID | done (local) | second import `duplicate`, same canonical `85984e07` |
+| Exactly one canonical record and one open Review item before decision | done (local) | 1 canonical row, 1 open review item, 1 captured event |
+| Action link and captured/actionized events are traceable | not_run | pending 0012 production apply |
+| Timeline and Journal show facts without repeating review | not_run | pending 0012 production apply |
+| Metrics avoid article body content | done | `computeKnowledgeFunnel` reads event metadata only (unit-tested) |
+| Obsidian frontmatter carries canonical and lifecycle provenance | not_run | pending materializer run |
+| Local note removal does not delete PA Cloud canonical record | not_run | pending materializer run |
+| Deployed commit and rollback target recorded | done | deployed `99f554e` (prod `tidecalendar-5rhaly4sf`); rollback deploy `m9uyew6gr` + backup `37dfdaf1...` |
+| Authenticated production smoke passes | done | 12/12 on humaner.me post-rotation; junk smoke rows cleaned back to 215 |
 
 ## Phase 2: osstack Private Hub Foundation
 
@@ -259,6 +262,7 @@ content, or unsanitized command output.
 | 2026-07-14T10:45:00Z | ROT-3 | Claude Code | Production rotation verified live on humaner.me | 12/12: exposed old inbox token DEAD (401); new inbox/integration/feed tokens work; new secret key authenticates against prod Supabase (stats 200); portal/voice/feed gates enforce; pre-0012 fail-soft list 200 | prod `tidecalendar-5rhaly4sf` | not_applicable |
 | 2026-07-14T10:46:00Z | ROT-3 | Claude Code | Mac mini `.env.local` rotated and legacy Supabase keys disabled | Mac mini new secret key 206 against prod (222 rows); legacy endpoint `{"enabled":false}`; old-key rejection awaiting gateway propagation | pre-cutover env backup at `~/.osborn-pa/rotation-20260714/` | rejection verification pending |
 | 2026-07-14T10:48:00Z | ROT-4 | Claude Code | Verified old legacy service_role key REJECTED and incident closed | old legacy key 401 after ~60s (bounded monitor), new secret key 206, prod capture/stats 200; preview SSO-bypass secret revoked (0 remaining); staged credential files shredded from scratchpad | rollback point retained | credential incident CLOSED; 0012 production migration unblocked |
+| 2026-07-14T10:52:00Z | ROT-4/review | osstack -> codex-cli | Independent review of the completed rotation returned three blocking findings, all fixed | (1) `.env.local` + two env backups were 0644 → chmod 0600; (2) rollback dump was stale (215 vs live 222 after smoke) → deleted 8 smoke/test junk rows, production back to 215, refreshed backup sha256 `37dfdaf1...`; (3) machine-readable ledger header stale → reconciled `package_status`, `deployed_commit=99f554e`, timestamp, `credential_incident=closed`, and mandatory-gate states | rollback dump refreshed | all three cleared |
 | 2026-07-14T08:30:00Z | security/review | osstack -> codex-cli | Round-4 review of `f1f98a2`: NO BLOCKING FINDINGS; both round-3 findings cleared, no reachable service-client operation omits an available user scope, remaining INBOX-only gates are cron/subscription paths not used by private integrations, UNIQUE(url) deferral accepted for the single-owner rotation scope; codex independently re-ran the two focused suites 8/8 | rotation code prerequisites CLOSED; the operational rotation (env migration to new-style keys, legacy-key disable, inbox-token rotation and clipper re-auth) remains open | commits `9952996`+`865c68d`+`f1f98a2` | not_applicable |
 | 2026-07-14T09:30:00Z | rotation/R1 | Claude Code | Owner approved production incident recovery; osstack kanban cards `card_24375e44/d155e48e/18a09340/3a65fcba` created; target identities confirmed | Vercel project `tidecalendar-web` (`prj_Q5SZ4yYCBJu4BoH6IVqcWylGFLMt`, domains humaner.me + osbornpa.com; stale sibling `human-calendar` NOT the target); Supabase `pmdexudremfmsanuvnze`; rollback deploy `tidecalendar-m9uyew6gr...`; backups re-checksummed (data `17361675...`, schema `ca170e90...`), chmod 600, `_backups/` gitignored in parent repo; Vercel prod env backed up to `~/.osborn-pa/rotation-20260714/` (600) | rollback points recorded | R1 done |
 | 2026-07-14T09:35:00Z | rotation/R1 | Claude Code | Consumer inventory via hash comparison (no values printed) | production `SUPABASE_ANON_KEY` and `NEXT_PUBLIC_SUPABASE_ANON_KEY` ALREADY equal the existing new-style publishable key (zero anon-side change needed); only `SUPABASE_SERVICE_ROLE_KEY` remains legacy JWT; local `.env.local` mirrors production per-var; Mac mini launchd jobs consume THIS checkout's `.env.local`; clipper is a bookmarklet with embedded token; static `/clipper-install.html` publicly embedded the REAL production inbox token; baseline production capture works (200/queued, test row `e5d77a45`) | management API reachable (PAT via keychain), legacy endpoint reports enabled:true | R1 done |
