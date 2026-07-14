@@ -57,7 +57,18 @@ export function createKnowledgeService() {
   const repo = createKnowledgeRepository();
 
   return {
-    save: (payload) => saveKnowledge(payload, { repo, generateDigestOnSave }),
+    save: (payload, context = {}) => {
+      const sb = context.userId ? getSupabase() : null;
+      const reviewRepo = sb ? createReviewRepository(sb) : null;
+      const activityRepo = sb ? createActivityRepository(sb) : null;
+      return saveKnowledge(payload, {
+        repo,
+        reviewRepo,
+        activityRepo,
+        generateDigestOnSave,
+        userId: context.userId || null,
+      });
+    },
   };
 }
 
