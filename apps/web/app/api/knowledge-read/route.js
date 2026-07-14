@@ -4,6 +4,17 @@
 
 import { NextResponse } from "next/server";
 import { getSupabase } from "../lib/knowledge/supabase.js";
+import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
+import { createActivityRepository } from "../lib/repositories/activity-supabase.js";
+
+export const KNOWLEDGE_STATUS_EVENTS = {
+  read: "knowledge.read",
+  unread: "knowledge.unread",
+  archive: "knowledge.archived",
+  unarchive: "knowledge.unarchived",
+  star: "knowledge.starred",
+  unstar: "knowledge.unstarred",
+};
 
 function auth(request) {
   const token = process.env.INBOX_TOKEN;
@@ -35,6 +46,9 @@ export async function PATCH(request) {
 
   try {
     const sb = getSupabase();
+    const { userId } = await resolveUserIdOrOwner(request);
+    if (!userId) return NextResponse.json({ error: "user_scope_required" }, { status: 503 });
+    const { scopeReads } = buildScope({ userId });
     let update = {};
 
     if (status === "read") {
@@ -51,8 +65,18 @@ export async function PATCH(request) {
       update = { starred_at: null };
     }
 
-    const { error } = await sb.from("saved_urls").update(update).eq("id", id);
+    let query = sb.from("saved_urls").update(update).eq("id", id);
+    if (scopeReads) query = query.eq("user_id", userId);
+    const { error } = await query;
     if (error) throw error;
+
+    await createActivityRepository(sb).append({
+      user_id: userId,
+      event_type: KNOWLEDGE_STATUS_EVENTS[status],
+      entity_type: "knowledge",
+      entity_id: id,
+      metadata: {},
+    });
 
     return NextResponse.json({ ok: true, id, status });
   } catch (err) {
