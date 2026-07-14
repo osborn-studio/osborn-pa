@@ -3,10 +3,10 @@
 // Returns JSON with digest. Uses gpt-4o-mini (cheapest, non-streaming for reliability).
 
 import { getSupabase } from "../lib/knowledge/supabase.js";
-import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
+import { privilegedAuth } from "../lib/auth/integration-auth.js";
 
-function auth(request) {
-  return integrationBearerAuth(request);
+async function auth(request) {
+  return privilegedAuth(request);
 }
 
 function isChinese(text) {
@@ -18,7 +18,7 @@ function isChinese(text) {
 export const maxDuration = 60;
 
 export async function POST(request) {
-  if (!auth(request)) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await auth(request))) return Response.json({ error: "Unauthorized" }, { status: 401 });
 
   let article;
   try {

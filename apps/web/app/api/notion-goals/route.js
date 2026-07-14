@@ -89,7 +89,7 @@ async function resolveCanonicalId(reqId) {
 
 // ── GET ─────────────────────────────────────────────────────────────────────
 export async function GET(request) {
-  if (!auth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
 
   if (isCanonicalEnabled()) {
     try {
@@ -127,7 +127,7 @@ export async function GET(request) {
 
 // ── POST ────────────────────────────────────────────────────────────────────
 export async function POST(request) {
-  if (!auth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
 
   let body;
   try { body = await request.json(); } catch {
@@ -173,7 +173,7 @@ export async function POST(request) {
 
 // ── PATCH ───────────────────────────────────────────────────────────────────
 export async function PATCH(request) {
-  if (!auth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
 
   const { searchParams } = new URL(request.url);
   const reqId = searchParams.get("id");

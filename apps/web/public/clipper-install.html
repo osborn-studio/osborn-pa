@@ -1,57 +1,11 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>OSBORN Clipper — 安装</title>
-<style>
-  body { font: 16px/1.6 -apple-system,BlinkMacSystemFont,sans-serif; max-width: 640px; margin: 40px auto; padding: 0 20px; color: #222; }
-  h1 { font-size: 22px; }
-  h2 { font-size: 17px; margin-top: 32px; color: #444; }
-  .bookmark { display: inline-block; background: #111; color: #fff; padding: 12px 20px; border-radius: 8px; text-decoration: none; font-weight: 600; margin: 12px 0; }
-  code, pre { background: #f4f4f4; padding: 2px 6px; border-radius: 4px; font-size: 14px; word-break: break-all; }
-  pre { padding: 12px; overflow-x: auto; }
-  ol li { margin: 8px 0; }
-  .hint { color: #666; font-size: 14px; }
-</style>
+  <meta charset="UTF-8">
+  <meta http-equiv="refresh" content="0;url=/settings/clipper">
+  <title>Clipper 安装已迁移</title>
 </head>
 <body>
-<h1>OSBORN Clipper · Bookmarklet</h1>
-
-<p>这是一个免签名的网页剪藏工具，替代 iOS Safari 扩展。一次安装，永久可用。</p>
-
-<h2>Mac Safari 安装（推荐先在 Mac 上添加，再 iCloud 同步到 iPhone）</h2>
-<ol>
-  <li>把下面这个黑色按钮拖到 Safari 的<strong>书签栏</strong>：</li>
-</ol>
-<p><a class="bookmark" id="bm">📎 OSBORN Clipper</a></p>
-<p class="hint">如果按钮无法拖动，参考下面的 iPhone 步骤手动复制 URL。</p>
-
-<h2>iPhone Safari 安装</h2>
-<ol>
-  <li>在 iPhone Safari 打开任意网页（比如本页面），点底部分享按钮 → <strong>添加书签</strong>，名称改为 <code>OSBORN Clipper</code>。</li>
-  <li>回到 Safari，点底部书签图标，进入<strong>编辑</strong>模式。</li>
-  <li>找到刚保存的 <code>OSBORN Clipper</code>，点开它，把 URL 粘贴成下面这一整段（复制时务必完整选中，开头是 <code>javascript:</code>）：</li>
-</ol>
-<pre id="url"></pre>
-<button onclick="navigator.clipboard.writeText(document.getElementById('url').textContent).then(()=>alert('已复制'))">复制 URL</button>
-
-<h2>使用</h2>
-<ol>
-  <li>微信里打开公众号文章 → 点右上角 ··· → <strong>用默认浏览器打开</strong>（跳到 Safari）</li>
-  <li>Safari 顶部地址栏输入 <code>osborn</code>，匹配到书签 <code>OSBORN Clipper</code>，点击</li>
-  <li>页面顶部出现黑色横幅，几秒后变绿色 <code>✅ 已保存</code></li>
-</ol>
-
-<h2>安全说明</h2>
-<p class="hint">书签 URL 中嵌入了你的 <code>INBOX_TOKEN</code>。这是你私人 iCloud 同步的书签，不会被任何网站读取（书签内容对页面 JS 不可见），但请<strong>不要分享这个 URL</strong>。</p>
-
-<script>
-  const TOKEN = "";
-  const BOOKMARKLET = "javascript:(function(){window.__OSBORN_TOKEN__='" + TOKEN + "';var s=document.createElement('script');s.src='https://humaner.me/clipper.js?'+Date.now();document.documentElement.appendChild(s);})();";
-  const a = document.getElementById("bm");
-  a.setAttribute("href", BOOKMARKLET);
-  document.getElementById("url").textContent = BOOKMARKLET;
-</script>
+  <p>Clipper 安装页已迁移到 <a href="/settings/clipper">/settings/clipper</a>（需要登录）。此页面不再包含任何凭据。</p>
 </body>
 </html>

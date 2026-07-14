@@ -1,4 +1,4 @@
-import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
+import { privilegedAuth } from "../lib/auth/integration-auth.js";
 // app/api/knowledge-tts/route.js — TTS via MiniMax T2A v2
 // POST /api/knowledge-tts { text, lang?, voice?, speed? }
 // Returns audio/mpeg
@@ -9,12 +9,12 @@ const ALLOWED_VOICES = new Set([
   "presenter_male", "presenter_female",
 ]);
 
-function auth(request) {
-  return integrationBearerAuth(request);
+async function auth(request) {
+  return privilegedAuth(request);
 }
 
 export async function POST(request) {
-  if (!auth(request)) return new Response("Unauthorized", { status: 401 });
+  if (!(await auth(request))) return new Response("Unauthorized", { status: 401 });
 
   let body;
   try { body = await request.json(); } catch { return new Response("Bad JSON", { status: 400 }); }

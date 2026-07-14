@@ -4,14 +4,14 @@
 // Returns: { title, content }
 
 import { NextResponse } from "next/server";
-import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
+import { privilegedAuth } from "../lib/auth/integration-auth.js";
 
-function auth(request) {
-  return integrationBearerAuth(request);
+async function auth(request) {
+  return privilegedAuth(request);
 }
 
 export async function POST(request) {
-  if (!auth(request)) {
+  if (!(await auth(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

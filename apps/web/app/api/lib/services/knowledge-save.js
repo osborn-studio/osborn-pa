@@ -306,13 +306,20 @@ export async function saveKnowledge(payload, deps = {}) {
       external,
     });
 
-    const review = await recordKnowledgeLifecycle({
-      userId,
-      savedRecord,
-      channel,
-      status,
-      external,
-    }, deps);
+    // Fail-soft: lifecycle tables arrive with migration 0012. A canonical
+    // save must succeed even when review/activity recording is unavailable.
+    let review = null;
+    try {
+      review = await recordKnowledgeLifecycle({
+        userId,
+        savedRecord,
+        channel,
+        status,
+        external,
+      }, deps);
+    } catch (err) {
+      console.warn("[save] lifecycle recording skipped:", err.message);
+    }
 
     digestGenerator?.({ url: content, title: extracted.title, summary, content: extracted.content })
       .catch((e) => console.error("[save] digest bg error:", e.message));
@@ -371,13 +378,20 @@ export async function saveKnowledge(payload, deps = {}) {
     external,
   });
 
-  const review = await recordKnowledgeLifecycle({
-    userId,
-    savedRecord,
-    channel,
-    status,
-    external,
-  }, deps);
+  // Fail-soft: lifecycle tables arrive with migration 0012. A canonical
+  // save must succeed even when review/activity recording is unavailable.
+  let review = null;
+  try {
+    review = await recordKnowledgeLifecycle({
+      userId,
+      savedRecord,
+      channel,
+      status,
+      external,
+    }, deps);
+  } catch (err) {
+    console.warn("[save] lifecycle recording skipped:", err.message);
+  }
 
   digestGenerator?.({ url: null, title, summary, content })
     .catch((e) => console.error("[save] digest bg error:", e.message));
