@@ -27,7 +27,7 @@ vi.mock("@notionhq/client", () => {
 });
 
 // Mock 环境变量
-vi.stubEnv("INBOX_TOKEN", "test-token");
+vi.stubEnv("INTEGRATION_TOKEN", "test-token");
 vi.stubEnv("NOTION_TOKEN", "ntn_test");
 vi.stubEnv("NOTION_SCHEDULE_DATABASE_ID", "sched-db-id");
 vi.stubEnv("NOTION_GOALS_DATABASE_ID", "goals-db-id");

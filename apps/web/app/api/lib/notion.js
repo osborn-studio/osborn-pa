@@ -3,11 +3,12 @@
 
 import { NextResponse } from "next/server";
 import { Client } from "@notionhq/client";
-import { integrationBearerAuth } from "./auth/integration-auth.js";
+import { privilegedAuth } from "./auth/integration-auth.js";
 
-// ── Bearer token 鉴权（私有 INTEGRATION_TOKEN 或共享 INBOX_TOKEN）───────────
-export function auth(request) {
-  return integrationBearerAuth(request);
+// ── 特权鉴权（私有 INTEGRATION_TOKEN 或已认证 Supabase session）─────────────
+// 公开的 inbox token（NEXT_PUBLIC_INBOX_TOKEN 同值）在此被明确拒绝。
+export async function auth(request) {
+  return privilegedAuth(request);
 }
 
 // ── CRON_SECRET 鉴权（Vercel cron 自动附加此 header）───────────────────────

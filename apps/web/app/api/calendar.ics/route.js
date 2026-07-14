@@ -58,10 +58,13 @@ const FILTERABLE_KEYS = Object.keys(VARIANTS).filter((k) => k !== "all");
 // ── 鉴权 + 变体解析 ──────────────────────────────────────────────────────────
 
 function auth(request) {
-  const token = process.env.INBOX_TOKEN;
-  if (!token) return false;
   const { searchParams } = new URL(request.url);
-  return searchParams.get("token") === token;
+  const supplied = searchParams.get("token");
+  if (!supplied) return false;
+  const integrationToken = process.env.INTEGRATION_TOKEN;
+  const inboxToken = process.env.INBOX_TOKEN;
+  if (integrationToken && supplied === integrationToken) return true;
+  return Boolean(inboxToken && supplied === inboxToken);
 }
 
 /**

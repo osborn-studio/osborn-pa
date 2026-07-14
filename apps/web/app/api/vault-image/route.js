@@ -7,7 +7,7 @@ import { NextResponse } from "next/server";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
-import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
+import { privilegedBearerAuth } from "../lib/auth/integration-auth.js";
 
 const VAULT = process.env.OBSIDIAN_VAULT_PATH || resolve(process.env.HOME || "/root", "obsidian-vault");
 
@@ -21,8 +21,8 @@ const MIME_TYPES = {
 };
 
 function auth(request) {
-  // Bearer token (private INTEGRATION_TOKEN or shared INBOX_TOKEN)
-  if (integrationBearerAuth(request)) return true;
+  // Bearer token (private INTEGRATION_TOKEN only — inbox token is public)
+  if (privilegedBearerAuth(request)) return true;
   // Session cookie (logged-in web users)
   const cookie = request.headers.get("cookie") || "";
   if (cookie.includes("humaner_session=ok")) return true;

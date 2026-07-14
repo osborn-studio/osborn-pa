@@ -9,7 +9,7 @@ export async function GET(request) {
   // Auth: Vercel cron uses CRON_SECRET
   const { searchParams } = new URL(request.url);
   const secret = searchParams.get("secret") || request.headers.get("authorization")?.replace("Bearer ", "");
-  if (secret !== process.env.CRON_SECRET && secret !== process.env.INBOX_TOKEN) {
+  if (secret !== process.env.CRON_SECRET && secret !== process.env.INTEGRATION_TOKEN) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

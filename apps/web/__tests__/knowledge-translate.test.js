@@ -49,7 +49,7 @@ function buildNumberedTranslation(start, count) {
 describe("knowledge translate", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubEnv("INBOX_TOKEN", "test-token");
+    vi.stubEnv("INTEGRATION_TOKEN", "test-token");
     vi.stubEnv("OPENAI_API_KEY", "openai-test");
   });
 
