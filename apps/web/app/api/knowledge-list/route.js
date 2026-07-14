@@ -10,6 +10,19 @@ async function auth(request) {
   return privilegedAuth(request);
 }
 
+// Pre-0012 fail-soft: the knowledge-action-loop migration adds the lifecycle
+// columns. Until it is applied in an environment, this route must still list
+// articles. Probe once (cached) whether the columns exist so the candidate
+// can deploy before the production migration without breaking the reader.
+let _hasLifecycleColumns = null;
+async function hasLifecycleColumns(sb) {
+  if (_hasLifecycleColumns !== null) return _hasLifecycleColumns;
+  const { error } = await sb.from("saved_urls").select("corpus_state").limit(1);
+  _hasLifecycleColumns = !(error && /column .*corpus_state.* does not exist/i.test(error.message || ""));
+  return _hasLifecycleColumns;
+}
+const LIFECYCLE_DEFAULTS = { corpus_state: "pending", action_state: "pending", review_after: null };
+
 export async function GET(request) {
   if (!(await auth(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -27,9 +40,11 @@ export async function GET(request) {
     const actionState = url.searchParams.get("action_state");
 
     const sb = getSupabase();
+    const lifecycleReady = await hasLifecycleColumns(sb);
+    const baseCols = "id, url, title, summary, tags, obsidian_path, channel, source_type, author, source_name, created_at, read_at, starred_at";
     let query = sb
       .from("saved_urls")
-      .select("id, url, title, summary, tags, obsidian_path, channel, source_type, author, source_name, created_at, read_at, starred_at, corpus_state, action_state, review_after", { count: "exact" });
+      .select(lifecycleReady ? `${baseCols}, corpus_state, action_state, review_after` : baseCols, { count: "exact" });
 
     // Archive filter: show archived only when explicitly requested
     if (status === "archived") {
@@ -48,8 +63,8 @@ export async function GET(request) {
     if (q) {
       query = query.ilike("title", `%${q}%`);
     }
-    if (corpusState) query = query.eq("corpus_state", corpusState);
-    if (actionState) query = query.eq("action_state", actionState);
+    if (lifecycleReady && corpusState) query = query.eq("corpus_state", corpusState);
+    if (lifecycleReady && actionState) query = query.eq("action_state", actionState);
     if (status === "unread") {
       query = query.is("read_at", null);
     } else if (status === "read") {
@@ -67,11 +82,18 @@ export async function GET(request) {
     const { data, count, error } = await query;
     if (error) throw error;
 
-    const { count: pendingReviewCount } = await sb
-      .from("saved_urls")
-      .select("*", { count: "exact", head: true })
-      .eq("action_state", "pending")
-      .is("archived_at", null);
+    // Backfill lifecycle defaults so clients see a stable shape pre-0012.
+    const articles = lifecycleReady
+      ? (data || [])
+      : (data || []).map((row) => ({ ...row, ...LIFECYCLE_DEFAULTS }));
+
+    const pendingReviewCount = lifecycleReady
+      ? (await sb
+          .from("saved_urls")
+          .select("*", { count: "exact", head: true })
+          .eq("action_state", "pending")
+          .is("archived_at", null)).count
+      : 0;
 
     // Extract unique folders and tags for filter UI
     const { data: allTags } = await sb
@@ -104,7 +126,7 @@ export async function GET(request) {
     });
 
     return NextResponse.json({
-      articles: data || [],
+      articles,
       total: count || 0,
       page,
       limit,
