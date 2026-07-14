@@ -2,6 +2,7 @@
 // POST /api/voice-command { transcript, context? }
 
 import { NextResponse } from "next/server";
+import { privilegedAuth } from "../lib/auth/integration-auth.js";
 
 const SYSTEM_PROMPT = `你是 OSBORN，一个 JARVIS 风格的个人AI助理。用户会用中文语音跟你说话，你需要：
 
@@ -25,6 +26,11 @@ const SYSTEM_PROMPT = `你是 OSBORN，一个 JARVIS 风格的个人AI助理。�
 输出严格 JSON，不要加其他文字。`;
 
 export async function POST(request) {
+  // Voice commands mutate goals and schedules and forward the private
+  // integration credential internally — the caller must be privileged.
+  if (!(await privilegedAuth(request))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const { transcript } = await request.json();
 
