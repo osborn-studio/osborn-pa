@@ -52,7 +52,7 @@ describe('buildKnowledgeNote lifecycle provenance', () => {
       review_after: '2026-07-15T08:00:00.000Z',
     });
     expect(note.content).toContain('external_id: "ima-42"');
-    expect(note.content).toContain('source_path: "陈斌的知识库/AI/article.md"');
+    expect(note.content).toContain('source_path: 陈斌的知识库/AI/article.md');
     expect(note.content).toContain('corpus_state: "ready"');
     expect(note.content).toContain('action_state: "converted"');
     expect(note.content).toContain('canonical_id: "knowledge-1"');

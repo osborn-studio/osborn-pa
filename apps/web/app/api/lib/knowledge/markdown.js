@@ -51,7 +51,7 @@ export function buildKnowledgeFrontmatter({
     ["external_id", externalId == null ? null : JSON.stringify(String(externalId))],
     ["type", type],
     ["source", source],
-    ["source_path", sourcePath == null ? null : JSON.stringify(String(sourcePath))],
+    ["source_path", sourcePath],
     ["source_name", sourceName || inferSourceName(source)],
     ["saved", saved],
     ["tags", yamlArray(tags)],
