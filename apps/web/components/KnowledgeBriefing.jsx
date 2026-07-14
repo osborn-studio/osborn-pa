@@ -23,6 +23,7 @@ export default function KnowledgeBriefing({ mode = "evening", inboxToken }) {
   const [loading, setLoading] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState(null);
+  const [dueReviews, setDueReviews] = useState([]);
 
   // TTS for briefing
   const [ttsState, setTtsState] = useState('idle'); // idle | playing | paused
@@ -100,6 +101,15 @@ export default function KnowledgeBriefing({ mode = "evening", inboxToken }) {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || res.status);
       setData(json);
+      try {
+        const reviewResponse = await fetch('/api/review-queue?lane=knowledge&limit=3', {
+          headers: { Authorization: `Bearer ${inboxToken}` },
+        });
+        if (reviewResponse.ok) {
+          const reviewBody = await reviewResponse.json();
+          setDueReviews((reviewBody.items || []).filter((item) => (item.priority || 0) >= 80).slice(0, 3));
+        }
+      } catch { /* briefing remains useful when review queue is unavailable */ }
       // Morning mode: auto-expand since it's compact
       if (mode === "morning" && json.articles?.length > 0) setExpanded(true);
     } catch (e) { setError(e.message); }
@@ -113,7 +123,7 @@ export default function KnowledgeBriefing({ mode = "evening", inboxToken }) {
 
   if (!inboxToken) return null;
   // Don't show if no data and not loading
-  if (!loading && data && data.articles?.length === 0) return null;
+  if (!loading && data && data.articles?.length === 0 && dueReviews.length === 0) return null;
 
   return (
     <div style={{ marginBottom: 16 }}>
@@ -196,6 +206,11 @@ export default function KnowledgeBriefing({ mode = "evening", inboxToken }) {
           borderBottomLeftRadius: 12, borderBottomRightRadius: 12,
           maxHeight: isMorning ? 'none' : 400, overflowY: isMorning ? 'visible' : 'auto',
         }}>
+          {dueReviews.length > 0 && (
+            <div style={{ padding: "9px 16px", borderBottom: "1px solid rgba(255,255,255,.05)" }}>
+              {dueReviews.map((item) => <a key={item.id} href="/review?lane=knowledge" style={{ display: "block", color: "rgba(232,230,225,.7)", fontSize: 11, padding: "3px 0", textDecoration: "none" }}>{item.reason}</a>)}
+            </div>
+          )}
           {error && (
             <p style={{ margin: 0, padding: "10px 16px", fontSize: 12, color: "rgba(232,130,100,.7)" }}>{error}</p>
           )}
