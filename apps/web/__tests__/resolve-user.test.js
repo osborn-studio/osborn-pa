@@ -174,6 +174,34 @@ describe('resolveAuthorizedUser — session or private integration only', () => 
     }));
     expect(r).toEqual({ userId: null, source: null });
   });
+
+  it('REJECTS the public inbox token — it ships in browser bundles', async () => {
+    const r = await resolveAuthorizedUser(req({ auth: `Bearer ${TOKEN}` }), baseDeps({
+      getServerSupabaseImpl: async () => ({
+        auth: { getUser: async () => ({ data: { user: null } }) },
+      }),
+    }));
+    expect(r).toEqual({ userId: null, source: null });
+  });
+
+  it('REJECTS the cron secret as an authenticated-user credential', async () => {
+    const r = await resolveAuthorizedUser(req({ cronHeader: CRON }), baseDeps({
+      getServerSupabaseImpl: async () => ({
+        auth: { getUser: async () => ({ data: { user: null } }) },
+      }),
+    }));
+    expect(r).toEqual({ userId: null, source: null });
+  });
+
+  it('accepts the private INTEGRATION_TOKEN and maps to the owner', async () => {
+    const r = await resolveAuthorizedUser(req({ auth: 'Bearer private-integ' }), baseDeps({
+      integrationToken: 'private-integ',
+      getServerSupabaseImpl: async () => ({
+        auth: { getUser: async () => ({ data: { user: null } }) },
+      }),
+    }));
+    expect(r).toEqual({ userId: OWNER, source: 'integration_token' });
+  });
 });
 
 describe('resolveUserIdOrOwner — never-null transition variant', () => {

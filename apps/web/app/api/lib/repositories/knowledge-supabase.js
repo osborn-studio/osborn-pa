@@ -17,7 +17,11 @@ export function createKnowledgeRepository({ supabase = null } = {}) {
       return findByExternalIdentity({ userId, channel, externalId }, supabase);
     },
     create: async (input) => {
-      return (await recordSavedUrl(input, supabase)) || { ok: true };
+      const record = await recordSavedUrl(input, supabase);
+      if (!record?.id) {
+        throw new Error("saved_urls insert returned no canonical record");
+      }
+      return record;
     },
     update: async (url, patch) => {
       const sb = supabase || getSupabase();

@@ -113,12 +113,19 @@ export async function resolveUserIdOrOwner(request, deps = {}) {
 
 /**
  * Authenticate a user-facing PA Cloud request without owner fallback.
- * Browser calls use the Supabase session; trusted integrations may use the
- * private INTEGRATION_TOKEN, the shared INBOX_TOKEN, or CRON_SECRET and map
- * to OWNER_USER_ID.
+ * Browser calls use the Supabase session; trusted server-side integrations
+ * may use the private INTEGRATION_TOKEN and map to OWNER_USER_ID. The
+ * shared INBOX_TOKEN and CRON_SECRET are deliberately rejected here: the
+ * inbox token ships in browser bundles (public by definition) and must not
+ * unlock authenticated PA Cloud reads or decisions.
  */
 export async function resolveAuthorizedUser(request, deps = {}) {
-  return resolveUserId(request, { ...deps, checkSession: true });
+  return resolveUserId(request, {
+    ...deps,
+    checkSession: true,
+    inboxToken: null,
+    cronSecret: null,
+  });
 }
 
 /**

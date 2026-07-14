@@ -101,12 +101,18 @@ describe("repository adapters", () => {
 
   it("wraps knowledge repository methods", async () => {
     checkDuplicate.mockResolvedValueOnce({ isDuplicate: true, existingRecord: { url: "https://example.com" } });
-    recordSavedUrl.mockResolvedValueOnce(undefined);
+    recordSavedUrl.mockResolvedValueOnce({ id: "created-1", url: "https://example.com" });
     enqueue.mockResolvedValueOnce({ id: "queue-1" });
 
     const repo = createKnowledgeRepository();
     expect(await repo.getByUrl("https://example.com")).toEqual({ url: "https://example.com" });
-    expect(await repo.create({ url: "https://example.com" })).toEqual({ ok: true });
+    expect(await repo.create({ url: "https://example.com" })).toEqual({ id: "created-1", url: "https://example.com" });
     expect(await repo.enqueue({ title: "Queued" })).toEqual({ id: "queue-1" });
+  });
+
+  it("knowledge create fails closed when the insert yields no record", async () => {
+    recordSavedUrl.mockResolvedValueOnce(undefined);
+    const repo = createKnowledgeRepository();
+    await expect(repo.create({ url: "https://example.com" })).rejects.toThrow(/no canonical record/);
   });
 });
