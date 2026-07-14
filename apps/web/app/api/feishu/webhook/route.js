@@ -390,9 +390,11 @@ export async function POST(request) {
   // Persist to Supabase (fire-and-forget)
   debugLog(debugEntry);
 
-  // URL verification challenge
+  // URL verification challenge (fail-closed: without a configured
+  // verification credential every callback is rejected — this route
+  // forwards the private integration credential downstream).
   if (body.type === "url_verification") {
-    if (FEISHU_VERIFY_TOKEN() && body.token !== FEISHU_VERIFY_TOKEN()) {
+    if (!FEISHU_VERIFY_TOKEN() || body.token !== FEISHU_VERIFY_TOKEN()) {
       return NextResponse.json({ error: "Invalid token" }, { status: 403 });
     }
     return NextResponse.json({ challenge: body.challenge });
@@ -400,7 +402,7 @@ export async function POST(request) {
 
   // Event callback (schema 2.0)
   if (body.schema === "2.0" && body.header?.event_type === "im.message.receive_v1") {
-    if (FEISHU_VERIFY_TOKEN() && body.header.token !== FEISHU_VERIFY_TOKEN()) {
+    if (!FEISHU_VERIFY_TOKEN() || body.header.token !== FEISHU_VERIFY_TOKEN()) {
       return NextResponse.json({ error: "Invalid token" }, { status: 403 });
     }
 

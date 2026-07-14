@@ -75,10 +75,16 @@ Our `?category=work` query-param style matches GitHub's convention
 ### 3.1 Endpoint
 
 ```
-GET /api/calendar.ics?token=<INBOX_TOKEN>[&category=<work|family|event>]
+GET /api/calendar.ics?token=<CALENDAR_FEED_TOKEN>[&category=<work|family|event>]
 ```
 
-- `token` — same `INBOX_TOKEN` shared secret (unchanged).
+- `token` — the dedicated, revocable `CALENDAR_FEED_TOKEN` (2026-07-14
+  credential split). The shared inbox token is public via the browser
+  bundle and no longer unlocks the feed; the privileged integration token
+  is never placed in URLs. Subscription URLs are produced for the
+  logged-in owner by `GET /api/calendar-feed-urls` (Settings → 日历订阅).
+  Existing subscriptions created with the old inbox token return 401 and
+  must be replaced with the new URLs from Settings.
 - `category` — **optional**, case-insensitive. Valid values:
   `work | family | event`. Anything else (including empty) → 400.
 - Absence of `category` → existing combined behaviour.

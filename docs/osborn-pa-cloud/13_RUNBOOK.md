@@ -158,6 +158,32 @@ IDs and audit history are not destroyed. Stop the IMA cron/import command and
 hide the Review UI before considering a separately reviewed destructive schema
 rollback. Keep `MULTI_TENANT_READS` off if scoped-read behavior must be paused.
 
+## Credential Tiers and Client Migration (2026-07-14)
+
+The 2026-07-14 credential split leaves four tiers:
+
+1. `INBOX_TOKEN` / `NEXT_PUBLIC_INBOX_TOKEN` — PUBLIC capture credential
+   (browser bundle + bookmarklets). Unlocks only `POST /api/knowledge-save`.
+   Revocable at any time; rotating it only interrupts capture clients.
+2. `INTEGRATION_TOKEN` — private server-side credential for trusted
+   integrations (Mac mini scripts, internal server-to-self calls, iOS
+   Shortcut). Never in browser bundles, Git, URLs, logs, or ledgers.
+3. Supabase session — how every browser surface authenticates.
+4. `CALENDAR_FEED_TOKEN` — dedicated revocable ICS-feed credential;
+   `CRON_SECRET` continues to drive Vercel cron.
+
+Client migration after a rotation:
+
+- Bookmarklet clipper: open `/settings/clipper` (login required) and
+  re-drag the bookmark; the page renders the current capture token.
+- Calendar subscriptions: open Settings → 日历订阅 in TideCalendar and
+  replace每条订阅 URL（由 `/api/calendar-feed-urls` 按当前
+  `CALENDAR_FEED_TOKEN` 生成）。旧 URL 返回 401。
+- iOS Shortcut（语音命令）: edit the Shortcut's request headers and set
+  `Authorization: Bearer <INTEGRATION_TOKEN>` to the new value.
+- Mac mini scripts read `apps/web/.env.local`; update `INTEGRATION_TOKEN`,
+  `INBOX_TOKEN`, and `SUPABASE_SERVICE_ROLE_KEY` there together.
+
 ## Production Smoke Checks
 
 ```bash
