@@ -201,13 +201,15 @@ describe('SettingsPanel — UI contract for the 4-link list', () => {
     }
   });
 
-  it('exposes a buildFeedUrl helper that appends &category= for filtered variants', () => {
-    expect(TIDE).toMatch(/function buildFeedUrl\(/);
-    expect(TIDE).toMatch(/category=\$\{key\}/);
-  });
-
-  it('omits category param when key === "all" (combined URL unchanged)', () => {
-    expect(TIDE).toMatch(/key === ["']all["']/);
+  it('fetches subscription URLs from the session-gated feed endpoint (2026-07-14 credential split)', () => {
+    expect(TIDE).toMatch(/\/api\/calendar-feed-urls/);
+    const ROUTE = readFileSync(
+      resolve(__dirname, "../app/api/calendar-feed-urls/route.js"),
+      "utf8",
+    );
+    expect(ROUTE).toMatch(/category=\$\{key\}/);
+    expect(ROUTE).toMatch(/key === ["']all["']/);
+    expect(ROUTE).toMatch(/CALENDAR_FEED_TOKEN/);
   });
 
   it('renders a copy button that uses navigator.clipboard.writeText', () => {
@@ -215,8 +217,8 @@ describe('SettingsPanel — UI contract for the 4-link list', () => {
     expect(TIDE).toMatch(/setCopiedKey/);
   });
 
-  it('disables the copy button when inboxToken is absent', () => {
-    expect(TIDE).toMatch(/disabled=\{!inboxToken\}/);
+  it('disables the copy button until the feed URLs are loaded', () => {
+    expect(TIDE).toMatch(/disabled=\{!feedUrls\}/);
   });
 
   it('shows a 2-second "已复制" feedback after copy', () => {
