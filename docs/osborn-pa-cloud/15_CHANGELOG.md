@@ -9,7 +9,7 @@
   PA Cloud identity, not by local Obsidian state or client path policy.
 - Added knowledge lifecycle fields, Review Queue, activity events, action links,
   review sessions, and generated journal storage through additive migration
-  `0012-knowledge-action-loop.sql`.
+  `0017-knowledge-action-loop.sql`.
 - Added idempotent decisions for corpus, goal, calendar, Strategic Radar, and
   archive targets, with execution and knowledge review lanes kept visually
   separate inside one `/review` entry.
