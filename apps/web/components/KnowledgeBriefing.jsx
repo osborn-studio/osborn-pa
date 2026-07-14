@@ -102,9 +102,7 @@ export default function KnowledgeBriefing({ mode = "evening", inboxToken }) {
       if (!res.ok) throw new Error(json.error || res.status);
       setData(json);
       try {
-        const reviewResponse = await fetch('/api/review-queue?lane=knowledge&limit=3', {
-          headers: { Authorization: `Bearer ${inboxToken}` },
-        });
+        const reviewResponse = await fetch('/api/review-queue?lane=knowledge&limit=3');
         if (reviewResponse.ok) {
           const reviewBody = await reviewResponse.json();
           setDueReviews((reviewBody.items || []).filter((item) => (item.priority || 0) >= 80).slice(0, 3));

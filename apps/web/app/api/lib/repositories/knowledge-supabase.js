@@ -7,7 +7,7 @@ import {
   recordSavedUrl,
 } from "../knowledge/supabase.js";
 
-export function createKnowledgeRepository() {
+export function createKnowledgeRepository({ supabase = null } = {}) {
   const repo = {
     getByUrl: async (url) => {
       const result = await checkDuplicate(url);
@@ -20,13 +20,13 @@ export function createKnowledgeRepository() {
       return (await recordSavedUrl(input)) || { ok: true };
     },
     update: async (url, patch) => {
-      const sb = getSupabase();
+      const sb = supabase || getSupabase();
       const { error } = await sb.from("saved_urls").update(patch).eq("url", url);
       if (error) throw error;
       return { ok: true };
     },
     updateLifecycle: async (id, patch, scope = {}) => {
-      const sb = getSupabase();
+      const sb = supabase || getSupabase();
       let query = sb.from("saved_urls").update(patch).eq("id", id);
       if (scope.userId) query = query.eq("user_id", scope.userId);
       const { error } = await query;

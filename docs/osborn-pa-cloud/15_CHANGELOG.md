@@ -16,6 +16,10 @@
 - Added Personal Timeline, editable AI-generated Journal, and privacy-safe
   capture-to-action metrics. Journal is a narrative view and does not own review
   decisions.
+- Kept RLS enforcement operational: authenticated browser calls resolve their
+  Supabase session, trusted integrations resolve a private server token, and a
+  server-only service-role client performs the explicitly user-scoped writes.
+  The new UI does not send `NEXT_PUBLIC_INBOX_TOKEN` to these endpoints.
 - Extended Obsidian Markdown with canonical ID, external provenance, corpus
   state, action state, and review timing while preserving the existing
   `source_path` representation.

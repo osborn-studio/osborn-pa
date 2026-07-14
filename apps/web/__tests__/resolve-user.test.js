@@ -9,6 +9,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   resolveUserId,
   resolveUserIdOrOwner,
+  resolveAuthorizedUser,
   getOwnerUserId,
   multiTenantReadsEnabled,
   buildScope,
@@ -108,6 +109,26 @@ describe('resolveUserId — session (flag on)', () => {
       getServerSupabaseImpl: async () => { throw new Error('cookies() outside request'); },
     }));
     expect(r.userId).toBe(OWNER);
+  });
+});
+
+describe('resolveAuthorizedUser — session or private integration only', () => {
+  it('always checks the browser session even while scoped reads are dark', async () => {
+    const r = await resolveAuthorizedUser(req(), baseDeps({
+      getServerSupabaseImpl: async () => ({
+        auth: { getUser: async () => ({ data: { user: { id: 'session-user-123' } } }) },
+      }),
+    }));
+    expect(r).toEqual({ userId: 'session-user-123', source: 'session' });
+  });
+
+  it('does not silently fall back to the owner for an unauthenticated request', async () => {
+    const r = await resolveAuthorizedUser(req(), baseDeps({
+      getServerSupabaseImpl: async () => ({
+        auth: { getUser: async () => ({ data: { user: null } }) },
+      }),
+    }));
+    expect(r).toEqual({ userId: null, source: null });
   });
 });
 

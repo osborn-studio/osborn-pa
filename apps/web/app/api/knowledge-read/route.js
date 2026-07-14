@@ -3,7 +3,7 @@
 // Auth: Bearer INBOX_TOKEN
 
 import { NextResponse } from "next/server";
-import { getSupabase } from "../lib/knowledge/supabase.js";
+import { getServiceSupabase, getSupabase } from "../lib/knowledge/supabase.js";
 import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 import { createActivityRepository } from "../lib/repositories/activity-supabase.js";
 
@@ -71,7 +71,7 @@ export async function PATCH(request) {
     if (error) throw error;
     if (!updated) return NextResponse.json({ error: "knowledge_not_found" }, { status: 404 });
 
-    await createActivityRepository(sb).append({
+    await createActivityRepository(getServiceSupabase()).append({
       user_id: userId,
       event_type: KNOWLEDGE_STATUS_EVENTS[status],
       entity_type: "knowledge",

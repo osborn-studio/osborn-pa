@@ -1,17 +1,16 @@
 import { NextResponse } from "next/server";
-import { auth, unauthorized } from "../lib/notion.js";
-import { resolveUserIdOrOwner } from "../lib/auth/resolve-user.js";
-import { getSupabase } from "../lib/knowledge/supabase.js";
+import { unauthorized } from "../lib/notion.js";
+import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
+import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { computeProductMetrics } from "../lib/services/product-metrics.js";
 
 export async function GET(request) {
-  if (!auth(request)) return unauthorized();
-  const { userId } = await resolveUserIdOrOwner(request);
-  if (!userId) return NextResponse.json({ error: "user_scope_required" }, { status: 503 });
+  const { userId } = await resolveAuthorizedUser(request);
+  if (!userId) return unauthorized();
   const params = new URL(request.url).searchParams;
   const days = Math.min(Math.max(Number(params.get("days")) || 30, 1), 365);
   const from = new Date(Date.now() - days * 86_400_000).toISOString();
-  const sb = getSupabase();
+  const sb = getServiceSupabase();
   const [eventResult, reviewResult] = await Promise.all([
     sb.from("activity_events")
       .select("event_type, entity_id, source_channel, occurred_at")

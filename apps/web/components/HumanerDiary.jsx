@@ -39,7 +39,6 @@ function dateLabel(d) {
 }
 
 function DayNarrative({ date, open }) {
-  const token = process.env.NEXT_PUBLIC_INBOX_TOKEN;
   const [entry, setEntry] = useState(null);
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -48,20 +47,19 @@ function DayNarrative({ date, open }) {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!open || !token || entry) return;
+    if (!open || entry) return;
     let active = true;
-    const headers = { authorization: `Bearer ${token}` };
     setLoading(true);
     setError("");
     Promise.all([
-      fetch(`/api/timeline?date=${date}`, { headers }).then((response) => response.ok ? response.json() : Promise.reject(new Error("timeline_load_failed"))),
-      fetch(`/api/journal?date=${date}`, { headers }).then((response) => response.ok ? response.json() : Promise.reject(new Error("journal_load_failed"))),
+      fetch(`/api/timeline?date=${date}`).then((response) => response.ok ? response.json() : Promise.reject(new Error("timeline_load_failed"))),
+      fetch(`/api/journal?date=${date}`).then((response) => response.ok ? response.json() : Promise.reject(new Error("journal_load_failed"))),
     ]).then(async ([timeline, journal]) => {
       let nextEntry = journal.entry;
       if (!nextEntry) {
         const generated = await fetch("/api/journal", {
           method: "POST",
-          headers: { ...headers, "content-type": "application/json" },
+          headers: { "content-type": "application/json" },
           body: JSON.stringify({ date, refine: false }),
         });
         if (!generated.ok) throw new Error("journal_generate_failed");
@@ -76,7 +74,7 @@ function DayNarrative({ date, open }) {
       if (active) setError(loadError.message || "journal_load_failed");
     }).finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [date, entry, open, token]);
+  }, [date, entry, open]);
 
   const save = async () => {
     setLoading(true);
@@ -84,7 +82,7 @@ function DayNarrative({ date, open }) {
     try {
       const response = await fetch("/api/journal", {
         method: "POST",
-        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify({ date, narrative: draft }),
       });
       if (!response.ok) throw new Error("journal_save_failed");
@@ -95,7 +93,7 @@ function DayNarrative({ date, open }) {
     finally { setLoading(false); }
   };
 
-  if (!open || !token) return null;
+  if (!open) return null;
   return (
     <div style={{ margin: "8px 14px 4px", padding: "12px 0", borderTop: "1px solid rgba(255,255,255,.05)", borderBottom: "1px solid rgba(255,255,255,.05)" }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12, marginBottom: 8 }}>

@@ -10,7 +10,7 @@ const ACTIONS = [
   ["archive", "归档"],
 ];
 
-export default function ReviewActionMenu({ item, token, onDone }) {
+export default function ReviewActionMenu({ item, onDone }) {
   const [action, setAction] = useState("add_to_corpus");
   const [title, setTitle] = useState("");
   const [date, setDate] = useState("");
@@ -25,7 +25,7 @@ export default function ReviewActionMenu({ item, token, onDone }) {
       const input = needsTitle ? { text: title, title, ...(date ? { date } : {}) } : {};
       const response = await fetch("/api/knowledge-actionize", {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        headers: { "content-type": "application/json" },
         body: JSON.stringify({
           knowledge_id: item.source_id,
           review_id: item.id,

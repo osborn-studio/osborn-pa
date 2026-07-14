@@ -75,6 +75,11 @@ The release is accepted only when all of the following are true:
   and action state without changing human-readable note content.
 - Metrics select event metadata only; article `content` and `summary` are never
   selected for product funnel aggregation.
+- Browser Review, Timeline, Journal, Actionize, and Metrics requests require a
+  validated Supabase session. Private integrations may use `INBOX_TOKEN`, but
+  the new UI must not depend on `NEXT_PUBLIC_INBOX_TOKEN` for these endpoints.
+- RLS-protected orchestration uses the server-only service role after user
+  resolution and still scopes every repository operation by `user_id`.
 
 Real IMA idempotency must be checked against preview or another non-production
 PA Cloud environment. A mocked response or payload unit test is useful local
