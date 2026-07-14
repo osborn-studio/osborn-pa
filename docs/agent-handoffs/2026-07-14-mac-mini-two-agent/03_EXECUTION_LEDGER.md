@@ -7,8 +7,8 @@ branch: codex/knowledge-to-action
 minimum_commit: bb4ee22
 project_manager: osstack
 implementation_agent: claude_code
-review_agent: unassigned
-last_reconciled_at: 2026-07-14T06:50:33Z
+review_agent: codex_cli
+last_reconciled_at: 2026-07-14T07:06:30Z
 ---
 
 # Execution Ledger
@@ -87,13 +87,60 @@ prerequisites were incomplete, Claude correctly stopped without executing
 6. Configure sanitized `OSBORN_PA_URL`, database access, and a test vault path.
 7. Resume at migration inspection and IMA double-import verification.
 
+## Mac mini Reconciliation 2 (2026-07-14)
+
+Claude Code (operating osstack per the package) reconciled the ledger at
+`fff1ac2` after fast-forwarding from `13932d3`. All checks were read-only or
+local-only; no production writes occurred. Findings, sanitized:
+
+- Branch and package: `codex/knowledge-to-action` at `fff1ac2`; `bb4ee22` and
+  `13932d3` are ancestors. Untracked `.claude/` (prior agent worktree plus
+  `launch.json`) and `supabase/.temp` (CLI metadata) contain no secret
+  patterns and no tracked-source changes.
+- Host: node v22.22.1, codex-cli 0.144.1, Claude Code 2.1.144, osstack 0.9.0
+  with healthy daemon. Docker 29.6.1 available, so a local non-production
+  Supabase target is feasible.
+- Adapters: `codex-cli` and `claude-cli` both usable (registry table above).
+  `opencode-cli`, `autoresearch`, and `google-stitch` unavailable; not needed.
+- Environment (`apps/web/.env.local`, names only): private and public
+  Supabase URL/anon/service-role, both inbox tokens, and `OWNER_USER_ID`
+  present. `OSBORN_PA_URL` and `OBSIDIAN_VAULT_PATH` were missing and are now
+  configured locally (production URL `https://osbornpa.com`; test vault
+  `~/.osborn-pa/test-vault`). `SUPABASE_DB_URL` remains missing pending the
+  local target. The literal escaped-newline defect in `SUPABASE_URL` was
+  fixed in place after a `chmod 600` backup.
+- Inbox tokens: `INBOX_TOKEN` and `NEXT_PUBLIC_INBOX_TOKEN` are hash-equal.
+  Per Required Recovery Order step 4 the private integration credential must
+  be decoupled and rotated before production work. Vercel production also
+  carries both names.
+- Credential incident scope: the exposed legacy `service_role` key value was
+  found in exactly one local artifact, the prior Claude session transcript
+  `~/.claude/projects/...-01-active/8bc05f87-....jsonl`. Four occurrences
+  were redacted in place and verified absent. It was not found in osstack
+  logs, `.env` backups, launchd plists, ops scripts, or Strategic Radar
+  state (the four JWT-like strings in the 118 MB radar cursor backup do not
+  match the key).
+- Rotation path: the Supabase project (`pmdexudremfmsanuvnze`, authenticated
+  CLI, linked) has legacy `anon`/`service_role` JWT keys plus already-created
+  new-style `publishable` and `secret` keys. `@supabase/supabase-js ^2.100.1`
+  supports new-style keys. The planned remediation is: move server
+  environments to the new `secret` key (and clients to `publishable`),
+  verify, then disable legacy JWT keys so the exposed key dies without a
+  JWT-secret reset. This touches Vercel production env and requires reviewer
+  sign-off before execution, so it is recorded as the next gated task rather
+  than executed during reconciliation.
+- Vercel production env names (values not viewed): `SUPABASE_URL`,
+  `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
+  `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+  `OWNER_USER_ID`, `INBOX_TOKEN`, `NEXT_PUBLIC_INBOX_TOKEN`.
+
 ## Agent Registry
 
 | Role | Adapter ID | Version | Availability | Last checked |
 | --- | --- | --- | --- | --- |
-| Project manager | `osstack` | not_run | not_run | not_run |
-| Codex implementation/review | unassigned | not_run | not_run | not_run |
-| Claude Code implementation/review | unassigned | not_run | not_run | not_run |
+| Project manager | `osstack` | 0.9.0 (cli+daemon, protocol 1) | daemon healthy, not draining | 2026-07-14T07:06:30Z |
+| Codex implementation/review | `codex-cli` | codex-cli 0.144.1 | available (first dry-run probe timed out at 15s; second probe passed) | 2026-07-14T07:06:30Z |
+| Claude Code implementation/review | `claude-cli` | Claude Code 2.1.144 | available (login reuse); `claude-code` SDK adapter also available | 2026-07-14T07:06:30Z |
 
 ## Phase 1: Knowledge-to-Action
 
@@ -101,8 +148,8 @@ Canonical plan: [OSBORN PA Knowledge-to-Action](../../superpowers/plans/2026-07-
 
 | Task | Status | Owner | Reviewer | Commit or target | Evidence | Rollback | Disposition |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| P1-00 Sync and reconcile feature branch | running | Claude Code | unassigned | `origin/codex/knowledge-to-action` | Mac mini verified `13932d3`; latest package pull not_run | no state change | blocked until latest package is pulled |
-| P1-01 Discover host, credentials, deployment, vault, and migration state | blocked | Claude Code | unassigned | Mac mini and production services | production-only target; missing DB URL, PA URL, and vault env; service credential exposed | rotate credentials and preserve sanitized configuration record | blocked |
+| P1-00 Sync and reconcile feature branch | done | Claude Code | codex-cli | `fff1ac2` | fast-forwarded `13932d3..fff1ac2`; `bb4ee22` and `13932d3` verified ancestors; untracked `.claude/` and `supabase/.temp` scanned, no secret patterns | no state change | done |
+| P1-01 Discover host, credentials, deployment, vault, and migration state | running | Claude Code | codex-cli | Mac mini and production services | see Mac mini Reconciliation 2: incident scoped and transcript redacted; local env defect fixed; PA URL and test vault configured; SUPABASE_DB_URL pending local target; legacy-key rotation pending review | `.env.local` backed up to `~/.osborn-pa/` (chmod 600) before edits | rotation and inbox-token decoupling remain before production work |
 | P1-02 Run focused tests, full tests, governance, and production build | done | Claude Code | unassigned | `13932d3` | 37 focused tests, 793 full web tests, production build passed | no state change | review required on latest descendant |
 | P1-03 Apply missing migrations with verified database rollback point | blocked | unassigned | unassigned | intended Supabase project | `0011` present; `0012` absent; 215 production records; no DB URL or non-production target | not_run | blocked |
 | P1-04 Import one IMA fixture twice and verify canonical/review idempotency | not_started | unassigned | unassigned | intended PA Cloud environment | not_run | remove test fixture records only if the plan permits | not_started |
@@ -180,6 +227,12 @@ content, or unsanitized command output.
 | 2026-07-14T06:50:33Z | P1-00/P1-02 | Claude Code | Verified implementation checkout, focused/full tests, and production build | code gates passed at older package state | commit `13932d3`; 37 focused and 793 full tests | not_applicable |
 | 2026-07-14T06:50:33Z | P1-01/P1-03 | Claude Code | Inspected production environment and migration state without writes | `0011` present; `0012` absent; production-only target; required configuration missing | sanitized Claude report; 215 canonical rows observed | not_applicable |
 | 2026-07-14T06:50:33Z | security | Claude Code | Printed the production service-role credential during raw environment inspection | blocked; credential rotation and evidence sanitation required before privileged work | no credential value retained in ledger | not_applicable |
+| 2026-07-14T07:06:30Z | P1-00 | Claude Code | Pulled latest package and verified ancestry; scanned untracked directories | done; `bb4ee22` and `13932d3` are ancestors of `fff1ac2`; no secret patterns in untracked dirs | commit `fff1ac2` | not_applicable |
+| 2026-07-14T07:06:30Z | package | Claude Code | Ran host and adapter preflight; recorded adapter registry | `osstack` 0.9.0 daemon healthy; `codex-cli` and `claude-cli` usable; Docker available | Mac mini Reconciliation 2 | not_applicable |
+| 2026-07-14T07:06:30Z | security | Claude Code | Scoped credential exposure via hash-match scans of transcripts, osstack logs, env backups, launchd, and radar state | exposed key found only in one prior Claude transcript; 4 occurrences redacted in place and verified absent | Mac mini Reconciliation 2 | corrects scope of 2026-07-14T06:50:33Z security event |
+| 2026-07-14T07:06:30Z | security | Claude Code | Compared public and private inbox credentials by hash without printing | equal; private integration credential must be decoupled and rotated before production work | Mac mini Reconciliation 2 | not_applicable |
+| 2026-07-14T07:06:30Z | P1-01 | Claude Code | Fixed local `SUPABASE_URL` escaped-newline defect and configured `OSBORN_PA_URL` and `OBSIDIAN_VAULT_PATH` locally after `chmod 600` backup | local-only change; `SUPABASE_DB_URL` still missing pending non-production target | Mac mini Reconciliation 2 | not_applicable |
+| 2026-07-14T07:06:30Z | security | Claude Code | Identified low-risk rotation path: migrate server env to existing new-style secret key, then disable legacy JWT keys | ready pending independent review; no production write performed | Mac mini Reconciliation 2 | not_applicable |
 
 ## Event Entry Template
 
