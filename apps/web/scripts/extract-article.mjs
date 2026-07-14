@@ -33,7 +33,12 @@ dns.setDefaultResultOrder("ipv4first");
 
 const VAULT = process.env.OBSIDIAN_VAULT_PATH || resolve(process.env.HOME, "obsidian-vault");
 const ATTACH_DIR = resolve(VAULT, "_attachments");
-const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_ANON_KEY);
+// Server-only script: prefer the service key so storage uploads and
+// saved_urls updates work under RLS and with new-style (non-JWT) API keys.
+const sb = createClient(
+  process.env.SUPABASE_URL,
+  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY,
+);
 
 const BROWSER_HEADERS = {
   "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -374,14 +379,8 @@ async function downloadImages(markdown, articleId) {
       const imgData = readFileSync(filePath);
       const mimeType = ext === ".png" ? "image/png" : ext === ".gif" ? "image/gif" : ext === ".webp" ? "image/webp" : "image/jpeg";
       try {
-        await fetch(`${process.env.SUPABASE_URL}/storage/v1/object/article-images/${storagePath}`, {
-          method: "POST",
-          headers: {
-            "apikey": process.env.SUPABASE_ANON_KEY,
-            "Authorization": `Bearer ${process.env.SUPABASE_ANON_KEY}`,
-            "Content-Type": mimeType,
-          },
-          body: imgData,
+        await sb.storage.from("article-images").upload(storagePath, imgData, {
+          contentType: mimeType,
         });
       } catch {}
 

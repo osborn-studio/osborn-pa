@@ -6,10 +6,13 @@
 //   1. Supabase browser session  → the logged-in user (only when the
 //      MULTI_TENANT_READS flag is on, to avoid an extra auth round-trip
 //      on every request while multi-tenancy is still dark-launched).
-//   2. Shared INBOX_TOKEN         → the OWNER account (Telegram bot,
+//   2. Private INTEGRATION_TOKEN  → the OWNER account (server-side
+//      integrations only; never shipped to the browser, so it can rotate
+//      independently of the shared inbox token below).
+//   3. Shared INBOX_TOKEN         → the OWNER account (Telegram bot,
 //      Safari/Chrome clippers, the web NEXT_PUBLIC_INBOX_TOKEN).
-//   3. CRON_SECRET                → the OWNER account (scheduled jobs).
-//   4. none                       → { userId: null }.
+//   4. CRON_SECRET                → the OWNER account (scheduled jobs).
+//   5. none                       → { userId: null }.
 //
 // During the single-tenant transition every path resolves to the owner,
 // so behaviour is identical to today. The read-scoping switch lives
@@ -47,6 +50,7 @@ export async function resolveUserId(request, deps = {}) {
   const {
     getServerSupabaseImpl = getServerSupabase,
     inboxToken = process.env.INBOX_TOKEN,
+    integrationToken = process.env.INTEGRATION_TOKEN,
     cronSecret = process.env.CRON_SECRET,
     ownerUserId = getOwnerUserId(),
     // Only do the live session lookup when reads are scoped — otherwise
@@ -66,13 +70,20 @@ export async function resolveUserId(request, deps = {}) {
     }
   }
 
-  // 2. Shared inbox token → owner.
+  // 2. Private integration token → owner. Checked before the shared inbox
+  //    token so the two credentials stay independent once their values
+  //    diverge (the inbox token is public via NEXT_PUBLIC_INBOX_TOKEN).
   const tok = bearerToken(request);
+  if (integrationToken && tok && tok === integrationToken && ownerUserId) {
+    return { userId: ownerUserId, source: "integration_token" };
+  }
+
+  // 3. Shared inbox token → owner.
   if (inboxToken && tok && tok === inboxToken && ownerUserId) {
     return { userId: ownerUserId, source: "inbox_token" };
   }
 
-  // 3. Cron secret (?secret= query param or x-cron-secret header) → owner.
+  // 4. Cron secret (?secret= query param or x-cron-secret header) → owner.
   let secretParam = null;
   try {
     secretParam = new URL(request.url).searchParams.get("secret");
@@ -103,7 +114,8 @@ export async function resolveUserIdOrOwner(request, deps = {}) {
 /**
  * Authenticate a user-facing PA Cloud request without owner fallback.
  * Browser calls use the Supabase session; trusted integrations may use the
- * private INBOX_TOKEN or CRON_SECRET and map to OWNER_USER_ID.
+ * private INTEGRATION_TOKEN, the shared INBOX_TOKEN, or CRON_SECRET and map
+ * to OWNER_USER_ID.
  */
 export async function resolveAuthorizedUser(request, deps = {}) {
   return resolveUserId(request, { ...deps, checkSession: true });
