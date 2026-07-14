@@ -78,6 +78,81 @@ Required environment:
 - `SUPABASE_ANON_KEY`
 - `OBSIDIAN_VAULT_PATH`
 
+## Knowledge-to-Action Operations
+
+PA Cloud is the canonical memory authority. Obsidian is a durable local
+materialization. Deleting or renaming an Obsidian note does not delete the
+canonical `saved_urls` record; a later materializer run can recreate it by
+canonical ID.
+
+Apply the owner backfill before the additive Knowledge-to-Action migration:
+
+```bash
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 \
+  -v owner_id="'$OWNER_USER_ID'" \
+  -f apps/web/scripts/migrations/0011-multi-tenant.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 \
+  -f apps/web/scripts/migrations/0012-knowledge-action-loop.sql
+```
+
+Mac mini importer/materializer environment:
+
+```bash
+export OSBORN_PA_URL="https://preview.example.com"
+export INBOX_TOKEN="..."
+export OWNER_USER_ID="..."
+export SUPABASE_URL="..."
+export SUPABASE_ANON_KEY="..."
+export OBSIDIAN_VAULT_PATH="/absolute/path/to/vault"
+```
+
+Import one IMA export through the canonical endpoint:
+
+```bash
+npm --prefix apps/web run import:ima -- \
+  apps/web/__tests__/fixtures/ima-example.json
+```
+
+Run the same command twice in non-production. The first response must be
+`saved` or `queued`, include a non-null canonical ID, and leave review state
+pending. The second must be `duplicate` with the same canonical ID.
+
+Review states are intentionally separate from knowledge lifecycle fields:
+
+- Review item: `pending -> snoozed -> resolved|dismissed`.
+- Corpus: `pending -> ready|skipped`.
+- Action: `pending -> converted|dismissed`.
+
+Useful diagnostics:
+
+```sql
+select id, user_id, channel, external_id, corpus_state, action_state,
+       review_after, actionized_at
+from saved_urls
+where channel = 'ima'
+order by created_at desc limit 20;
+
+select user_id, lane, source_type, source_id, status, count(*)
+from review_items
+where status in ('pending', 'snoozed')
+group by user_id, lane, source_type, source_id, status
+having count(*) > 1;
+
+select event_type, entity_id, source_channel, occurred_at
+from activity_events
+order by occurred_at desc limit 50;
+
+select knowledge_id, target_type, target_id, created_at
+from knowledge_action_links
+order by created_at desc limit 50;
+```
+
+Rollback application code with a normal Git revert. Migration `0012` is
+additive: leave its columns and tables in place during rollback so canonical
+IDs and audit history are not destroyed. Stop the IMA cron/import command and
+hide the Review UI before considering a separately reviewed destructive schema
+rollback. Keep `MULTI_TENANT_READS` off if scoped-read behavior must be paused.
+
 ## Production Smoke Checks
 
 ```bash

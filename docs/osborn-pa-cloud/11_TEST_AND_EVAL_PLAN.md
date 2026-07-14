@@ -52,6 +52,34 @@ npm run test:safari-clipper
 | Translation | Long responses stream progress and save back. |
 | Safari bundle | Local and remote manifest hash match bundle. |
 
+## Knowledge-to-Action Release Gate
+
+Run the three contract groups before the full suite:
+
+```bash
+npm --prefix apps/web test -- knowledge-save knowledge-save.service knowledge-save-strategy sdk-contracts
+npm --prefix apps/web test -- materializers knowledge-vault-mirror dedicated-knowledge-vault
+npm --prefix apps/web test -- review-queue knowledge-actionize timeline-journal product-metrics
+npm --prefix apps/web test
+npm --prefix apps/web run build
+```
+
+The release is accepted only when all of the following are true:
+
+- Existing clients still receive top-level `saved`, `queued`, or `duplicate`.
+- Reimporting one `(user_id, channel, external_id)` returns the same canonical ID.
+- One canonical record has at most one open knowledge Review item.
+- Every action decision has one `knowledge_action_links` row and a traceable
+  `knowledge.actionized` event.
+- Materialized Markdown includes canonical ID, source provenance, corpus state,
+  and action state without changing human-readable note content.
+- Metrics select event metadata only; article `content` and `summary` are never
+  selected for product funnel aggregation.
+
+Real IMA idempotency must be checked against preview or another non-production
+PA Cloud environment. A mocked response or payload unit test is useful local
+evidence, but does not satisfy this deployment gate.
+
 ## Life OS Test Matrix
 
 | Area | Evidence |
