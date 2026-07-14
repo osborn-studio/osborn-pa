@@ -3,8 +3,12 @@
 
 import { NextResponse } from "next/server";
 import { getSupabase } from "../lib/knowledge/supabase.js";
+import { privilegedAuth } from "../lib/auth/integration-auth.js";
 
 export async function PUT(request) {
+  if (!(await privilegedAuth(request))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const supabase = getSupabase();
     const { agentId, filename, content, cnCache } = await request.json();

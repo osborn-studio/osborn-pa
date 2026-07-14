@@ -119,3 +119,33 @@ describe("webhook fail-closed hardening (round 8)", () => {
     expect(res.status).toBe(200);
   });
 });
+
+describe("portal/diary routes require a privileged caller (round 9)", () => {
+  const cases = [
+    ["portal-agents", "GET", null],
+    ["portal-save", "PUT", { file: "a.md", content: "x" }],
+    ["portal-history", "GET", null],
+    ["portal-translate", "POST", { text: "hi" }],
+    ["voice-diary", "POST", { text: "diary" }],
+  ];
+
+  for (const [name, method, body] of cases) {
+    it(`${name} ${method} rejects unauthenticated callers`, async () => {
+      const mod = await import(`../app/api/${name}/route.js`);
+      const res = await mod[method](new Request(`http://localhost:3000/api/${name}`, {
+        method,
+        ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
+      }));
+      expect(res.status).toBe(401);
+    });
+  }
+
+  it("portal-agents accepts the private integration bearer", async () => {
+    vi.stubEnv("INTEGRATION_TOKEN", "integ-tok");
+    const mod = await import("../app/api/portal-agents/route.js");
+    const res = await mod.GET(new Request("http://localhost:3000/api/portal-agents", {
+      headers: { authorization: "Bearer integ-tok" },
+    }));
+    expect(res.status).not.toBe(401);
+  });
+});

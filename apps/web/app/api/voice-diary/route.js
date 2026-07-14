@@ -3,8 +3,12 @@
 // Stores as JSONL in Supabase (or fallback to in-memory log)
 
 import { NextResponse } from "next/server";
+import { privilegedAuth } from "../lib/auth/integration-auth.js";
 
 export async function POST(request) {
+  if (!(await privilegedAuth(request))) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
   try {
     const { text } = await request.json();
 
