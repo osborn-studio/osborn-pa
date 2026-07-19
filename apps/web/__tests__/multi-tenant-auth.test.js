@@ -3,7 +3,7 @@
 //
 // Source-level structural guards — the auth flows talk to live Supabase
 // so we don't exercise the network here; we assert the wiring is correct
-// (right Supabase Auth methods, right redirects, middleware gate shape,
+// (right Supabase Auth methods, right redirects, proxy gate shape,
 // migration ordering).
 
 import { describe, expect, it } from 'vitest';
@@ -33,11 +33,11 @@ describe('Supabase client factories', () => {
 });
 
 // ── Middleware gate ─────────────────────────────────────────────────────────
-describe('middleware auth gate', () => {
+describe('proxy auth gate', () => {
   const helper = read('lib/supabase/middleware.js');
-  const root = read('middleware.js');
+  const root = read('proxy.js');
 
-  it('root middleware delegates to updateSession (Supabase, not shared password)', () => {
+  it('root proxy delegates to updateSession (Supabase, not shared password)', () => {
     expect(root).toMatch(/updateSession/);
     expect(root).not.toMatch(/humaner_session/);
     expect(root).not.toMatch(/SITE_PASSWORD/);
