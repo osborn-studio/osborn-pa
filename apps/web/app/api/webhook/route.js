@@ -7,7 +7,12 @@
 // 支持：文字消息、语音消息（Whisper STT）、图片消息（GPT-4o Vision OCR）
 
 import { NextResponse } from "next/server";
-import { sendTelegram } from "../lib/telegram";
+import {
+  getBrainTodayMailbox,
+  isBrainTodayCallback,
+  parseBrainTodayCallback,
+} from "../lib/brain-today.js";
+import { answerTelegramCallback, sendTelegram } from "../lib/telegram";
 import { transcribeVoice, recognizeImage } from "../lib/stt";
 import { isSupportedDocument, parseDocument } from "../lib/knowledge/docparse.js";
 
@@ -39,6 +44,12 @@ function isAllowedChat(chatId) {
     return true;
   }
   return allowed.includes(String(chatId));
+}
+
+function isAllowedTodayChat(chatId) {
+  const raw = process.env.TELEGRAM_ALLOWED_CHAT_IDS || process.env.TELEGRAM_CHAT_ID || "";
+  const allowed = raw.split(",").map((value) => value.trim()).filter(Boolean);
+  return allowed.length > 0 && allowed.includes(String(chatId));
 }
 
 // ── 调用 /api/understand ────────────────────────────────────────────────────
@@ -86,6 +97,37 @@ export async function POST(request) {
   let update;
   try { update = await request.json(); } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
+  }
+
+  const callback = update.callback_query;
+  if (callback && isBrainTodayCallback(callback)) {
+    const callbackChatId = callback.message?.chat?.id;
+    if (!callbackChatId || !isAllowedTodayChat(callbackChatId)) {
+      return NextResponse.json({ ok: true });
+    }
+    let receipt;
+    try {
+      receipt = parseBrainTodayCallback(callback);
+    } catch {
+      await answerTelegramCallback(callback.id, "回执格式无效");
+      return NextResponse.json({ ok: true, brain_today: "rejected" });
+    }
+    try {
+      const mailbox = await getBrainTodayMailbox();
+      if (!mailbox) {
+        await answerTelegramCallback(callback.id, "回执暂时不可用，请稍后重试");
+        return NextResponse.json({ error: "mailbox_unavailable" }, { status: 503 });
+      }
+      const stored = await mailbox.enqueueReceipt(receipt);
+      await answerTelegramCallback(
+        callback.id,
+        stored.status === "duplicate" ? "已记录" : "已记录到 OSBORN Brain",
+      );
+      return NextResponse.json({ ok: true, brain_today: stored.status });
+    } catch {
+      await answerTelegramCallback(callback.id, "回执暂时不可用，请稍后重试");
+      return NextResponse.json({ error: "mailbox_unavailable" }, { status: 503 });
+    }
   }
 
   const message = update.message;
