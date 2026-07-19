@@ -5,6 +5,18 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
 
+const brainTodayMocks = vi.hoisted(() => ({ enqueueReceipt: vi.fn() }));
+
+vi.mock("../app/api/lib/brain-today.js", () => ({
+  isBrainTodayCallback: (query) => query?.data?.startsWith("ob1:") === true,
+  parseBrainTodayCallback: (query) => ({
+    receipt_id: `tgcb_${query.id}`,
+    card_id: query.data.split(":")[2],
+    action: query.data.split(":")[1],
+  }),
+  getBrainTodayMailbox: async () => ({ enqueueReceipt: brainTodayMocks.enqueueReceipt }),
+}));
+
 // Mock stt module
 vi.mock("../app/api/lib/stt", () => ({
   transcribeVoice: vi.fn(),
@@ -37,6 +49,8 @@ describe("POST /api/webhook", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockFetch.mockReset();
+    brainTodayMocks.enqueueReceipt.mockReset();
+    brainTodayMocks.enqueueReceipt.mockResolvedValue({ status: "stored" });
   });
 
   it("401 无效 secret", async () => {
@@ -66,6 +80,63 @@ describe("POST /api/webhook", () => {
     expect(mockFetch).toHaveBeenCalledTimes(2);
     const understandCall = mockFetch.mock.calls[0];
     expect(understandCall[0]).toContain("/api/understand");
+  });
+
+  it("Today callback 通过 allowlist 后写入回执邮箱且不进入 understand", async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true });
+
+    const res = await POST(makeWebhookRequest({
+      callback_query: {
+        id: "01J50000000000000000000001",
+        data: "ob1:a:card_6fa91ccc562fb8262eb5db45c99c306a",
+        message: { chat: { id: 12345 } },
+      },
+    }));
+
+    expect(await res.json()).toEqual({ ok: true, brain_today: "stored" });
+    expect(brainTodayMocks.enqueueReceipt).toHaveBeenCalledWith({
+      receipt_id: "tgcb_01J50000000000000000000001",
+      card_id: "card_6fa91ccc562fb8262eb5db45c99c306a",
+      action: "a",
+    });
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0][0]).toContain("/answerCallbackQuery");
+  });
+
+  it("Today callback 在未配置 owner chat 白名单时 fail closed", async () => {
+    vi.stubEnv("TELEGRAM_ALLOWED_CHAT_IDS", "");
+    vi.stubEnv("TELEGRAM_CHAT_ID", "");
+    try {
+      const res = await POST(makeWebhookRequest({
+        callback_query: {
+          id: "01J50000000000000000000002",
+          data: "ob1:a:card_6fa91ccc562fb8262eb5db45c99c306a",
+          message: { chat: { id: 12345 } },
+        },
+      }));
+
+      expect(await res.json()).toEqual({ ok: true });
+      expect(brainTodayMocks.enqueueReceipt).not.toHaveBeenCalled();
+    } finally {
+      vi.stubEnv("TELEGRAM_ALLOWED_CHAT_IDS", "12345");
+      vi.stubEnv("TELEGRAM_CHAT_ID", "99999");
+    }
+  });
+
+  it("Today callback 在 mailbox 写失败时返回 503 让 Telegram 重试", async () => {
+    brainTodayMocks.enqueueReceipt.mockRejectedValueOnce(new Error("redis unavailable"));
+    mockFetch.mockResolvedValueOnce({ ok: true });
+
+    const res = await POST(makeWebhookRequest({
+      callback_query: {
+        id: "01J50000000000000000000003",
+        data: "ob1:s:card_6fa91ccc562fb8262eb5db45c99c306a",
+        message: { chat: { id: 12345 } },
+      },
+    }));
+
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: "mailbox_unavailable" });
   });
 
   it("语音消息 → Whisper 转文字 → 处理", async () => {
