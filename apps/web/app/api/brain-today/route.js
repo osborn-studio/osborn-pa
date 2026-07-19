@@ -4,7 +4,7 @@ import { cronAuth } from "../lib/notion.js";
 import { sendTelegramMessage } from "../lib/telegram.js";
 
 const idempotencyPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/;
-const callbackPattern = /^ob1:[oasd]:card_[0-9a-f]{32}$/;
+const callbackPattern = /^ob1:[oasdu]:card_[0-9a-f]{32}$/;
 
 export async function handleBrainTodayPost(request, overrides = {}) {
   const authenticate = overrides.authenticate || cronAuth;
@@ -104,7 +104,7 @@ function isValidMessage(value) {
     value.text.includes("\u0000") ||
     !Array.isArray(value.buttons) ||
     value.buttons.length < 1 ||
-    value.buttons.length > 4
+    value.buttons.length > 5
   ) {
     return false;
   }

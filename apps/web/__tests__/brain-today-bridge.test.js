@@ -191,6 +191,39 @@ describe("OSBORN Brain Today PA bridge", () => {
     expect((await mailbox.listReceipts()).length).toBe(1);
   });
 
+  it("accepts the fixed undo callback and a five-button Today message", async () => {
+    const parsed = parseBrainTodayCallback({
+      id: "01J50000000000000000000002",
+      data: "ob1:u:card_6fa91ccc562fb8262eb5db45c99c306a",
+    });
+    const buttons = ["o", "a", "s", "d", "u"].map((action) => ({
+      label: action === "u" ? "撤销" : action,
+      callback_data: `ob1:${action}:card_6fa91ccc562fb8262eb5db45c99c306a`,
+    }));
+    const send = vi.fn().mockResolvedValue({ ok: true, messageId: "904" });
+
+    const response = await handleBrainTodayPost(request("POST", { ...payload, buttons }), {
+      authenticate: () => true,
+      getMailbox: async () => mailbox,
+      send,
+    });
+    await mailbox.enqueueReceipt(parsed);
+
+    expect(response.status).toBe(200);
+    expect(parsed).toEqual({
+      receipt_id: "tgcb_01J50000000000000000000002",
+      card_id: "card_6fa91ccc562fb8262eb5db45c99c306a",
+      action: "u",
+    });
+    expect(await mailbox.listReceipts()).toEqual([
+      {
+        ...parsed,
+        occurred_at: "2026-07-18T17:02:00.000Z",
+      },
+    ]);
+    expect(send.mock.calls[0][1].replyMarkup.inline_keyboard[0]).toHaveLength(5);
+  });
+
   it("fails closed for unauthorized, malformed, or unavailable-idempotency requests", async () => {
     const send = vi.fn();
     const unauthorized = await handleBrainTodayPost(request("POST", payload), {

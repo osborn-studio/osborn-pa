@@ -7,7 +7,7 @@ const DELIVERY_RESULT_SECONDS = 3 * 24 * 60 * 60;
 const DELIVERY_PENDING_SECONDS = DELIVERY_RESULT_SECONDS;
 const RECEIPT_SECONDS = 21 * 24 * 60 * 60;
 const MAX_RECEIPTS = 500;
-const callbackPattern = /^ob1:([oasd]):(card_[0-9a-f]{32})$/;
+const callbackPattern = /^ob1:([oasdu]):(card_[0-9a-f]{32})$/;
 const callbackIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const idempotencyPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/;
 
@@ -134,7 +134,7 @@ function parseStoredReceipt(value) {
     typeof parsed !== "object" ||
     !callbackIdPattern.test(parsed.receipt_id?.slice(5) || "") ||
     !/^card_[0-9a-f]{32}$/.test(parsed.card_id || "") ||
-    !["o", "a", "s", "d"].includes(parsed.action) ||
+    !["o", "a", "s", "d", "u"].includes(parsed.action) ||
     !Number.isFinite(Date.parse(parsed.occurred_at))
   ) {
     throw new Error("invalid_brain_today_receipt");
