@@ -20,20 +20,15 @@
 import { NextResponse } from "next/server";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
-import { existsSync } from "node:fs";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { resolveVaultWritePath } from "./vault-path.js";
 
-const VAULT_ROOT = process.env.OBSIDIAN_VAULT_PATH || resolve(process.env.HOME || "/root", "obsidian-vault");
+const VAULT_ROOT = process.env.OBSIDIAN_VAULT_PATH
+  ? resolve(/*turbopackIgnore: true*/ process.env.OBSIDIAN_VAULT_PATH)
+  : resolve(/*turbopackIgnore: true*/ process.env.HOME || "/root", "obsidian-vault");
 
 async function auth(request) {
   return privilegedAuth(request);
-}
-
-// Prevent path traversal outside vault
-function safePath(relPath) {
-  const full = resolve(VAULT_ROOT, relPath);
-  if (!full.startsWith(VAULT_ROOT)) return null;
-  return full;
 }
 
 // Upsert a section in markdown content.
@@ -112,17 +107,16 @@ export async function POST(request) {
     return NextResponse.json({ error: "path and content are required" }, { status: 400 });
   }
 
-  const fullPath = safePath(relPath);
-  if (!fullPath) {
-    return NextResponse.json({ error: "Invalid path" }, { status: 400 });
-  }
-
   try {
+    await mkdir(VAULT_ROOT, { recursive: true });
+    const fullPath = await resolveVaultWritePath(VAULT_ROOT, relPath);
+    if (!fullPath) {
+      return NextResponse.json({ error: "Invalid path" }, { status: 400 });
+    }
+
     // Ensure parent directory exists
     const dir = dirname(fullPath);
-    if (!existsSync(dir)) {
-      await mkdir(dir, { recursive: true });
-    }
+    await mkdir(dir, { recursive: true });
 
     let existing = "";
     try {
