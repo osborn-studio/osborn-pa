@@ -28,11 +28,12 @@ export async function POST(request) {
       date,
     };
 
-    // Try Supabase first
+    // Try Supabase first. agent_history is RLS-locked to the service role
+    // (migration 0019) — the anon key can no longer write it.
     try {
       const { createClient } = await import("@supabase/supabase-js");
       const url = process.env.SUPABASE_URL;
-      const key = process.env.SUPABASE_ANON_KEY;
+      const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
       if (url && key) {
         const supabase = createClient(url, key);
         // Use a simple diary_entries table if it exists, otherwise log to agent_history
