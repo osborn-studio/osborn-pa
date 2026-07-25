@@ -23,7 +23,7 @@ expectIncludes(workflow, "pull_request:", "workflow");
 expectIncludes(workflow, "workflow_dispatch:", "workflow");
 expectIncludes(workflow, "uses: actions/checkout@v4", "workflow");
 expectIncludes(workflow, "uses: actions/setup-node@v4", "workflow");
-expectIncludes(workflow, 'node-version: "20"', "workflow");
+expectIncludes(workflow, 'node-version: "22"', "workflow");
 expectIncludes(workflow, 'cache: "npm"', "workflow");
 expectIncludes(workflow, "uses: actions/setup-python@v5", "workflow");
 expectIncludes(workflow, 'python-version: "3.11"', "workflow");

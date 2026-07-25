@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.1",
   "engines": {
-    "node": ">=20.9.0"
+    "node": ">=22.0.0"
   },
   "workspaces": [
     "apps/web",
@@ -62,6 +62,7 @@
     "verify:safari-bundle": "node scripts/verify-safari-bundle.mjs"
   },
   "overrides": {
+    "@swc/helpers": "0.5.23",
     "@xmldom/xmldom": "0.8.13",
     "axios": "1.18.1",
     "dompurify": "3.4.12",
