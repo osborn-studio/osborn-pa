@@ -8,8 +8,8 @@ import { redirect } from 'next/navigation';
 
 const SHELL_VIEWS = new Set(['schedule', 'workspace', 'board', 'priority', 'matrix', 'diary', 'gantt']);
 
-export default function Home({ searchParams }) {
-  const view = searchParams?.view;
+export default async function Home({ searchParams }) {
+  const view = (await searchParams)?.view;
   if (view && SHELL_VIEWS.has(view)) {
     redirect(`/workspace?view=${view}`);
   }
