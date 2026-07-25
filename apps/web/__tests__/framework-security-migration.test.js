@@ -14,7 +14,7 @@ describe("PA framework security migration", () => {
 
   it("pins the supported framework and security releases", () => {
     expect(rootPackage.engines?.node).toBe(">=20.9.0");
-    expect(webPackage.dependencies.next).toBe("16.2.10");
+    expect(webPackage.dependencies.next).toBe("16.2.11");
     expect(webPackage.dependencies.react).toBe("19.2.7");
     expect(webPackage.dependencies["react-dom"]).toBe("19.2.7");
     expect(webPackage.dependencies["next-intl"]).toBe("4.13.2");
