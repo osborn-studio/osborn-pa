@@ -2,6 +2,9 @@
   "name": "osborn-pa",
   "private": true,
   "version": "0.1.1",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "workspaces": [
     "apps/web",
     "packages/domain",
@@ -53,8 +56,21 @@
     "ci:all": "npm run ci:workspace && npm run test:web && npm run test:bot && npm run test:clipper && npm run test:safari-clipper",
     "refresh:workspace": "npm run sync:safe && npm run verify:workspace",
     "doctor:workspace": "npm run status:workspace && npm run report:workspace && npm run verify:workspace",
-    "test:all": "npm run test:shared && npm run test:web && npm run test:bot && npm run test:clipper && npm run test:safari-clipper && npm run test:governance"
-    ,"build:safari-bundle": "bash scripts/build-safari-bundle.sh"
-    ,"verify:safari-bundle": "node scripts/verify-safari-bundle.mjs"
+    "test:all": "npm run test:shared && npm run test:web && npm run test:bot && npm run test:clipper && npm run test:safari-clipper && npm run test:governance",
+    "audit:prod": "npm audit --omit=dev --audit-level=moderate",
+    "build:safari-bundle": "bash scripts/build-safari-bundle.sh",
+    "verify:safari-bundle": "node scripts/verify-safari-bundle.mjs"
+  },
+  "overrides": {
+    "@swc/helpers": "0.5.23",
+    "@xmldom/xmldom": "0.8.13",
+    "axios": "1.18.1",
+    "dompurify": "3.4.12",
+    "follow-redirects": "1.16.0",
+    "form-data": "4.0.6",
+    "js-yaml": "3.15.0",
+    "postcss": "8.5.20",
+    "sharp": "0.35.3",
+    "undici": "7.28.0"
   }
 }
