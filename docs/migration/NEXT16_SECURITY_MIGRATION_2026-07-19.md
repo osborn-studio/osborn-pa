@@ -10,8 +10,8 @@ No production deployment, database migration, Vault content mutation, or auth-po
 
 | Surface | Before | After |
 | --- | --- | --- |
-| Node contract | implicit | `>=20.9.0` |
-| Next.js | `14.2.35` | `16.2.10` |
+| Node contract | implicit | `>=22.0.0` |
+| Next.js | `14.2.35` | `16.2.11` |
 | React / React DOM | `18.x` | `19.2.7` |
 | next-intl | `3.26.x` | `4.13.2` |
 | Pretext | `0.0.3` | `0.0.8` |
@@ -19,7 +19,9 @@ No production deployment, database migration, Vault content mutation, or auth-po
 | jsdom | `29.0.x` | `29.1.1` |
 | PostCSS | floating `8.x` | `8.5.20` |
 
-Compatible transitive overrides pin patched releases for Axios, xmldom, DOMPurify, follow-redirects, form-data, js-yaml, PostCSS, and undici. `npm audit --omit=dev` remains an executable release gate through `npm run audit:prod`.
+Compatible transitive overrides pin patched releases for Axios, xmldom, DOMPurify, follow-redirects, form-data, js-yaml, PostCSS, sharp, @swc/helpers, and undici. `npm audit --omit=dev` remains an executable release gate through `npm run audit:prod`.
+
+2026-07-25 landing update: Next moved to `16.2.11` (middleware/proxy bypass advisory line), sharp overridden to `0.35.3` (libvips CVE-2026-33327/33328/35590/35591), `@swc/helpers` overridden to `0.5.23` to satisfy `@swc/core >=0.5.17`, and the Node contract raised to `>=22.0.0` because the locked `@supabase/*` 2.110.x line requires Node 22.
 
 ## Framework migrations
 
@@ -44,7 +46,7 @@ This is defense in depth for a privileged integration route. The remaining time-
 
 - `npm run audit:prod`: 0 vulnerabilities.
 - `npm run test:all`: 116 Web test files / 1,470 tests, plus shared packages, bot (21 tests), both clippers, and governance — all pass.
-- `npm run build --workspace human-calendar`: Next `16.2.10` Turbopack production build passes with no warning.
+- `npm run build --workspace human-calendar`: Next `16.2.11` Turbopack production build passes with no warning.
 - Real Chromium production smoke: `/` redirects to `/login`; title and login controls render; console warnings = 0; page errors = 0; Safari clipper health endpoint = 200.
 - New path-security regression: normal nested write accepted; same-prefix sibling traversal and symlink-parent escape rejected.
 
