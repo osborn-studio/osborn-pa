@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import {
+  createGoalPatchPayload,
+  createGoalPayload,
   createInboxGoalPayload,
   createKnowledgeSavePayload,
   createUnderstandRequestPayload,
@@ -63,6 +65,38 @@ assert.deepEqual(
     text: "finish report",
     column: "today",
     source: "telegram",
+  }
+);
+
+assert.deepEqual(
+  createGoalPayload({
+    text: " improve workbench ",
+    column: "today",
+    source: "manual",
+    labelName: " 提升生产力 ",
+    labelColor: " #5dafb8 ",
+  }),
+  {
+    text: "improve workbench",
+    column: "today",
+    source: "manual",
+    note: "",
+    status: "todo",
+    labelName: "提升生产力",
+    labelColor: "#5dafb8",
+    color: "#5dafb8",
+  }
+);
+
+assert.deepEqual(
+  createGoalPatchPayload({
+    labelName: " 优化生产关系 ",
+    labelColor: " #e8a93e ",
+  }),
+  {
+    labelName: "优化生产关系",
+    labelColor: "#e8a93e",
+    color: "#e8a93e",
   }
 );
 

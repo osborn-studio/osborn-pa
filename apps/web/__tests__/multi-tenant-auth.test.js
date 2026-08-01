@@ -32,6 +32,19 @@ describe('Supabase client factories', () => {
   });
 });
 
+describe('Goal card labels migration SQL', () => {
+  const sql = read('scripts/migrations/0010-goal-card-labels.sql');
+
+  it('adds additive label columns to canonical goals', () => {
+    expect(sql).toMatch(/alter table goals\s+add column if not exists label_name text/);
+    expect(sql).toMatch(/alter table goals\s+add column if not exists label_color text/);
+  });
+
+  it('adds a lightweight index for label filtering later', () => {
+    expect(sql).toMatch(/create index if not exists idx_goals_label_name\s+on goals \(label_name\)/);
+  });
+});
+
 // ── Middleware gate ─────────────────────────────────────────────────────────
 describe('proxy auth gate', () => {
   const helper = read('lib/supabase/middleware.js');

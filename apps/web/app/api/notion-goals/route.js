@@ -1,5 +1,5 @@
 // app/api/notion-goals/route.js
-// humaner.me — Goal Board API
+// osbornpa.com — Goal Board API
 //
 // Phase C compatibility shim. When LOCAL_FIRST_CANONICAL=enabled, this route
 // reads/writes Supabase canonical tables (Phase C) and best-effort mirrors
@@ -14,6 +14,7 @@
 // Auth: Bearer <INBOX_TOKEN>.
 
 import { NextResponse } from "next/server";
+import { waitUntil } from "@vercel/functions";
 import { auth, getNotion, validateSchema, unauthorized, notionUnavailable } from "../lib/notion";
 import { createGoalPatchPayload, createGoalPayload } from "@osborn-pa/sdk";
 import { GOALS_REQUIRED_SCHEMA } from "../lib/repositories/notion-goals.js";
@@ -30,7 +31,7 @@ import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// ── Notion mirror (synchronous + 2s timeout — Vercel kills fire-and-forget) ──
+// ── Notion mirror (background + 2s timeout) ─────────────────────────────────
 const NOTION_MIRROR_TIMEOUT_MS = 2_000;
 
 function withTimeout(promise, ms, label) {
@@ -144,10 +145,9 @@ export async function POST(request) {
   if (isCanonicalEnabled()) {
     try {
       const { userId } = await resolveUserIdOrOwner(request);
-      const wire = { text: body.text, column: body.column, status: body.status, source: body.source, note: body.note };
-      const created = await createGoalCanonical(wire, buildScope({ userId }));
+      const created = await createGoalCanonical(payload, buildScope({ userId }));
       // Best-effort Notion mirror (ADR-015 — keep Notion as a read-only mirror).
-      await mirrorToNotionCreate(payload, created.id);
+      waitUntil(mirrorToNotionCreate(payload, created.id));
       return NextResponse.json(created, { status: 201 });
     } catch (err) {
       console.error("[notion-goals] canonical POST error:", err.message);
@@ -202,7 +202,7 @@ export async function PATCH(request) {
       }
       const updated = await updateGoalCanonical(resolved.id, body, buildScope({ userId }));
       // Best-effort Notion mirror.
-      await mirrorToNotionUpdate(resolved.notion_page_id, payload);
+      waitUntil(mirrorToNotionUpdate(resolved.notion_page_id, payload));
       return NextResponse.json(updated);
     } catch (err) {
       console.error("[notion-goals] canonical PATCH error:", err.message, "id:", reqId);

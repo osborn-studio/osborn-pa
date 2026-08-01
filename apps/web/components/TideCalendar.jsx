@@ -1,5 +1,5 @@
 'use client';
-// TideCalendar.jsx — humaner.me Alpha 0.9 主应用入口
+// TideCalendar.jsx — osbornpa.com Alpha 0.9 主应用入口
 // 变更：
 //   - 移除 GCal 依赖（gcal state / DEF_GCAL / SK.GCAL / Settings GCal 字段）
 //   - 新增时段判断（morning 6-12 / evening 20+ / default 4-tab）
@@ -21,6 +21,7 @@ import MorningView from "./MorningView";
 import EveningView from "./EveningView";
 import AppHeaderNav from "./AppHeaderNav";
 import { upsertGoalDueDateNote } from "./goal-metadata";
+import { applyGoalPatch } from "./goal-patch-state";
 import goalRepo from "../lib/local/repos/goal";
 import outbox from "../lib/local/outbox";
 
@@ -107,7 +108,7 @@ function SettingsDropdown({ tz, onTzChange, onClose, anchorRef }) {
   const [copiedKey, setCopiedKey] = useState(null);
   const [coords, setCoords] = useState(null);
   const dropdownRef = useRef(null);
-  const origin = typeof window !== "undefined" ? window.location.origin : "https://humaner.me";
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://osbornpa.com";
 
   // Anchor math — mirrors CardMenuPortal §3.2 of the design doc. Right-aligned
   // to the gear button, flipped upward if the menu would overflow the viewport.
@@ -278,9 +279,10 @@ function SettingsDropdown({ tz, onTzChange, onClose, anchorRef }) {
   );
 }
 
-// --- Notion Goals 缓存 ---
+// --- Goals 本地缓存（云端 Supabase 为权威数据源） ---
 const CACHE_KEY = "humaner_notion_goals_cache";
 const CACHE_TTL = 5 * 60 * 1000;
+const GOALS_API = "/api/life/goals";
 
 function readCache() {
   try {
@@ -345,6 +347,7 @@ export default function TideCalendar({ surface = "shell" }) {
   const [view, setView] = useState(initialView);
   const [goals, setGoals] = useState([]);
   const [archived, setArchived] = useState([]);
+  const goalCollectionsRef = useRef({ active: [], archived: [] });
   const [showSettings, setShowSettings] = useState(false);
   // Anchor for the SettingsDropdown portal (2026-05-14, design doc 22).
   const gearRef = useRef(null);
@@ -364,17 +367,21 @@ export default function TideCalendar({ surface = "shell" }) {
   const inboxToken = true;
   const notionHeaders = { "Content-Type": "application/json" };
 
-  // ── Notion 全量拉取 ───────────────────────────────────────────────────────
+  useLayoutEffect(() => {
+    goalCollectionsRef.current = { active: goals, archived };
+  }, [goals, archived]);
+
+  // ── 云端目标全量拉取 ─────────────────────────────────────────────────────
   // 拉取成功时同时写两份缓存：
   //   1. localStorage（同步快路径，下次首屏可立即渲染）
   //   2. goalRepo IDB（离线/弱网持久层，跨浏览器会话）
   const fetchNotionGoals = useCallback(async (silent = false) => {
     if (!inboxToken) return null;
     try {
-      const res = await fetch("/api/notion-goals", { headers: notionHeaders });
+      const res = await fetch(GOALS_API, { headers: notionHeaders });
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
-        if (!silent) setNotionToast({ type: "error", msg: err.message || "Notion 加载失败" });
+        if (!silent) setNotionToast({ type: "error", msg: err.message || "目标加载失败" });
         return null;
       }
       const all = await res.json();
@@ -382,7 +389,7 @@ export default function TideCalendar({ surface = "shell" }) {
       goalRepo.replaceGoals(all || []).catch(() => {});
       return splitGoals(all);
     } catch {
-      if (!silent) setNotionToast({ type: "error", msg: "Notion 连接失败，显示缓存" });
+      if (!silent) setNotionToast({ type: "error", msg: "云端连接失败，显示本地缓存" });
       return null;
     }
   }, [inboxToken]);
@@ -392,6 +399,16 @@ export default function TideCalendar({ surface = "shell" }) {
   // 失败/离线时保留在队列里，下次 OutboxReplay 触发自动重放。
   const patchGoal = useCallback(async (id, fields) => {
     if (!inboxToken) return;
+    const next = applyGoalPatch(
+      goalCollectionsRef.current.active,
+      goalCollectionsRef.current.archived,
+      id,
+      fields,
+    );
+    goalCollectionsRef.current = next;
+    setGoals(next.active);
+    setArchived(next.archived);
+    writeCache([...next.active, ...next.archived]);
     goalRepo.patchGoalCache(id, fields).catch(() => {});
     try {
       await outbox.enqueue({
@@ -399,22 +416,17 @@ export default function TideCalendar({ surface = "shell" }) {
         op: "patch",
         ref_id: id,
         request: {
-          url: `/api/notion-goals?id=${encodeURIComponent(id)}`,
+          url: `${GOALS_API}?id=${encodeURIComponent(id)}`,
           method: "PATCH",
           headers: notionHeaders,
           body: fields,
         },
       });
-      const summary = await outbox.replay({ fetcher: fetch });
-      // 网络成功 → refresh 全量目标，让 UI 反映服务端权威状态
-      if (summary?.synced > 0) {
-        const result = await fetchNotionGoals(true);
-        if (result) { setGoals(result.active); setArchived(result.archived); }
-      }
+      await outbox.replay({ fetcher: fetch });
     } catch (err) {
       console.error("[TideCalendar] patchGoal enqueue error:", err.message);
     }
-  }, [inboxToken, fetchNotionGoals, notionHeaders]);
+  }, [inboxToken, notionHeaders]);
 
   // ── 初始加载：stale-while-revalidate ─────────────────────────────────────
   useEffect(() => {
@@ -497,7 +509,7 @@ export default function TideCalendar({ surface = "shell" }) {
     const options = typeof colOrOptions === "object" && colOrOptions !== null ? colOrOptions : { column: colOrOptions };
     const { column = "today", ...extra } = options;
     try {
-      const res = await fetch("/api/notion-goals", { method: "POST", headers: notionHeaders, body: JSON.stringify({ text, column, source: "manual", ...extra }) });
+      const res = await fetch(GOALS_API, { method: "POST", headers: notionHeaders, body: JSON.stringify({ text, column, source: "manual", ...extra }) });
       const created = await res.json().catch(() => null);
       if (!res.ok) {
         const message = created?.message || "目标创建失败";
@@ -526,7 +538,7 @@ export default function TideCalendar({ surface = "shell" }) {
     }
     try {
       for (const goal of source) {
-        await fetch("/api/notion-goals", {
+        await fetch(GOALS_API, {
           method: "POST",
           headers: notionHeaders,
           body: JSON.stringify({
@@ -560,7 +572,7 @@ export default function TideCalendar({ surface = "shell" }) {
     if (!inboxToken) return;
     try {
       for (const goal of affected) {
-        await fetch(`/api/notion-goals?id=${encodeURIComponent(goal.id)}`, {
+        await fetch(`${GOALS_API}?id=${encodeURIComponent(goal.id)}`, {
           method: "PATCH",
           headers: notionHeaders,
           body: JSON.stringify({ column: toColumnId }),
@@ -585,7 +597,7 @@ export default function TideCalendar({ surface = "shell" }) {
     if (!inboxToken) return;
     try {
       for (const goal of affected) {
-        await fetch(`/api/notion-goals?id=${encodeURIComponent(goal.id)}`, {
+        await fetch(`${GOALS_API}?id=${encodeURIComponent(goal.id)}`, {
           method: "PATCH",
           headers: notionHeaders,
           body: JSON.stringify({ column: "inbox" }),
@@ -654,7 +666,7 @@ export default function TideCalendar({ surface = "shell" }) {
 
       // 3. 如果用户填写了目的，新增一条今日目标
       if (opts.purpose) {
-        await fetch("/api/notion-goals", {
+        await fetch(GOALS_API, {
           method: "POST", headers: notionHeaders,
           body: JSON.stringify({ text: opts.purpose, column: "today", source: "goal-to-schedule" }),
         });
@@ -697,7 +709,7 @@ export default function TideCalendar({ surface = "shell" }) {
       ? `关联日程: ${event.title || ""} | ${event.date || ""}${event.timeStart ? " " + event.timeStart : ""} | ${event.id}`
       : "";
     try {
-      const goalRes = await fetch("/api/notion-goals", {
+      const goalRes = await fetch(GOALS_API, {
         method: "POST",
         headers: notionHeaders,
         body: JSON.stringify({
@@ -747,7 +759,7 @@ export default function TideCalendar({ surface = "shell" }) {
   // ── 当前显示内容 ──────────────────────────────────────────────────────────
   const surfaceLabel = isGoalSurface ? "Goal Skill" : isCalendarSurface ? "Calendar Skill" : isMorningSurface ? "晨间要事" : "PA Shell";
   const renderGoalBoard = () => (
-    <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} onRename={renameGoal} onCopyColumn={copyGoalColumn} onDeleteColumn={deleteGoalColumn} onMoveColumn={moveGoalColumn} />
+    <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} onRename={renameGoal} onPatchGoal={patchGoal} onCopyColumn={copyGoalColumn} onDeleteColumn={deleteGoalColumn} onMoveColumn={moveGoalColumn} />
   );
   const renderModuleNav = (activeKey) => (
     <nav style={S.nav} className="humaner-nav" aria-label="模块导航">

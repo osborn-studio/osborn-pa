@@ -19,6 +19,8 @@ function getSupabaseClient() {
 
 /** Map a goals row from Supabase to the wire format the web UI expects. */
 export function rowToWireFormat(row) {
+  const labelName = row.label_name || "";
+  const labelColor = row.label_color || null;
   return {
     id: row.id,
     text: row.title,
@@ -29,11 +31,27 @@ export function rowToWireFormat(row) {
     archivedAt: row.archived_at,
     status: row.status || "todo",
     note: row.notes || "",
-    color: null,
+    labelName,
+    labelColor,
+    color: labelColor,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     notionPageId: row.notion_page_id || null,
   };
+}
+
+export function goalPayloadToInsertRow(payload, scope = {}) {
+  const insert = {
+    title: payload.text,
+    column_name: payload.column || "today",
+    status: payload.status || "todo",
+    source_channel: payload.source || "web",
+    notes: payload.note || null,
+  };
+  if (payload.labelName) insert.label_name = payload.labelName;
+  if (payload.labelColor || payload.color) insert.label_color = payload.labelColor || payload.color;
+  if (scope.userId) insert.user_id = scope.userId;
+  return insert;
 }
 
 // Phase 3 (design doc 37): every read/write accepts an optional scope
@@ -64,16 +82,7 @@ export async function createGoal(payload, scope = {}) {
     err.statusCode = 400;
     throw err;
   }
-  const insert = {
-    title: payload.text,
-    column_name: payload.column || "today",
-    status: payload.status || "todo",
-    source_channel: payload.source || "web",
-    notes: payload.note || null,
-  };
-  // Stamp ownership when known. Safe even today: the column already
-  // defaults to the owner, so an explicit owner id is identical.
-  if (scope.userId) insert.user_id = scope.userId;
+  const insert = goalPayloadToInsertRow(payload, scope);
   const sb = getSupabaseClient();
   const { data, error } = await sb
     .from("goals")
@@ -117,6 +126,9 @@ export async function updateGoal(id, patch, scope = {}) {
   if (patch.archivedAt !== undefined) row.archived_at = patch.archivedAt;
   if (patch.status !== undefined) row.status = patch.status;
   if (patch.note !== undefined) row.notes = patch.note;
+  if (patch.labelName !== undefined) row.label_name = patch.labelName || null;
+  if (patch.labelColor !== undefined) row.label_color = patch.labelColor || null;
+  if (patch.color !== undefined && patch.labelColor === undefined) row.label_color = patch.color || null;
 
   if (Object.keys(row).length === 0) {
     const err = new Error("no recognized fields to update");
