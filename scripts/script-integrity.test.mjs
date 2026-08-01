@@ -4,8 +4,10 @@ import path from "node:path";
 
 const rootDir = path.resolve(import.meta.dirname, "..");
 const packageJsonPath = path.join(rootDir, "package.json");
+const botDeployPath = path.join(rootDir, "apps", "bot-telegram", "deploy.sh");
 const pkg = JSON.parse(readFileSync(packageJsonPath, "utf8"));
 const scripts = pkg.scripts;
+const botDeploy = readFileSync(botDeployPath, "utf8");
 
 function expectScript(name) {
   assert.ok(scripts[name], `missing script: ${name}`);
@@ -75,5 +77,12 @@ expectIncludes("test:all", "npm run test:bot");
 expectIncludes("test:all", "npm run test:clipper");
 expectIncludes("test:all", "npm run test:safari-clipper");
 expectIncludes("test:all", "npm run test:governance");
+
+assert.doesNotMatch(botDeploy, /TELEGRAM_TOKEN="\d+:[^"]+"/, "bot deploy script must not contain a Telegram token");
+assert.doesNotMatch(botDeploy, /AUTHORIZED_CHAT_ID="\d+"/, "bot deploy script must not contain a private chat id");
+assert.doesNotMatch(botDeploy, /HUMANER_INBOX_TOKEN="[^$][^"]+"/, "bot deploy script must not contain an inbox token");
+assert.match(botDeploy, /:\s*"\$\{TELEGRAM_TOKEN:\?/, "bot deploy script must require TELEGRAM_TOKEN from the environment");
+assert.match(botDeploy, /:\s*"\$\{AUTHORIZED_CHAT_ID:\?/, "bot deploy script must require AUTHORIZED_CHAT_ID from the environment");
+assert.match(botDeploy, /:\s*"\$\{HUMANER_INBOX_TOKEN:\?/, "bot deploy script must require HUMANER_INBOX_TOKEN from the environment");
 
 console.log("script integrity ok");

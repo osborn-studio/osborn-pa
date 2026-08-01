@@ -4,7 +4,7 @@
 (function () {
   "use strict";
 
-  var DEFAULT_API = "https://humaner.me";
+  var DEFAULT_API = "https://osbornpa.com";
   var browserAPI = (typeof browser !== "undefined" && browser.storage) ? browser : chrome;
   var pageData = null;
   var KNOWLEDGE_INPUT_TYPES = ["url", "text"];

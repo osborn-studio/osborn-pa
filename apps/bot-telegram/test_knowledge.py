@@ -5,12 +5,14 @@ from unittest.mock import Mock, patch
 os.environ.setdefault("TELEGRAM_TOKEN", "test")
 os.environ.setdefault("OPENAI_API_KEY", "test")
 os.environ.setdefault("AUTHORIZED_CHAT_ID", "123")
-os.environ.setdefault("HUMANER_URL", "https://humaner.me")
+os.environ.setdefault("OSBORN_PA_URL", "https://osbornpa.com")
+os.environ.setdefault("HUMANER_URL", "https://osbornpa.com")
 os.environ.setdefault("HUMANER_INBOX_TOKEN", "test")
 
 from main import (
     CONTRACTS_PATH,
     SHARED_CONTRACTS,
+    resolve_contracts_path,
     parse,
     detect_url,
     is_note_clip,
@@ -158,6 +160,11 @@ def test_shared_contracts_loaded_from_generated_artifact():
     assert "telegram" in SHARED_CONTRACTS["knowledge_channel_aliases"]
     assert "today" in SHARED_CONTRACTS["goal_horizons"]
     assert "创建日程" in SHARED_CONTRACTS["understand_action_types"]
+
+
+def test_resolve_contracts_path_tolerates_single_file_deploy():
+    path = resolve_contracts_path("/workspace/main.py")
+    assert str(path).endswith("packages/domain/generated/contracts.json")
 
 
 def test_build_understand_request_payload():

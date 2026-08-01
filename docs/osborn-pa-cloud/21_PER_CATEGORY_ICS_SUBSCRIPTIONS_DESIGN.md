@@ -10,7 +10,7 @@
 
 ## 0. TL;DR
 
-`humaner.me` exposes one iCalendar endpoint today:
+`osbornpa.com` exposes one iCalendar endpoint today:
 
 ```
 GET /api/calendar.ics?token=<INBOX_TOKEN>
@@ -152,16 +152,16 @@ into a 4-row list:
 │ 📅 日历订阅                                              │
 │                                                          │
 │ ● 全部 (combined)        teal                            │
-│ https://humaner.me/api/calendar.ics?token=…    [📋 复制]│
+│ https://osbornpa.com/api/calendar.ics?token=…    [📋 复制]│
 │                                                          │
 │ 🟠 工作 Work             orange                          │
-│ https://humaner.me/api/calendar.ics?token=…&category=work [📋]│
+│ https://osbornpa.com/api/calendar.ics?token=…&category=work [📋]│
 │                                                          │
 │ 🟢 家庭 Family           green                           │
-│ https://humaner.me/api/calendar.ics?token=…&category=family [📋]│
+│ https://osbornpa.com/api/calendar.ics?token=…&category=family [📋]│
 │                                                          │
 │ 🟡 事件 Event            yellow                          │
-│ https://humaner.me/api/calendar.ics?token=…&category=event [📋]│
+│ https://osbornpa.com/api/calendar.ics?token=…&category=event [📋]│
 │                                                          │
 │ GCal / Apple / 钉钉 / 飞书 都可以订阅。建议给每条        │
 │ 链接配建议颜色，方便一眼区分。                            │
@@ -270,8 +270,8 @@ New `__tests__/per-category-ics-subscriptions.test.js`:
 
 ### 6.3 Manual verification (after deploy)
 
-1. `curl -fI 'https://humaner.me/api/calendar.ics?token=…'` → 200, name OSBORN 日程, no `COLOR` header (still works, backward-compat)
-2. `curl 'https://humaner.me/api/calendar.ics?token=…&category=work' | head -20` → contains `X-WR-CALNAME:OSBORN · Work`, `COLOR:orange`
+1. `curl -fI 'https://osbornpa.com/api/calendar.ics?token=…'` → 200, name OSBORN 日程, no `COLOR` header (still works, backward-compat)
+2. `curl 'https://osbornpa.com/api/calendar.ics?token=…&category=work' | head -20` → contains `X-WR-CALNAME:OSBORN · Work`, `COLOR:orange`
 3. Same for family / event
 4. Bogus `?category=foo` → 400
 5. Open Settings panel → 4 rows visible with copy buttons; clicking copy populates clipboard

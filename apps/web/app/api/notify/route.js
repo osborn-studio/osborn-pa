@@ -1,5 +1,5 @@
 // app/api/notify/route.js
-// humaner.me Alpha 0.9 — Telegram 早晚推送
+// osbornpa.com Alpha 0.9 — Telegram 早晚推送
 //
 // POST /api/notify?type=morning   早 8:00 推送（今日一件事 + 日程）
 // POST /api/notify?type=evening   晚 21:00 推送（完成情况摘要）

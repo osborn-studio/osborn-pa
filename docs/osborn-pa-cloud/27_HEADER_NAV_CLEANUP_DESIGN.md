@@ -208,7 +208,7 @@ New `apps/web/__tests__/header-nav-cleanup.test.js`:
 
 ### 5.2 Manual verification (after deploy)
 
-1. Open `humaner.me/` → top-left shows 🏠 then avatar then wordmark; top-right shows ☀️ 📋 📅 + others
+1. Open `osbornpa.com/` → top-left shows 🏠 then avatar then wordmark; top-right shows ☀️ 📋 📅 + others
 2. Click ☀️ → goes to `/morning`; top-left still shows 🏠 + avatar; top-right STILL shows ☀️ 📋 📅 (so Goal Skill and Calendar are reachable from here)
 3. Click 📋 → goes to `/goal`; same persistent set; click 🏠 → returns to `/`
 4. Open `/knowledge` → top-left small house (unchanged, kept its local icon)

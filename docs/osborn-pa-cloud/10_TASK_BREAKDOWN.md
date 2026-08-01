@@ -17,7 +17,7 @@ find docs/osborn-pa-cloud -maxdepth 1 -type f -name '*.md' | sort
 - [x] Confirm `apps/web/public/clipper-safari/manifest.json` exists before build.
 - [x] Export generated Safari popup/content artifacts without placeholder
   fallback bundles.
-- [x] Confirm deployed `https://humaner.me/clipper-safari/manifest.json` returns
+- [x] Confirm deployed `https://osbornpa.com/clipper-safari/manifest.json` returns
   200 after production deployment.
 - [ ] Keep local and remote verifier in the release checklist.
 
@@ -25,7 +25,7 @@ Verify:
 
 ```bash
 npm run verify:safari-bundle
-BASE_URL=https://humaner.me npm run verify:safari-bundle
+BASE_URL=https://osbornpa.com npm run verify:safari-bundle
 ```
 
 ## Task 3: Stabilize Materialization Status

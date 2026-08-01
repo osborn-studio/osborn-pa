@@ -1,5 +1,5 @@
 // app/api/inbox/route.js
-// OpenClaw → humaner.me 目标收件箱
+// OpenClaw → osbornpa.com 目标收件箱
 //
 // POST /api/inbox   (需要 Authorization: Bearer <INBOX_TOKEN>)
 //   body: { text, column?, source? }

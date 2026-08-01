@@ -153,7 +153,7 @@ export default function ClipPage() {
           <summary style={S.helpSummary}>iPhone 快捷方式</summary>
           <div style={S.helpBody}>
             <p>在 Safari 中添加书签，将地址改为：</p>
-            <code style={S.helpCode}>javascript:void(window.open('https://humaner.me/clip?url='+encodeURIComponent(location.href)))</code>
+            <code style={S.helpCode}>javascript:void(window.open('https://osbornpa.com/clip?url='+encodeURIComponent(location.href)))</code>
             <p style={{ marginTop: 8 }}>之后在任何网页点击这个书签即可剪藏。</p>
           </div>
         </details>

@@ -1,5 +1,5 @@
 // app/api/reschedule/route.js
-// humaner.me Alpha 0.9 — 语音改期 NLU
+// osbornpa.com Alpha 0.9 — 语音改期 NLU
 //
 // POST /api/reschedule
 // Body: { transcript, currentDate, currentTimeStart, currentTitle, today }

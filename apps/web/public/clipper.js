@@ -1,10 +1,10 @@
 // OSBORN Clipper — Bookmarklet bundle
-// Loaded by: javascript:(()=>{var s=document.createElement('script');window.__OSBORN_TOKEN__='YOUR_TOKEN';s.src='https://humaner.me/clipper.js?'+Date.now();document.body.appendChild(s);})()
+// Loaded by: javascript:(()=>{var s=document.createElement('script');window.__OSBORN_TOKEN__='YOUR_TOKEN';s.src='https://osbornpa.com/clipper.js?'+Date.now();document.body.appendChild(s);})()
 //
 // Reads window.__OSBORN_TOKEN__, extracts the article, POSTs to /api/knowledge-save.
 
 (function () {
-  const API = "https://humaner.me/api/knowledge-save";
+  const API = "https://osbornpa.com/api/knowledge-save";
   const TOKEN = window.__OSBORN_TOKEN__ || "";
 
   // ── Floating status banner ──
@@ -205,7 +205,7 @@
     return { title: document.title, content: imgMd + body.slice(0, 50000), fallback: true };
   }
 
-  // ── POST to humaner.me ──
+  // ── POST to osbornpa.com ──
   async function send(data) {
     const res = await fetch(API, {
       method: "POST",
@@ -252,7 +252,7 @@
     run();
   } else {
     const s = document.createElement("script");
-    s.src = "https://humaner.me/clipper-readability.js";
+    s.src = "https://osbornpa.com/clipper-readability.js";
     s.onload = run;
     s.onerror = () => {
       setStatus("❌ 加载 Readability 失败", "#c0392b");

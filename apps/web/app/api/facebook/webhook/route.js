@@ -131,7 +131,7 @@ async function handleMessage(event) {
         "发送链接 → 自动提取保存到知识库\n" +
         "发送长文字 → 保存为笔记\n" +
         "支持: 网页、YouTube、微信文章、X/Twitter\n\n" +
-        "Powered by humaner.me"
+        "Powered by osbornpa.com"
     );
     return;
   }
@@ -168,7 +168,11 @@ async function sendText(recipientId, text) {
 // ── Knowledge Pipeline call ──────────────────────────────────────────────────
 async function knowledgeSave(content, type) {
   try {
-    const hmUrl = process.env.HUMANER_URL || process.env.NEXT_PUBLIC_BASE_URL || "https://humaner.me";
+    const hmUrl =
+      process.env.OSBORN_PA_URL
+      || process.env.HUMANER_URL
+      || process.env.NEXT_PUBLIC_BASE_URL
+      || "https://osbornpa.com";
     const token = process.env.INBOX_TOKEN;
     if (!token) {
       console.error("[facebook] INBOX_TOKEN not set");

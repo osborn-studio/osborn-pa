@@ -1,5 +1,5 @@
 // app/api/auto-shift/route.js
-// humaner.me Alpha 0.9 — 目标自动顺延 Cron Endpoint
+// osbornpa.com Alpha 0.9 — 目标自动顺延 Cron Endpoint
 //
 // 单一 POST /api/auto-shift 每日触发（上海时间 00:00 = UTC 16:00 前一天），
 // 内部按上海时间星期/日期决定执行哪些迁移：

@@ -60,9 +60,9 @@ that did get a socket overwhelmed Supabase's connection pool → 500.
 Browser Console:
 ```
 Failed to load resource: the server responded with a status of 500 ()  notion-goals:1
-PATCH https://humaner.me/api/notion-schedule?id=a020164a-... net::ERR_INSUFFICIENT_RESOURCES
-PATCH https://humaner.me/api/notion-goals?id=aba3cabc-...    net::ERR_INSUFFICIENT_RESOURCES
-PATCH https://humaner.me/api/notion-goals?id=aba3cabc-...    net::ERR_INSUFFICIENT_RESOURCES  ← same id 25× more
+PATCH https://osbornpa.com/api/notion-schedule?id=a020164a-... net::ERR_INSUFFICIENT_RESOURCES
+PATCH https://osbornpa.com/api/notion-goals?id=aba3cabc-...    net::ERR_INSUFFICIENT_RESOURCES
+PATCH https://osbornpa.com/api/notion-goals?id=aba3cabc-...    net::ERR_INSUFFICIENT_RESOURCES  ← same id 25× more
 ...
 ```
 

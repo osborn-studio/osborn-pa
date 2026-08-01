@@ -9,7 +9,7 @@
 
 ## 0. The decision
 
-humaner.me is migrating from a **single shared-password gate** to a
+osbornpa.com is migrating from a **single shared-password gate** to a
 **multi-tenant SaaS** where every registered user has their own
 isolated goals / schedule / knowledge. Auth is **Supabase Auth**
 (email + password, email confirmation, password reset, change
@@ -112,8 +112,8 @@ sent to the new address.
 ### Supabase dashboard config the owner must set (one-time)
 
 1. Authentication → Providers → **Email**: enabled
-2. Authentication → URL Configuration → **Site URL** = `https://humaner.me`
-3. Redirect URLs: add `https://humaner.me/auth/callback` and
+2. Authentication → URL Configuration → **Site URL** = `https://osbornpa.com`
+3. Redirect URLs: add `https://osbornpa.com/auth/callback` and
    `http://localhost:3000/auth/callback`
 4. (Optional) customise the confirmation + reset email templates
 
@@ -233,12 +233,12 @@ Phase 1 **deployed to production** + Phase 2 **applied (RLS-deferred variant)**:
    crutch so token-based inserts keep working) + indexes.
    **RLS deliberately NOT enabled** — flips together with Phase 3 API
    scoping, else the 37 anon-key server routes would all return empty.
-5. ✅ Auth dashboard: Site URL `https://humaner.me`; redirect URLs
-   `https://humaner.me/auth/callback` + `http://localhost:3000/auth/callback`;
+5. ✅ Auth dashboard: Site URL `https://osbornpa.com`; redirect URLs
+   `https://osbornpa.com/auth/callback` + `http://localhost:3000/auth/callback`;
    **public signups DISABLED** (temporary — anyone who registered today
    would see the shared-token data; re-enable when Phase 3/4 isolation
    lands); Confirm email ON.
-6. ✅ PR #25 merged; deployed to humaner.me; end-to-end verified in browser:
+6. ✅ PR #25 merged; deployed to osbornpa.com; end-to-end verified in browser:
    redirect → email/password login → workbench with all data →    /settings/account (change email / change password / sign out).
 
 ### Updated phase status

@@ -47,7 +47,7 @@ npm run verify:safari-bundle
 Verify deployed bundle:
 
 ```bash
-BASE_URL=https://humaner.me npm run verify:safari-bundle
+BASE_URL=https://osbornpa.com npm run verify:safari-bundle
 ```
 
 If remote returns 404:
@@ -60,7 +60,7 @@ If remote returns 404:
 Expected current production result:
 
 ```bash
-curl -I https://humaner.me/clipper-safari/manifest.json
+curl -I https://osbornpa.com/clipper-safari/manifest.json
 ```
 
 The response should be `200`.
@@ -187,15 +187,15 @@ Client migration after a rotation:
 ## Production Smoke Checks
 
 ```bash
-curl -I https://humaner.me/
-curl -I https://humaner.me/login
-curl -I https://humaner.me/api/knowledge-list
-curl -I https://humaner.me/api/obsidian-write/health
-curl -I https://humaner.me/clipper-safari/manifest.json
-curl -i -X POST https://humaner.me/api/life/links \
+curl -I https://osbornpa.com/
+curl -I https://osbornpa.com/login
+curl -I https://osbornpa.com/api/knowledge-list
+curl -I https://osbornpa.com/api/obsidian-write/health
+curl -I https://osbornpa.com/clipper-safari/manifest.json
+curl -i -X POST https://osbornpa.com/api/life/links \
   -H 'content-type: application/json' \
   -d '{}'
-curl -i https://humaner.me/api/life/priorities
+curl -i https://osbornpa.com/api/life/priorities
 ```
 
 Expected notes:

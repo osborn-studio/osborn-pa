@@ -175,10 +175,11 @@ describe('WeekScheduleView propagates onAddLinkedGoal to DailyScheduleView', () 
 });
 
 describe('TideCalendar — addLinkedGoalForEvent plumbing', () => {
-  it('declares addLinkedGoalForEvent that POSTs to /api/notion-goals with schedule_link source', () => {
+  it('declares addLinkedGoalForEvent that POSTs to the canonical goals API with schedule_link source', () => {
     expect(TIDE).toMatch(/addLinkedGoalForEvent\s*=\s*useCallback/);
     expect(TIDE).toMatch(/source:\s*['"]schedule_link['"]/);
-    expect(TIDE).toMatch(/\/api\/notion-goals/);
+    expect(TIDE).toMatch(/const GOALS_API = ["']\/api\/life\/goals["']/);
+    expect(TIDE).toMatch(/const goalRes = await fetch\(GOALS_API/);
   });
 
   it('writes a back-reference to the event notes via PATCH /api/notion-schedule', () => {

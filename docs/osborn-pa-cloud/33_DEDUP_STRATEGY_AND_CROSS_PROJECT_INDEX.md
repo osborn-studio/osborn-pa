@@ -48,7 +48,7 @@ which preserves byte-identical behaviour for every current caller
 ### Part C: Cross-project index
 
 We discovered during recon that the **Telegram bot is in a different
-repo and does NOT currently sync to humaner.me**. The 174 articles in
+repo and does NOT currently sync to osbornpa.com**. The 174 articles in
 Supabase came from clipper extensions + Feishu / Discord / Facebook
 webhooks, not from Telegram. See §4 for the boundary map.
 
@@ -152,23 +152,23 @@ the same payload with `strategy: "overwrite"` or `strategy: "skip"`.
 
 ## 4. Cross-project boundary map
 
-| Repo | Owner | Stack | Role | Calls humaner.me? |
+| Repo | Owner | Stack | Role | Calls osbornpa.com? |
 |---|---|---|---|---|
-| `osborn-pa` (this repo) | gilosbornhello | Next.js 16 + React 19 + Supabase | The cloud — Knowledge ingest API, web UI, schedule, goals | n/a (is humaner.me) |
+| `osborn-pa` (this repo) | gilosbornhello | Next.js 16 + React 19 + Supabase | The cloud — Knowledge ingest API, web UI, schedule, goals | n/a (is osbornpa.com) |
 | `osborn-clipper-safari` | gilosbornhello | Safari extension | Browser clip → `/api/knowledge-save` | ✅ |
 | `osborn-clipper` | gilosbornhello | Chrome extension | Browser clip → `/api/knowledge-save` | ✅ |
 | `osbornknowledgesystem` | gilosbornhello | Python (Mac mini daemon) | Telegram poll + local OSBORN BRAIN + Notion/Slack push | ❌ **(currently doesn't sync to Supabase)** |
 | `tidecalendar-bot` | gilosbornhello | (mostly empty) | Older Telegram bot stub, predecessor of osbornknowledgesystem | — |
 
-### Boundary contract for future Telegram → humaner.me sync
+### Boundary contract for future Telegram → osbornpa.com sync
 
-When `osbornknowledgesystem` adds humaner.me sync (separate PR in that
+When `osbornknowledgesystem` adds osbornpa.com sync (separate PR in that
 repo), it should use the protocol in §3. Recommended flow:
 
 1. On `osborn radar telegram-poll` tick, after local OSBORN BRAIN
-   ingest succeeds, POST to humaner.me:
+   ingest succeeds, POST to osbornpa.com:
    ```
-   POST https://humaner.me/api/knowledge-save
+   POST https://osbornpa.com/api/knowledge-save
    Authorization: Bearer <INBOX_TOKEN>
    {
      "type": "url",
@@ -230,5 +230,5 @@ release cadences.
 - Build a `/knowledge` web UI prompt component to demonstrate the
   `ask` flow end-to-end (low priority — Telegram is the highest-value
   caller per Osborn)
-- Open the `osbornknowledgesystem` PR that adds humaner.me sync +
+- Open the `osbornknowledgesystem` PR that adds osbornpa.com sync +
   uses the protocol in §4
