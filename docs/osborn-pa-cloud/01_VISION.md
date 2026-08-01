@@ -1,6 +1,6 @@
 # 01 Vision
 
-OSBORN PA Cloud is the personal command center at `humaner.me`. It combines
+OSBORN PA Cloud is the personal command center at `osbornpa.com`. It combines
 Life OS workflows with a canonical knowledge pipeline and prepares a clean
 boundary for a future detachable Brain module.
 

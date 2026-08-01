@@ -142,7 +142,7 @@ export function buildDefaultProjectPriorityItems() {
     },
     {
       id: "proj-osborn-pa",
-      title: "OSBORN PA / humaner.me",
+      title: "OSBORN PA / osbornpa.com",
       status: "active",
       importanceManual: 94,
       urgencyManual: 48,

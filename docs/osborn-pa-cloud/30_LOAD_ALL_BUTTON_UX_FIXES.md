@@ -85,7 +85,7 @@ flash. Removing it eliminates the flicker without losing freshness.
 
 ### Manual test
 
-1. Open `humaner.me/knowledge` in a clean browser (Cmd-Shift-N) on
+1. Open `osbornpa.com/knowledge` in a clean browser (Cmd-Shift-N) on
    desktop — button is `📥 全部载入` in idle state, no auto-fire
 2. Click — left list does not flash "加载中…" mid-run
 3. After completion — button locks for 6 s with solid teal + white

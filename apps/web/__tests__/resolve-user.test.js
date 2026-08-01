@@ -20,7 +20,7 @@ const TOKEN = 'inbox-secret-token';
 const CRON = 'cron-secret';
 
 /** Build a minimal Request-like object the helper understands. */
-function req({ auth, url = 'https://humaner.me/api/notion-goals', cronHeader } = {}) {
+function req({ auth, url = 'https://osbornpa.com/api/notion-goals', cronHeader } = {}) {
   const headers = new Map();
   if (auth) headers.set('authorization', auth);
   if (cronHeader) headers.set('x-cron-secret', cronHeader);
@@ -56,7 +56,7 @@ describe('resolveUserId — token / cron / none', () => {
 
   it('maps a CRON_SECRET query param to the owner', async () => {
     const r = await resolveUserId(
-      req({ url: `https://humaner.me/api/notify?secret=${CRON}` }),
+      req({ url: `https://osbornpa.com/api/notify?secret=${CRON}` }),
       baseDeps(),
     );
     expect(r).toEqual({ userId: OWNER, source: 'cron' });

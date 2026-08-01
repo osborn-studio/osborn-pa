@@ -5,7 +5,7 @@
 | Term | Use | Avoid |
 | --- | --- | --- |
 | OSBORN PA Cloud | The canonical cloud memory and command layer | tidecalendar-web as product name |
-| humaner.me | Public deployed web surface and API host | humaner as the whole system |
+| osbornpa.com | Public deployed web surface and API host | humaner as the whole system |
 | Life OS | Goals, tasks, schedule, reviews, action items | calendar-only app |
 | Calendar Skill | Independent Life OS scheduling module, reachable as `/calendar` | treating calendar as only a goal projection |
 | Goal Skill | Independent Life OS goal and action board module, reachable as `/goal` | treating goals as calendar-only tasks |

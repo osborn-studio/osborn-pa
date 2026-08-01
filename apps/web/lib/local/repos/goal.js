@@ -1,7 +1,7 @@
 // apps/web/lib/local/repos/goal.js
 // L1 read cache for Goal Board (components/GoalBoard.jsx via TideCalendar.jsx).
-// Phase A: cache the full goal list (active + archived). Server (Notion today,
-// Supabase Phase C+) remains authoritative.
+// Phase A: cache the full goal list (active + archived). PA Cloud/Supabase
+// remains authoritative; Notion is only a compatibility mirror.
 
 import { safeRead, safeWrite, stampSync } from './_helpers.js';
 
@@ -18,7 +18,7 @@ export async function getCachedGoals() {
 
 /**
  * Replace the cached goal set with a full snapshot. We treat the response of
- * GET /api/notion-goals as authoritative — anything not in the snapshot is
+ * GET /api/life/goals as authoritative — anything not in the snapshot is
  * stale and should be dropped.
  *
  * @param {Array<object>} goals

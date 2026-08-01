@@ -15,7 +15,7 @@ Telegram, WeChat, Obsidian, and AI coding agents.
 
 ## Goals
 
-- Keep `humaner.me` as the private personal command center.
+- Keep `osbornpa.com` as the private personal command center.
 - Make Life OS the core personal operating layer for goals, tasks, schedule,
   reviews, and action items.
 - Treat Calendar Skill and Goal Skill as independent first-class Life OS

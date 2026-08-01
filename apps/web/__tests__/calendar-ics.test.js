@@ -15,8 +15,10 @@ function icsDateTime(date, time) {
   return `${date.replace(/-/g, "")}T${h}${m}00`;
 }
 
+const ICS_UID_DOMAIN = "humaner.me";
+
 function buildVEvent(event) {
-  const uid = `${event.id}@humaner.me`;
+  const uid = `${event.id}@${ICS_UID_DOMAIN}`;
   const dtstart = icsDateTime(event.date, event.timeStart);
   const now = "20260322T080000Z";
   const lines = ["BEGIN:VEVENT", `UID:${uid}`, `DTSTAMP:${now}`];
@@ -70,7 +72,7 @@ describe("buildVEvent", () => {
     expect(v).toContain("END:VEVENT");
   });
 
-  it("UID 包含 @humaner.me", () => {
+  it("UID 保留历史域名以避免订阅迁移后重复事件", () => {
     const v = buildVEvent({ id: "xyz", title: "T", date: "2026-03-22", timeStart: null, category: "Event", done: false });
     expect(v).toContain("UID:xyz@humaner.me");
   });

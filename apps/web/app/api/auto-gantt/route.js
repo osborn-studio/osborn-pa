@@ -1,5 +1,5 @@
 // app/api/auto-gantt/route.js
-// humaner.me — 甘特图任务 → 目标看板自动推入
+// osbornpa.com — 甘特图任务 → 目标看板自动推入
 //
 // GET /api/auto-gantt          — 查看本次会扫描到哪些任务（dry-run，不写入）
 // POST /api/auto-gantt         — 执行推送（Vercel Cron 每日调用）

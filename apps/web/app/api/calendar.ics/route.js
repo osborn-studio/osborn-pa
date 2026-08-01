@@ -1,5 +1,5 @@
 // app/api/calendar.ics/route.js
-// humaner.me — iCalendar 订阅端点
+// osbornpa.com — iCalendar 订阅端点
 //
 // GET /api/calendar.ics?token=<INBOX_TOKEN>[&category=<work|family|event>]
 //
@@ -21,6 +21,7 @@ import { getOwnerTimezone } from "../lib/user-settings.js";
 import { DEFAULT_TIMEZONE, shiftedDateISO, addDaysToISODate } from "../../../lib/i18n/timezone.js";
 
 const CACHE_TTL_S = 3600; // 1 小时
+const ICS_UID_DOMAIN = "humaner.me"; // Keep stable to avoid duplicate events in existing calendar subscriptions.
 
 // 四个订阅变体的完整契约。出现在 §3.2 / §3.3 的所有元数据都集中在这里，
 // 便于测试断言、便于未来扩展第五种（比如 work+family 合并视图）。
@@ -136,7 +137,7 @@ function icsDateTime(date, time) {
 }
 
 function buildVEvent(event, tz = DEFAULT_TIMEZONE) {
-  const uid = `${event.id}@humaner.me`;
+  const uid = `${event.id}@${ICS_UID_DOMAIN}`;
   const dtstart = icsDateTime(event.date, event.timeStart);
   const dtend = icsDateTime(event.date, event.timeEnd || event.timeStart);
   const now = new Date().toISOString().replace(/[-:]/g, "").split(".")[0] + "Z";
@@ -171,7 +172,7 @@ export function buildIcsDocument(events, config, tz = DEFAULT_TIMEZONE) {
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//humaner.me//Alpha 0.9//EN",
+    "PRODID:-//osbornpa.com//Alpha 0.9//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     `X-WR-CALNAME:${config.name}`,

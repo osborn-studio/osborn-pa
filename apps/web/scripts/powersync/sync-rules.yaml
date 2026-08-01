@@ -7,7 +7,7 @@
 #   new PowerSync compiler requires `streams:` — buckets/parameters are
 #   implicit. See https://docs.powersync.com/sync/streams/overview
 #
-# Rationale: humaner.me is a single-user app, so we sync EVERYTHING the
+# Rationale: osbornpa.com is a single-user app, so we sync EVERYTHING the
 # logged-in user has. All streams use auto_subscribe: true so clients
 # pull data on connect without explicit subscribe calls.
 #

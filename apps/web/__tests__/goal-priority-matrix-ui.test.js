@@ -47,7 +47,7 @@ describe("GoalPriorityMatrix time filters", () => {
     expect(SRC).toMatch(/setQuadrantFilter\("all"\)/);
     expect(SRC).toMatch(/setSelectedId\(created\.id \|\| null\)/);
     expect(TIDE).toMatch(/onAddGoal=\{addGoal\}/);
-    expect(TIDE).toMatch(/const res = await fetch\("\/api\/notion-goals"/);
+    expect(TIDE).toMatch(/const res = await fetch\(GOALS_API/);
     expect(TIDE).toMatch(/const created = await res\.json\(\)\.catch\(\(\) => null\)/);
     expect(TIDE).toMatch(/if \(!res\.ok\) \{/);
     expect(TIDE).toMatch(/setGoals\(prev => \[created, \.\.\.prev\.filter\(goal => goal\.id !== created\.id\)\]\)/);

@@ -1,5 +1,5 @@
 // app/api/understand/route.js
-// humaner.me Phase 3.0 — OSBORN 理解引擎
+// osbornpa.com Phase 3.0 — OSBORN 理解引擎
 //
 // POST /api/understand
 // Body: { input, input_type?, context? }

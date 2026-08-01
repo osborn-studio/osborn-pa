@@ -1,5 +1,5 @@
 // app/api/webhook/route.js
-// humaner.me Phase 3.0 — Telegram Webhook 接收器
+// osbornpa.com Phase 3.0 — Telegram Webhook 接收器
 //
 // POST /api/webhook — Telegram Bot webhook endpoint
 //
@@ -226,7 +226,7 @@ export async function POST(request) {
 
         // Save to knowledge pipeline
         const inboxToken = INBOX_TOKEN();
-        const appUrl = process.env.APP_URL || "https://humaner.me";
+        const appUrl = process.env.APP_URL || "https://osbornpa.com";
         const saveRes = await fetch(`${appUrl}/api/knowledge-save`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${inboxToken}` },

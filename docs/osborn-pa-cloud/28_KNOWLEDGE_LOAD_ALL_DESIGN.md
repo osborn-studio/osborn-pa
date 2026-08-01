@@ -20,7 +20,7 @@ OSBORN Knowledge has three places where articles can live:
 | L2 Cloud canonical | Supabase `saved_urls` | Always authoritative |
 | L3 Mac mini Obsidian | `~/Documents/osborn-vault/05-knowledge/*.md` | Built every 5 min by `sync-queue.mjs`'s `materializeKnowledge()` (PR #11, design doc 23) |
 
-When the user opens `humaner.me/knowledge` on a **fresh device or
+When the user opens `osbornpa.com/knowledge` on a **fresh device or
 browser**, L1 is empty. Articles populate one at a time as the user
 clicks them (the existing `/api/knowledge-list` paginates metadata, and
 `/api/knowledge-content` fetches body on-demand). Filling 174 articles

@@ -4,7 +4,7 @@
 - **What this is:** Personal AI assistant command center — goal management, knowledge reading, agent config editing, web clipping
 - **Who it's for:** Gil Osborn (sole user), power user who thinks in Chinese but stores in English
 - **Space/industry:** Personal productivity + AI agent management (peers: Linear, Amie, Raycast, Arc)
-- **Project type:** Web app (Next.js), dark theme, deployed on Vercel at humaner.me
+- **Project type:** Web app (Next.js), dark theme, deployed on Vercel at osbornpa.com
 
 ## Aesthetic Direction
 - **Direction:** JARVIS-Inspired Command Center

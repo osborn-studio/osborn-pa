@@ -10,7 +10,7 @@
 
 ## 0. TL;DR
 
-humaner.me 当前的 Knowledge / 工作台（Goal Board）/ 日程（Schedule）三大板块**全部依赖云端在线请求**：Knowledge 走 Supabase Postgres，Goal/Schedule 走 Notion。一旦离线、信号差、或 Notion API 抖动，整个"表盘"就停摆，与"活在当下"的产品哲学相悖。
+osbornpa.com 当前的 Knowledge / 工作台（Goal Board）/ 日程（Schedule）三大板块**全部依赖云端在线请求**：Knowledge 走 Supabase Postgres，Goal/Schedule 走 Notion。一旦离线、信号差、或 Notion API 抖动，整个"表盘"就停摆，与"活在当下"的产品哲学相悖。
 
 本提案把架构由"**Cloud as truth, Local as projection**"演进为"**Local as operational truth, Cloud as canonical authority, Obsidian as durable surface**"——三层数据所有权、一份数据三处可读、离线优先、后台异步同步。
 
@@ -45,7 +45,7 @@ humaner.me 当前的 Knowledge / 工作台（Goal Board）/ 日程（Schedule）
 ### 1.3 现状架构图（精简）
 
 ```text
-              ┌────────── humaner.me Web (Vercel) ───────────┐
+              ┌────────── osbornpa.com Web (Vercel) ───────────┐
               │  Knowledge UI   GoalBoard   ScheduleView      │
               │       │             │             │           │
               │  fetch /api/*  fetch /api/*  fetch /api/*     │
@@ -258,10 +258,10 @@ create index sync_log_entity_changed_at on sync_log(entity, changed_at);
 **决议（2026-05-10）**：Notion 作为永久输出镜像保留，不退役。
 
 - 真相源迁到 Supabase 后，Notion 由"读写双向"降为"**单向只读镜像**"
-- 用途：在不方便打开 humaner.me 的场景下临时查阅（手机 Notion App、桌面 Notion 客户端、分享链接给他人）
+- 用途：在不方便打开 osbornpa.com 的场景下临时查阅（手机 Notion App、桌面 Notion 客户端、分享链接给他人）
 - 实现：`scripts/sync-queue.mjs` 扩展 Notion 推送 worker，从 Supabase canonical 单向 upsert 到 Notion DB
 - 保留 `notion_page_id` 反链字段长期存在，便于跳转和审计
-- **写入禁用**：humaner.me 前端不再向 Notion 发起写请求，只读跳转链接
+- **写入禁用**：osbornpa.com 前端不再向 Notion 发起写请求，只读跳转链接
 
 理由：完全退役会丢掉"路上手机临时查"的体验；保留只读镜像零额外维护成本（已有 worker），且彻底切断"Notion 卡 = 全站卡"的故障面。
 
@@ -279,7 +279,7 @@ column: in_progress
 horizon: this_week
 status: todo
 done: false
-source: humaner.me
+source: osbornpa.com
 canonical_path: 02-goals/2026/Q2/<slug>-<id>.md
 created: 2026-05-09
 updated: 2026-05-10
@@ -300,7 +300,7 @@ start_at: 2026-05-10T09:00:00+08:00
 end_at: 2026-05-10T10:00:00+08:00
 category: Work
 done: false
-source: humaner.me
+source: osbornpa.com
 ---
 ```
 
@@ -333,7 +333,7 @@ source: humaner.me
 
 ## 6. Obsidian 多端策略
 
-用户诉求：**Mac Pro / iPad / iPhone 三端 Obsidian 都能离线读 humaner.me 的 Knowledge / Goals / Schedule。**
+用户诉求：**Mac Pro / iPad / iPhone 三端 Obsidian 都能离线读 osbornpa.com 的 Knowledge / Goals / Schedule。**
 
 ### 6.1 决议：Obsidian Sync 付费版（已购买）
 
@@ -377,7 +377,7 @@ source: humaner.me
 osborn-brain（Tauri）已经能跑本地 :7888 HTTP 服务。扩展它：
 - 用 `chokidar` 监听 vault 变更
 - diff 出 frontmatter 字段变化（如 `status: archived` 或 Notes 段落新增）
-- POST 到 `humaner.me/api/sync/upsert`，由服务端 merge 回 canonical
+- POST 到 `osbornpa.com/api/sync/upsert`，由服务端 merge 回 canonical
 - 冲突显式：服务端时间戳 > 本地 → 给出"远端有更新"提示，不静默覆盖
 
 ---
@@ -592,7 +592,7 @@ NEXT_PUBLIC_POWERSYNC_URL=https://<instance-id>.powersync.journeyapps.com
 
 | 组件 | 直连可用性 | 风险 | 备注 |
 |---|---|---|---|
-| Vercel（humaner.me） | 能通但不稳 | **高** | Edge IP 落到被墙节点是常态；体验抖动主要来源 |
+| Vercel（osbornpa.com） | 能通但不稳 | **高** | Edge IP 落到被墙节点是常态；体验抖动主要来源 |
 | Supabase（AWS） | 能通 | 中 | 200-600ms 延迟；TLS 偶抖 |
 | Notion | 多数能通 | 中 | 2024 起断续可用，不可靠 |
 | Obsidian Sync | 能通 | 低 | 自建服务器，稳定 |
@@ -604,7 +604,7 @@ NEXT_PUBLIC_POWERSYNC_URL=https://<instance-id>.powersync.journeyapps.com
 
 | 场景 | 现状 | Phase A 后 | Phase D 后 |
 |---|---|---|---|
-| Vercel 抽风时打开 humaner.me | ❌ 转圈 | ✅ IDB 立即出内容 | ✅ + iPad Obsidian |
+| Vercel 抽风时打开 osbornpa.com | ❌ 转圈 | ✅ IDB 立即出内容 | ✅ + iPad Obsidian |
 | Notion API 抖动 | ❌ 黑屏 | ✅ 本地缓存正常 | ✅ + Obsidian |
 | 飞机 / 地铁 / 山区 | ❌ 打不开 | ✅ 三 tab 全可读 | ✅ + Obsidian 多端 |
 
@@ -618,7 +618,7 @@ NEXT_PUBLIC_POWERSYNC_URL=https://<instance-id>.powersync.journeyapps.com
 #### 档位 1：什么都不做（Phase A 后默认）
 local-first + PWA 加主屏 + Obsidian Sync 三件套已经覆盖 90% 日常。**单人使用不建议升级。**
 
-#### 档位 2：CDN 国内加速（如确需"秒开 humaner.me"）
+#### 档位 2：CDN 国内加速（如确需"秒开 osbornpa.com"）
 - Cloudflare China Network（需 ICP 备案 + 月费几百到几千）
 - 腾讯云 EdgeOne / 阿里云 DCDN（月几十到几百，门槛较低）
 - 自建 Mac mini 反代国内边缘（几乎免费但运维成本高）

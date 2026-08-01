@@ -9,7 +9,7 @@
 
 ```
 WeChat (OpenClaw) ──┐
-                    ├──▶ humaner.me/api/knowledge-save (Vercel, Next.js)
+                    ├──▶ osbornpa.com/api/knowledge-save (Vercel, Next.js)
 Telegram Bot ───────┘     │
                           ├─ Auth (Bearer INBOX_TOKEN)
                           ├─ Input: { type: "url"|"text", content, channel }
