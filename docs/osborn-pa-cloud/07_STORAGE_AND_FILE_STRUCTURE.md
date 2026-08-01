@@ -89,7 +89,7 @@ Current release status:
 
 - Local build and generated bundle verification passed after the Safari popup
   artifact was exported as a non-module bundle.
-- Deployed `https://humaner.me/clipper-safari/manifest.json` has returned `200`
+- Deployed `https://osbornpa.com/clipper-safari/manifest.json` has returned `200`
   after production deployment fixes.
 - Do not ship placeholder Safari fallback bundles.
 

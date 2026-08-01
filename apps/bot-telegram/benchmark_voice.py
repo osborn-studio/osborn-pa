@@ -12,7 +12,7 @@ import sys, os, json
 os.environ["ANTHROPIC_API_KEY"] = ""  # 禁用 Claude NLU fallback
 os.environ["TELEGRAM_TOKEN"] = "test"
 os.environ["AUTHORIZED_CHAT_ID"] = "test"
-os.environ["HUMANER_URL"] = "https://humaner.me"
+os.environ["HUMANER_URL"] = "https://osbornpa.com"
 os.environ["HUMANER_INBOX_TOKEN"] = "test"
 
 from main import parse

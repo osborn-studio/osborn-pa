@@ -156,7 +156,7 @@ describe('buildGoalNote', () => {
     expect(content).toContain('status: "in_progress"');
     expect(content).toContain('done: false');
     expect(content).toContain('archived: false');
-    expect(content).toContain('source: "humaner.me"');
+    expect(content).toContain('source: "osbornpa.com"');
     expect(content).toContain(`canonical_path: "${canonical_path}"`);
     expect(content).toContain('created: "2026-05-09"');
     expect(content).toContain('updated: "2026-05-10"');
@@ -209,7 +209,7 @@ describe('buildScheduleNote', () => {
     expect(content).toContain('timezone: "Asia/Shanghai"');
     expect(content).toContain('category: "Work"');
     expect(content).toContain('done: false');
-    expect(content).toContain('source: "humaner.me"');
+    expect(content).toContain('source: "osbornpa.com"');
     expect(content).toContain('## Notes');
     expect(content).toContain('准备 deck');
   });

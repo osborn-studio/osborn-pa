@@ -122,7 +122,7 @@ async function main() {
     process.exit(2);
   }
 
-  const APP_URL = (flags.appUrl || process.env.APP_URL || 'https://humaner.me').replace(/\/$/, '');
+  const APP_URL = (flags.appUrl || process.env.APP_URL || 'https://osbornpa.com').replace(/\/$/, '');
   const TOKEN = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
   if (!TOKEN) {
     console.error('FATAL: INTEGRATION_TOKEN or INBOX_TOKEN missing from .env.local');

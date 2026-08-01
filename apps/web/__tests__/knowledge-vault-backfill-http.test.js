@@ -3,7 +3,7 @@
 // backfill script (design doc 32).
 //
 // The script is operator-grade and runs against the live HTTP API of
-// humaner.me, so we don't unit-test the network path here. Instead we
+// osbornpa.com, so we don't unit-test the network path here. Instead we
 // guard the architectural invariants that make the script substitutable
 // for the original Supabase-direct script:
 //   - Uses the shared buildKnowledgeNote() materializer

@@ -1,7 +1,7 @@
 # QA Test Plan — OSBORN Voice Command System
 
 ## Test Environment
-- Production: humaner.me
+- Production: osbornpa.com
 - Devices: Desktop Chrome, iPhone Safari, Android Chrome
 - Prerequisites: Logged in with a Supabase session (the legacy
   `humaner_session` cookie is retired). `/api/voice-command` requires a
@@ -15,7 +15,7 @@
 ## TC-01: FAB 可见性
 | # | Step | Expected | Priority |
 |---|------|----------|----------|
-| 1 | 打开 humaner.me 首页 | 右下角看到麦克风 FAB 按钮，有青色辉光 | P0 |
+| 1 | 打开 osbornpa.com 首页 | 右下角看到麦克风 FAB 按钮，有青色辉光 | P0 |
 | 2 | 打开 /knowledge | FAB 同样可见 | P0 |
 | 3 | 打开 /portal | FAB 同样可见 | P0 |
 | 4 | 打开 /login（未登录） | FAB 应该可见但点击后需要先登录 | P1 |

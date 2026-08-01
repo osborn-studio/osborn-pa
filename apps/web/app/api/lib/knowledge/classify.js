@@ -10,7 +10,7 @@ const CLASSIFY_SYSTEM = `你是 OSBORN 的知识管理助手。分析以下内�
 
 folder 选择规则：
 - "03-projects/qinglvjian" — 青绿简度假村相关
-- "03-projects/humaner" — 个人助手产品 humaner.me 相关
+- "03-projects/humaner" — 个人助手产品 osbornpa.com 相关
 - "03-projects/idiving" — iDiving 潜水相关
 - "05-knowledge" — 通用知识（投资、技术、生活、健康等，默认选这个）
 - "00-inbox" — 完全无法判断时`;

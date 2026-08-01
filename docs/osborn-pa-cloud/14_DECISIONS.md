@@ -50,7 +50,7 @@ shipping clipper changes. Placeholder fallback bundles are not acceptable.
 Context:
 
 Local files exist under `apps/web/public/clipper-safari/`. The deployed
-`https://humaner.me/clipper-safari/manifest.json` was previously observed as
+`https://osbornpa.com/clipper-safari/manifest.json` was previously observed as
 404, then fixed and verified as `200` after production deployment.
 
 ## ADR-005: Life OS Uses Beijing-Time Dynamic Horizons
@@ -225,15 +225,15 @@ Mapping: user-requested "ADR-007 Notion 降级" decision in
 `16_LOCAL_FIRST_ARCHITECTURE.md` §10.
 
 Once Phase C migrates Goal/Schedule canonical state into Supabase, Notion is
-demoted to a permanent **read-only output mirror**. The humaner.me web
+demoted to a permanent **read-only output mirror**. The osbornpa.com web
 frontend stops writing to Notion. A Supabase → Notion worker
 (`scripts/sync-queue.mjs` extension) keeps the mirror fresh in one direction.
 
 Consequences:
 
-- The "Notion is down → humaner.me is down" failure mode is eliminated.
+- The "Notion is down → osbornpa.com is down" failure mode is eliminated.
 - Mobile users keep a fallback read surface via the official Notion app, even
-  when humaner.me is inaccessible.
+  when osbornpa.com is inaccessible.
 - The `notion_page_id` column on canonical tables is preserved long-term as a
   back-reference and audit trail.
 - Phase A code may still call `/api/notion-goals` and `/api/notion-schedule`;

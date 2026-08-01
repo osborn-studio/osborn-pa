@@ -401,7 +401,7 @@ async function downloadImages(markdown, articleId) {
 async function classify(url, title, content) {
   const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
   if (!token) throw new Error("INTEGRATION_TOKEN or INBOX_TOKEN required");
-  const appUrl = "https://humaner.me";
+  const appUrl = "https://osbornpa.com";
   try {
     const res = await fetch(`${appUrl}/api/knowledge-save`, {
       method: "POST",

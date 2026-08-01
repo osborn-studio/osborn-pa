@@ -136,7 +136,7 @@ Then update:
 
 ### Manual
 
-1. Open `humaner.me` on iPhone Safari → workbench shows goals first, calendar below
+1. Open `osbornpa.com` on iPhone Safari → workbench shows goals first, calendar below
 2. Tap 项目 tab once-twice rapidly → no white-screen; if first tap errors, a "重试" button appears
 3. Open 归档 with at least one task whose `archivedAt` is a full ISO datetime → date header shows a real date (or falls back to the raw string), never "Invalid Date"
 

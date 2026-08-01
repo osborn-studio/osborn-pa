@@ -3,7 +3,7 @@
 <!--
   com.osborn.knowledge-vault-sync.plist
 
-  Mac mini LaunchAgent — DAILY 2:00am sync of humaner.me Knowledge
+  Mac mini LaunchAgent — DAILY 2:00am sync of osbornpa.com Knowledge
   articles into the Obsidian Vault on /Volumes/AIMATE_WORK/osborn knowledge.
   Pair with ops/bin/osborn-knowledge-vault-sync.sh.
 

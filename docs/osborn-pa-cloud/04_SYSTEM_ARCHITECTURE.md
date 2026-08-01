@@ -20,7 +20,7 @@ flowchart TB
     Saved2["saved_urls / articles_queue"]
     Life2["goals / calendar_events / tasks / links / sync_log"]
     StorageL2["Supabase Storage: article-images"]
-    APIL2["Next.js API Routes (humaner.me)"]
+    APIL2["Next.js API Routes (osbornpa.com)"]
     NotionMirror["Notion (read-only mirror, Phase C+)"]
   end
 
@@ -33,7 +33,7 @@ flowchart TB
   end
 
   subgraph Clients["Capture Clients"]
-    Web["humaner.me Web"]
+    Web["osbornpa.com Web"]
     Chrome["Chrome Clipper"]
     Safari["Safari Clipper"]
     Telegram["Telegram Bot"]
@@ -80,7 +80,7 @@ flowchart TB
 ```mermaid
 flowchart TB
   subgraph Clients["Clients / Entry Points"]
-    Web["Web app: humaner.me"]
+    Web["Web app: osbornpa.com"]
     Mobile["Mobile Safari / Mobile Web"]
     Chrome["Chrome Clipper"]
     Safari["Safari Clipper"]
@@ -90,7 +90,7 @@ flowchart TB
     Voice["OSBORN Voice FAB"]
   end
 
-  subgraph App["humaner.me / OSBORN Personal Command Center"]
+  subgraph App["osbornpa.com / OSBORN Personal Command Center"]
     Shell["OSBORN PA Shell: unified command surface"]
     CalendarSkill["Calendar Skill: agenda, events, tasks, time blocks"]
     GoalSkill["Goal Skill: goals, milestones, action items"]
@@ -284,7 +284,7 @@ The current architecture work should use three complementary review lenses:
 
 ## Runtime Observations
 
-- `humaner.me` is deployed on Vercel.
+- `osbornpa.com` is deployed on Vercel.
 - Non-API pages redirect to `/login` when `humaner_session` is absent.
 - Knowledge APIs use Bearer `INBOX_TOKEN`.
 - `GET /api/obsidian-write/health` is currently public and returns `{ ok: true }`.

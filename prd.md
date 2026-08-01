@@ -62,12 +62,12 @@ ownership model: **Local as Operational Truth, Cloud as Canonical Authority,
 Obsidian as Durable Surface.**
 
 ### Goals
-- humaner.me must render Knowledge / Goal Board / Schedule **immediately on
+- osbornpa.com must render Knowledge / Goal Board / Schedule **immediately on
   open**, even when the network is offline or signal is weak.
 - All UI mutations (drag, check, mark-read) must feel instant: optimistic local
   write first, background sync second.
 - Mac Pro / iPad / iPhone Obsidian apps must read the same Knowledge / Goals /
-  Schedule via Markdown mirrors, no humaner.me browser required.
+  Schedule via Markdown mirrors, no osbornpa.com browser required.
 
 ### Approved Decisions
 1. **Sync engine — A → C 渐进**: Phase A/B build a custom IndexedDB +

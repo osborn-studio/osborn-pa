@@ -1,5 +1,5 @@
 // app/api/notion-schedule/route.js
-// humaner.me — Schedule API
+// osbornpa.com — Schedule API
 //
 // Phase C compatibility shim. When LOCAL_FIRST_CANONICAL=enabled, this route
 // reads/writes Supabase canonical `calendar_events` and best-effort mirrors

@@ -1,6 +1,6 @@
 """OSBORN PA Bot v2.1 — Notion 后端 + Obsidian 同步
-后端已从 Google Tasks/Calendar 迁移到 Notion（通过 humaner.me API）
-新增：通过 humaner.me /api/obsidian-write 同步摘要/日记/决策到本地 Obsidian vault
+后端已从 Google Tasks/Calendar 迁移到 Notion（通过 osbornpa.com API）
+新增：通过 osbornpa.com /api/obsidian-write 同步摘要/日记/决策到本地 Obsidian vault
 """
 import os, json, logging, re, base64, requests as req
 from datetime import datetime, timedelta, timezone
@@ -12,20 +12,22 @@ CFG = {
     "OPENAI":   os.environ.get("OPENAI_API_KEY", ""),
     "GEMINI":   os.environ.get("GEMINI_API_KEY", ""),
     "CHAT":     os.environ.get("AUTHORIZED_CHAT_ID", ""),
-    "HM_URL":   os.environ.get("HUMANER_URL", "https://humaner.me"),
+    "HM_URL":   os.environ.get("OSBORN_PA_URL") or os.environ.get("HUMANER_URL", "https://osbornpa.com"),
     "HM_TOKEN": os.environ.get("HUMANER_INBOX_TOKEN", ""),
 }
 TZ = timezone(timedelta(hours=8))
 log = logging.getLogger("tidebot")
 logging.basicConfig(level=logging.INFO)
 
-CONTRACTS_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "packages"
-    / "domain"
-    / "generated"
-    / "contracts.json"
-)
+def resolve_contracts_path(current_file=__file__):
+    here = Path(current_file).resolve()
+    for base in (here.parent, *here.parents):
+        candidate = base / "packages" / "domain" / "generated" / "contracts.json"
+        if candidate.exists():
+            return candidate
+    return here.parent / "packages" / "domain" / "generated" / "contracts.json"
+
+CONTRACTS_PATH = resolve_contracts_path()
 
 DEFAULT_SHARED_CONTRACTS = {
     "knowledge_channel_aliases": {
@@ -100,7 +102,7 @@ def tg_send(chat_id, text):
              json={"chat_id": chat_id, "text": text, "parse_mode": "Markdown"}, timeout=10)
 
 
-# ── humaner.me API ────────────────────────────────────────────────────────────
+# ── osbornpa.com API ────────────────────────────────────────────────────────────
 def hm_headers():
     return {"Authorization": f"Bearer {CFG['HM_TOKEN']}", "Content-Type": "application/json"}
 
@@ -316,7 +318,7 @@ def is_note_clip(text):
 
 # ── Obsidian vault 同步 ─────────────────────────────────────────────────────
 def obsidian_write(path, content, mode="append", section=None):
-    """Write to Obsidian vault via humaner.me /api/obsidian-write endpoint."""
+    """Write to Obsidian vault via osbornpa.com /api/obsidian-write endpoint."""
     try:
         payload = {"path": path, "content": content, "mode": mode}
         if section:
@@ -648,7 +650,7 @@ def cmd_journal(text):
 
 # ── 路由 ──────────────────────────────────────────────────────────────────────
 HELP = """🌸 *OSBORN PA Bot v2.1*
-后端：Notion + Obsidian（与 humaner.me 实时同步）
+后端：Notion + Obsidian（与 osbornpa.com 实时同步）
 
 *目标管理*
 /today — 今日 & 明日目标

@@ -189,4 +189,4 @@ node scripts/verify-safari-bundle.mjs >/tmp/osborn-safari-bundle-verify.json
 cat /tmp/osborn-safari-bundle-verify.json
 echo ""
 echo "Next: cd $(pwd) && git add apps/web/public/clipper-safari/ && git commit && git push"
-echo "After deploy: BASE_URL=https://humaner.me node scripts/verify-safari-bundle.mjs"
+echo "After deploy: BASE_URL=https://osbornpa.com node scripts/verify-safari-bundle.mjs"

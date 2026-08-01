@@ -11,7 +11,7 @@
 
 ## 0. TL;DR
 
-OSBORN Knowledge (`humaner.me/knowledge`) lives in Supabase Postgres
+OSBORN Knowledge (`osbornpa.com/knowledge`) lives in Supabase Postgres
 (`saved_urls`). The Mac mini's `sync-queue.mjs` already mirrors **newly
 clipped** articles from the `articles_queue` table into the local
 Obsidian vault — but **historical knowledge already in `saved_urls`**

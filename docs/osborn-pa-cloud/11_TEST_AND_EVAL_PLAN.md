@@ -138,6 +138,6 @@ test result.
   commits.
 - Vercel deployment metadata should show author `gilosbornhello` for production
   deployments in the current team.
-- `POST https://humaner.me/api/life/links` without auth should return `401`,
+- `POST https://osbornpa.com/api/life/links` without auth should return `401`,
   proving the deployed route exists and is protected.
-- `https://humaner.me/clipper-safari/manifest.json` should return `200`.
+- `https://osbornpa.com/clipper-safari/manifest.json` should return `200`.
