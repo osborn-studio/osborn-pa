@@ -135,15 +135,18 @@ describe('saveKnowledge — strategy: "overwrite"', () => {
     const payload = { type: 'url', content: EXISTING.url, strategy: 'overwrite' };
     await saveKnowledge(payload, deps).catch(() => {}); // downstream may error on the stubbed pipeline; that's fine
     expect(deps.__overwriteExistingId).toBe(EXISTING.id);
+    expect(deps.extractContent).toHaveBeenCalledOnce();
+    expect(deps.classifyContent).toHaveBeenCalledOnce();
   });
 
   it('does NOT return an early duplicate-status result (proceeds past dup check)', async () => {
     const repo = makeRepo();
-    const deps = { repo };
+    const deps = {
+      repo,
+      extractContent: vi.fn(async () => ({ title: 'New', content: 'body', source_type: 'webpage' })),
+      classifyContent: vi.fn(async () => ({ folder: '05-knowledge', tags: [], one_line_summary: 'sum' })),
+    };
     const payload = { type: 'url', content: EXISTING.url, strategy: 'overwrite' };
-    // The downstream save path uses real extractContent/classifyContent
-    // which would try to hit the network; we swallow the error and just
-    // assert the dup-check did NOT short-circuit with status:"duplicate".
     const out = await saveKnowledge(payload, deps).catch((err) => ({ caught: err }));
     // Strongest signal: __overwriteExistingId was stamped before fall-through.
     expect(deps.__overwriteExistingId).toBe(EXISTING.id);

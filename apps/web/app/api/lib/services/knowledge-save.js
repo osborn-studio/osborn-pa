@@ -170,6 +170,8 @@ async function recordKnowledgeLifecycle({ userId, savedRecord, channel, status, 
 export async function saveKnowledge(payload, deps = {}) {
   const repo = deps.repo || createKnowledgeRepository();
   const digestGenerator = deps.generateDigestOnSave;
+  const extract = deps.extractContent || extractContent;
+  const classify = deps.classifyContent || classifyContent;
   const { type, content, channel, extracted: sharedExtracted, external } = payload;
   const userId = deps.userId || null;
   // 2026-05-17 (design doc 33) — duplicate-handling strategy.
@@ -274,13 +276,13 @@ export async function saveKnowledge(payload, deps = {}) {
         source_type: "webpage",
       };
     } else if (sharedExtracted?.title && sharedExtracted.title !== content) {
-      extracted = await extractContent(content);
+      extracted = await extract(content);
       if (extracted.source_type === "bookmark") extracted.title = sharedExtracted.title;
     } else {
-      extracted = await extractContent(content);
+      extracted = await extract(content);
     }
 
-    const classification = await classifyContent({ title: extracted.title, content: extracted.content });
+    const classification = await classify({ title: extracted.title, content: extracted.content });
     const folder = extracted.source_type === "bookmark" && classification.folder !== "00-inbox"
       ? "00-inbox"
       : classification.folder;
@@ -354,7 +356,7 @@ export async function saveKnowledge(payload, deps = {}) {
   }
 
   const title = await generateTitle(content);
-  const classification = await classifyContent({ title, content });
+  const classification = await classify({ title, content });
   const folder = classification.folder;
   const tags = classification.tags;
   const summary = classification.one_line_summary;
