@@ -7,7 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // A chainable fake Supabase query builder that records every call.
-function makeFakeSupabase(rows = []) {
+function makeFakeSupabase(rows = [], singleError = null) {
   const calls = { from: [], eq: [], insertPayload: null, updatePayload: null, ordered: false };
   const builder = {
     select() { return builder; },
@@ -15,7 +15,7 @@ function makeFakeSupabase(rows = []) {
     insert(payload) { calls.insertPayload = payload; return builder; },
     update(payload) { calls.updatePayload = payload; return builder; },
     eq(col, val) { calls.eq.push([col, val]); return builder; },
-    single() { return Promise.resolve({ data: rows[0] ?? null, error: null }); },
+    single() { return Promise.resolve({ data: rows[0] ?? null, error: singleError }); },
     // listGoals awaits the builder directly (after .order()).
     then(resolve) { return resolve({ data: rows, error: null }); },
   };
@@ -81,5 +81,17 @@ describe('updateGoal scope', () => {
     fake = makeFakeSupabase([{ id: 'g1', title: 't' }]);
     await updateGoal('g1', { text: 'x' });
     expect(fake.calls.eq).toEqual([['id', 'g1']]);
+  });
+
+  it('maps the Supabase zero-row single error to a 404', async () => {
+    fake = makeFakeSupabase([], {
+      code: 'PGRST116',
+      message: 'Cannot coerce the result to a single JSON object',
+    });
+
+    await expect(updateGoal('missing', { text: 'x' })).rejects.toMatchObject({
+      statusCode: 404,
+      message: 'not found',
+    });
   });
 });
