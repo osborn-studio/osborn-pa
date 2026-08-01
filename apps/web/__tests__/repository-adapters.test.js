@@ -1,5 +1,4 @@
 import {
-  GOALS_REQUIRED_SCHEMA,
   GOAL_VALID_COLUMNS,
   buildGoalProperties,
   mapGoalPage,
@@ -64,14 +63,6 @@ describe("repository adapters", () => {
     expect(props.Name.title[0].text.content).toBe("Write report");
     expect(props.Column.select.name).toBe("today");
     expect(props.Status.select.name).toBe("todo");
-  });
-
-  it("keeps the additive Notion label optional for legacy databases", () => {
-    expect(GOALS_REQUIRED_SCHEMA).not.toHaveProperty("Label");
-    expect(buildGoalProperties({ labelName: "重点", labelColor: "#5dafb8" })).toMatchObject({
-      Label: { rich_text: [{ text: { content: "重点" } }] },
-      Color: { select: { name: "#5dafb8" } },
-    });
   });
 
   it("exports schedule valid categories", () => {

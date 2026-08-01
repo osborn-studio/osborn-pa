@@ -39,8 +39,6 @@ export function mapGoalPage(page) {
     source: p.Source?.select?.name || "manual",
     note: p.Note?.rich_text?.[0]?.plain_text || "",
     status: p.Status?.select?.name || "todo",
-    labelName: p.Label?.rich_text?.[0]?.plain_text || "",
-    labelColor: p.Color?.select?.name || null,
     color: p.Color?.select?.name || null,
     createdAt: page.created_time?.slice(0, 10) || shanghaiToday(),
   };
@@ -57,9 +55,7 @@ export function buildGoalProperties(fields) {
   if (fields.source !== undefined) props.Source = { select: { name: fields.source } };
   if (fields.note !== undefined) props.Note = { rich_text: fields.note ? [{ text: { content: fields.note } }] : [] };
   if (fields.status !== undefined) props.Status = fields.status ? { select: { name: fields.status } } : { select: null };
-  if (fields.labelName !== undefined) props.Label = { rich_text: fields.labelName ? [{ text: { content: fields.labelName } }] : [] };
-  if (fields.labelColor !== undefined) props.Color = fields.labelColor ? { select: { name: fields.labelColor } } : { select: null };
-  if (fields.color !== undefined && fields.labelColor === undefined) props.Color = fields.color ? { select: { name: fields.color } } : { select: null };
+  if (fields.color !== undefined) props.Color = fields.color ? { select: { name: fields.color } } : { select: null };
   return props;
 }
 

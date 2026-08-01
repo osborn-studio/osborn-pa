@@ -4,10 +4,7 @@
 // so any future schema drift fails loudly before hitting production.
 
 import { describe, it, expect } from 'vitest';
-import {
-  goalPayloadToInsertRow,
-  rowToWireFormat as goalRow,
-} from '../app/api/lib/services/canonical-goals.js';
+import { rowToWireFormat as goalRow } from '../app/api/lib/services/canonical-goals.js';
 import { rowToWireFormat as scheduleRow } from '../app/api/lib/services/canonical-schedule.js';
 
 describe('canonical-goals.rowToWireFormat', () => {
@@ -22,8 +19,6 @@ describe('canonical-goals.rowToWireFormat', () => {
       archived_at: null,
       status: 'todo',
       notes: 'context',
-      label_name: '提升生产力',
-      label_color: '#5dafb8',
       notion_page_id: 'notion-abc',
       created_at: '2026-05-01T00:00:00Z',
       updated_at: '2026-05-10T00:00:00Z',
@@ -39,9 +34,7 @@ describe('canonical-goals.rowToWireFormat', () => {
       archivedAt: null,
       status: 'todo',
       note: 'context',
-      labelName: '提升生产力',
-      labelColor: '#5dafb8',
-      color: '#5dafb8',
+      color: null,
       createdAt: '2026-05-01T00:00:00Z',
       updatedAt: '2026-05-10T00:00:00Z',
       notionPageId: 'notion-abc',
@@ -52,9 +45,6 @@ describe('canonical-goals.rowToWireFormat', () => {
     const wire = goalRow({ id: 'g', title: 't', column_name: null, notes: null });
     expect(wire.column).toBe('today');
     expect(wire.note).toBe('');
-    expect(wire.labelName).toBe('');
-    expect(wire.labelColor).toBeNull();
-    expect(wire.color).toBeNull();
     expect(wire.notionPageId).toBeNull();
   });
 
@@ -62,44 +52,6 @@ describe('canonical-goals.rowToWireFormat', () => {
     const wire = goalRow({ id: 'g', title: 't', done: 1, archived: 0 });
     expect(wire.done).toBe(true);
     expect(wire.archived).toBe(false);
-  });
-
-  it('maps SDK color compatibility fields to label_color instead of a database color column', () => {
-    const row = goalPayloadToInsertRow({
-      text: '新增今日目标',
-      column: 'today',
-      source: 'manual',
-      status: 'todo',
-      note: '',
-      labelName: '提升生产力',
-      labelColor: '#5dafb8',
-      color: '#5dafb8',
-    }, { userId: 'user-1' });
-
-    expect(row).toEqual({
-      title: '新增今日目标',
-      column_name: 'today',
-      status: 'todo',
-      source_channel: 'manual',
-      notes: null,
-      label_name: '提升生产力',
-      label_color: '#5dafb8',
-      user_id: 'user-1',
-    });
-    expect(row).not.toHaveProperty('color');
-  });
-
-  it('keeps ordinary goal creates compatible before the additive label migration runs', () => {
-    const row = goalPayloadToInsertRow({
-      text: '普通目标',
-      column: 'today',
-      source: 'manual',
-      status: 'todo',
-      note: '',
-    }, { userId: 'user-1' });
-
-    expect(row).not.toHaveProperty('label_name');
-    expect(row).not.toHaveProperty('label_color');
   });
 });
 

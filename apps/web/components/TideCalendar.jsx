@@ -759,7 +759,7 @@ export default function TideCalendar({ surface = "shell" }) {
   // ── 当前显示内容 ──────────────────────────────────────────────────────────
   const surfaceLabel = isGoalSurface ? "Goal Skill" : isCalendarSurface ? "Calendar Skill" : isMorningSurface ? "晨间要事" : "PA Shell";
   const renderGoalBoard = () => (
-    <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} onRename={renameGoal} onPatchGoal={patchGoal} onCopyColumn={copyGoalColumn} onDeleteColumn={deleteGoalColumn} onMoveColumn={moveGoalColumn} />
+    <GoalBoard goals={goals} onMove={moveGoal} onToggle={toggleGoal} onDelete={deleteGoal} onArchive={archiveGoal} onAdd={addGoal} onStatus={setGoalStatus} onToSchedule={goalToSchedule} onRename={renameGoal} onCopyColumn={copyGoalColumn} onDeleteColumn={deleteGoalColumn} onMoveColumn={moveGoalColumn} />
   );
   const renderModuleNav = (activeKey) => (
     <nav style={S.nav} className="humaner-nav" aria-label="模块导航">

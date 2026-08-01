@@ -96,8 +96,7 @@ export function createGoalPayload(input) {
   const source = asOptionalString(input?.source) || "manual";
   const note = asOptionalString(input?.note) || "";
   const status = asOptionalString(input?.status) || "todo";
-  const labelName = asOptionalString(input?.labelName);
-  const labelColor = asOptionalString(input?.labelColor) || asOptionalString(input?.color);
+  const color = asOptionalString(input?.color);
 
   return {
     text,
@@ -105,8 +104,7 @@ export function createGoalPayload(input) {
     source,
     note,
     status,
-    ...(labelName ? { labelName } : {}),
-    ...(labelColor ? { labelColor, color: labelColor } : {}),
+    ...(color ? { color } : {}),
   };
 }
 
@@ -117,14 +115,7 @@ export function createGoalPatchPayload(input) {
   if (input?.source !== undefined) payload.source = asOptionalString(input.source) || "manual";
   if (input?.note !== undefined) payload.note = asOptionalString(input.note) || "";
   if (input?.status !== undefined) payload.status = asOptionalString(input.status);
-  if (input?.labelName !== undefined) payload.labelName = asOptionalString(input.labelName) || "";
-  if (input?.labelColor !== undefined) {
-    payload.labelColor = asOptionalString(input.labelColor);
-    payload.color = payload.labelColor;
-  } else if (input?.color !== undefined) {
-    payload.labelColor = asOptionalString(input.color);
-    payload.color = payload.labelColor;
-  }
+  if (input?.color !== undefined) payload.color = asOptionalString(input.color);
   if (input?.done !== undefined) payload.done = Boolean(input.done);
   if (input?.doneAt !== undefined) payload.doneAt = input.doneAt;
   if (input?.archived !== undefined) payload.archived = Boolean(input.archived);

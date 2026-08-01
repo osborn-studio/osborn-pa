@@ -3,7 +3,7 @@
 // L1 缓存路径：本组件不直接 fetch；goals 由父组件 TideCalendar 透传，TideCalendar
 // 内部接入了 lib/local/repos/goal.js（先读 IDB 缓存 → 后台拉 /api/life/goals →
 // 网络成功后 goalRepo.replaceGoals 回写缓存）。本文件保持 props-driven 渲染。
-import { useState, useEffect, useRef, useLayoutEffect, useMemo } from "react";
+import { useState, useEffect, useRef, useLayoutEffect } from "react";
 import { createPortal } from "react-dom";
 import { I, S, COLS, COL_IDS, todayStr, enrichTitle } from "./lib";
 import { extractGoalDueDate, formatGoalDueDate } from "./goal-metadata";
@@ -21,7 +21,6 @@ const STATUS_CFG = {
 const STATUS_CYCLE = ["todo","in_progress","blocked","deferred","cancelled"];
 const HIDDEN_COLUMNS_STORAGE_KEY = "tidecal:goal-board-hidden-columns-v1";
 const REQUIRED_COLUMN_IDS = new Set(["inbox"]);
-const LABEL_COLOR_SWATCHES = ["#5dafb8", "#e8a93e", "#e07c6f", "#6bbb6b", "#4a9fd6", "#b86fd0", "#d4a96a", "#8b95a1"];
 
 function loadHiddenColumnIds() {
   if (typeof window === "undefined") return [];
@@ -156,189 +155,19 @@ function ToScheduleModal({ goal, onConfirm, onCancel }) {
   );
 }
 
-function goalLabel(goal) {
-  const name = (goal?.labelName || "").trim();
-  const color = goal?.labelColor || (name ? goal?.color : null);
-  return name || color ? { name, color: color || "#5dafb8" } : null;
-}
-
-function GoalLabelChip({ goal }) {
-  const label = goalLabel(goal);
-  if (!label?.name) return null;
-  return (
-    <span
-      className="goal-card-label-chip"
-      style={{
-        display:"inline-flex",
-        alignItems:"center",
-        gap:4,
-        maxWidth:"100%",
-        padding:"2px 6px",
-        borderRadius:999,
-        border:`1px solid ${label.color}55`,
-        background:`${label.color}18`,
-        color:label.color,
-        fontSize:9,
-        fontWeight:700,
-        lineHeight:1.2,
-      }}
-      title={label.name}
-    >
-      <span style={{width:5,height:5,borderRadius:5,background:label.color,flexShrink:0}} />
-      <span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{label.name}</span>
-    </span>
-  );
-}
-
-function collectLabelOptions(goals) {
-  const seen = new Map();
-  for (const goal of goals || []) {
-    const name = (goal?.labelName || "").trim();
-    if (!name) continue;
-    const key = name.toLowerCase();
-    if (!seen.has(key)) seen.set(key, { name, color: goal?.labelColor || "#5dafb8" });
-  }
-  return Array.from(seen.values()).slice(0, 16);
-}
-
-function CardEditorModal({ goal, mode = "edit", labelOptions = [], onSave, onClose, onArchive, onDelete, onSchedule }) {
-  const [draft,setDraft]=useState({
-    text: goal?.text || "",
-    note: goal?.note || "",
-    labelName: goal?.labelName || "",
-    labelColor: goal?.labelColor || goal?.color || LABEL_COLOR_SWATCHES[0],
-    labelActive: Boolean(goal?.labelName || goal?.labelColor),
-  });
-  if(!goal) return null;
-  const update=(patch)=>setDraft(prev=>({...prev,...patch}));
-  const save=()=>{
-    const text=draft.text.trim();
-    if(!text) return;
-    onSave(goal.id,{
-      text,
-      note:draft.note.trim(),
-      labelName:draft.labelName.trim(),
-      labelColor:(draft.labelActive||draft.labelName.trim())?draft.labelColor:null,
-    });
-  };
-  const focusLabel = mode === "label";
-  return createPortal(
-    <div style={editorStyles.overlay} onMouseDown={onClose}>
-      <div className="goal-card-editor-modal" style={editorStyles.modal} onMouseDown={e=>e.stopPropagation()} role="dialog" aria-modal="true" aria-label="编辑目标卡片">
-        <div className="goal-card-editor-main" style={editorStyles.main}>
-          <div style={editorStyles.header}>
-            <div>
-              <p style={editorStyles.kicker}>目标卡片</p>
-              <h2 style={editorStyles.title}>编辑卡片</h2>
-            </div>
-            <button type="button" aria-label="关闭" onClick={onClose} style={editorStyles.closeBtn}><I.X/></button>
-          </div>
-          <label style={editorStyles.label}>标题</label>
-          <textarea
-            value={draft.text}
-            onChange={e=>update({text:e.target.value})}
-            rows={7}
-            style={editorStyles.titleInput}
-            autoFocus={!focusLabel}
-          />
-          <label style={editorStyles.label}>备注</label>
-          <textarea
-            value={draft.note}
-            onChange={e=>update({note:e.target.value})}
-            rows={6}
-            placeholder="补充上下文、验收标准、关键阻塞…"
-            style={editorStyles.noteInput}
-          />
-        </div>
-        <aside className="goal-card-editor-side" style={editorStyles.side}>
-          <p style={editorStyles.sideTitle}>标签</p>
-          <input
-            value={draft.labelName}
-            onChange={e=>update({labelName:e.target.value,labelActive:Boolean(e.target.value.trim())||draft.labelActive})}
-            placeholder="例如：提升生产力"
-            style={editorStyles.input}
-            autoFocus={focusLabel}
-          />
-          <div style={editorStyles.swatches}>
-            {LABEL_COLOR_SWATCHES.map(color=>(
-              <button
-                key={color}
-                type="button"
-                aria-label={`选择标签颜色 ${color}`}
-                onClick={()=>update({labelColor:color,labelActive:true})}
-                style={{
-                  ...editorStyles.swatch,
-                  background:color,
-                  outline:draft.labelColor===color?"2px solid rgba(232,230,225,.9)":"none",
-                }}
-              />
-            ))}
-          </div>
-          {(draft.labelActive||draft.labelName.trim())&&(
-            <button
-              type="button"
-              style={editorStyles.clearLabelBtn}
-              onClick={()=>update({labelName:"",labelColor:null,labelActive:false})}
-            >
-              清除标签
-            </button>
-          )}
-          {labelOptions.length>0&&(
-            <div style={editorStyles.labelPicker} aria-label="已有标签">
-              <p style={editorStyles.labelPickerTitle}>已有标签</p>
-              <div style={editorStyles.labelPickerList}>
-                {labelOptions.map(label=>(
-                  <button
-                    key={`${label.name}-${label.color}`}
-                    type="button"
-                    title={label.name}
-                    aria-label={`选择标签 ${label.name}`}
-                    onClick={()=>update({labelName:label.name,labelColor:label.color,labelActive:true})}
-                    style={{
-                      ...editorStyles.labelOption,
-                      borderColor:draft.labelName.trim()===label.name&&draft.labelColor===label.color?`${label.color}aa`:"rgba(255,255,255,.08)",
-                      background:draft.labelName.trim()===label.name&&draft.labelColor===label.color?`${label.color}22`:"rgba(255,255,255,.035)",
-                    }}
-                  >
-                    <span style={{...editorStyles.labelOptionDot,background:label.color}} />
-                    <span style={editorStyles.labelOptionText}>{label.name}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          <div style={editorStyles.preview}>
-            <GoalLabelChip goal={{labelName:draft.labelName,labelColor:draft.labelColor}} />
-          </div>
-          <div style={S.mdiv}/>
-          {!goal.done&&<button type="button" style={editorStyles.actionBtn} onClick={()=>{onSchedule(goal);onClose();}}><I.Cal/> 移到日程</button>}
-          {typeof onArchive==="function"&&<button type="button" style={editorStyles.actionBtn} onClick={()=>{onArchive(goal.id);onClose();}}><I.Archive/> 归档</button>}
-          <button type="button" style={{...editorStyles.actionBtn,color:"#e85d5d"}} onClick={()=>{onDelete(goal.id);onClose();}}><I.Trash/> 删除</button>
-          <div style={{flex:1}} />
-          <button type="button" style={editorStyles.saveBtn} onClick={save}>保存修改</button>
-          <button type="button" style={editorStyles.cancelBtn} onClick={onClose}>取消</button>
-        </aside>
-      </div>
-    </div>,
-    document.body,
-  );
-}
-
 // 目标看板（8列横向滚动）
 // onRename(id, text) — 重命名目标卡片标题（Bug #1 fix 2026-05-13）。如果父组件
 // 未提供该 prop，编辑功能优雅退化为只读（按 Esc/Blur 还原原文）。
-export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAdd,onStatus,onToSchedule,onRename,onPatchGoal,onCopyColumn,onDeleteColumn,onMoveColumn}){
+export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAdd,onStatus,onToSchedule,onRename,onCopyColumn,onDeleteColumn,onMoveColumn}){
   const [addCol,setAddCol]=useState(null);const [addTxt,setAddTxt]=useState("");
   const [menu,setMenu]=useState(null);const [dragId,setDragId]=useState(null);const [overCol,setOverCol]=useState(null);
   const [hiddenColumnIds,setHiddenColumnIds]=useState(loadHiddenColumnIds);
   const [schGoal,setSchGoal]=useState(null); // goal being converted to schedule
-  const [editor,setEditor]=useState(null); // { goal, mode }
   useEffect(()=>{if(!menu)return;const h=e=>{if(!e.target.closest('[data-cm]'))setMenu(null);};document.addEventListener("click",h);return()=>document.removeEventListener("click",h);},[menu]);
   useEffect(()=>saveHiddenColumnIds(hiddenColumnIds),[hiddenColumnIds]);
   const sub=()=>{if(addTxt.trim()&&addCol){onAdd(enrichTitle(addTxt.trim()),addCol);setAddTxt("");setAddCol(null);}};
   const visibleColumns=COLS.filter(col=>!hiddenColumnIds.includes(col.id));
   const hiddenColumns=COLS.filter(col=>hiddenColumnIds.includes(col.id));
-  const labelOptions=useMemo(()=>collectLabelOptions(goals),[goals]);
   const hideColumn=(col,items)=>{
     if(REQUIRED_COLUMN_IDS.has(col.id)) return;
     const cardCount=items.length;
@@ -358,18 +187,6 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
   return(<>
     <GoalBoardMicroStyles />
     {schGoal && <ToScheduleModal goal={schGoal} onCancel={()=>setSchGoal(null)} onConfirm={opts=>{if(onToSchedule)onToSchedule(schGoal,opts);setSchGoal(null);}} />}
-    {editor&&(
-      <CardEditorModal
-        goal={editor.goal}
-        mode={editor.mode}
-        labelOptions={labelOptions}
-        onClose={()=>setEditor(null)}
-        onSave={(id,patch)=>{if(typeof onPatchGoal==="function")onPatchGoal(id,patch);setEditor(null);}}
-        onArchive={onArchive}
-        onDelete={onDelete}
-        onSchedule={setSchGoal}
-      />
-    )}
     {hiddenColumns.length>0&&(
       <div style={localStyles.hiddenBar}>
         <span>已隐藏看板</span>
@@ -401,7 +218,7 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
             />
           </div>
           <div style={S.colBody}>
-            {items.map(g=><GCard key={g.id} g={g} col={col} onToggle={onToggle} onDelete={onDelete} onArchive={onArchive} onMove={onMove} onStatus={onStatus} onSchedule={setSchGoal} onRename={onRename} onEdit={(goal,mode="edit")=>setEditor({goal,mode})} menu={menu} setMenu={setMenu} setDragId={setDragId} dragId={dragId}/>)}
+            {items.map(g=><GCard key={g.id} g={g} col={col} onToggle={onToggle} onDelete={onDelete} onArchive={onArchive} onMove={onMove} onStatus={onStatus} onSchedule={setSchGoal} onRename={onRename} menu={menu} setMenu={setMenu} setDragId={setDragId} dragId={dragId}/>)}
             {addCol===col.id
               ?(<div style={{display:"flex",flexDirection:"column",gap:6}}>
                   <textarea style={S.addInp} placeholder="输入目标，或点麦克风说话…" value={addTxt} onChange={e=>setAddTxt(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sub();}}} autoFocus rows={2}/>
@@ -483,35 +300,6 @@ const localStyles = {
   menuDot: { width:7,height:7,borderRadius:2,flexShrink:0 },
 };
 
-const editorStyles = {
-  overlay: { position:"fixed",inset:0,zIndex:10000,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(0,0,0,.62)",padding:16,boxSizing:"border-box" },
-  modal: { width:"min(920px, calc(100vw - 32px))",maxHeight:"calc(100vh - 32px)",display:"grid",gridTemplateColumns:"minmax(0,1fr) 260px",background:"var(--bg-2)",border:"1px solid var(--border-glow)",borderRadius:8,overflow:"hidden",boxShadow:"0 18px 50px rgba(0,0,0,.5)" },
-  main: { padding:18,minWidth:0,overflowY:"auto" },
-  side: { padding:14,borderLeft:"1px solid rgba(255,255,255,.07)",background:"rgba(13,20,32,.42)",display:"flex",flexDirection:"column",gap:8,minHeight:420 },
-  header: { display:"flex",alignItems:"flex-start",justifyContent:"space-between",gap:12,marginBottom:14 },
-  kicker: { margin:0,fontSize:10,color:"rgba(232,230,225,.38)",fontWeight:800,fontFamily:"var(--font-mono)",letterSpacing:0,textTransform:"uppercase" },
-  title: { margin:"2px 0 0",fontSize:18,lineHeight:1.2,color:"var(--text)",fontWeight:700 },
-  closeBtn: { ...S.xBtn,width:26,height:26,alignItems:"center",justifyContent:"center",borderRadius:6,background:"rgba(255,255,255,.04)" },
-  label: { ...S.lbl,marginTop:10,marginBottom:5 },
-  titleInput: { ...S.addInp,minHeight:136,fontSize:15,lineHeight:1.45,background:"rgba(13,20,32,.62)",borderColor:"rgba(93,175,184,.24)",borderRadius:6 },
-  noteInput: { ...S.addInp,minHeight:116,lineHeight:1.45,background:"rgba(13,20,32,.45)",borderRadius:6 },
-  sideTitle: { margin:"0 0 2px",fontSize:12,fontWeight:700,color:"var(--text)" },
-  input: { ...S.inp,height:32 },
-  swatches: { display:"grid",gridTemplateColumns:"repeat(4, 1fr)",gap:6 },
-  swatch: { width:"100%",height:24,border:"1px solid rgba(255,255,255,.12)",borderRadius:5,cursor:"pointer" },
-  clearLabelBtn: { alignSelf:"flex-start",padding:0,border:"none",background:"transparent",color:"rgba(232,230,225,.42)",fontSize:10,cursor:"pointer" },
-  labelPicker: { display:"flex",flexDirection:"column",gap:6,minWidth:0 },
-  labelPickerTitle: { margin:"2px 0 0",fontSize:10,color:"rgba(232,230,225,.38)",fontWeight:800,letterSpacing:0 },
-  labelPickerList: { display:"flex",flexWrap:"wrap",gap:6,maxHeight:96,overflowY:"auto",paddingRight:2 },
-  labelOption: { minWidth:0,maxWidth:"100%",display:"inline-flex",alignItems:"center",gap:5,padding:"4px 7px",border:"1px solid rgba(255,255,255,.08)",borderRadius:999,color:"rgba(232,230,225,.78)",fontSize:10,fontWeight:700,cursor:"pointer" },
-  labelOptionDot: { width:6,height:6,borderRadius:6,flexShrink:0 },
-  labelOptionText: { minWidth:0,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap" },
-  preview: { minHeight:24,display:"flex",alignItems:"center" },
-  actionBtn: { ...S.mi,padding:"7px 0",fontSize:11 },
-  saveBtn: { ...S.saveBtn,flex:"0 0 auto" },
-  cancelBtn: { padding:"7px 10px",border:"1px solid rgba(255,255,255,.08)",borderRadius:6,background:"transparent",color:"rgba(232,230,225,.58)",fontSize:12,cursor:"pointer" },
-};
-
 function GoalBoardMicroStyles(){
   return (
     <style>{`
@@ -528,7 +316,6 @@ function GoalBoardMicroStyles(){
       .goal-card-achieve,
       .goal-card-menu-trigger {
         display: none;
-        z-index: 3;
       }
 
       .goal-card-drag-handle {
@@ -537,7 +324,6 @@ function GoalBoardMicroStyles(){
         bottom: 8px;
         display: flex;
         color: rgba(232,230,225,.7);
-        pointer-events: none;
       }
 
       .goal-card-due-date {
@@ -574,10 +360,6 @@ function GoalBoardMicroStyles(){
           pointer-events: none;
         }
 
-        .goal-card-shell.goal-card-actionable .goal-card-menu-trigger {
-          pointer-events: auto;
-        }
-
         .goal-card-shell.goal-card-actionable:hover .goal-card-hover-complete,
         .goal-card-shell.goal-card-actionable:hover .goal-card-achieve,
         .goal-card-shell.goal-card-actionable:hover .goal-card-menu-trigger,
@@ -607,23 +389,6 @@ function GoalBoardMicroStyles(){
         .goal-card-hover-complete,
         .goal-card-menu-trigger {
           display: flex;
-        }
-      }
-
-      @media (max-width: 720px) {
-        .goal-card-editor-modal {
-          grid-template-columns: minmax(0, 1fr) !important;
-          overflow-y: auto !important;
-        }
-
-        .goal-card-editor-main {
-          overflow: visible !important;
-        }
-
-        .goal-card-editor-side {
-          min-height: auto !important;
-          border-left: 0 !important;
-          border-top: 1px solid rgba(255,255,255,.07) !important;
         }
       }
     `}</style>
@@ -762,10 +527,9 @@ function CardMenuPortal({ open, anchorRef, children, onRequestClose }) {
 }
 
 // 单张目标卡片（含拖拽、菜单、完成/归档/删除/状态标记 + 内联标题编辑）
-function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,onRename,onEdit,menu,setMenu,setDragId,dragId}){
+function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,onRename,menu,setMenu,setDragId,dragId}){
   const open=menu===g.id;const ci=COL_IDS.indexOf(g.column);
   const st=g.status||"todo";const sc=STATUS_CFG[st]||STATUS_CFG.todo;
-  const label=goalLabel(g);
   const dueDate=extractGoalDueDate(g);
   const dueLabel=formatGoalDueDate(dueDate);
   const isMobile=typeof window!=="undefined"&&window.innerWidth<768;
@@ -774,8 +538,6 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,onR
   const hasCardActions=st!=="cancelled"||typeof onDelete==="function";
   const [editing,setEditing]=useState(false);
   const triggerRef=useRef(null);
-  const cardStyle={...S.card};
-  delete cardStyle.borderLeft;
   const completeGoal=e=>{e.stopPropagation();if(canToggleDone)onToggle(g.id);};
   const achieveGoal=e=>{
     e.stopPropagation();
@@ -796,7 +558,7 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,onR
   return(
     <div draggable={!editing} onDragStart={startDrag} onDragEnd={()=>setDragId(null)}
       className={`goal-card-shell${hasCardActions?" goal-card-actionable":""}${g.done?" goal-card-done":""}${open?" goal-card-menu-open":""}${editing?" goal-card-editing":""}`}
-      style={{...cardStyle,borderLeftWidth:3,borderLeftStyle:"solid",borderLeftColor:label?.color||"transparent",minHeight:78,padding:"26px 30px 30px 25px",boxSizing:"border-box",opacity:dragId===g.id?0.4:st==="cancelled"?0.5:1,cursor:editing?"text":"grab"}}>
+      style={{...S.card,borderLeftColor:g.color||col.color,minHeight:78,padding:"26px 30px 30px 25px",boxSizing:"border-box",opacity:dragId===g.id?0.4:st==="cancelled"?0.5:1,cursor:editing?"text":"grab"}}>
       {canToggleDone&&(
         <button
           className="goal-card-hover-complete"
@@ -833,8 +595,7 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,onR
             onStartEdit={()=>setEditing(true)}
             onFinishEdit={()=>setEditing(false)}
           />
-          <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginTop:label||(!g.done&&st!=="todo")?5:0}}>
-            <GoalLabelChip goal={g} />
+          <div style={{display:"flex",alignItems:"center",gap:6,flexWrap:"wrap",marginTop:!g.done&&st!=="todo"?5:0}}>
             {!g.done&&st!=="todo"&&<span style={{fontSize:9,color:sc.color,fontWeight:600}}>{sc.emoji} {sc.label}</span>}
           </div>
         </div>
@@ -854,9 +615,6 @@ function GCard({g,col,onToggle,onDelete,onArchive,onMove,onStatus,onSchedule,onR
             onClick={e=>{e.stopPropagation();setMenu(open?null:g.id);}}
           ><I.Dots/></button>
           <CardMenuPortal open={open} anchorRef={triggerRef} onRequestClose={()=>setMenu(null)}>
-            <button style={S.mi} onClick={()=>{onEdit(g,"edit");setMenu(null);}}><I.Board/> 编辑卡片</button>
-            <button style={S.mi} onClick={()=>{onEdit(g,"label");setMenu(null);}}><span style={{...localStyles.menuDot,background:label?.color||"#5dafb8"}}/> 设置标签</button>
-            <div style={S.mdiv}/>
             {/* 1. 移到日程（最高优先级） */}
             {!g.done&&<button style={{...S.mi,color:"#5dafb8"}} onClick={()=>{onSchedule(g);setMenu(null);}}><I.Cal/> 移到日程</button>}
             {/* 2. 列移动（仅手机端 — 桌面端用拖拽） */}
