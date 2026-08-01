@@ -757,7 +757,7 @@ From the `re-fund-ai` repository checkout, submit one parent task using this exa
 
 ```text
 Execute the OsbornModel RM-2 Cloud Backend Deployment plan from
-/Users/gilbertchen/Documents/CODE/osborn-pa/docs/superpowers/plans/2026-07-26-osbornmodel-rm2-cloud-backend-deployment.md.
+`docs/superpowers/plans/2026-07-26-osbornmodel-rm2-cloud-backend-deployment.md`.
 
 Use osstack as the control plane and coordinate Claude Code as maker and Codex as independent checker. Start from current origin/main in an isolated worktree. Execute Tasks 0-3 automatically with TDD, exact evidence, one PR per coherent work package, and append-only rm2 ledger events. Stop at Owner Gate B0 before provisioning infrastructure. Never print credentials or production environment values. Do not modify the closed Release Closeout ledger, financial formulas, deterministic Vercel models, osstack stable runtime, or Hub/Catalog repositories.
 ```
