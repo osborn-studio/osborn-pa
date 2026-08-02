@@ -39,20 +39,25 @@ export function privilegedBearerAuth(request) {
 }
 
 /**
- * Privileged gate: private INTEGRATION_TOKEN bearer, or an authenticated
+ * Privileged gate: private INTEGRATION_TOKEN bearer, or the configured owner
  * Supabase session. Session resolution runs with every token credential
- * disabled so the public inbox token can never satisfy this gate.
+ * disabled so the public inbox token can never satisfy this gate. Session
+ * access fails closed when OWNER_USER_ID is missing.
  */
 export async function privilegedAuth(request, deps = {}) {
   if (privilegedBearerAuth(request)) return true;
-  const { resolveAuthorizedUserImpl = resolveAuthorizedUser } = deps;
+  const {
+    resolveAuthorizedUserImpl = resolveAuthorizedUser,
+    ownerUserId = process.env.OWNER_USER_ID,
+  } = deps;
+  if (!ownerUserId) return false;
   try {
     const { userId, source } = await resolveAuthorizedUserImpl(request, {
       inboxToken: null,
       integrationToken: null,
       cronSecret: null,
     });
-    return Boolean(userId && source === "session");
+    return Boolean(userId === ownerUserId && source === "session");
   } catch {
     return false;
   }
