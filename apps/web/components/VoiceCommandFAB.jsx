@@ -18,11 +18,10 @@ export default function VoiceCommandFAB() {
   const [history, setHistory] = useState([]);
   const [textInput, setTextInput] = useState('');
   const [showTextFallback, setShowTextFallback] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
   const recognitionRef = useRef(null);
   const timeoutRef = useRef(null);
   const debounceRef = useRef(false);
-
-  const supported = typeof window !== 'undefined' && !!getSpeechRecognition();
 
   // Cleanup on unmount
   useEffect(() => {
@@ -32,6 +31,14 @@ export default function VoiceCommandFAB() {
         try { recognitionRef.current.abort(); } catch {}
       }
     };
+  }, []);
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 600px)');
+    const updateMobile = () => setIsMobile(media.matches);
+    updateMobile();
+    media.addEventListener?.('change', updateMobile);
+    return () => media.removeEventListener?.('change', updateMobile);
   }, []);
 
   const startListening = useCallback(() => {
@@ -269,7 +276,7 @@ export default function VoiceCommandFAB() {
   };
 
   // Mobile: position above bottom nav
-  if (typeof window !== 'undefined' && window.innerWidth <= 600) {
+  if (isMobile) {
     fabStyle.bottom = 'calc(76px + env(safe-area-inset-bottom, 0px))';
     fabStyle.right = 16;
     panelStyle.bottom = 'calc(138px + env(safe-area-inset-bottom, 0px))';

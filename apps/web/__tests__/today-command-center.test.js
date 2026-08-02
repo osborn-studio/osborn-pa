@@ -117,6 +117,7 @@ describe("Task 9 — TodayCommandCenter fixed DOM order", () => {
   it("wraps the layout in a desktop two-column / mobile single-column grid (same fixed order)", () => {
     expect(src).toMatch(/gridTemplateColumns|grid-template-columns/);
     expect(src).toMatch(/@media[^{]*max-width|matchMedia|isMobile/);
+    expect(src).toMatch(/\.today-command-center-grid\s*>\s*div\s*\{[\s\S]*?min-width:\s*0/);
   });
 
   it("carries aria labels on every action button for WCAG AA", () => {
@@ -131,6 +132,17 @@ describe("Task 9 — TodayCommandCenter fixed DOM order", () => {
       const chunk = end >= 0 ? raw.slice(0, end) : raw;
       expect(chunk, `button missing aria-label: <button${chunk.slice(0, 120)}…`).toMatch(/aria-label=/);
     }
+  });
+});
+
+describe("Task 9 — KnowledgeBriefing header semantics", () => {
+  const src = read("components/KnowledgeBriefing.jsx");
+
+  it("keeps expand and speech actions as sibling buttons", () => {
+    expect(src).toMatch(/data-knowledge-briefing-header/);
+    expect(src).toMatch(/aria-expanded=\{expanded\}/);
+    expect(src).toMatch(/aria-label="停止朗读"/);
+    expect(src).toMatch(/overflowWrap:\s*"anywhere"/);
   });
 });
 

@@ -13,7 +13,7 @@ CFG = {
     "GEMINI":   os.environ.get("GEMINI_API_KEY", ""),
     "CHAT":     os.environ.get("AUTHORIZED_CHAT_ID", ""),
     "HM_URL":   os.environ.get("OSBORN_PA_URL") or os.environ.get("HUMANER_URL", "https://osbornpa.com"),
-    "HM_TOKEN": os.environ.get("HUMANER_INBOX_TOKEN", ""),
+    "HM_TOKEN": os.environ.get("OSBORN_PA_INTEGRATION_TOKEN") or os.environ.get("HUMANER_INTEGRATION_TOKEN") or os.environ.get("HUMANER_INBOX_TOKEN", ""),
 }
 TZ = timezone(timedelta(hours=8))
 log = logging.getLogger("tidebot")
@@ -240,33 +240,52 @@ def hm_understand(input_text, chat_id=None, dry_run=False):
         log.warning(f"understand err: {e}")
         return None
 
+def hm_life_command(action, resource, target_id=None, data=None, query=None):
+    payload = {
+        "version": 1,
+        "source": "telegram",
+        "action": action,
+        "resource": resource,
+        "data": data or {},
+        "query": query or {},
+    }
+    if target_id:
+        payload["targetId"] = target_id
+    try:
+        response = req.post(
+            f"{CFG['HM_URL']}/api/life/commands",
+            headers=hm_headers(),
+            json=payload,
+            timeout=20,
+        )
+        if not response.ok:
+            log.warning(f"life command failed ({response.status_code}): {response.text[:200]}")
+            return None
+        body = response.json()
+        return body.get("result") if body.get("ok") else None
+    except Exception as e:
+        log.warning(f"life command err: {e}")
+        return None
+
 def hm_get_goals():
-    r = req.get(f"{CFG['HM_URL']}/api/notion-goals", headers=hm_headers(), timeout=15)
-    return r.json() if r.ok else []
+    result = hm_life_command("query", "goal")
+    return result if isinstance(result, list) else []
 
 def hm_add_goal(text, column="today"):
     payload = build_goal_payload(text, column=column, source="telegram")
-    r = req.post(f"{CFG['HM_URL']}/api/inbox",
-                 headers=hm_headers(), json=payload, timeout=15)
-    return r.ok
+    return hm_life_command("create", "goal", data=payload) is not None
 
 def hm_complete_goal(goal_id):
-    r = req.patch(f"{CFG['HM_URL']}/api/notion-goals?id={goal_id}",
-                  headers=hm_headers(), json={"done": True}, timeout=15)
-    return r.ok
+    return hm_life_command("complete", "goal", target_id=goal_id) is not None
 
 def hm_get_schedule(date_str=None):
     date_str = date_str or datetime.now(TZ).strftime("%Y-%m-%d")
-    r = req.get(f"{CFG['HM_URL']}/api/notion-schedule?date={date_str}",
-                headers=hm_headers(), timeout=15)
-    return r.json() if r.ok else []
+    result = hm_life_command("query", "calendar", query={"date": date_str})
+    return result if isinstance(result, list) else []
 
 def hm_add_schedule(title, date_str=None, time_start=None, time_end=None, category="work"):
     payload = build_schedule_payload(title, date_str=date_str, time_start=time_start, time_end=time_end, category=category)
-    r = req.post(f"{CFG['HM_URL']}/api/notion-schedule",
-                 headers=hm_headers(),
-                 json=payload, timeout=15)
-    return r.ok
+    return hm_life_command("create", "calendar", data=payload) is not None
 
 
 # ── Knowledge Pipeline ────────────────────────────────────────────────────
@@ -607,9 +626,7 @@ def cmd_move_to_schedule(title, time_str=None, date_str=None):
     matches = [g for g in goals if kw[:6] in g["text"].lower() and not g["done"] and not g.get("archived")]
     if matches:
         g = matches[0]
-        req.patch(f"{CFG['HM_URL']}/api/notion-goals?id={g['id']}",
-                  headers=hm_headers(),
-                  json={"archived": True, "archivedAt": today_str()}, timeout=15)
+        hm_life_command("update", "goal", target_id=g["id"], data={"archived": True, "archivedAt": today_str()})
     # 3. 追问目的
     return f"{sch_result}\n\n🎯 *Gilbert，这件事想达到什么目的？*\n直接回复，我会帮你添加为今日目标。\n（不需要可忽略）"
 
@@ -637,6 +654,11 @@ def cmd_summary():
     rate = round(len(done) / max(len(today),1) * 100)
     lines.append(f"\n💪 完成率: {rate}% {'🎉' if rate >= 80 else '加油！'}")
     summary = "\n".join(lines)
+    hm_life_command("review", "goal", data={
+        "period": "day",
+        "periodStart": today_str(),
+        "generatedSummary": summary,
+    })
     # Sync to Obsidian daily note (fire-and-forget, don't block Telegram reply)
     obsidian_sync_summary(summary)
     return summary

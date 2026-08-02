@@ -19,6 +19,9 @@ export const KNOWLEDGE_CHANNELS = INBOX_CHANNELS;
 //   - "skip"      : if duplicate, do nothing and return status:"duplicate_skipped"
 export const KNOWLEDGE_DUP_STRATEGIES = ["auto", "ask", "overwrite", "skip"];
 const LIFE_LINK_OPERATIONS = ["link_goal_to_event"];
+export const LIFE_COMMAND_ACTIONS = ["create", "update", "query", "complete", "review"];
+export const LIFE_COMMAND_RESOURCES = ["goal", "calendar", "task", "review"];
+export const LIFE_COMMAND_SOURCES = ["telegram", "feishu", "web", "voice", "agent"];
 const LEGACY_CHANNEL_ALIASES = {
   "chrome-clipper": "chrome_clipper",
   "safari-clipper": "safari_clipper",
@@ -183,6 +186,36 @@ export function createLifeLinkPayload(input) {
       timezone,
     },
     sync_completion: syncCompletion,
+  };
+}
+
+function asObject(value, fieldName) {
+  if (value == null) return {};
+  if (typeof value !== "object" || Array.isArray(value)) {
+    throw new Error(`${fieldName} must be an object`);
+  }
+  return value;
+}
+
+export function createLifeCommandPayload(input) {
+  const source = assertOneOf(input?.source, LIFE_COMMAND_SOURCES, "source");
+  const action = assertOneOf(input?.action, LIFE_COMMAND_ACTIONS, "action");
+  const resource = assertOneOf(input?.resource, LIFE_COMMAND_RESOURCES, "resource");
+  const targetId = asOptionalString(input?.targetId ?? input?.target_id);
+  if (["update", "complete"].includes(action) && !targetId) {
+    throw new Error(`targetId is required for ${action}`);
+  }
+  if (action === "create" && resource === "review") {
+    throw new Error("review resources use the review action");
+  }
+  return {
+    version: 1,
+    source,
+    action,
+    resource,
+    ...(targetId ? { targetId } : {}),
+    data: asObject(input?.data, "data"),
+    query: asObject(input?.query, "query"),
   };
 }
 

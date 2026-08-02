@@ -5,7 +5,7 @@
 
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from "react";
 import { enrichTitle, getWeekDays, formatWeekRange, getTZ } from "./lib";
-import { localDateISO, localHHMM } from "../lib/i18n/timezone.js";
+import { addDaysToISODate, localDateISO, localHHMM } from "../lib/i18n/timezone.js";
 import MicButton from "./MicButton";
 import { collectGoalDueDatesFromEvents } from "./goal-metadata";
 import scheduleRepo from "../lib/local/repos/schedule";
@@ -325,12 +325,36 @@ export function eventsForRenderedDate(events, date, drag) {
 }
 
 // ── 主组件 ────────────────────────────────────────────────────────────────────
-export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
+function visiblePeriodDays(anchorDate, dayCount, offset) {
+  if (dayCount === 7) {
+    const date = new Date(`${anchorDate}T00:00:00Z`);
+    const mondayOffset = (date.getUTCDay() + 6) % 7;
+    const monday = addDaysToISODate(anchorDate, -mondayOffset + offset * 7);
+    return Array.from({ length: 7 }, (_, index) => addDaysToISODate(monday, index));
+  }
+  const start = addDaysToISODate(anchorDate, offset * dayCount);
+  return Array.from({ length: dayCount }, (_, index) => addDaysToISODate(start, index));
+}
+
+export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7, anchorDate = null, onAnchorDateChange }) {
   const todayISO = useMemo(todaySh, []);
+  const baseDate = anchorDate || todayISO;
 
   const [weekOffset, setWeekOffset] = useState(0);
-  const weekDays = useMemo(() => getWeekDays(weekOffset), [weekOffset]);
-  const isCurrentWeek = weekOffset === 0;
+  const weekDays = useMemo(
+    () => dayCount === 7 && !anchorDate
+      ? getWeekDays(weekOffset)
+      : visiblePeriodDays(baseDate, dayCount, weekOffset),
+    [anchorDate, baseDate, dayCount, weekOffset],
+  );
+  const isCurrentWeek = weekOffset === 0 && baseDate === todayISO;
+
+  useEffect(() => { setWeekOffset(0); }, [anchorDate, dayCount]);
+
+  const goToday = useCallback(() => {
+    setWeekOffset(0);
+    onAnchorDateChange?.(todayISO);
+  }, [onAnchorDateChange, todayISO]);
 
   const [events,   setEvents]   = useState([]);
   const [loading,  setLoading]  = useState(true);
@@ -403,7 +427,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
     setLoading(true);
 
     const from = weekDays[0];
-    const to = weekDays[6];
+    const to = weekDays[weekDays.length - 1];
 
     const cached = await scheduleRepo.getCachedRange({ from, to });
     if (seq !== fetchSeqRef.current) return; // 过期 — 用户已经切到别的周
@@ -926,7 +950,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
             style={NAV_BTN}
           >‹</button>
           <button
-            onClick={() => setWeekOffset(0)}
+            onClick={goToday}
             disabled={isCurrentWeek}
             title="本周"
             style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer" }}
@@ -941,7 +965,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
           </span>
         </div>
         <button
-          onClick={() => setWeekOffset(0)}
+          onClick={goToday}
           disabled={isCurrentWeek}
           title="定位到今天所在周"
           style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer", minWidth: 46 }}
@@ -996,7 +1020,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal }) {
                   background: "#111c28", borderBottom: "1px solid rgba(255,255,255,.06)",
                 }}>
                   <span style={{ fontSize: 9, color: isToday ? "#5dafb8" : "rgba(232,230,225,.35)", fontWeight: 500 }}>
-                    {DAY_LABELS[idx]}
+                    {DAY_LABELS[(new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7]}
                   </span>
                   <span style={{
                     fontSize: 14, fontWeight: isToday ? 700 : 500, lineHeight: 1,

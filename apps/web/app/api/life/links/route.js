@@ -12,6 +12,9 @@ import { auth, getNotion, validateSchema, unauthorized, notionUnavailable } from
 import { GOALS_REQUIRED_SCHEMA } from "../../lib/repositories/notion-goals.js";
 import { SCHEDULE_REQUIRED_SCHEMA } from "../../lib/repositories/notion-schedule.js";
 import { createLifeLinkService } from "../../lib/runtime/composition.js";
+import { linkCanonicalGoalToEvent, removeCanonicalLinkedEvents } from "../../lib/services/canonical-life-links.js";
+import { resolveAuthorizedUser } from "../../lib/auth/resolve-user.js";
+import { isCanonicalEnabled } from "../_canonical-flag.js";
 
 async function validateLifeOsDatabases() {
   const goals = getNotion("NOTION_GOALS_DATABASE_ID");
@@ -51,9 +54,6 @@ async function validateLifeOsDatabases() {
 export async function POST(request) {
   if (!(await auth(request))) return unauthorized();
 
-  const databaseCheck = await validateLifeOsDatabases();
-  if (!databaseCheck.ok) return databaseCheck.response;
-
   let body;
   try {
     body = await request.json();
@@ -67,6 +67,24 @@ export async function POST(request) {
   } catch (err) {
     return NextResponse.json({ error: "validation_error", message: err.message }, { status: 400 });
   }
+
+  if (isCanonicalEnabled()) {
+    try {
+      const { userId } = await resolveAuthorizedUser(request);
+      if (!userId) return unauthorized();
+      return NextResponse.json(
+        await linkCanonicalGoalToEvent(payload, { userId, scopeReads: true }),
+        { status: 201 },
+      );
+    } catch (err) {
+      const status = err.statusCode || 500;
+      if (status >= 500) console.error("[life-links] canonical POST error:", err.message);
+      return NextResponse.json({ error: status === 404 ? "not_found" : "internal_error" }, { status });
+    }
+  }
+
+  const databaseCheck = await validateLifeOsDatabases();
+  if (!databaseCheck.ok) return databaseCheck.response;
 
   const service = createLifeLinkService();
 
@@ -88,14 +106,25 @@ export async function POST(request) {
 export async function DELETE(request) {
   if (!(await auth(request))) return unauthorized();
 
-  const databaseCheck = await validateLifeOsDatabases();
-  if (!databaseCheck.ok) return databaseCheck.response;
-
   const { searchParams } = new URL(request.url);
   const goalId = searchParams.get("goal_id");
   if (!goalId) {
     return NextResponse.json({ error: "validation_error", message: "缺少 goal_id 参数" }, { status: 400 });
   }
+
+  if (isCanonicalEnabled()) {
+    try {
+      const { userId } = await resolveAuthorizedUser(request);
+      if (!userId) return unauthorized();
+      return NextResponse.json(await removeCanonicalLinkedEvents(goalId, { userId, scopeReads: true }));
+    } catch (err) {
+      console.error("[life-links] canonical DELETE error:", err.message);
+      return NextResponse.json({ error: "internal_error" }, { status: 500 });
+    }
+  }
+
+  const databaseCheck = await validateLifeOsDatabases();
+  if (!databaseCheck.ok) return databaseCheck.response;
 
   const service = createLifeLinkService();
 

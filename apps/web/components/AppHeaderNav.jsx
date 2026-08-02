@@ -43,7 +43,7 @@ function isTodayHealthActive(currentPath) {
 
 export function AppHeaderNav({ currentPath, onSearch, onSettings, settingsRef, settingsOpen }) {
   return (
-    <div style={{ display: "flex", gap: 5 }}>
+    <div className="app-header-nav" style={{ display: "flex", gap: 5, flex: "0 1 auto", minWidth: 0, maxWidth: "100%", overflowX: "auto", paddingBottom: 2 }}>
       <a href="/today" style={anchorStyle(currentPath, "/today")} title="今日简报" aria-label="今日简报" aria-current={currentPath === "/today" ? "page" : undefined} data-active={currentPath === "/today" ? "true" : "false"}><I.Clock /></a>
       <a href="/today/health" style={isTodayHealthActive(currentPath) ? { ...S.hBtn, textDecoration: "none", ...ACTIVE_STYLE } : { ...S.hBtn, textDecoration: "none" }} title="健康工作台" aria-label="健康工作台" aria-current={isTodayHealthActive(currentPath) ? "page" : undefined} data-active={isTodayHealthActive(currentPath) ? "true" : "false"}><I.Pulse /></a>
       <a href="/calendar" style={anchorStyle(currentPath, "/calendar")} title="日程" aria-label="日程" aria-current={currentPath === "/calendar" ? "page" : undefined} data-active={currentPath === "/calendar" ? "true" : "false"}><I.Cal /></a>
