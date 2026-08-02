@@ -16,9 +16,18 @@
 - Rebaselined `10_TASK_BREAKDOWN.md`; existing materialization, Markdown,
   Brain/MCP, Review Center, direct routes, and link work are no longer listed as
   unimplemented.
-- Production remains migration/deploy gated. Migrations 0020-0025 and deployment
-  of the exact reviewed merge SHA require explicit approval; see the closeout
-  execution report for release order and rollback posture.
+- Applied production migrations 0020-0025 and verified the Supabase ledger,
+  Knowledge/workspace schema, ownership columns, RLS, policies, and vector
+  extension.
+- Merged the Life OS source in PR #79 at `134cbfb`, then closed the PA-10
+  production finding in PR #80 at `82b6d44`: Energy and Reviews now require the
+  private integration token or owner session, and the Review client no longer
+  sends the public capture token.
+- Deployed production `dpl_J8Zte8W9h5ppB7RefwLBSaS2Nkq4` from synchronized
+  `main`; `humaner.me`, `osbornpa.com`, and `www.osbornpa.com` are Ready.
+- Completed owner-session API checks and 12/12 real-browser checks across
+  Calendar, Goal, Today, Morning, Knowledge, and Review at desktop/mobile sizes.
+  PA-1 through PA-10 are closed under the 2026-08-02 audit scope.
 
 ## 2026-07-14 (Knowledge-to-Action vertical slice)
 
