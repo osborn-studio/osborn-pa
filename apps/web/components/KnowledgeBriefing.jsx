@@ -149,7 +149,7 @@ export default function KnowledgeBriefing({ mode = "evening", inboxToken }) {
             {data && !loading && (
               <span style={{ fontSize: 11, color: `${accent}0.5)` }}>
                 {isMorning
-                  ? `${data.selected || 0}/${data.total || 0} 篇 · ~${data.estimatedMinutes || '?'}分钟`
+                  ? (data.selected || 0) + "/" + (data.total || 0) + " 篇 · ~" + (data.estimatedMinutes || '?') + "分钟"
                   : `${data.total || 0} 篇未读`}
               </span>
             )}

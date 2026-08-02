@@ -62,4 +62,3 @@ create policy "own goal task links" on public.goal_task_links
   for all using (auth.uid() = user_id) with check (auth.uid() = user_id);
 
 commit;
-
