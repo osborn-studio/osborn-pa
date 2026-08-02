@@ -6,13 +6,11 @@ This audit covers the current approved scope of **OSBORN PA**, **OsbornModel**,
 and **OsbornHub** across local checkouts, GitHub repositories, CI, production
 probes, plans, ledgers, open pull requests/issues, and current source code.
 
-> **OSBORN PA execution update:** the repository/PR facts below are the baseline
-> that triggered the closeout wave. PA-1 and PA-3 through PA-5 are now merged;
-> Knowledge M1-M5 was restacked into PR #78 and merged at `48c689d`; the nine
-> stale PRs are closed; and PA-6 through PA-10 have reviewed local source and QA
-> evidence in PR #79. Two controlled production gates
-> remain before OSBORN PA can be called closed: apply migrations 0020-0025 and
-> deploy/verify the reviewed merge SHA. See
+> **OSBORN PA final execution update:** all ten PA closeout packages are closed.
+> PRs #77-#80 are merged, migrations 0020-0025 are applied, Vercel production is
+> Ready at `82b6d44`, and the owner API plus 12-scenario desktop/mobile browser
+> matrix passed. The PA facts that follow describe the baseline that triggered
+> the wave; each package disposition is now marked closed. See
 > `docs/audits/2026-08-02-osborn-pa-closeout-execution.md` for current truth.
 
 A **closeout work package** is one independently reviewable delivery or owner
@@ -26,26 +24,27 @@ existing debt.
 
 | Product | Remaining closeout work packages | Current headline |
 |---|---:|---|
-| OSBORN PA | **10** | Production is healthy, but the nine-PR Knowledge Layer stack is not on `main`, three security/reliability debts remain, and several Life OS completion boundaries are partial. |
+| OSBORN PA | **0** | All ten audited packages are merged, migrated, deployed, and owner-verified in production. |
 | OsbornModel | **9** | Cloud production is healthy and the durable queue is live; dependency security, reproducible run history, operations closure, provider-key rotation, and RM-3B remain open. |
 | OsbornHub | **5** | The private Hub foundation and catalog governance pass; local legacy collector reconciliation, cloud authority, real client pilot, and commercial closure remain. |
-| **Total** | **24** | These are work packages, not estimates of equal effort. |
+| **Total** | **14** | Remaining packages are OsbornModel and OsbornHub scope; these are not estimates of equal effort. |
 
 ## Repository and production truth
 
 ### OSBORN PA
 
 - Product repository: [`gilosbornhello/osborn-pa`](https://github.com/gilosbornhello/osborn-pa).
-- Audited remote `main`: `44834b7`; latest `Monorepo Health` run is green.
-- Local checkout `/Users/gilbertchen/Documents/CODE/osborn-pa` is **not safe to
-  fast-forward**: it is 3 commits ahead and 131 commits behind, with two
-  untracked paths. The local-only commits and untracked files were preserved.
-- GitHub has **9 open pull requests**: [#47](https://github.com/gilosbornhello/osborn-pa/pull/47), #48, #49, #50, #52, #53, #54, #55,
-  and #56. PR #47 is `DIRTY` against current `main`; the remaining PRs are a
-  clean stacked chain whose root is #47.
-- Production probes on 2026-08-02: `osbornpa.com` and `humaner.me` reach the
-  login surface; `/api/knowledge-list` returns 401 without credentials as
-  designed.
+- Production application source is on `main` at `82b6d44`; post-merge
+  `Monorepo Health` run `30752568492` is green. This evidence-only report may
+  advance `main` without changing the deployed application. The user-managed
+  local `AGENTS.md` change remains preserved outside the closeout commits.
+- GitHub has **0 open pull requests**. The stale Knowledge stack #47-#50 and
+  #52-#56 was closed after PR #78 merged the current-history delivery; PRs #77,
+  #79, and #80 completed the security, Life OS, and final owner-QA waves.
+- Production deployment `dpl_J8Zte8W9h5ppB7RefwLBSaS2Nkq4` is Ready and owns
+  `humaner.me`, `osbornpa.com`, and `www.osbornpa.com`.
+- Owner-session API checks and the 12-scenario desktop/mobile browser matrix
+  passed. Public capture-token reads of Energy/Reviews return 401 as designed.
 - Current lockfile audit: 0 known vulnerabilities.
 
 ### OsbornModel
@@ -86,51 +85,31 @@ existing debt.
   without credentials as designed for the current private/password-gated
   phase.
 
-## OSBORN PA - 10 remaining work packages
+## OSBORN PA - 10 package closure disposition
 
-1. **Reconcile the local PA checkout.** Preserve the three local-only commits
-   and untracked documentation on named branches, compare their behavior with
-   newer remote commits, then restore a clean local `main` matching
-   `origin/main`. Do not blindly merge the current divergent histories.
-2. **Restack, merge, migrate, deploy, and verify Knowledge Layer M1-M5 plus the
-   enterprise workspace UI.** This is the nine-PR stack #47-#56. PR #47 must be
-   rebased onto current `main`; its migration numbers collide with the already
-   merged 0017-0019 migrations and must be renumbered/rehearsed. The whole stack
-   then needs current full-suite, production migration, authenticated UI, and
-   rollback evidence.
-3. **Enforce owner authorization in `privilegedAuth`.** The current gate accepts
-   any valid Supabase session and does not compare the session user with the
-   configured owner/admin policy. This is safe only while the installation is
-   effectively single-user and must close before broader account use.
-4. **Repair `sync-agents-up.mjs`.** It still uses the anon key against tables
-   locked to service-role access by migration 0019, reports row errors but can
-   finish with exit 0, and therefore can silently sync nothing.
-5. **Make voice-diary persistence observable and fail honestly.** A Supabase
-   failure currently falls through to HTTP 200 with `storage: activity-log`
-   even though no durable diary write is proven.
-6. **Finish the Beijing-time horizon rollover contract.** Current code covers
-   only a subset of tomorrow/week/month movement and has duplicated client/test
-   logic. The approved work still needs one shared resolver, year/lifetime
-   policy, pin/defer protection, on-read or scheduled execution, and boundary
-   tests.
-7. **Finish the shared Life OS command path.** Telegram and Feishu need one
-   canonical payload and complete create/update/query/complete/review coverage,
-   with channel formatting kept outside business logic.
-8. **Finish Calendar Skill, Goal Skill, and bidirectional completion.** Direct
-   routes and goal-to-time-slot linking exist, but the calendar is not yet the
-   full day/3-day/week/month module with task panel and duration resize, and the
-   UI explicitly does not synchronize event completion back to linked goals.
-   Goal achievement/archive/restore/review behavior should close in the same
-   user journey.
-9. **Extract the Morning Focus priority resolver.** It must rank one to three
-   active goals across today/tomorrow/this week, hide when empty, refresh after
-   decisions, and be reusable by web, mobile, bots, and review agents.
-10. **Run authenticated owner QA and rebaseline the active documentation.** The
-    remaining Today/Life Horizon visual risk and the new Knowledge workspace UI
-    require authenticated desktop/mobile verification. After that, update the
-    task breakdown so implemented materialization, Markdown, Brain/MCP,
-    `/calendar`, `/goal`, Review Center, and link work is no longer shown as
-    open.
+1. **Closed - local reconciliation.** Divergent commits and untracked material
+   were preserved before local `main` was safely synchronized.
+2. **Closed - Knowledge M1-M5/workspaces.** PR #78 replaced the stale stack;
+   migrations 0020-0024, workspace provisioning, and owner UI checks passed.
+3. **Closed - owner authorization.** PR #77 enforces the configured owner on
+   privileged Supabase sessions; PR #80 removed the final public-token Life OS
+   reads discovered during production QA.
+4. **Closed - agent sync reliability.** PR #77 uses the service role and returns
+   a failing process status when row synchronization fails.
+5. **Closed - voice diary durability.** PR #77 reports storage failure honestly
+   and requires proven durable persistence for success.
+6. **Closed - horizon rollover.** PR #79 provides the shared timezone resolver,
+   owner-scoped execution, boundary rules, and regression coverage.
+7. **Closed - shared Life OS commands.** PR #79 provides the versioned canonical
+   payload and channel adapters for web, Telegram, and Feishu.
+8. **Closed - Calendar/Goal/completion.** PR #79 and migration 0025 provide the
+   full calendar modes, task panel, duration resize, canonical links, and
+   bidirectional completion lifecycle.
+9. **Closed - Morning Focus.** PR #79 provides the reusable one-to-three
+   priority resolver and private owner API.
+10. **Closed - owner QA/docs.** The final production API matrix and Calendar,
+    Goal, Today, Morning, Knowledge, and Review checks passed at desktop and
+    mobile sizes; the active PA documentation is rebaselined by this report.
 
 ## OsbornModel - 9 remaining work packages
 
@@ -217,17 +196,15 @@ existing debt.
 
 ## Recommended execution order
 
-1. **Security first:** OsbornModel dependency wave; PA privileged auth, agent
-   sync, and voice-diary reliability.
-2. **Repository truth:** reconcile PA and Hub local work without data loss;
-   update GitHub issue/TODO state.
-3. **Merge existing value:** restack and land the PA Knowledge Layer PR chain.
-4. **Close operations:** Model C1/C2 and Hub legacy collector proof.
-5. **Finish product loops:** PA Life OS boundaries; Model run history/fresh-data
-   provenance/queue HTTP controls.
-6. **Run gated migrations and external approvals:** Model RM-3B, Hub client
+1. **Security first:** complete the OsbornModel dependency wave.
+2. **Repository truth:** reconcile Hub local work without data loss and update
+   remaining Model/Hub issue and TODO state.
+3. **Close operations:** Model C1/C2 and Hub legacy collector proof.
+4. **Finish product loops:** Model run history, fresh-data provenance, and queue
+   HTTP controls.
+5. **Run gated migrations and external approvals:** Model RM-3B, Hub client
    pilot/cloud authority/legal review.
-7. **Final evidence pass:** production smoke, authenticated QA, restore drills,
+6. **Final evidence pass:** production smoke, authenticated QA, restore drills,
    closeout ledgers, and GitHub issue/PR closure.
 
 ## Sync actions performed by this audit
@@ -237,5 +214,6 @@ existing debt.
 - Cloned the missing catalog SSOT locally and verified it matches
   `origin/main`.
 - Used detached clean worktrees for current PA and Hub remote-main verification.
-- Did **not** reset, overwrite, stash, or merge the divergent PA checkout or the
-  dirty Hub legacy checkout.
+- Preserved PA local-only work before synchronizing local `main`; the managed
+  `AGENTS.md` change remains untouched and outside the closeout commits.
+- Did **not** reset, overwrite, stash, or merge the dirty Hub legacy checkout.
