@@ -63,9 +63,11 @@ describe("privilegedBearerAuth / privilegedAuth", () => {
   beforeEach(() => {
     vi.stubEnv("INBOX_TOKEN", INBOX);
     vi.stubEnv("INTEGRATION_TOKEN", INTEG);
+    vi.stubEnv("OWNER_USER_ID", "user-1");
   });
 
   const sessionYes = async () => ({ userId: "user-1", source: "session" });
+  const sessionOther = async () => ({ userId: "user-2", source: "session" });
   const sessionNo = async () => ({ userId: null, source: null });
 
   it("privilegedBearerAuth accepts only the integration token", () => {
@@ -82,8 +84,17 @@ describe("privilegedBearerAuth / privilegedAuth", () => {
     expect(await privilegedAuth(req(`Bearer ${INBOX}`), { resolveAuthorizedUserImpl: sessionNo })).toBe(false);
   });
 
-  it("privilegedAuth accepts an authenticated Supabase session", async () => {
+  it("privilegedAuth accepts the configured owner session", async () => {
     expect(await privilegedAuth(req(null), { resolveAuthorizedUserImpl: sessionYes })).toBe(true);
+  });
+
+  it("privilegedAuth rejects an authenticated non-owner session", async () => {
+    expect(await privilegedAuth(req(null), { resolveAuthorizedUserImpl: sessionOther })).toBe(false);
+  });
+
+  it("privilegedAuth fails closed for sessions when OWNER_USER_ID is unset", async () => {
+    vi.stubEnv("OWNER_USER_ID", "");
+    expect(await privilegedAuth(req(null), { resolveAuthorizedUserImpl: sessionYes })).toBe(false);
   });
 
   it("privilegedAuth rejects when there is no bearer and no session", async () => {
