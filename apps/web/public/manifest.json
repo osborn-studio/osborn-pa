@@ -3,7 +3,7 @@
   "short_name": "OSBORN PA",
   "description": "个人 AI 助理 — 目标管理 · 日程安排 · 知识库",
   "id": "/",
-  "start_url": "/today",
+  "start_url": "/workspace",
   "scope": "/",
   "display": "standalone",
   "background_color": "#0a1628",
