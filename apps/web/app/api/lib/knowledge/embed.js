@@ -4,7 +4,7 @@
 // Default provider: SiliconFlow (硅基流动) OpenAI-compatible /embeddings,
 // model BAAI/bge-m3, 1024-dim, multilingual (also covers Chinese, where the
 // 'english' lexical FTS can't tokenize). Everything is overridable via env or
-// opts, and every call is FAIL-SAFE: any error returns null / nulls so grain
+// opts, and every call is FAIL-SAFE: errors return null / nulls so grain
 // enrichment is never broken by an embedding outage.
 //
 // Env: EMBEDDING_API_KEY (or SILICONFLOW_API_KEY), EMBEDDING_API_URL,
