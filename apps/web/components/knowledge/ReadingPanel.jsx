@@ -5,6 +5,7 @@ import { I } from './icons';
 import { S } from './styles';
 import DigestCard from './DigestCard';
 import TtsPlayerBar from './TtsPlayerBar';
+import WorkspaceAssign from './WorkspaceAssign';
 
 // ── Reading Panel (shared between desktop right-pane and mobile full-screen) ──
 export default function ReadingPanel({ article, content, loading, onClose, onToggleRead, onArchive, onToggleStar, onTranslate, translating, digest, onTtsToggle, onTtsStop, ttsState, ttsProps, isMobile }) {
@@ -87,6 +88,9 @@ export default function ReadingPanel({ article, content, loading, onClose, onTog
             {article.tags.map(t => <span key={t} style={S.rTag}>{t}</span>)}
           </div>
         )}
+
+        {/* Share to a workspace (M4 enterprise-view) */}
+        <WorkspaceAssign article={article} />
 
         {/* AI 摘要 — digest (structured) or legacy summary (plain text) */}
         {digest ? (

@@ -13,7 +13,7 @@ vi.mock("../app/api/lib/auth/integration-auth.js", () => ({
   privilegedAuth: vi.fn(async () => true),
 }));
 vi.mock("../app/api/lib/auth/resolve-user.js", () => ({
-  resolveUserIdOrOwner: vi.fn(async () => ({ userId: "owner-1" })),
+  resolveAuthorizedUser: vi.fn(async () => ({ userId: "owner-1" })),
   buildScope: () => ({ userId: "owner-1", scopeReads: false }),
 }));
 

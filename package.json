@@ -6,6 +6,7 @@
     "node": ">=22.0.0"
   },
   "workspaces": [
+    "apps/knowledge-mcp",
     "apps/web",
     "packages/domain",
     "packages/life-horizon",
