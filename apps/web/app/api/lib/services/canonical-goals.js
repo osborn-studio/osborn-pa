@@ -129,6 +129,11 @@ export async function updateGoal(id, patch, scope = {}) {
   // When scoping is active, a user can only patch rows they own.
   if (scope.scopeReads && scope.userId) query = query.eq("user_id", scope.userId);
   const { data, error } = await query.select("*").single();
+  if (error?.code === "PGRST116") {
+    const err = new Error("not found");
+    err.statusCode = 404;
+    throw err;
+  }
   if (error) throw new Error(`supabase: ${error.message}`);
   if (!data) {
     const err = new Error("not found");
