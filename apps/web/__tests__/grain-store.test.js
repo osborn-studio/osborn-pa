@@ -4,31 +4,38 @@
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ deleted: [], inserted: [], insertResult: null }));
+const state = vi.hoisted(() => ({ deleted: [], inserted: [], operations: [], insertResult: null }));
 
 vi.mock("../app/api/lib/knowledge/supabase.js", () => {
   function chain(table) {
     const ctx = { table, op: null, payload: null, filters: {} };
     const api = {
       delete() { ctx.op = "delete"; return api; },
-      insert(payload) { ctx.op = "insert"; ctx.payload = payload; return api; },
+      upsert(payload, opts) { ctx.op = "upsert"; ctx.payload = payload; ctx.opts = opts; return api; },
       select() { return api; },
       eq(col, val) {
         ctx.filters[col] = val;
-        if (ctx.op === "delete") { state.deleted.push({ table, filters: { ...ctx.filters } }); return Promise.resolve({ error: null }); }
         return api;
       },
+      gte(col, val) {
+        ctx.filters[`${col}_gte`] = val;
+        state.deleted.push({ table, filters: { ...ctx.filters } });
+        state.operations.push("delete");
+        return Promise.resolve({ error: null });
+      },
       then(resolve) {
-        // insert without .select(): resolve the insert
-        if (ctx.op === "insert") { state.inserted.push({ table, payload: ctx.payload }); return resolve(state.insertResult || { data: null, error: null }); }
+        if (ctx.op === "upsert") {
+          state.inserted.push({ table, payload: ctx.payload, opts: ctx.opts });
+          state.operations.push("upsert");
+          return resolve(state.insertResult || { data: null, error: null });
+        }
         return resolve({ data: null, error: null });
       },
     };
     return api;
   }
   return {
-    getSupabase: () => ({ from: (table) => chain(table) }),
-    applyReadScope: (q) => q,
+    getServiceSupabase: () => ({ from: (table) => chain(table) }),
   };
 });
 
@@ -37,11 +44,12 @@ import { storeGrains, extractAndStoreGrains } from "../app/api/lib/knowledge/gra
 beforeEach(() => {
   state.deleted = [];
   state.inserted = [];
+  state.operations = [];
   state.insertResult = { data: null, error: null };
 });
 
 describe("storeGrains", () => {
-  it("deletes existing grains for the item, then inserts the new set with user_id", async () => {
+  it("upserts the new set before deleting stale tail grains, scoped to the user", async () => {
     const grains = [
       { ordinal: 0, kind: "data", text: "a" },
       { ordinal: 1, kind: "claim", text: "b" },
@@ -49,9 +57,12 @@ describe("storeGrains", () => {
     const res = await storeGrains("ci-1", grains, { userId: "user-9" });
 
     expect(res.count).toBe(2);
-    // delete scoped to the content_item
+    expect(state.operations).toEqual(["upsert", "delete"]);
+    expect(state.inserted[0].opts).toEqual({ onConflict: "content_item_id,ordinal" });
     expect(state.deleted[0].filters.content_item_id).toBe("ci-1");
-    // insert payload rows carry content_item_id + user_id + ordinal
+    expect(state.deleted[0].filters.user_id).toBe("user-9");
+    expect(state.deleted[0].filters.ordinal_gte).toBe(2);
+    // upsert payload rows carry content_item_id + user_id + ordinal
     const rows = state.inserted[0].payload;
     expect(rows).toHaveLength(2);
     expect(rows[0]).toMatchObject({ content_item_id: "ci-1", user_id: "user-9", ordinal: 0, kind: "data", text: "a" });

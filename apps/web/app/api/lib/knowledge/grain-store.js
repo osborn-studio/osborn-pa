@@ -1,12 +1,12 @@
 // app/api/lib/knowledge/grain-store.js
 //
 // OSBORN Knowledge Layer M2 — persist grains for a content_item.
-// Re-extraction REPLACES (delete-by-item, then insert the fresh set) so
-// ordinals stay dense and stable and the unique (content_item_id, ordinal)
-// index never collides. Best-effort like the rest of the canonical layer:
-// grain enrichment must never break a save.
+// Re-extraction upserts the fresh dense ordinal set before deleting any stale
+// tail. A failed write therefore preserves the previous searchable grains.
+// Best-effort like the rest of the canonical layer: grain enrichment must
+// never break a save.
 
-import { getSupabase } from "./supabase.js";
+import { getServiceSupabase } from "./supabase.js";
 import { extractGrains } from "./grain-extract.js";
 import { embedBatch } from "./embed.js";
 
@@ -28,11 +28,7 @@ export async function storeGrains(contentItemId, grains, scope = {}) {
   if (!scope.userId) return { count: 0 }; // grain.user_id is NOT NULL, RLS-scoped
   if (!Array.isArray(grains) || grains.length === 0) return { count: 0 };
 
-  const sb = getSupabase();
-
-  // Replace: clear the item's existing grains first.
-  const { error: delError } = await sb.from("grain").delete().eq("content_item_id", contentItemId);
-  if (delError) throw delError;
+  const sb = getServiceSupabase();
 
   const rows = grains.map((g) => ({
     content_item_id: contentItemId,
@@ -46,8 +42,18 @@ export async function storeGrains(contentItemId, grains, scope = {}) {
     embedding: toVectorLiteral(g.embedding),
   }));
 
-  const { error: insError } = await sb.from("grain").insert(rows);
-  if (insError) throw insError;
+  const { error: upsertError } = await sb
+    .from("grain")
+    .upsert(rows, { onConflict: "content_item_id,ordinal" });
+  if (upsertError) throw upsertError;
+
+  const { error: deleteError } = await sb
+    .from("grain")
+    .delete()
+    .eq("content_item_id", contentItemId)
+    .eq("user_id", scope.userId)
+    .gte("ordinal", rows.length);
+  if (deleteError) throw deleteError;
 
   return { count: rows.length };
 }

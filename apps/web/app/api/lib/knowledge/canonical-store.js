@@ -10,7 +10,7 @@
 // (required — content_item.user_id is NOT NULL with no default), scope.scopeReads
 // gates the read filter.
 
-import { getSupabase, getServiceSupabase, applyReadScope } from "./supabase.js";
+import { getServiceSupabase, applyReadScope } from "./supabase.js";
 import { normalizeTitle, normalizeUrl, contentHash } from "./dedup.js";
 import { deriveCanonicalIdentity } from "./canonical-identity.js";
 import { stampPersonalWorkspaceIfUnassigned } from "./workspace-store.js";
@@ -73,7 +73,7 @@ export async function upsertContentItem(fields, scope = {}) {
   if (!canonicalId) return null;
   if (!scope.userId) return null; // NOT NULL user_id — no owner default on this table
 
-  const sb = getSupabase();
+  const sb = getServiceSupabase();
   const payload = {
     canonical_id: canonicalId,
     user_id: scope.userId,
@@ -109,7 +109,7 @@ export async function recordSourceAsset(fields, scope = {}) {
   if (!contentItemId) return null;
   if (!scope.userId) return null;
 
-  const sb = getSupabase();
+  const sb = getServiceSupabase();
   const payload = {
     content_item_id: contentItemId,
     user_id: scope.userId,
