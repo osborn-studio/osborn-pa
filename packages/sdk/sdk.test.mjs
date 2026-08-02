@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {
   createInboxGoalPayload,
   createKnowledgeSavePayload,
+  createLifeCommandPayload,
   createUnderstandRequestPayload,
   createUnderstandResponsePayload,
 } from "./src/index.js";
@@ -23,6 +24,28 @@ assert.deepEqual(
       content: "Body",
     },
   }
+);
+
+assert.deepEqual(
+  createLifeCommandPayload({
+    source: "telegram",
+    action: "complete",
+    resource: "goal",
+    target_id: " goal-1 ",
+  }),
+  {
+    version: 1,
+    source: "telegram",
+    action: "complete",
+    resource: "goal",
+    targetId: "goal-1",
+    data: {},
+    query: {},
+  },
+);
+assert.throws(
+  () => createLifeCommandPayload({ source: "feishu", action: "update", resource: "calendar" }),
+  /targetId is required/,
 );
 
 assert.deepEqual(
