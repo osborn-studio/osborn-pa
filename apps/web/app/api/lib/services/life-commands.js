@@ -1,3 +1,5 @@
+import { DEFAULT_TIMEZONE } from "../../../../lib/i18n/timezone.js";
+
 function invalid(message) {
   const err = new Error(message);
   err.statusCode = 400;
@@ -6,7 +8,7 @@ function invalid(message) {
 
 function beijingToday(now = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Shanghai",
+    timeZone: DEFAULT_TIMEZONE,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
