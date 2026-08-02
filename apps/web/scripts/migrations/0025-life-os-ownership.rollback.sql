@@ -18,4 +18,3 @@ alter table public.goal_event_links drop column if exists user_id;
 alter table public.goal_task_links drop column if exists user_id;
 
 commit;
-

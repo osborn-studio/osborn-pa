@@ -24,7 +24,7 @@ require the explicit production approval mandated by `.osstack/policy.yaml`.
 ## Verification evidence
 
 - `npm run ci:all`: passed.
-- Web: 139 test files and 1,649 tests passed.
+- Web: 139 test files and 1,650 tests passed.
 - Telegram: 22 tests passed.
 - Shared domain, SDK, prompt kit, Chrome clipper, Safari clipper, generated
   contracts, and repository governance checks passed.
