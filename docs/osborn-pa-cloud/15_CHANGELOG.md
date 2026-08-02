@@ -1,5 +1,25 @@
 # 15 Changelog
 
+## 2026-08-02 (OSBORN PA closeout source wave)
+
+- Restacked and merged Knowledge Layer M1-M5 plus workspace UI, then retired the
+  nine stale stacked PRs in favor of one current-history delivery.
+- Enforced owner-only privileged sessions and made agent sync and voice-diary
+  persistence fail honestly.
+- Added shared Beijing-time horizon rollover, reusable Morning Focus priorities,
+  a versioned Life OS command path for web/Telegram/Feishu, canonical tasks and
+  links, and bidirectional goal/event completion.
+- Completed Calendar Skill day/3-day/week/month modes, task panel, duration
+  resize, direct Goal/Calendar journeys, and goal lifecycle review recording.
+- Completed authenticated local desktop/mobile QA. Fixed the Today knowledge
+  briefing's nested-button hydration error and mobile intrinsic-width overflow.
+- Rebaselined `10_TASK_BREAKDOWN.md`; existing materialization, Markdown,
+  Brain/MCP, Review Center, direct routes, and link work are no longer listed as
+  unimplemented.
+- Production remains migration/deploy gated. Migrations 0020-0025 and deployment
+  of the exact reviewed merge SHA require explicit approval; see the closeout
+  execution report for release order and rollback posture.
+
 ## 2026-07-14 (Knowledge-to-Action vertical slice)
 
 - Kept `/api/knowledge-save` as the canonical ingest entrypoint and extended
