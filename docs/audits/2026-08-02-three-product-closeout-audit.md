@@ -6,6 +6,15 @@ This audit covers the current approved scope of **OSBORN PA**, **OsbornModel**,
 and **OsbornHub** across local checkouts, GitHub repositories, CI, production
 probes, plans, ledgers, open pull requests/issues, and current source code.
 
+> **OSBORN PA execution update:** the repository/PR facts below are the baseline
+> that triggered the closeout wave. PA-1 and PA-3 through PA-5 are now merged;
+> Knowledge M1-M5 was restacked into PR #78 and merged at `48c689d`; the nine
+> stale PRs are closed; and PA-6 through PA-10 have reviewed local source and QA
+> evidence on `codex/life-os-closeout-20260802`. Two controlled production gates
+> remain before OSBORN PA can be called closed: apply migrations 0020-0025 and
+> deploy/verify the reviewed merge SHA. See
+> `docs/audits/2026-08-02-osborn-pa-closeout-execution.md` for current truth.
+
 A **closeout work package** is one independently reviewable delivery or owner
 gate that can be completed and verified without mixing unrelated changes. This
 is intentionally stricter than counting stale Markdown checkboxes and more
