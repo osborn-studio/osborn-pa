@@ -21,7 +21,7 @@ anywhere the API is reachable.
 ```bash
 npm install
 OSBORN_KNOWLEDGE_URL=https://your-pa-host \
-OSBORN_KNOWLEDGE_TOKEN=$INBOX_TOKEN \
+OSBORN_KNOWLEDGE_TOKEN=$INTEGRATION_TOKEN \
 npm start
 ```
 

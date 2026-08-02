@@ -16,14 +16,14 @@ import { TOOLS } from "./tools.js";
 // Zod input schemas, keyed by tool name (kept here so tools.js stays SDK-free).
 const INPUT_SCHEMAS = {
   osborn_knowledge_search: {
-    query: z.string().describe("Natural-language search string."),
+    query: z.string().min(1).max(500).describe("Natural-language search string."),
     mode: z.enum(["lexical", "vector", "hybrid"]).optional().describe("Retrieval mode (default hybrid)."),
     limit: z.number().int().min(1).max(50).optional().describe("Max hits (default 10)."),
   },
   osborn_knowledge_save: {
     type: z.enum(["url", "text"]).describe("Whether `content` is a URL or a text note."),
-    content: z.string().describe("The URL to clip, or the note text to save."),
-    channel: z.string().optional().describe("Origin channel label (default 'mcp')."),
+    content: z.string().min(1).max(100_000).describe("The URL to clip, or the note text to save."),
+    channel: z.string().max(64).optional().describe("Origin channel label (default 'mcp')."),
   },
   osborn_knowledge_list_workspaces: {},
 };

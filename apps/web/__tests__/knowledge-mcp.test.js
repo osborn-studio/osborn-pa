@@ -2,7 +2,7 @@
 // + tool handlers. The transport/SDK wiring (server.js) is thin glue; the
 // logic that matters is tested here with a fake fetch / fake client.
 
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { resolve, dirname } from "node:path";
@@ -11,6 +11,8 @@ import { handleSearch, handleSave, handleListWorkspaces, TOOLS } from "../../kno
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const readMcp = (rel) => readFileSync(resolve(__dirname, "../../knowledge-mcp", rel), "utf-8");
+
+afterEach(() => vi.unstubAllEnvs());
 
 function fakeFetch(status, body) {
   return vi.fn().mockResolvedValue({
@@ -23,36 +25,51 @@ function fakeFetch(status, body) {
 describe("OsbornKnowledgeClient", () => {
   it("GET search builds the query string and sends the bearer token", async () => {
     const fetch = fakeFetch(200, { query: "capex", mode: "hybrid", hits: [] });
-    const client = new OsbornKnowledgeClient({ baseUrl: "http://x", token: "tok", fetch });
+    const client = new OsbornKnowledgeClient({ baseUrl: "https://x.example", token: "tok", fetch });
     await client.search("capex", { mode: "hybrid", limit: 5 });
 
     const [url, init] = fetch.mock.calls[0];
-    expect(url).toBe("http://x/api/knowledge/search?q=capex&mode=hybrid&limit=5");
+    expect(url).toBe("https://x.example/api/knowledge/search?q=capex&mode=hybrid&limit=5");
     expect(init.method).toBe("GET");
     expect(init.headers.Authorization).toBe("Bearer tok");
+    expect(init.signal).toBeInstanceOf(AbortSignal);
   });
 
   it("POST save sends type/content/channel in the body", async () => {
     const fetch = fakeFetch(200, { ok: true, status: "saved", canonical: { canonical_id: "c1" } });
-    const client = new OsbornKnowledgeClient({ baseUrl: "http://x", token: "tok", fetch });
+    const client = new OsbornKnowledgeClient({ baseUrl: "https://x.example", token: "tok", fetch });
     await client.save({ type: "url", content: "https://e.com/a" });
 
     const [url, init] = fetch.mock.calls[0];
-    expect(url).toBe("http://x/api/knowledge-save");
+    expect(url).toBe("https://x.example/api/knowledge-save");
     expect(init.method).toBe("POST");
     expect(JSON.parse(init.body)).toEqual({ type: "url", content: "https://e.com/a", channel: "mcp" });
   });
 
   it("throws an actionable error carrying the API message + status", async () => {
     const fetch = fakeFetch(401, { error: "Unauthorized" });
-    const client = new OsbornKnowledgeClient({ baseUrl: "http://x", token: "bad", fetch });
+    const client = new OsbornKnowledgeClient({ baseUrl: "https://x.example", token: "bad", fetch });
     await expect(client.search("q")).rejects.toThrow(/Unauthorized/);
     await client.search("q").catch((e) => expect(e.status).toBe(401));
   });
 
   it("strips a trailing slash from the base url", () => {
-    const client = new OsbornKnowledgeClient({ baseUrl: "http://x/", token: "t", fetch: vi.fn() });
-    expect(client.baseUrl).toBe("http://x");
+    const client = new OsbornKnowledgeClient({ baseUrl: "https://x.example/", token: "t", fetch: vi.fn() });
+    expect(client.baseUrl).toBe("https://x.example");
+  });
+
+  it("rejects plaintext remote URLs but permits local development", () => {
+    expect(() => new OsbornKnowledgeClient({ baseUrl: "http://remote.example", token: "t" })).toThrow(/HTTPS/);
+    expect(new OsbornKnowledgeClient({ baseUrl: "http://localhost:3000", token: "t" }).baseUrl).toBe("http://localhost:3000");
+  });
+
+  it("never falls back to the public inbox token", async () => {
+    vi.stubEnv("OSBORN_KNOWLEDGE_TOKEN", "");
+    vi.stubEnv("INBOX_TOKEN", "public-browser-token");
+    const fetch = vi.fn();
+    const client = new OsbornKnowledgeClient({ baseUrl: "https://x.example", token: "", fetch });
+    await expect(client.search("private")).rejects.toThrow(/OSBORN_KNOWLEDGE_TOKEN/);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
 
@@ -82,6 +99,12 @@ describe("tool handlers", () => {
     await expect(handleSearch({}, { query: "  " })).rejects.toThrow(/query.*required/i);
   });
 
+  it("handleSearch rejects oversized queries before the network", async () => {
+    const client = { search: vi.fn() };
+    await expect(handleSearch(client, { query: "q".repeat(501) })).rejects.toThrow(/500/);
+    expect(client.search).not.toHaveBeenCalled();
+  });
+
   it("handleSearch defaults an invalid mode to hybrid and clamps the limit", async () => {
     const client = { search: vi.fn().mockResolvedValue({ hits: [] }) };
     await handleSearch(client, { query: "q", mode: "bogus", limit: 999 });
@@ -95,6 +118,12 @@ describe("tool handlers", () => {
     expect(out.summary).toContain("ci9");
     await expect(handleSave(client, { type: "bogus", content: "x" })).rejects.toThrow(/type.*url.*text/i);
     await expect(handleSave(client, { type: "url", content: "  " })).rejects.toThrow(/content.*required/i);
+  });
+
+  it("handleSave rejects oversized content before the network", async () => {
+    const client = { save: vi.fn() };
+    await expect(handleSave(client, { type: "text", content: "x".repeat(100_001) })).rejects.toThrow(/100000/);
+    expect(client.save).not.toHaveBeenCalled();
   });
 
   it("handleListWorkspaces lists workspaces with role", async () => {
@@ -141,5 +170,7 @@ describe("server.js wiring (structural)", () => {
     expect(pkg.dependencies.zod).toBeTruthy();
     expect(pkg.bin["osborn-knowledge-mcp"]).toBe("src/server.js");
     expect(pkg.type).toBe("module");
+    const root = JSON.parse(readFileSync(resolve(__dirname, "../../..", "package.json"), "utf-8"));
+    expect(root.workspaces).toContain("apps/knowledge-mcp");
   });
 });
