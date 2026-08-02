@@ -90,6 +90,11 @@ describe("Review route + composition", () => {
     expect(src).toMatch(/period=week/);
     expect(src).toMatch(/period=day/);
   });
+  it("uses the owner session instead of the public capture token", () => {
+    const src = read("components/review/ReviewView.jsx");
+    expect(src).not.toMatch(/NEXT_PUBLIC_INBOX_TOKEN/);
+    expect(src).not.toMatch(/Authorization/);
+  });
   it("Today links to the weekly review", () => {
     // 2026-07-12 Task 9: TodayView retired; the /review link moved to the
     // TodayCommandCenter feedback footer alongside /strategic-radar.
