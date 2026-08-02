@@ -169,7 +169,6 @@ describe("async notion-auth gate is awaited on merged life/app-state routes (reg
   const cases = [
     ["life/energy", lifeEnergyGET, "?date=2026-07-14"],
     ["life/reviews", lifeReviewsGET, "?date=2026-07-14"],
-    ["app-state", appStateGET, "?key=x"],
   ];
 
   for (const [name, handler, qs] of cases) {
@@ -178,13 +177,25 @@ describe("async notion-auth gate is awaited on merged life/app-state routes (reg
       expect(res.status).toBe(401);
     });
 
-    it(`${name} GET accepts a valid token (gate evaluates, browser keeps working)`, async () => {
+    it(`${name} GET rejects the public inbox token`, async () => {
       const res = await handler(new Request(`http://localhost/api/${name}${qs}`, {
         method: "GET", headers: { authorization: "Bearer inbox-tok" },
       }));
-      // capture-tier routes (browser sends NEXT_PUBLIC_INBOX_TOKEN) accept the
-      // inbox token; the point is the async-vs-sync gate actually runs.
+      expect(res.status).toBe(401);
+    });
+
+    it(`${name} GET accepts the private integration token`, async () => {
+      const res = await handler(new Request(`http://localhost/api/${name}${qs}`, {
+        method: "GET", headers: { authorization: "Bearer integ-tok" },
+      }));
       expect(res.status).not.toBe(401);
     });
   }
+
+  it("app-state retains its capture-tier inbox-token contract", async () => {
+    const res = await appStateGET(new Request("http://localhost/api/app-state?key=x", {
+      method: "GET", headers: { authorization: "Bearer inbox-tok" },
+    }));
+    expect(res.status).not.toBe(401);
+  });
 });
