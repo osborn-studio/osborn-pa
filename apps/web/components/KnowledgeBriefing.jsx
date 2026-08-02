@@ -126,64 +126,73 @@ export default function KnowledgeBriefing({ mode = "evening", inboxToken }) {
   return (
     <div style={{ marginBottom: 16 }}>
       {/* Header */}
-      <button
-        onClick={() => { if (!data && !loading) load(); setExpanded(!expanded); }}
+      <div
+        data-knowledge-briefing-header
         style={{
           width: "100%", padding: "12px 16px", textAlign: "left", cursor: "pointer",
           background: `${accent}0.06)`, border: `1px solid ${accent}0.15)`, borderRadius: 12,
           ...(expanded ? { borderBottomLeftRadius: 0, borderBottomRightRadius: 0 } : {}),
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <p style={{ margin: 0, fontSize: 11, fontWeight: 600, color: `${accent}0.7)`, textTransform: "uppercase", letterSpacing: "0.05em" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => { if (!data && !loading) load(); setExpanded(!expanded); }}
+            aria-expanded={expanded}
+            aria-label={expanded ? "收起知识简报" : "展开知识简报"}
+            style={{ flex: "1 1 180px", minWidth: 0, padding: 0, border: "none", background: "transparent", color: "inherit", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, textAlign: "left" }}
+          >
+            <span style={{ margin: 0, fontSize: 11, fontWeight: 600, color: `${accent}0.7)`, textTransform: "uppercase", letterSpacing: "0.05em" }}>
               {isMorning ? "📬 今日待读" : "📋 知识简报"}
-            </p>
-            {isMorning && data?.articles?.length > 0 && (
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (ttsState === 'playing') pauseTts();
-                  else if (ttsState === 'paused') resumeTts();
-                  else startTts();
-                }}
-                style={{
-                  background: ttsState !== 'idle' ? `${accent}0.2)` : `${accent}0.12)`,
-                  border: `1px solid ${accent}0.25)`,
-                  borderRadius: 6, padding: "3px 10px", fontSize: 10, fontWeight: 500,
-                  color: `${accent}0.9)`, cursor: "pointer",
-                  display: "flex", alignItems: "center", gap: 4,
-                }}
-              >
-                {ttsState === 'playing' ? <><PauseIcon /> 暂停</> :
-                 ttsState === 'paused' ? <><SpeakerIcon /> 继续</> :
-                 <><SpeakerIcon /> 朗读</>}
-              </button>
-            )}
-            {ttsState !== 'idle' && (
-              <button
-                onClick={(e) => { e.stopPropagation(); stopTts(); }}
-                style={{
-                  background: "rgba(232,130,100,0.1)", border: "1px solid rgba(232,130,100,0.2)",
-                  borderRadius: 6, padding: "3px 6px", cursor: "pointer",
-                  display: "flex", alignItems: "center", color: "rgba(232,130,100,0.7)",
-                }}
-              >
-                <StopIcon />
-              </button>
-            )}
-          </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            </span>
+            <span style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
             {data && !loading && (
               <span style={{ fontSize: 11, color: `${accent}0.5)` }}>
                 {isMorning
-                  ? `${data.selected || 0}/${data.total || 0} 篇 · ~${data.estimatedMinutes || '?'}分钟`
+                  ? (data.selected || 0) + "/" + (data.total || 0) + " 篇 · ~" + (data.estimatedMinutes || '?') + "分钟"
                   : `${data.total || 0} 篇未读`}
               </span>
             )}
             {loading && <span style={{ fontSize: 10, color: "rgba(232,230,225,.3)" }}>加载中…</span>}
             <span style={{ fontSize: 10, color: "rgba(232,230,225,.3)", transform: expanded ? "rotate(180deg)" : "none", transition: "transform .2s" }}>▼</span>
-          </div>
+            </span>
+          </button>
+          {isMorning && data?.articles?.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                if (ttsState === 'playing') pauseTts();
+                else if (ttsState === 'paused') resumeTts();
+                else startTts();
+              }}
+              aria-label={ttsState === 'playing' ? "暂停朗读" : ttsState === 'paused' ? "继续朗读" : "朗读知识简报"}
+              style={{
+                background: ttsState !== 'idle' ? `${accent}0.2)` : `${accent}0.12)`,
+                border: `1px solid ${accent}0.25)`,
+                borderRadius: 6, padding: "3px 10px", fontSize: 10, fontWeight: 500,
+                color: `${accent}0.9)`, cursor: "pointer",
+                display: "flex", alignItems: "center", gap: 4,
+              }}
+            >
+              {ttsState === 'playing' ? <><PauseIcon /> 暂停</> :
+               ttsState === 'paused' ? <><SpeakerIcon /> 继续</> :
+               <><SpeakerIcon /> 朗读</>}
+            </button>
+          )}
+          {ttsState !== 'idle' && (
+            <button
+              type="button"
+              onClick={stopTts}
+              aria-label="停止朗读"
+              style={{
+                background: "rgba(232,130,100,0.1)", border: "1px solid rgba(232,130,100,0.2)",
+                borderRadius: 6, padding: "3px 6px", cursor: "pointer",
+                display: "flex", alignItems: "center", color: "rgba(232,130,100,0.7)",
+              }}
+            >
+              <StopIcon />
+            </button>
+          )}
         </div>
 
         {/* Collapsed: show top tags */}
@@ -194,7 +203,7 @@ export default function KnowledgeBriefing({ mode = "evening", inboxToken }) {
             ))}
           </div>
         )}
-      </button>
+      </div>
 
       {/* Expanded list */}
       {expanded && (
@@ -223,7 +232,7 @@ export default function KnowledgeBriefing({ mode = "evening", inboxToken }) {
                 <div style={{ display: "flex", gap: 8, alignItems: "baseline", ...(ttsIdx === i ? { background: `${accent}0.08)`, margin: "-4px -8px", padding: "4px 8px", borderRadius: 6 } : {}) }}>
                   <span style={{ fontSize: 10, color: ttsIdx === i ? `${accent}0.8)` : `${accent}0.4)`, fontWeight: 600, flexShrink: 0 }}>{i + 1}.</span>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <span style={{ fontSize: 12, fontWeight: 500, color: "#e8e6e1", lineHeight: 1.5 }}>
+                    <span style={{ fontSize: 12, fontWeight: 500, color: "#e8e6e1", lineHeight: 1.5, overflowWrap: "anywhere" }}>
                       {a.title}
                     </span>
                     {a.brief && (

@@ -175,6 +175,9 @@ const RESPONSIVE_CSS = `
   .today-command-center-grid {
     grid-template-columns: 1fr !important;
   }
+  .today-command-center-grid > div {
+    min-width: 0;
+  }
 }
 `;
 

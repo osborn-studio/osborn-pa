@@ -3,16 +3,15 @@
 // 显示：早安问候 + 今日一件事（可编辑） + 今日日程
 // 今日一件事：today 列第一个未完成目标（created_time asc，由 API 排序保证）
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { resolveMorningPriorities } from "@osborn-pa/domain";
 import { I, todayLabel } from "./lib";
 import DailyScheduleView from "./DailyScheduleView";
 import KnowledgeBriefing from "./KnowledgeBriefing";
 
 export default function MorningView({ goals, inboxToken, onSwitchToBoard, onPatchGoal }) {
-  // 今日一件事：today 列，未完成，排序后第一个
-  const topGoal = goals
-    .filter(g => g.column === "today" && !g.done)
-    .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))[0] || null;
+  const priorities = useMemo(() => resolveMorningPriorities(goals), [goals]);
+  const topGoal = priorities[0] || null;
 
   const [showMenu, setShowMenu] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -34,9 +33,9 @@ export default function MorningView({ goals, inboxToken, onSwitchToBoard, onPatc
     setEditing(false);
   };
 
-  const markDone = async () => {
-    if (!topGoal || !onPatchGoal) return;
-    await onPatchGoal(topGoal.id, { done: true });
+  const markDone = async (goal = topGoal) => {
+    if (!goal || !onPatchGoal) return;
+    await onPatchGoal(goal.id, { done: true });
     setShowMenu(false);
   };
 
@@ -48,11 +47,11 @@ export default function MorningView({ goals, inboxToken, onSwitchToBoard, onPatc
         <p style={{ margin: "2px 0 0", fontSize: 11, color: "rgba(232,230,225,.3)" }}>{todayLabel()}</p>
       </div>
 
-      {/* 今日一件事 */}
-      <div style={{ marginBottom: 20, padding: "14px 16px", background: "rgba(93,175,184,.08)", border: "1px solid rgba(93,175,184,.2)", borderRadius: 12, position: "relative" }}>
+      {priorities.length > 0 && (
+      <div data-morning-focus style={{ marginBottom: 20, padding: "14px 16px", background: "rgba(93,175,184,.08)", border: "1px solid rgba(93,175,184,.2)", borderRadius: 8, position: "relative" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
           <p style={{ margin: 0, fontSize: 11, fontWeight: 600, color: "rgba(93,175,184,.7)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
-            今日一件事
+            Morning Focus
           </p>
           {topGoal && onPatchGoal && (
             <button
@@ -73,13 +72,12 @@ export default function MorningView({ goals, inboxToken, onSwitchToBoard, onPatc
             boxShadow: "0 4px 16px rgba(0,0,0,.4)",
           }}>
             <button onClick={startEdit} style={menuBtn}>✏️ 编辑内容</button>
-            <button onClick={markDone} style={menuBtn}>✅ 标为完成</button>
+            <button onClick={() => markDone()} style={menuBtn}>标为完成</button>
             <button onClick={() => setShowMenu(false)} style={menuBtn}>取消</button>
           </div>
         )}
 
-        {topGoal ? (
-          editing ? (
+        {editing ? (
             <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
               <input
                 value={editText}
@@ -99,20 +97,18 @@ export default function MorningView({ goals, inboxToken, onSwitchToBoard, onPatc
                 取消
               </button>
             </div>
-          ) : (
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <div style={{ width: 4, height: 36, borderRadius: 2, background: "#5dafb8", flexShrink: 0 }} />
-              <p style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "#e8e6e1", lineHeight: 1.4, flex: 1 }}>
-                {topGoal.text}
+          ) : priorities.map((goal) => (
+            <div key={goal.id} data-focus-rank={goal.rank} style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 38, borderTop: goal.rank > 1 ? "1px solid rgba(255,255,255,.06)" : "none" }}>
+              <span style={{ width: 18, color: "rgba(93,175,184,.65)", fontSize: 11, fontFamily: "var(--font-mono)", flexShrink: 0 }}>{goal.rank}</span>
+              <p style={{ margin: 0, fontSize: 14, fontWeight: goal.rank === 1 ? 600 : 500, color: "#e8e6e1", lineHeight: 1.4, flex: 1 }}>
+                {goal.text || goal.title}
               </p>
+              <button type="button" onClick={() => markDone(goal)} title="标为完成" aria-label={`完成 ${goal.text || goal.title}`} style={{ width: 28, height: 28, borderRadius: "50%", border: "1px solid rgba(93,175,184,.28)", background: "transparent", color: "#5dafb8", cursor: "pointer", flexShrink: 0 }}>✓</button>
             </div>
-          )
-        ) : (
-          <p style={{ margin: 0, fontSize: 13, color: "rgba(232,230,225,.35)" }}>
-            今日目标全部完成！🎉
-          </p>
-        )}
+          ))
+        }
       </div>
+      )}
 
       {/* 今日日程 */}
       <div style={{ marginBottom: 16 }}>

@@ -46,6 +46,7 @@ export function asOptionalString(value) {
 }
 
 export { REPOSITORY_CONTRACTS, assertRepositoryContract } from "./repositories.js";
+export { resolveGoalRollovers, resolveMorningPriorities } from "./life-os.js";
 export {
   DOMAIN_SCHEMAS,
   SHARED_FIELD_SCHEMAS,

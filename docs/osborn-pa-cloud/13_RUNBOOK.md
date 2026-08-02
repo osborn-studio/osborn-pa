@@ -27,6 +27,36 @@ npm run verify:safari-bundle
 npm run build --workspace human-calendar
 ```
 
+## 2026-08-02 Closeout Release Gate
+
+The Knowledge and Life OS closeout is migration-first. The current production
+deployment predates the closeout merges, and migrations 0020-0025 are not yet
+recorded in production. Do not deploy the Life OS source before 0025.
+
+Preflight the owner backfill without printing row contents:
+
+```sql
+select
+  (select count(*) from public.tasks) as tasks,
+  (select count(*) from public.goal_event_links) as goal_event_links,
+  (select count(*) from public.goal_task_links) as goal_task_links;
+```
+
+Apply the mirrored Supabase migrations in order with stop-on-error:
+
+```bash
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20260802090000_knowledge_canonical_tables.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20260802091000_knowledge_grains.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20260802092000_grain_lexical_search.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20260802093000_grain_vector_search.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20260802094000_workspaces.sql
+psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20260802100000_life_os_ownership.sql
+```
+
+Release and rollback evidence, including the reason 0025's destructive rollback
+is not the default response, lives in
+`docs/audits/2026-08-02-osborn-pa-closeout-execution.md`.
+
 Targeted checks recently used:
 
 ```bash

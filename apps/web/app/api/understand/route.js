@@ -13,6 +13,8 @@ import { auth, shanghaiToday, unauthorized } from "../lib/notion";
 import { callLLM } from "../lib/llm";
 import { getMemory, appendMemory } from "../lib/memory";
 import { createUnderstandActionService } from "../lib/runtime/composition.js";
+import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
+import { isCanonicalEnabled } from "../life/_canonical-flag.js";
 import {
   buildUnderstandReply,
   buildUnderstandSystemPrompt,
@@ -48,7 +50,9 @@ export async function POST(request) {
   const today = shanghaiToday();
   const chatId = reqContext?.chat_id || "default";
   const context = { ...reqContext, dry_run: dry_run === true };
-  const understandService = createUnderstandActionService();
+  const authorized = isCanonicalEnabled() ? await resolveAuthorizedUser(request) : { userId: null };
+  if (isCanonicalEnabled() && !authorized.userId) return unauthorized();
+  const understandService = createUnderstandActionService({ userId: authorized.userId, scopeReads: true });
 
   // 1. 读取对话记忆（只取最近 3 轮=6条，避免长对话噪音干扰分类）
   const fullMemory = await getMemory(chatId);

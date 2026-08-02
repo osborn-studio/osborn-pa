@@ -1,10 +1,15 @@
 # 10 Task Breakdown
 
+Status rebaselined on 2026-08-02. Checked items have source and automated/local
+QA evidence. Production migration and deployment truth is tracked separately in
+`docs/audits/2026-08-02-osborn-pa-closeout-execution.md` so this list does not
+confuse implementation with release state.
+
 ## Task 1: Establish Canonical Docs
 
-- [ ] Keep `docs/osborn-pa-cloud/README.md` as the documentation index.
-- [ ] Update this folder when architecture changes.
-- [ ] Link future PRs to the relevant numbered doc.
+- [x] Keep `docs/osborn-pa-cloud/README.md` as the documentation index.
+- [x] Update this folder when architecture changes.
+- [x] Link future PRs to the relevant numbered doc.
 
 Verify:
 
@@ -19,7 +24,7 @@ find docs/osborn-pa-cloud -maxdepth 1 -type f -name '*.md' | sort
   fallback bundles.
 - [x] Confirm deployed `https://osbornpa.com/clipper-safari/manifest.json` returns
   200 after production deployment.
-- [ ] Keep local and remote verifier in the release checklist.
+- [x] Keep local and remote verifier in the release checklist.
 
 Verify:
 
@@ -30,9 +35,9 @@ BASE_URL=https://osbornpa.com npm run verify:safari-bundle
 
 ## Task 3: Stabilize Materialization Status
 
-- [ ] Add explicit materialization state if current fields are insufficient.
-- [ ] Ensure queue state and reader state are not conflated.
-- [ ] Preserve `saved/queued/duplicate` top-level semantics.
+- [x] Return explicit materialization state from canonical knowledge save.
+- [x] Keep queue, reader, corpus, action, and materialization states separate.
+- [x] Preserve `saved/queued/duplicate` top-level semantics.
 
 Verify:
 
@@ -42,9 +47,10 @@ npm --prefix apps/web test -- knowledge-save knowledge-markdown
 
 ## Task 4: Consolidate Markdown Builders
 
-- [ ] Route save, queue sync, and import flows through `buildKnowledgeMarkdown`.
-- [ ] Preserve legacy fields while adding canonical metadata.
-- [ ] Add tests for frontmatter compatibility.
+- [x] Route save, queue sync, materialization, and import flows through
+  `buildKnowledgeMarkdown`.
+- [x] Preserve legacy fields while adding canonical metadata.
+- [x] Add tests for frontmatter compatibility.
 
 Verify:
 
@@ -54,9 +60,11 @@ npm --prefix apps/web test -- knowledge-markdown
 
 ## Task 5: Prepare Brain Adapter Contracts
 
-- [ ] Draft Brain API and Reader contracts in `06_API_AND_MCP_CONTRACTS.md`.
-- [ ] Identify fields needed by future memory/indexing systems.
-- [ ] Avoid exposing implementation-only database details as the final API.
+- [x] Define Brain API, Reader, Knowledge Store, and Review Queue contracts in
+  `06_API_AND_MCP_CONTRACTS.md`.
+- [x] Identify stable fields needed by memory/indexing systems.
+- [x] Ship the Knowledge MCP adapter over canonical HTTP contracts without
+  exposing raw database or vault implementation details.
 
 ## Task 6: Improve Life OS Goal Board Interactions
 
@@ -66,7 +74,8 @@ npm --prefix apps/web test -- knowledge-markdown
 - [x] Add archive/achievement icon to the upper-right corner after a card is
   checked done.
 - [x] Keep completed cards visible until explicit archive/achievement.
-- [ ] Preserve achieved goals in a richer review/history surface.
+- [x] Preserve achieved/archive/restore transitions in the unified daily review
+  flow and Review Center.
 
 Verify:
 
@@ -86,10 +95,11 @@ Manual check:
 
 ## Task 7: Add Beijing-Time Dynamic Horizon Rollover
 
-- [ ] Define rollover policy for today, tomorrow, week, month, year, and lifetime.
-- [ ] Add tests for day-boundary rollover using `Asia/Shanghai`.
-- [ ] Add a scheduled or on-read rollover mechanism.
-- [ ] Ensure pinned or manually deferred goals do not move unexpectedly.
+- [x] Define rollover policy for today, tomorrow, week, month, year, and lifetime.
+- [x] Add boundary tests using `Asia/Shanghai`.
+- [x] Run owner-scoped, idempotent rollover on canonical goal reads.
+- [x] Ensure pinned, blocked, deferred, completed, and manual-policy goals do not
+  move unexpectedly.
 
 Verify:
 
@@ -99,10 +109,11 @@ npm --prefix apps/web test -- goal-rollover
 
 ## Task 8: Upgrade Telegram and Feishu Life OS Commands
 
-- [ ] Define shared Life OS command payload.
-- [ ] Route Telegram goal and schedule actions through the shared command path.
-- [ ] Add Feishu support for create, update, query, complete, and review flows.
-- [ ] Keep bot-specific reply formatting outside canonical business logic.
+- [x] Define the shared, versioned Life OS command payload in the SDK.
+- [x] Route Telegram goal and schedule actions through the shared command path.
+- [x] Route Feishu Life OS actions through create, update, query, complete, and
+  review command coverage.
+- [x] Keep channel-specific reply formatting outside canonical business logic.
 
 Verify:
 
@@ -113,13 +124,15 @@ npm --prefix apps/web test -- life-command
 
 ## Task 9: Optimize Terminal-Specific Interaction Modes
 
-- [ ] Web: prioritize keyboard shortcuts, mouse hover actions, and drag where it
+- [x] Web: prioritize keyboard shortcuts, mouse hover actions, and drag where it
   is ergonomic.
-- [ ] Mobile: prioritize voice commands and simple tap flows over precision drag.
-- [ ] Mobile: keep Goal Board and Schedule visible.
-- [ ] Mobile: hide the desktop split Workspace from primary tab navigation.
-- [ ] Calendar: use Google Calendar as the baseline for time grid structure.
-- [ ] Add mobile manual QA scenarios for voice-first flows.
+- [x] Mobile: prioritize voice commands and simple tap flows over precision drag.
+- [x] Mobile: keep Goal Board and Schedule visible.
+- [x] Mobile: hide the desktop split Workspace from primary tab navigation.
+- [x] Calendar: use Google Calendar as the baseline for time grid structure.
+- [x] Add authenticated mobile browser QA for Today, Calendar, Goal, and
+  Knowledge; real microphone permission remains a physical-device release
+  checklist item.
 
 Verify:
 
@@ -129,18 +142,19 @@ npm --prefix apps/web test -- voice-command
 
 ## Task 10: Design Desktop Goal-Schedule Split Workspace
 
-- [ ] Keep project tracking, Morning, Reader, daily summary, Knowledge, and small
+- [x] Keep project tracking, Morning, Reader, daily summary, Knowledge, and small
   AI tools visible but compact in utility navigation.
-- [ ] Create direct `/calendar` route for Calendar Skill.
-- [ ] Create direct `/goal` route for Goal Skill.
-- [ ] Design OSBORN PA Shell split layout where Calendar Skill and Goal Skill
+- [x] Create direct `/calendar` route for Calendar Skill.
+- [x] Create direct `/goal` route for Goal Skill.
+- [x] Keep the OSBORN PA Shell split layout where Calendar Skill and Goal Skill
   are visible at once.
 - [x] Define the first shared SDK/API contract for dragging goals into schedule
   slots.
-- [ ] Wire desktop drag/drop to call `POST /api/life/links`.
-- [ ] Support dragging schedule cards into goals.
+- [x] Wire goal-to-time-slot drag/drop to call `POST /api/life/links`.
+- [x] Support schedule-card-to-goal intent from the event action flow.
 - [x] Persist initial goal-event link metadata through the canonical API.
-- [ ] Synchronize completion state between linked cards in the UI.
+- [x] Synchronize completion and reopening in both directions for linked goals
+  and events.
 
 Verify:
 
@@ -159,29 +173,29 @@ Manual check:
 
 ## Task 11: Calendar Skill Module
 
-- [ ] Implement day, 3-day, week, and month views.
-- [ ] Support Agenda, Event, Task, and TimeBlock creation.
-- [ ] Add task side panel.
-- [ ] Support drag-to-reschedule and resize-to-change-duration.
-- [ ] Keep Calendar Skill usable without Goal Skill links.
+- [x] Implement day, 3-day, week, and month views.
+- [x] Support Agenda/Event/TimeBlock scheduling plus canonical Task creation.
+- [x] Add the standalone task side panel.
+- [x] Support drag-to-reschedule and 15-minute duration resize.
+- [x] Keep Calendar Skill usable without Goal Skill links.
 
 ## Task 12: Goal Skill Module
 
-- [ ] Implement direct `/goal` view.
-- [ ] Keep Asana/Trello-style goal board independent from Calendar internals.
-- [ ] Support goals, milestones, action items, completion, achievement, archive,
+- [x] Implement direct `/goal` view.
+- [x] Keep the Asana/Trello-style goal board independent from Calendar internals.
+- [x] Support goals, milestones, action items, completion, achievement, archive,
   restore, and review history.
-- [ ] Emit link intents when scheduling into Calendar Skill.
+- [x] Emit canonical link intents when scheduling into Calendar Skill.
 
 ## Task 13: Morning Focus Priority Resolver
 
-- [ ] Extract priority selection from `MorningView` into a shared resolver.
-- [ ] Query active goals across today, tomorrow, and this week.
-- [ ] Hide Morning Focus when the active weekly candidate pool is empty.
-- [ ] Show one to three ranked goals when candidates exist.
-- [ ] Refresh immediately when the user clicks the related decision/refresh
+- [x] Extract priority selection from `MorningView` into a shared resolver.
+- [x] Query active goals across today, tomorrow, and this week.
+- [x] Hide Morning Focus when the active weekly candidate pool is empty.
+- [x] Show one to three ranked goals when candidates exist.
+- [x] Refresh immediately when the user clicks the related decision/refresh
   action.
-- [ ] Keep the resolver reusable by web, mobile, bots, and future agent reviews.
+- [x] Keep the resolver reusable by web, mobile, bots, and future agent reviews.
 
 Verify:
 
