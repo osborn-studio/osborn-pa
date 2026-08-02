@@ -14,6 +14,7 @@ function clampLimit(n, def = 10) {
 export async function handleSearch(client, args = {}) {
   const query = typeof args.query === "string" ? args.query.trim() : "";
   if (!query) throw new Error("`query` is required. Provide a natural-language search string.");
+  if (query.length > 500) throw new Error("`query` must be 500 characters or fewer.");
   const mode = ["lexical", "vector", "hybrid"].includes(args.mode) ? args.mode : "hybrid";
   const limit = clampLimit(args.limit);
   const res = await client.search(query, { mode, limit });
@@ -30,6 +31,7 @@ export async function handleSave(client, args = {}) {
   const content = typeof args.content === "string" ? args.content.trim() : "";
   if (!type) throw new Error("`type` must be 'url' or 'text'.");
   if (!content) throw new Error("`content` is required (the URL, or the note text).");
+  if (content.length > 100_000) throw new Error("`content` must be 100000 characters or fewer.");
   const res = await client.save({ type, content, channel: args.channel || "mcp" });
   const canonical = res.canonical || {};
   const summary =
