@@ -13,8 +13,8 @@ drop policy if exists "workspace write grain" on grain;
 alter table content_item drop column if exists workspace_id;
 alter table grain        drop column if exists workspace_id;
 
-drop function if exists my_writable_workspace_ids();
-drop function if exists my_workspace_ids();
+drop function if exists public.my_writable_workspace_ids();
+drop function if exists public.my_workspace_ids();
 
 drop table if exists workspace_member;
 drop table if exists workspace;

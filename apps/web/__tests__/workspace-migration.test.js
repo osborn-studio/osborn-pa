@@ -14,6 +14,8 @@ describe("migration 0024 workspaces", () => {
     expect(SQL).toMatch(/create table if not exists workspace \(/);
     expect(SQL).toMatch(/create table if not exists workspace_member \(/);
     expect(SQL).toMatch(/role\s+text\s+not null default 'reader'/);
+    expect(SQL).toMatch(/check \(kind in \('personal', 'org'\)\)/);
+    expect(SQL).toMatch(/check \(role in \('reader', 'writer', 'admin'\)\)/);
   });
 
   it("enforces one personal workspace per user", () => {
@@ -29,8 +31,10 @@ describe("migration 0024 workspaces", () => {
   });
 
   it("uses SECURITY DEFINER membership helpers to avoid RLS recursion", () => {
-    expect(SQL).toMatch(/create or replace function my_workspace_ids\(\)[\s\S]*?security definer/);
-    expect(SQL).toMatch(/create or replace function my_writable_workspace_ids\(\)[\s\S]*?role in \('writer', 'admin'\)/);
+    expect(SQL).toMatch(/create or replace function public\.my_workspace_ids\(\)[\s\S]*?security definer/);
+    expect(SQL).toMatch(/create or replace function public\.my_writable_workspace_ids\(\)[\s\S]*?role in \('writer', 'admin'\)/);
+    expect(SQL).toMatch(/security definer set search_path = ''/);
+    expect(SQL).toMatch(/from public\.workspace_member/);
   });
 
   it("adds workspace-scoped read + role-gated write policies (permissive, OR-ed)", () => {
