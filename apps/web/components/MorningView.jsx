@@ -47,7 +47,8 @@ export default function MorningView({ goals, inboxToken, onSwitchToBoard, onPatc
         <p style={{ margin: "2px 0 0", fontSize: 11, color: "rgba(232,230,225,.3)" }}>{todayLabel()}</p>
       </div>
 
-      {priorities.length > 0 && <div data-morning-focus style={{ marginBottom: 20, padding: "14px 16px", background: "rgba(93,175,184,.08)", border: "1px solid rgba(93,175,184,.2)", borderRadius: 8, position: "relative" }}>
+      {priorities.length > 0 && (
+      <div data-morning-focus style={{ marginBottom: 20, padding: "14px 16px", background: "rgba(93,175,184,.08)", border: "1px solid rgba(93,175,184,.2)", borderRadius: 8, position: "relative" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
           <p style={{ margin: 0, fontSize: 11, fontWeight: 600, color: "rgba(93,175,184,.7)", textTransform: "uppercase", letterSpacing: "0.05em" }}>
             Morning Focus
@@ -105,9 +106,9 @@ export default function MorningView({ goals, inboxToken, onSwitchToBoard, onPatc
               <button type="button" onClick={() => markDone(goal)} title="标为完成" aria-label={`完成 ${goal.text || goal.title}`} style={{ width: 28, height: 28, borderRadius: "50%", border: "1px solid rgba(93,175,184,.28)", background: "transparent", color: "#5dafb8", cursor: "pointer", flexShrink: 0 }}>✓</button>
             </div>
           ))
-        )}
+        }
       </div>
-      }
+      )}
 
       {/* 今日日程 */}
       <div style={{ marginBottom: 16 }}>

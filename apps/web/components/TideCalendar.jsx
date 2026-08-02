@@ -13,6 +13,8 @@ import { DEFAULT_TIMEZONE, localHHMM } from "../lib/i18n/timezone.js";
 import GoalBoard from "./GoalBoard";
 import WeekScheduleView from "./WeekScheduleView";
 import WeekGridView from "./WeekGridView";
+import MonthCalendarView from "./MonthCalendarView";
+import TaskPanel from "./TaskPanel";
 import ProjectPriorityMatrix from "./ProjectPriorityMatrix";
 import GoalPriorityMatrix from "./GoalPriorityMatrix";
 import HumanerDiary from "./HumanerDiary";
@@ -359,6 +361,8 @@ export default function TideCalendar({ surface = "shell" }) {
   const [, setTimeMode] = useState(initMode); // morning / evening / default
   const [notionToast, setNotionToast] = useState(null);
   const [scheduleView, setScheduleView] = useState("grid"); // "strip" | "grid" — default to weekly grid
+  const [calendarRange, setCalendarRange] = useState("week");
+  const [calendarAnchorDate, setCalendarAnchorDate] = useState(todayStr());
 
   // 2026-07-14 token split — /api/notion-* and /api/life/* authenticate via
   // the Supabase session cookie (this page only renders behind the auth
@@ -479,7 +483,29 @@ export default function TideCalendar({ surface = "shell" }) {
     patchGoal(id, { done: !g.done });
   }, [goals, archived, patchGoal]);
   const deleteGoal = useCallback((id) => patchGoal(id, { archived: true, archivedAt: todayStr() }), [patchGoal]);
+  const recordGoalReview = useCallback(async (goal, lifecycleAction) => {
+    if (!goal) return;
+    try {
+      await fetch("/api/life/commands", {
+        method: "POST",
+        headers: notionHeaders,
+        body: JSON.stringify({
+          version: 1,
+          source: "web",
+          action: "review",
+          resource: "goal",
+          data: {
+            period: "day",
+            periodStart: todayStr(),
+            content: { lifecycleAction, goalId: goal.id, goalTitle: goal.text },
+          },
+          query: {},
+        }),
+      });
+    } catch { /* review recording must not block the primary goal action */ }
+  }, [notionHeaders]);
   const archiveGoal = useCallback(async (id) => {
+    const goal = goalCollectionsRef.current.active.find((item) => item.id === id);
     await patchGoal(id, { archived: true, archivedAt: todayStr() });
 
     if (inboxToken) {
@@ -493,13 +519,18 @@ export default function TideCalendar({ surface = "shell" }) {
       }
     }
 
+    await recordGoalReview(goal, goal?.done ? "achieved" : "archived");
     window.dispatchEvent(new CustomEvent("osborn:goal-achieved", { detail: { goalId: id } }));
-  }, [patchGoal, inboxToken, notionHeaders]);
+  }, [patchGoal, inboxToken, notionHeaders, recordGoalReview]);
   const achieveAndArchiveGoal = useCallback(async (id) => {
     await patchGoal(id, { done: true, doneAt: todayStr() });
     await archiveGoal(id);
   }, [patchGoal, archiveGoal]);
-  const restoreGoal = useCallback((id) => patchGoal(id, { archived: false, archivedAt: null }), [patchGoal]);
+  const restoreGoal = useCallback(async (id) => {
+    const goal = goalCollectionsRef.current.archived.find((item) => item.id === id);
+    await patchGoal(id, { archived: false, archivedAt: null });
+    await recordGoalReview(goal, "restored");
+  }, [patchGoal, recordGoalReview]);
   const addGoal = useCallback(async (text, colOrOptions = "today") => {
     if (!inboxToken) {
       setNotionToast({ type: "error", msg: "目标创建失败：未连接 Inbox Token" });
@@ -794,11 +825,18 @@ export default function TideCalendar({ surface = "shell" }) {
     // could not "single-page fit". Workbench got the same effect via its
     // grid row's `height: calc(100vh - 106px)`.
     <div className="life-os-schedule-surface" style={{ height: "calc(100vh - 106px)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6, padding: "4px 12px 0", flexShrink: 0 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "4px 12px 0", flexShrink: 0, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
           <span style={{ fontSize: 10, color: "rgba(232,230,225,.35)", fontFamily: "var(--font-mono)", textTransform: "uppercase" }}>Calendar</span>
         </div>
-        <div style={{ display: "flex", gap: 4 }}>
+        <div style={{ display: "flex", gap: 4, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}>
+          {scheduleView === "grid" && (
+            <div role="group" aria-label="日历范围" style={{ display: "flex", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, overflow: "hidden" }}>
+              {[["day", "日"], ["3day", "3日"], ["week", "周"], ["month", "月"]].map(([mode, label]) => (
+                <button key={mode} type="button" onClick={() => setCalendarRange(mode)} aria-pressed={calendarRange === mode} style={{ height: 26, minWidth: 34, padding: "0 8px", border: "none", borderRight: mode === "month" ? "none" : "1px solid rgba(255,255,255,.06)", background: calendarRange === mode ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.025)", color: calendarRange === mode ? "#5dafb8" : "rgba(232,230,225,.45)", fontSize: 10.5, cursor: "pointer" }}>{label}</button>
+              ))}
+            </div>
+          )}
           <button
             onClick={() => setScheduleView("strip")}
             title="列表模式 — 每天日程按时间线性排列"
@@ -813,11 +851,44 @@ export default function TideCalendar({ surface = "shell" }) {
           </button>
         </div>
       </div>
-      <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-      {scheduleView === "strip"
-        ? <WeekScheduleView inboxToken={inboxToken} onAddLinkedGoal={addLinkedGoalForEvent} />
-        : <WeekGridView inboxToken={inboxToken} onAddLinkedGoal={addLinkedGoalForEvent} />}
+      <div className="calendar-with-tasks" style={{ flex: 1, minHeight: 0, display: "flex", overflow: "hidden" }}>
+        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", minWidth: 0 }}>
+          {scheduleView === "strip"
+            ? <WeekScheduleView inboxToken={inboxToken} onAddLinkedGoal={addLinkedGoalForEvent} />
+            : calendarRange === "month"
+              ? <MonthCalendarView onOpenDay={(date) => { setCalendarAnchorDate(date); setCalendarRange("day"); }} />
+              : <WeekGridView
+                  inboxToken={inboxToken}
+                  onAddLinkedGoal={addLinkedGoalForEvent}
+                  dayCount={calendarRange === "day" ? 1 : calendarRange === "3day" ? 3 : 7}
+                  anchorDate={calendarAnchorDate}
+                  onAnchorDateChange={setCalendarAnchorDate}
+                />}
+        </div>
+        {isCalendarSurface && <TaskPanel />}
       </div>
+      <style>{`
+        .calendar-task-panel {
+          width: 248px;
+          flex: 0 0 248px;
+          min-height: 0;
+          padding: 6px 12px 10px;
+          border-left: 1px solid rgba(255,255,255,.06);
+          display: flex;
+          flex-direction: column;
+          background: rgba(13,20,32,.24);
+        }
+        @media (max-width: 760px) {
+          .calendar-with-tasks { flex-direction: column; overflow: auto !important; }
+          .calendar-task-panel {
+            width: auto;
+            flex: 0 0 auto;
+            max-height: 240px;
+            border-left: none;
+            border-top: 1px solid rgba(255,255,255,.06);
+          }
+        }
+      `}</style>
     </div>
   );
   const renderWorkspace = () => (
