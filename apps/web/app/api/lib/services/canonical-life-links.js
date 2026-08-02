@@ -41,8 +41,14 @@ export async function linkCanonicalGoalToEvent(payload, scope = {}) {
     sync_completion: payload.sync_completion !== false,
   }).select("id").single();
   if (linkError) {
-    await sb.from("calendar_events").delete().eq("id", event.id).eq("user_id", userId);
-    throw new Error(`supabase link: ${linkError.message}`);
+    const { error: cleanupError } = await sb.from("calendar_events")
+      .delete()
+      .eq("id", event.id)
+      .eq("user_id", userId);
+    throw new Error(
+      cleanupError ? "link creation and event cleanup failed" : "link creation failed",
+      { cause: cleanupError || linkError },
+    );
   }
   return {
     ok: true,
@@ -69,7 +75,7 @@ export async function removeCanonicalLinkedEvents(goalId, scope = {}) {
       .delete()
       .in("id", eventIds)
       .eq("user_id", userId);
-    if (deleteError) throw new Error(`supabase linked event delete: ${deleteError.message}`);
+    if (deleteError) throw new Error("linked event removal failed", { cause: deleteError });
   }
   return { ok: true, goal_id: goalId, removed_event_ids: eventIds, removed_count: eventIds.length };
 }
