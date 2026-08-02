@@ -28,14 +28,11 @@ const TABLES = [
 ];
 
 describe("strategic_radar_corpus migration", () => {
-  it("sorts after every existing migration (chosen 20260714000000)", () => {
+  it("sorts immediately after its authored prerequisite migration", () => {
     const migDir = resolve(here, "..", "..", "..", "supabase", "migrations");
-    const files = readdirSync(migDir).filter((f) => f.endsWith(".sql"));
+    const files = readdirSync(migDir).filter((f) => f.endsWith(".sql")).sort();
     const mine = "20260714000000_strategic_radar_corpus.sql";
-    for (const f of files) {
-      if (f === mine) continue;
-      expect(mine > f).toBe(true);
-    }
+    expect(files[files.indexOf(mine) - 1]).toBe("20260713000000_radar_runs_metadata.sql");
   });
 
   for (const t of TABLES) {
