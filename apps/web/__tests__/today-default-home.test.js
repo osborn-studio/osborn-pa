@@ -41,8 +41,8 @@ describe("/workspace shell", () => {
 });
 
 describe("PWA start_url", () => {
-  it("launches installed apps straight into Today", () => {
+  it("launches installed apps into the workspace", () => {
     const manifest = JSON.parse(read("public/manifest.json"));
-    expect(manifest.start_url).toBe("/today");
+    expect(manifest.start_url).toBe("/workspace");
   });
 });
