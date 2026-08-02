@@ -1,0 +1,107 @@
+// grain-extract.js — turn a content_item body into citation-ready grains.
+// The LLM does the semantic split; the module owns validation, ordinal
+// assignment, and a deterministic paragraph fallback so a grain array is
+// ALWAYS produced (extraction never throws, never returns junk).
+
+import { describe, it, expect, vi } from "vitest";
+import { extractGrains, GRAIN_KINDS } from "../app/api/lib/knowledge/grain-extract.js";
+
+const longBody = [
+  "Hyperscaler capex guidance was raised to $310B for 2026, up 22% year over year.",
+  "The bear case concentrates in inference, where custom silicon is 40-55% cheaper per token.",
+  "Ultimately, power availability — not chip supply — is the binding constraint through 2028.",
+].join("\n\n");
+
+describe("extractGrains — LLM path", () => {
+  it("parses grains, assigns sequential ordinals, and keeps valid kinds", async () => {
+    const chatCompletion = vi.fn().mockResolvedValue(
+      JSON.stringify({
+        grains: [
+          { kind: "data", text: "Hyperscaler capex 2026 guidance $310B (+22% YoY).", quote: "raised to $310B" },
+          { kind: "claim", text: "Inference is the bear case for merchant GPUs." },
+          { kind: "conclusion", text: "Power, not chips, is the binding constraint through 2028." },
+        ],
+      }),
+    );
+
+    const grains = await extractGrains({ title: "NVDA thesis", content: longBody }, { chatCompletion });
+
+    expect(grains).toHaveLength(3);
+    expect(grains.map((g) => g.ordinal)).toEqual([0, 1, 2]);
+    expect(grains[0].kind).toBe("data");
+    expect(grains[0].text).toContain("$310B");
+    expect(grains[0].quote).toBe("raised to $310B");
+    expect(grains[2].kind).toBe("conclusion");
+  });
+
+  it("coerces an unknown kind to 'context'", async () => {
+    const chatCompletion = vi.fn().mockResolvedValue(
+      JSON.stringify({ grains: [{ kind: "wildly-invalid", text: "some statement" }] }),
+    );
+    const grains = await extractGrains({ title: "t", content: longBody }, { chatCompletion });
+    expect(grains[0].kind).toBe("context");
+    expect(GRAIN_KINDS).toContain(grains[0].kind);
+  });
+
+  it("drops empty / whitespace-only grains before assigning ordinals", async () => {
+    const chatCompletion = vi.fn().mockResolvedValue(
+      JSON.stringify({
+        grains: [
+          { kind: "claim", text: "  " },
+          { kind: "data", text: "Real grain." },
+          { kind: "claim", text: "" },
+        ],
+      }),
+    );
+    const grains = await extractGrains({ title: "t", content: longBody }, { chatCompletion });
+    expect(grains).toHaveLength(1);
+    expect(grains[0].ordinal).toBe(0);
+    expect(grains[0].text).toBe("Real grain.");
+  });
+
+  it("caps the number of grains at the configured max", async () => {
+    const many = Array.from({ length: 50 }, (_, i) => ({ kind: "context", text: `grain ${i}` }));
+    const chatCompletion = vi.fn().mockResolvedValue(JSON.stringify({ grains: many }));
+    const grains = await extractGrains({ title: "t", content: longBody }, { chatCompletion, maxGrains: 8 });
+    expect(grains).toHaveLength(8);
+    expect(grains.at(-1).ordinal).toBe(7);
+  });
+});
+
+describe("extractGrains — deterministic fallback", () => {
+  it("falls back to paragraph grains when the LLM throws", async () => {
+    const chatCompletion = vi.fn().mockRejectedValue(new Error("LLM down"));
+    const grains = await extractGrains({ title: "t", content: longBody }, { chatCompletion });
+    expect(grains).toHaveLength(3); // three paragraphs
+    expect(grains.every((g) => g.kind === "context")).toBe(true);
+    expect(grains.map((g) => g.ordinal)).toEqual([0, 1, 2]);
+    expect(grains[0].text).toContain("Hyperscaler capex");
+  });
+
+  it("falls back when the LLM returns unparseable JSON", async () => {
+    const chatCompletion = vi.fn().mockResolvedValue("not json at all {{{");
+    const grains = await extractGrains({ title: "t", content: longBody }, { chatCompletion });
+    expect(grains.length).toBeGreaterThan(0);
+    expect(grains.every((g) => g.kind === "context")).toBe(true);
+  });
+
+  it("falls back when the LLM returns an empty grain list", async () => {
+    const chatCompletion = vi.fn().mockResolvedValue(JSON.stringify({ grains: [] }));
+    const grains = await extractGrains({ title: "t", content: longBody }, { chatCompletion });
+    expect(grains.length).toBeGreaterThan(0);
+  });
+});
+
+describe("extractGrains — guards", () => {
+  it("returns [] for too-short content without calling the LLM", async () => {
+    const chatCompletion = vi.fn();
+    const grains = await extractGrains({ title: "t", content: "tiny" }, { chatCompletion });
+    expect(grains).toEqual([]);
+    expect(chatCompletion).not.toHaveBeenCalled();
+  });
+
+  it("never throws even with no chatCompletion provided and short content", async () => {
+    const grains = await extractGrains({ title: "t", content: "" });
+    expect(grains).toEqual([]);
+  });
+});

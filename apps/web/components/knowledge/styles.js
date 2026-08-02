@@ -123,4 +123,33 @@ export const S = {
   pgInfo: { fontSize: 11, color: 'rgba(232,230,225,0.4)' },
 
   empty: { textAlign: 'center', padding: 40, color: 'rgba(232,230,225,0.25)', fontSize: 12 },
+
+  // ── Workspace switcher (M4 enterprise-view) ──
+  wsWrap: { position: 'relative', margin: '2px 0 10px' },
+  wsButton: { display: 'flex', alignItems: 'center', gap: 7, width: '100%', background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: 8, padding: '7px 10px', color: 'var(--text)', fontSize: 12, cursor: 'pointer' },
+  wsButtonLabel: { flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600 },
+  wsCaret: { color: 'rgba(232,230,225,0.35)', fontSize: 10 },
+  wsDot: (kind) => ({ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: kind === 'org' ? 'var(--accent)' : 'var(--primary)', boxShadow: kind === 'org' ? '0 0 6px rgba(124,111,224,0.5)' : '0 0 6px rgba(78,205,196,0.45)' }),
+  wsRole: { fontSize: 9, color: 'rgba(232,230,225,0.5)', background: 'rgba(255,255,255,0.06)', borderRadius: 4, padding: '1px 5px', flexShrink: 0 },
+  wsMenu: { position: 'absolute', top: '100%', left: 0, right: 0, marginTop: 6, background: 'rgba(18,22,30,0.97)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 10, padding: 5, zIndex: 200, backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)', boxShadow: '0 8px 28px rgba(0,0,0,0.55)' },
+  wsEmpty: { padding: '10px 12px', fontSize: 12, color: 'rgba(232,230,225,0.35)' },
+  wsItem: { display: 'flex', alignItems: 'center', gap: 8, width: '100%', background: 'none', border: 'none', borderRadius: 7, padding: '8px 10px', color: 'var(--text)', fontSize: 12, cursor: 'pointer', textAlign: 'left' },
+  wsItemActive: { background: 'rgba(78,205,196,0.1)' },
+  wsItemName: { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  wsItemKind: { fontSize: 9, color: 'rgba(232,230,225,0.35)', flexShrink: 0 },
+  wsDivider: { height: 1, background: 'rgba(255,255,255,0.07)', margin: '5px 2px' },
+  wsAddBtn: { width: '100%', background: 'none', border: 'none', color: 'var(--primary)', fontSize: 12, padding: '8px 10px', cursor: 'pointer', textAlign: 'left', fontWeight: 600 },
+  wsCreateForm: { display: 'flex', gap: 6, padding: '4px 4px 2px' },
+  wsCreateInput: { flex: 1, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 6, color: 'var(--text)', fontSize: 12, padding: '6px 8px', outline: 'none' },
+  wsCreateBtn: { background: 'rgba(78,205,196,0.14)', border: '1px solid rgba(78,205,196,0.25)', borderRadius: 6, color: 'var(--primary)', fontSize: 12, padding: '0 12px', cursor: 'pointer', fontWeight: 600 },
+  wsError: { padding: '6px 10px', fontSize: 11, color: 'rgba(232,130,100,0.85)' },
+
+  // ── Assign-to-workspace control (in the reading panel) ──
+  wsAssignRow: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', margin: '4px 0 2px' },
+  wsAssignLabel: { fontSize: 11, color: 'rgba(232,230,225,0.4)' },
+  wsAssignSelect: { background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: 6, color: 'var(--text)', fontSize: 11, padding: '4px 8px', outline: 'none', cursor: 'pointer' },
+  wsAssignBtn: { background: 'rgba(124,111,224,0.14)', border: '1px solid rgba(124,111,224,0.25)', borderRadius: 6, color: 'rgba(124,111,224,0.95)', fontSize: 11, padding: '4px 12px', cursor: 'pointer', fontWeight: 600 },
+  wsAssignBtnDisabled: { opacity: 0.4, cursor: 'not-allowed' },
+  wsAssignStatus: { fontSize: 11, color: 'var(--primary)' },
+  wsAssignError: { fontSize: 11, color: 'rgba(232,130,100,0.85)' },
 };

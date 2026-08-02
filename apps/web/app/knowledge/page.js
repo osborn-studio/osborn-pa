@@ -11,6 +11,7 @@ import ListItem from '../../components/knowledge/ListItem';
 import LoadAllButton from '../../components/knowledge/LoadAllButton';
 import Pager from '../../components/knowledge/Pager';
 import FilterBar from '../../components/knowledge/FilterBar';
+import WorkspaceSwitcher from '../../components/knowledge/WorkspaceSwitcher';
 
 // ── Main ──
 export default function KnowledgePage() {
@@ -34,6 +35,10 @@ export default function KnowledgePage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const [requestedOpenId, setRequestedOpenId] = useState(null);
+  // Active workspace (from the switcher). Only ORG workspaces filter the list;
+  // personal keeps the full library. Compare by id so the fetch memo is stable.
+  const [activeWorkspace, setActiveWorkspace] = useState(null);
+  const workspaceFilterId = activeWorkspace?.kind === 'org' ? activeWorkspace.id : null;
 
   // Responsive
   const [isMobile, setIsMobile] = useState(false);
@@ -64,14 +69,18 @@ export default function KnowledgePage() {
     // L1 cache prelude: paint whatever we have offline, then revalidate.
     // Cache filtering is best-effort (server still owns authoritative
     // pagination/filter), so we only use it when articles state is empty.
-    try {
-      const cached = await knowledgeRepo.getCachedArticles(filterShape);
-      if (cached.articles.length > 0) {
-        setArticles(cached.articles);
-        setFilters(cached.filters);
-        // Don't set total/pages from cache — server response will overwrite.
-      }
-    } catch { /* ignore cache failure */ }
+    // Skip the offline-cache prelude under a workspace filter — the cache holds
+    // the full personal library and would briefly paint the wrong set.
+    if (!workspaceFilterId) {
+      try {
+        const cached = await knowledgeRepo.getCachedArticles(filterShape);
+        if (cached.articles.length > 0) {
+          setArticles(cached.articles);
+          setFilters(cached.filters);
+          // Don't set total/pages from cache — server response will overwrite.
+        }
+      } catch { /* ignore cache failure */ }
+    }
 
     try {
       const p = new URLSearchParams({ page: String(page), limit: '20' });
@@ -81,6 +90,7 @@ export default function KnowledgePage() {
       if (activeCorpusState) p.set('corpus_state', activeCorpusState);
       if (activeActionState) p.set('action_state', activeActionState);
       if (searchQuery) p.set('q', searchQuery);
+      if (workspaceFilterId) p.set('workspace', workspaceFilterId);
       const res = await fetch(`/api/knowledge-list?${p}`, { headers: hdrs });
       if (!res.ok) throw new Error('fail');
       const data = await res.json();
@@ -96,7 +106,7 @@ export default function KnowledgePage() {
       }
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
-  }, [page, activeFolder, activeTag, activeStatus, activeCorpusState, activeActionState, searchQuery, requestedOpenId, selectedId]);
+  }, [page, activeFolder, activeTag, activeStatus, activeCorpusState, activeActionState, searchQuery, workspaceFilterId, requestedOpenId, selectedId]);
 
   useEffect(() => { fetchArticles(); }, [fetchArticles]);
 
@@ -277,6 +287,9 @@ export default function KnowledgePage() {
             <a href="/review?lane=knowledge" style={{ ...S.homeLink, width: 'auto', padding: '0 8px', gap: 4, fontSize: 11, textDecoration: 'none' }}>待判断 {pendingReviewCount}</a>
             <span style={S.listCount}>{total}</span>
           </div>
+
+          {/* Workspace switcher (M4 enterprise-view) — switching an org workspace filters the list */}
+          <WorkspaceSwitcher onChange={(ws) => { setActiveWorkspace(ws); setPage(1); }} />
 
           {/* Search + Filters */}
           <FilterBar

@@ -1,8 +1,20 @@
 import { extractContent, isInternalUrl } from "../knowledge/extract.js";
 import { classifyContent, generateTitle } from "../knowledge/classify.js";
 import { buildKnowledgeMarkdown } from "../knowledge/markdown.js";
+import { deriveCanonicalIdentity } from "../knowledge/canonical-identity.js";
 import { createKnowledgeRepository } from "../repositories/knowledge-supabase.js";
 import { enqueueKnowledgeReview } from "./review-queue.js";
+
+// Fail-safe wrapper: the stable canonical_id is a nice-to-have enrichment on
+// the response, never a reason to fail a save. An item with no usable identity
+// signal (empty title + empty body + no URL) yields nulls instead of throwing.
+function safeDeriveIdentity(item) {
+  try {
+    return deriveCanonicalIdentity(item);
+  } catch {
+    return { canonicalId: null, canonicalKey: null, signal: null };
+  }
+}
 
 function sanitizeFilename(title) {
   return title
@@ -19,9 +31,27 @@ function buildDeepLinkCandidates({ id, sourceUrl, obsidianPath }) {
   };
 }
 
-function buildCanonicalMetadata({ id, sourceUrl, obsidianPath, createdAt, externalId }) {
+function buildCanonicalMetadata({
+  id,
+  sourceUrl,
+  obsidianPath,
+  createdAt,
+  externalId,
+  identity = null,
+  canonicalRecord = null,
+}) {
   return {
     id: id || null,
+    // M1: stable canonical identity — deterministic from the dedup signals, so
+    // the same source keeps one canonical_id across re-saves, overwrites, and
+    // note renames (unlike `id`, which is the mutable saved_urls row PK).
+    canonical_id: identity?.canonicalId || null,
+    canonical_key: identity?.canonicalKey || null,
+    identity_signal: identity?.signal || null,
+    // content_item / source_asset row ids, present when the canonical layer
+    // persisted successfully (best-effort; null when it didn't run or failed).
+    content_item_id: canonicalRecord?.contentItemId || null,
+    source_asset_id: canonicalRecord?.assetId || null,
     source_url: sourceUrl || null,
     obsidian_path: obsidianPath || null,
     canonical_path: obsidianPath || null,
@@ -46,6 +76,11 @@ function buildDuplicateResult(existingRecord, fallbackUrl) {
         obsidianPath: existingRecord?.obsidian_path,
         createdAt: existingRecord?.created_at,
         externalId: existingRecord?.external_id,
+        identity: safeDeriveIdentity({
+          title: existingRecord?.title,
+          url: existingRecord?.url || fallbackUrl,
+          content: existingRecord?.content,
+        }),
       }),
       lifecycle: {
         corpus_state: existingRecord?.corpus_state || "pending",
@@ -174,6 +209,13 @@ export async function saveKnowledge(payload, deps = {}) {
   const classify = deps.classifyContent || classifyContent;
   const { type, content, channel, extracted: sharedExtracted, external } = payload;
   const userId = deps.userId || null;
+  // Best-effort canonical-layer persistence (content_item / source_asset).
+  // Optional dep: when absent (e.g. unit tests with a mock repo) it is skipped,
+  // so the canonical write never runs unmocked against a real client in tests.
+  const persistCanonical = deps.persistCanonical;
+  // Background grain extraction (M2). Fire-and-forget after the content_item
+  // exists — never awaited, never blocks or fails a save, like the digest.
+  const enrichGrains = deps.enrichGrains;
   // 2026-05-17 (design doc 33) — duplicate-handling strategy.
   // Default "auto" preserves legacy "return duplicate, reuse_existing".
   const strategy = payload.strategy || "auto";
@@ -206,6 +248,7 @@ export async function saveKnowledge(payload, deps = {}) {
               sourceUrl: existingRecord?.url || content,
               obsidianPath: existingRecord?.obsidian_path,
               createdAt: existingRecord?.created_at,
+              identity: safeDeriveIdentity({ title: existingRecord?.title, url: existingRecord?.url || content }),
             }),
             materialization: buildMaterializationMetadata({ status: "duplicate_skipped" }),
             duplicate: {
@@ -236,6 +279,7 @@ export async function saveKnowledge(payload, deps = {}) {
               sourceUrl: existingRecord?.url || content,
               obsidianPath: existingRecord?.obsidian_path,
               createdAt: existingRecord?.created_at,
+              identity: safeDeriveIdentity({ title: existingRecord?.title, url: existingRecord?.url || content }),
             }),
             materialization: buildMaterializationMetadata({ status: "duplicate_needs_decision" }),
             duplicate: {
@@ -326,6 +370,24 @@ export async function saveKnowledge(payload, deps = {}) {
     digestGenerator?.({ url: content, title: extracted.title, summary, content: extracted.content })
       .catch((e) => console.error("[save] digest bg error:", e.message));
 
+    const urlIdentity = safeDeriveIdentity({ title: extracted.title, url: content, content: extracted.content });
+    const urlCanonicalRecord = persistCanonical
+      ? await persistCanonical({
+          identity: urlIdentity,
+          title: extracted.title,
+          url: content,
+          content: extracted.content,
+          channel,
+          sourceType: extracted.source_type,
+          savedUrlId: savedRecord?.id || null,
+        })
+      : null;
+
+    if (enrichGrains && urlCanonicalRecord?.contentItemId) {
+      enrichGrains({ contentItemId: urlCanonicalRecord.contentItemId, title: extracted.title, content: extracted.content })
+        .catch((e) => console.error("[save] grain bg error:", e.message));
+    }
+
     return {
       result: {
         ok: true,
@@ -340,6 +402,8 @@ export async function saveKnowledge(payload, deps = {}) {
           obsidianPath: savedRecord?.obsidian_path || obsidianPath,
           createdAt: savedRecord?.created_at || null,
           externalId: savedRecord?.external_id || external?.id,
+          identity: urlIdentity,
+          canonicalRecord: urlCanonicalRecord,
         }),
         lifecycle: {
           corpus_state: savedRecord?.corpus_state || "pending",
@@ -398,6 +462,24 @@ export async function saveKnowledge(payload, deps = {}) {
   digestGenerator?.({ url: null, title, summary, content })
     .catch((e) => console.error("[save] digest bg error:", e.message));
 
+  const noteIdentity = safeDeriveIdentity({ title, content });
+  const noteCanonicalRecord = persistCanonical
+    ? await persistCanonical({
+        identity: noteIdentity,
+        title,
+        url: null,
+        content,
+        channel,
+        sourceType: "note_clip",
+        savedUrlId: savedRecord?.id || null,
+      })
+    : null;
+
+  if (enrichGrains && noteCanonicalRecord?.contentItemId) {
+    enrichGrains({ contentItemId: noteCanonicalRecord.contentItemId, title, content })
+      .catch((e) => console.error("[save] grain bg error:", e.message));
+  }
+
   return {
     result: {
       ok: true,
@@ -412,6 +494,8 @@ export async function saveKnowledge(payload, deps = {}) {
         obsidianPath: savedRecord?.obsidian_path || obsidianPath,
         createdAt: savedRecord?.created_at || null,
         externalId: savedRecord?.external_id || external?.id,
+        identity: noteIdentity,
+        canonicalRecord: noteCanonicalRecord,
       }),
       lifecycle: {
         corpus_state: savedRecord?.corpus_state || "pending",

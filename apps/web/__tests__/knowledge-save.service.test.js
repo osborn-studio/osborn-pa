@@ -11,6 +11,7 @@ vi.mock("../app/api/lib/knowledge/classify.js", () => ({
 import { saveKnowledge } from "../app/api/lib/services/knowledge-save.js";
 import { extractContent, isInternalUrl } from "../app/api/lib/knowledge/extract.js";
 import { classifyContent, generateTitle } from "../app/api/lib/knowledge/classify.js";
+import { deriveCanonicalIdentity } from "../app/api/lib/knowledge/canonical-identity.js";
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
@@ -270,5 +271,210 @@ describe("saveKnowledge service", () => {
     expect(result.result.title).toBe("Clipper Title");
     expect(result.result.folder).toBe("00-inbox");
     expect(result.result.canonical.id).toBe("saved-2");
+  });
+});
+
+describe("saveKnowledge — canonical identity (M1)", () => {
+  it("stamps a stable canonical_id derived from title+url, not from the row id", async () => {
+    const repo = makeRepo();
+    isInternalUrl.mockReturnValueOnce(false);
+    repo.getByUrl.mockResolvedValueOnce(null);
+    classifyContent.mockResolvedValueOnce({
+      folder: "05-knowledge",
+      tags: ["AI"],
+      one_line_summary: "summary",
+    });
+    mockFetch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: true });
+    repo.create.mockResolvedValueOnce({
+      id: "row-abc",
+      url: "https://example.com/graphrag",
+      obsidian_path: "05-knowledge/GraphRAG-20260420.md",
+      created_at: "2026-04-20T12:00:00.000Z",
+    });
+
+    const result = await saveKnowledge({
+      type: "url",
+      content: "https://example.com/graphrag",
+      channel: "chrome_clipper",
+      extracted: { title: "GraphRAG explained", content: "Body text long enough to skip refetching and keep exactly as extracted." },
+    }, { repo, generateDigestOnSave: vi.fn().mockResolvedValue(undefined) });
+
+    const expected = deriveCanonicalIdentity({
+      title: "GraphRAG explained",
+      url: "https://example.com/graphrag",
+    }).canonicalId;
+
+    expect(result.result.canonical.canonical_id).toBe(expected);
+    // stable id is NOT the mutable row id
+    expect(result.result.canonical.canonical_id).not.toBe("row-abc");
+    expect(result.result.canonical.identity_signal).toBe("url");
+  });
+
+  it("reuses the same canonical_id when a known URL is re-saved (duplicate path)", async () => {
+    const repo = makeRepo();
+    isInternalUrl.mockReturnValueOnce(false);
+    repo.getByUrl.mockResolvedValueOnce({
+      id: "existing-9",
+      url: "https://example.com/dup",
+      title: "Dup Title",
+      tags: [],
+      obsidian_path: "05-knowledge/dup.md",
+      created_at: "2026-04-20T10:00:00.000Z",
+    });
+
+    const result = await saveKnowledge({
+      type: "url",
+      content: "https://example.com/dup",
+      channel: "telegram",
+    }, { repo });
+
+    const expected = deriveCanonicalIdentity({
+      title: "Dup Title",
+      url: "https://example.com/dup",
+    }).canonicalId;
+
+    expect(result.result.status).toBe("duplicate");
+    expect(result.result.canonical.canonical_id).toBe(expected);
+  });
+
+  it("persists the canonical layer and surfaces content_item_id / source_asset_id", async () => {
+    const repo = makeRepo();
+    isInternalUrl.mockReturnValueOnce(false);
+    repo.getByUrl.mockResolvedValueOnce(null);
+    classifyContent.mockResolvedValueOnce({
+      folder: "05-knowledge",
+      tags: ["AI"],
+      one_line_summary: "summary",
+    });
+    mockFetch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: true });
+    repo.create.mockResolvedValueOnce({
+      id: "row-77",
+      url: "https://example.com/canon",
+      obsidian_path: "05-knowledge/Canon-20260420.md",
+      created_at: "2026-04-20T12:00:00.000Z",
+    });
+
+    const persistCanonical = vi.fn().mockResolvedValue({ contentItemId: "ci-1", assetId: "sa-1" });
+
+    const result = await saveKnowledge({
+      type: "url",
+      content: "https://example.com/canon",
+      channel: "chrome_clipper",
+      extracted: { title: "Canonical Article", content: "Body text that is comfortably longer than the fifty character fast-path threshold so no refetch happens." },
+    }, { repo, generateDigestOnSave: vi.fn().mockResolvedValue(undefined), persistCanonical });
+
+    const expectedId = deriveCanonicalIdentity({
+      title: "Canonical Article",
+      url: "https://example.com/canon",
+    }).canonicalId;
+
+    expect(persistCanonical).toHaveBeenCalledOnce();
+    const arg = persistCanonical.mock.calls[0][0];
+    expect(arg.identity.canonicalId).toBe(expectedId);
+    expect(arg.url).toBe("https://example.com/canon");
+    expect(arg.savedUrlId).toBe("row-77");
+    expect(result.result.canonical.content_item_id).toBe("ci-1");
+    expect(result.result.canonical.source_asset_id).toBe("sa-1");
+    // stable identity still present alongside the row ids
+    expect(result.result.canonical.canonical_id).toBe(expectedId);
+  });
+
+  it("fires background grain enrichment with the content_item_id after canonical persist", async () => {
+    const repo = makeRepo();
+    isInternalUrl.mockReturnValueOnce(false);
+    repo.getByUrl.mockResolvedValueOnce(null);
+    classifyContent.mockResolvedValueOnce({ folder: "05-knowledge", tags: [], one_line_summary: "s" });
+    mockFetch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: true });
+    repo.create.mockResolvedValueOnce({
+      id: "row-g",
+      url: "https://example.com/grain",
+      obsidian_path: "05-knowledge/grain.md",
+      created_at: "2026-04-20T12:00:00.000Z",
+    });
+    const persistCanonical = vi.fn().mockResolvedValue({ contentItemId: "ci-grain", assetId: "sa-1" });
+    const enrichGrains = vi.fn().mockResolvedValue({ count: 3 });
+
+    await saveKnowledge({
+      type: "url",
+      content: "https://example.com/grain",
+      channel: "chrome_clipper",
+      extracted: { title: "Grain Source", content: "Body text long enough to satisfy the fast path and grain extraction alike." },
+    }, { repo, generateDigestOnSave: vi.fn().mockResolvedValue(undefined), persistCanonical, enrichGrains });
+
+    expect(enrichGrains).toHaveBeenCalledOnce();
+    const arg = enrichGrains.mock.calls[0][0];
+    expect(arg.contentItemId).toBe("ci-grain");
+    expect(arg.title).toBe("Grain Source");
+    expect(arg.content).toContain("Body text");
+  });
+
+  it("does not fire grain enrichment when canonical persist yielded no content_item", async () => {
+    const repo = makeRepo();
+    isInternalUrl.mockReturnValueOnce(false);
+    repo.getByUrl.mockResolvedValueOnce(null);
+    classifyContent.mockResolvedValueOnce({ folder: "05-knowledge", tags: [], one_line_summary: "s" });
+    mockFetch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: true });
+    repo.create.mockResolvedValueOnce({
+      id: "row-h", url: "https://example.com/y", obsidian_path: "05-knowledge/y.md", created_at: "2026-04-20T12:00:00.000Z",
+    });
+    const enrichGrains = vi.fn().mockResolvedValue({ count: 0 });
+
+    await saveKnowledge({
+      type: "url",
+      content: "https://example.com/y",
+      channel: "telegram",
+      extracted: { title: "Y", content: "Body text long enough for the fast path but canonical persistence returns null here." },
+    }, { repo, generateDigestOnSave: vi.fn().mockResolvedValue(undefined), persistCanonical: vi.fn().mockResolvedValue(null), enrichGrains });
+
+    expect(enrichGrains).not.toHaveBeenCalled();
+  });
+
+  it("still returns ok when canonical persistence returns null (fail-safe wiring)", async () => {
+    const repo = makeRepo();
+    isInternalUrl.mockReturnValueOnce(false);
+    repo.getByUrl.mockResolvedValueOnce(null);
+    classifyContent.mockResolvedValueOnce({ folder: "05-knowledge", tags: [], one_line_summary: "s" });
+    mockFetch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: true });
+    repo.create.mockResolvedValueOnce({
+      id: "row-88",
+      url: "https://example.com/x",
+      obsidian_path: "05-knowledge/x.md",
+      created_at: "2026-04-20T12:00:00.000Z",
+    });
+
+    const result = await saveKnowledge({
+      type: "url",
+      content: "https://example.com/x",
+      channel: "telegram",
+      extracted: { title: "X", content: "Body text that is comfortably longer than the fifty character fast-path threshold so no refetch occurs." },
+    }, { repo, generateDigestOnSave: vi.fn().mockResolvedValue(undefined), persistCanonical: vi.fn().mockResolvedValue(null) });
+
+    expect(result.result.ok).toBe(true);
+    expect(result.result.canonical.content_item_id).toBeNull();
+    expect(result.result.canonical.canonical_id).toBeTruthy();
+  });
+
+  it("never breaks a save when identity cannot be derived (fail-safe)", async () => {
+    const repo = makeRepo();
+    generateTitle.mockResolvedValueOnce("");
+    classifyContent.mockResolvedValueOnce({ folder: "00-inbox", tags: [], one_line_summary: "" });
+    mockFetch.mockResolvedValueOnce({ ok: false });
+    repo.enqueue.mockResolvedValueOnce({ id: "q-1" });
+    repo.create.mockResolvedValueOnce({
+      id: "row-empty",
+      url: null,
+      obsidian_path: "00-inbox/x.md",
+      created_at: "2026-04-20T12:00:00.000Z",
+    });
+
+    // text note with empty title AND empty content → no identity signal
+    const result = await saveKnowledge({
+      type: "text",
+      content: "   ",
+      channel: "mobile_clip",
+    }, { repo, generateDigestOnSave: vi.fn().mockResolvedValue(undefined) });
+
+    expect(result.result.ok).toBe(true);
+    expect(result.result.canonical.canonical_id).toBeNull();
   });
 });
