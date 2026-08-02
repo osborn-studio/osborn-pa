@@ -4,11 +4,10 @@
 // DELETE /api/life/energy?id=<uuid>
 //
 // Greenfield 模块：无 LOCAL_FIRST_CANONICAL 门（那是 legacy 迁移的保护），
-// 鉴权同其余 API（Bearer INBOX_TOKEN / session / cron），用户强制解析。
+// 私人 Life OS 数据只接受 owner session 或私有集成令牌。
 
 import { NextResponse } from "next/server";
 import { auth, unauthorized } from "../../lib/notion";
-import { integrationBearerAuth } from "../../lib/auth/integration-auth.js";
 import { resolveUserIdOrOwner } from "../../lib/auth/resolve-user.js";
 import { recordAudit } from "../../lib/audit.js";
 import {
@@ -26,7 +25,7 @@ function errResponse(err) {
 }
 
 export async function GET(request) {
-  if (!integrationBearerAuth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
   try {
     const { userId } = await resolveUserIdOrOwner(request);
     const { searchParams } = new URL(request.url);
@@ -45,7 +44,7 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
-  if (!integrationBearerAuth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
   let body;
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
@@ -61,7 +60,7 @@ export async function POST(request) {
 }
 
 export async function DELETE(request) {
-  if (!integrationBearerAuth(request)) return unauthorized();
+  if (!(await auth(request))) return unauthorized();
   try {
     const { userId } = await resolveUserIdOrOwner(request);
     const { searchParams } = new URL(request.url);

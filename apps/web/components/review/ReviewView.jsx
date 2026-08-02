@@ -14,9 +14,6 @@ import { weekStartISO, weekDaysISO, buildEnergyMatrix, summarizeWeek } from './l
 // lives with the /review surface now that /today no longer captures energy.
 export const ENERGY_KINDS = ['energy', 'mood', 'focus'];
 
-const TOKEN = process.env.NEXT_PUBLIC_INBOX_TOKEN;
-const HDRS = TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {};
-
 const CARD = {
   background: 'var(--glass)',
   border: '1px solid var(--border-glow)',
@@ -54,18 +51,18 @@ export default function ReviewView() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const grab = async (url) => {
+      const grab = async (request) => {
         try {
-          const res = await fetch(url, { headers: HDRS });
+          const res = await request;
           return res.ok ? await res.json() : null;
         } catch { return null; }
       };
       const [en, dr, wr, g, ev] = await Promise.all([
-        grab(`/api/life/energy?from=${weekStart}&to=${weekEnd}`),
-        grab(`/api/life/reviews?period=day&from=${weekStart}&to=${weekEnd}`),
-        grab(`/api/life/reviews?period=week&from=${weekStart}&to=${weekStart}`),
-        grab('/api/life/goals'),
-        grab(`/api/life/calendar?from=${weekStart}&to=${weekEnd}`),
+        grab(fetch(`/api/life/energy?from=${weekStart}&to=${weekEnd}`)),
+        grab(fetch(`/api/life/reviews?period=day&from=${weekStart}&to=${weekEnd}`)),
+        grab(fetch(`/api/life/reviews?period=week&from=${weekStart}&to=${weekStart}`)),
+        grab(fetch('/api/life/goals')),
+        grab(fetch(`/api/life/calendar?from=${weekStart}&to=${weekEnd}`)),
       ]);
       if (cancelled) return;
       setEnergy(Array.isArray(en) ? en : []);
@@ -93,7 +90,7 @@ export default function ReviewView() {
     try {
       const res = await fetch('/api/life/reviews', {
         method: 'POST',
-        headers: { ...HDRS, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           period: 'week',
           periodStart: weekStart,
