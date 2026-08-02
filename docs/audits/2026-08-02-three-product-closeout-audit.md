@@ -10,7 +10,7 @@ probes, plans, ledgers, open pull requests/issues, and current source code.
 > that triggered the closeout wave. PA-1 and PA-3 through PA-5 are now merged;
 > Knowledge M1-M5 was restacked into PR #78 and merged at `48c689d`; the nine
 > stale PRs are closed; and PA-6 through PA-10 have reviewed local source and QA
-> evidence on `codex/life-os-closeout-20260802`. Two controlled production gates
+> evidence in PR #79. Two controlled production gates
 > remain before OSBORN PA can be called closed: apply migrations 0020-0025 and
 > deploy/verify the reviewed merge SHA. See
 > `docs/audits/2026-08-02-osborn-pa-closeout-execution.md` for current truth.

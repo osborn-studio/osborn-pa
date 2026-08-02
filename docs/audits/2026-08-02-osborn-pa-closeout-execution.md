@@ -4,7 +4,7 @@
 
 The ten closeout packages have been reconciled into reviewed source changes.
 Packages 1 and 3-5 are merged on `main`. Knowledge source is merged, and the
-Life OS source branch is ready for GitHub review. Production is intentionally
+Life OS source is under review in PR #79. Production is intentionally
 not yet called closed: migrations 0020-0025 and a current Vercel deployment
 require the explicit production approval mandated by `.osstack/policy.yaml`.
 
@@ -15,11 +15,11 @@ require the explicit production approval mandated by `.osstack/policy.yaml`.
 | PA-3 owner-only privileged auth | Merged | Current production release still predates the closeout merges | PR #77, merge `88a3000`. |
 | PA-4 agent sync reliability | Merged | Same deployment gate | PR #77; service-role access and non-zero failure exit. |
 | PA-5 voice diary durability | Merged | Same deployment gate | PR #77; persistence loss no longer returns false HTTP 200 success. |
-| PA-6 horizon rollover | Ready | Migration/deploy gate pending | Shared Beijing-time resolver, owner-scoped on-read execution, boundary tests. |
-| PA-7 shared commands | Ready | Deploy gate pending | Versioned SDK payload; Telegram, Feishu, web composition, and review coverage. |
-| PA-8 Calendar/Goal/completion | Ready | Migration 0025 and deploy pending | Day/3-day/week/month, task panel, resize, canonical links, bidirectional completion. |
-| PA-9 Morning Focus | Ready | Deploy gate pending | Shared one-to-three priority resolver and private owner API. |
-| PA-10 owner QA/docs | Local QA complete | Authenticated production QA pending deploy | Desktop/mobile checks for Calendar, Goal, Today, and Knowledge; task breakdown rebaselined. |
+| PA-6 horizon rollover | PR #79 | Migration/deploy gate pending | Shared Beijing-time resolver, owner-scoped on-read execution, boundary tests. |
+| PA-7 shared commands | PR #79 | Deploy gate pending | Versioned SDK payload; Telegram, Feishu, web composition, and review coverage. |
+| PA-8 Calendar/Goal/completion | PR #79 | Migration 0025 and deploy pending | Day/3-day/week/month, task panel, resize, canonical links, bidirectional completion. |
+| PA-9 Morning Focus | PR #79 | Deploy gate pending | Shared one-to-three priority resolver and private owner API. |
+| PA-10 owner QA/docs | PR #79; local QA complete | Authenticated production QA pending deploy | Desktop/mobile checks for Calendar, Goal, Today, and Knowledge; task breakdown rebaselined. |
 
 ## Verification evidence
 
