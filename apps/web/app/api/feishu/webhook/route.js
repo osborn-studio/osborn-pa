@@ -118,7 +118,8 @@ async function whisperSTT(audioBuffer, filename) {
 
 // ── Call /api/understand (NLU engine for goals/schedules) ──
 async function callUnderstand(text) {
-  const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
+  const token = process.env.INTEGRATION_TOKEN;
+  if (!token) throw new Error("INTEGRATION_TOKEN is required for Life OS commands");
   const appUrl = process.env.APP_URL || "https://osbornpa.com";
   const res = await fetch(`${appUrl}/api/understand`, {
     method: "POST",

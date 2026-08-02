@@ -5,6 +5,7 @@
 
 import { getSupabase } from "../knowledge/supabase.js";
 import { DEFAULT_TIMEZONE, localHHMM, composeISO } from "../../../../lib/i18n/timezone.js";
+import { syncLinkedCompletionInSupabase } from "./completion-sync.js";
 
 function getSupabaseClient() {
   return getSupabase();
@@ -119,10 +120,11 @@ export async function updateScheduleItem(id, patch, scope = {}) {
   if (patch.timeStart !== undefined) row.start_at = composeISO(baseDate, patch.timeStart, tz);
   if (patch.timeEnd !== undefined) row.end_at = composeISO(baseDate, patch.timeEnd, tz);
   if (patch.category !== undefined) row.category = patch.category;
-  if (patch.done !== undefined) {
+  if (patch.done !== undefined && scope.userId) {
     row.done = !!patch.done;
     row.status = patch.done ? "done" : "scheduled";
   }
+  if (patch.status !== undefined) row.status = patch.status;
   if (patch.notes !== undefined) row.notes = patch.notes;
 
   if (Object.keys(row).length === 0) {
@@ -141,6 +143,9 @@ export async function updateScheduleItem(id, patch, scope = {}) {
     const err = new Error("not found");
     err.statusCode = 404;
     throw err;
+  }
+  if (patch.done !== undefined) {
+    await syncLinkedCompletionInSupabase({ source: "event", sourceId: id, done: !!patch.done, userId: scope.userId }, sb);
   }
   return rowToWireFormat(data);
 }

@@ -8,6 +8,7 @@
 
 import { getSupabase } from "../knowledge/supabase.js";
 import { GOAL_HORIZONS, GOAL_STATUSES, resolveGoalRollovers } from "@osborn-pa/domain";
+import { syncLinkedCompletionInSupabase } from "./completion-sync.js";
 
 const ROLLOVER_POLICIES = new Set(["automatic", "manual", "pinned"]);
 
@@ -204,6 +205,9 @@ export async function updateGoal(id, patch, scope = {}) {
     const err = new Error("not found");
     err.statusCode = 404;
     throw err;
+  }
+  if (patch.done !== undefined && scope.userId) {
+    await syncLinkedCompletionInSupabase({ source: "goal", sourceId: id, done: !!patch.done, userId: scope.userId }, sb);
   }
   return rowToWireFormat(data);
 }

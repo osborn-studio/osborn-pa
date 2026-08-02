@@ -11,6 +11,21 @@ import { saveKnowledge } from "../services/knowledge-save.js";
 import { enqueueKnowledgeReview, listDueReviewItems, resolveReviewItem } from "../services/review-queue.js";
 import { createGoal, listGoals, updateGoal } from "../services/goals.js";
 import { createScheduleItem, listScheduleItems, updateScheduleItem } from "../services/schedule.js";
+import {
+  createGoal as createCanonicalGoal,
+  listGoals as listCanonicalGoals,
+  updateGoal as updateCanonicalGoal,
+} from "../services/canonical-goals.js";
+import {
+  createScheduleItem as createCanonicalSchedule,
+  listScheduleItems as listCanonicalSchedule,
+  updateScheduleItem as updateCanonicalSchedule,
+} from "../services/canonical-schedule.js";
+import { createTask, listTasks, updateTask } from "../services/canonical-tasks.js";
+import { executeLifeCommand } from "../services/life-commands.js";
+import { createUnderstandLifeCommandService } from "../services/understand-life-commands.js";
+import { listReviews, upsertReview } from "../services/reviews.js";
+import { isCanonicalEnabled } from "../../life/_canonical-flag.js";
 import { linkGoalToEvent, removeLinkedEventsForGoal, syncGoalCompletionToLinkedEvent } from "../services/life-links.js";
 import {
   createUnderstoodGoal,
@@ -105,8 +120,8 @@ export function createInboxService() {
   };
 }
 
-export function createUnderstandActionService() {
-  return {
+export function createUnderstandActionService(scope = {}) {
+  const legacy = {
     createSchedule: (data, context) => createUnderstoodSchedule(data, context),
     createGoal: (data, context) => createUnderstoodGoal(data, context),
     querySchedule: (data) => queryUnderstoodSchedule(data),
@@ -117,4 +132,36 @@ export function createUnderstandActionService() {
     moveScheduleToGoal: (pageId, deps) => moveUnderstoodScheduleToGoal(pageId, deps),
     moveGoalToSchedule: (pageId, deps) => moveUnderstoodGoalToSchedule(pageId, deps),
   };
+  if (!isCanonicalEnabled() || !scope.userId) return legacy;
+
+  const strictScope = { userId: scope.userId, scopeReads: true };
+  const deps = {
+    goalService: {
+      list: () => listCanonicalGoals(strictScope),
+      create: (data) => createCanonicalGoal(data, strictScope),
+      update: (id, data) => updateCanonicalGoal(id, data, strictScope),
+    },
+    scheduleService: {
+      list: (query) => listCanonicalSchedule(query, strictScope),
+      create: (data) => createCanonicalSchedule(data, strictScope),
+      update: (id, data) => updateCanonicalSchedule(id, data, strictScope),
+    },
+    taskService: {
+      list: (query) => listTasks(query, strictScope),
+      create: (data) => createTask(data, strictScope),
+      update: (id, data) => updateTask(id, data, strictScope),
+    },
+    reviewService: {
+      list: (query) => listReviews(query, strictScope),
+      upsert: (data) => upsertReview(data, strictScope),
+    },
+  };
+  const run = (command) => executeLifeCommand({
+    version: 1,
+    source: "agent",
+    data: {},
+    query: {},
+    ...command,
+  }, deps);
+  return createUnderstandLifeCommandService(run, legacy);
 }
