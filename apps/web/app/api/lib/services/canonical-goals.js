@@ -7,6 +7,9 @@
 // web UI sees identical shapes regardless of which route serves the request.
 
 import { getSupabase } from "../knowledge/supabase.js";
+import { GOAL_HORIZONS, GOAL_STATUSES, resolveGoalRollovers } from "@osborn-pa/domain";
+
+const ROLLOVER_POLICIES = new Set(["automatic", "manual", "pinned"]);
 
 /**
  * Trim env-var pollution (trailing whitespace / `\n`) that vercel env pull
@@ -29,6 +32,17 @@ export function rowToWireFormat(row) {
     archivedAt: row.archived_at,
     status: row.status || "todo",
     note: row.notes || "",
+    targetDate: row.target_date || null,
+    dueAt: row.due_at || null,
+    timezone: row.timezone || "Asia/Shanghai",
+    rolloverPolicy: row.rollover_policy || "automatic",
+    priorityScore: row.priority_score == null ? null : Number(row.priority_score),
+    priorityReason: row.priority_reason || null,
+    pinnedPriority: !!row.pinned_priority,
+    parentGoalId: row.parent_goal_id || null,
+    scheduledAt: row.scheduled_at || null,
+    startAt: row.start_at || null,
+    endAt: row.end_at || null,
     color: null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -54,7 +68,47 @@ export async function listGoals(scope = {}) {
   if (scope.scopeReads && scope.userId) query = query.eq("user_id", scope.userId);
   const { data, error } = await query;
   if (error) throw new Error(`supabase: ${error.message}`);
-  return (data || []).map(rowToWireFormat);
+  const rows = data || [];
+  const rollovers = scope.userId ? resolveGoalRollovers(rows) : [];
+  const moved = new Map(rollovers.map((rollover) => [rollover.id, rollover.to]));
+  for (const rollover of rollovers) {
+    const { error: rolloverError } = await sb
+      .from("goals")
+      .update({ column_name: rollover.to })
+      .eq("id", rollover.id)
+      .eq("user_id", scope.userId);
+    if (rolloverError) throw new Error(`supabase rollover: ${rolloverError.message}`);
+  }
+  return rows.map((row) => rowToWireFormat(
+    moved.has(row.id) ? { ...row, column_name: moved.get(row.id) } : row,
+  ));
+}
+
+function validationError(message) {
+  const err = new Error(message);
+  err.statusCode = 400;
+  return err;
+}
+
+function applyOptionalGoalFields(target, payload) {
+  if (payload.targetDate !== undefined) target.target_date = payload.targetDate || null;
+  if (payload.dueAt !== undefined) target.due_at = payload.dueAt || null;
+  if (payload.timezone !== undefined) target.timezone = payload.timezone || "Asia/Shanghai";
+  if (payload.rolloverPolicy !== undefined) {
+    if (!ROLLOVER_POLICIES.has(payload.rolloverPolicy)) throw validationError("invalid rolloverPolicy");
+    target.rollover_policy = payload.rolloverPolicy;
+  }
+  if (payload.priorityScore !== undefined) {
+    const score = Number(payload.priorityScore);
+    if (!Number.isFinite(score)) throw validationError("priorityScore must be finite");
+    target.priority_score = score;
+  }
+  if (payload.priorityReason !== undefined) target.priority_reason = payload.priorityReason || null;
+  if (payload.pinnedPriority !== undefined) target.pinned_priority = !!payload.pinnedPriority;
+  if (payload.parentGoalId !== undefined) target.parent_goal_id = payload.parentGoalId || null;
+  if (payload.scheduledAt !== undefined) target.scheduled_at = payload.scheduledAt || null;
+  if (payload.startAt !== undefined) target.start_at = payload.startAt || null;
+  if (payload.endAt !== undefined) target.end_at = payload.endAt || null;
 }
 
 /** POST — create a new goal. Returns the wire-format row. */
@@ -64,13 +118,17 @@ export async function createGoal(payload, scope = {}) {
     err.statusCode = 400;
     throw err;
   }
+  const column = payload.column || "today";
+  if (!GOAL_HORIZONS.includes(column)) throw validationError("invalid column");
+  if (payload.status && !GOAL_STATUSES.includes(payload.status)) throw validationError("invalid status");
   const insert = {
     title: payload.text,
-    column_name: payload.column || "today",
+    column_name: column,
     status: payload.status || "todo",
     source_channel: payload.source || "web",
     notes: payload.note || null,
   };
+  applyOptionalGoalFields(insert, payload);
   // Stamp ownership when known. Safe even today: the column already
   // defaults to the owner, so an explicit owner id is identical.
   if (scope.userId) insert.user_id = scope.userId;
@@ -93,7 +151,10 @@ export async function updateGoal(id, patch, scope = {}) {
   }
   const row = {};
   if (patch.text !== undefined) row.title = patch.text;
-  if (patch.column !== undefined) row.column_name = patch.column;
+  if (patch.column !== undefined) {
+    if (!GOAL_HORIZONS.includes(patch.column)) throw validationError("invalid column");
+    row.column_name = patch.column;
+  }
   if (patch.done !== undefined) {
     row.done = !!patch.done;
     // Mirror the Notion behavior — auto-stamp done_at when toggling.
@@ -115,8 +176,12 @@ export async function updateGoal(id, patch, scope = {}) {
     }
   }
   if (patch.archivedAt !== undefined) row.archived_at = patch.archivedAt;
-  if (patch.status !== undefined) row.status = patch.status;
+  if (patch.status !== undefined) {
+    if (!GOAL_STATUSES.includes(patch.status)) throw validationError("invalid status");
+    row.status = patch.status;
+  }
   if (patch.note !== undefined) row.notes = patch.note;
+  applyOptionalGoalFields(row, patch);
 
   if (Object.keys(row).length === 0) {
     const err = new Error("no recognized fields to update");
