@@ -25,7 +25,7 @@ vi.mock("../app/api/lib/knowledge/supabase.js", () => {
     };
     return api;
   }
-  return { getSupabase: () => ({ from: (t) => chain(t) }), applyReadScope: (q) => q };
+  return { getServiceSupabase: () => ({ from: (t) => chain(t) }) };
 });
 
 import {
@@ -98,17 +98,26 @@ describe("createWorkspace", () => {
 
 describe("addMember", () => {
   it("upserts a membership row with the given role on (workspace_id,user_id)", async () => {
+    state.results["workspace:select"] = { data: { id: "ws-1" }, error: null };
     state.results["workspace_member:upsert"] = { data: { workspace_id: "ws-1" }, error: null };
     await addMember("ws-1", "user-2", "writer", { userId: "owner-1" });
     const call = state.calls.find((c) => c.op === "upsert");
     expect(call.table).toBe("workspace_member");
     expect(call.payload).toMatchObject({ workspace_id: "ws-1", user_id: "user-2", role: "writer" });
     expect(call.opts.onConflict).toBe("workspace_id,user_id");
+    const ownerCheck = state.calls.find((c) => c.table === "workspace" && c.op === "select");
+    expect(ownerCheck.filters).toMatchObject({ id: "ws-1", owner_id: "owner-1" });
   });
 
   it("rejects an unknown role without a DB call", async () => {
     await expect(addMember("ws-1", "u2", "superuser", { userId: "o1" })).rejects.toThrow(/role/i);
     expect(state.calls).toHaveLength(0);
+  });
+
+  it("rejects a caller that does not own the workspace", async () => {
+    state.results["workspace:select"] = { data: null, error: null };
+    await expect(addMember("ws-1", "u2", "reader", { userId: "not-owner" })).rejects.toThrow(/access/i);
+    expect(state.calls.some((c) => c.op === "upsert")).toBe(false);
   });
 });
 
@@ -145,6 +154,7 @@ describe("stampPersonalWorkspaceIfUnassigned", () => {
     const upd = state.calls.find((c) => c.table === "content_item" && c.op === "update");
     expect(upd.payload).toEqual({ workspace_id: "ws-personal" });
     expect(upd.filters.id).toBe("ci-1");
+    expect(upd.filters.user_id).toBe("user-9");
     expect(upd.filters.workspace_id).toBeNull(); // only-if-unassigned guard
   });
 
@@ -156,6 +166,7 @@ describe("stampPersonalWorkspaceIfUnassigned", () => {
 
 describe("assignContentToWorkspace", () => {
   it("stamps workspace_id on the content_item and its grains", async () => {
+    state.results["workspace:select"] = { data: { id: "ws-1" }, error: null };
     state.results["content_item:update"] = { data: null, error: null };
     state.results["grain:update"] = { data: null, error: null };
     await assignContentToWorkspace("ci-1", "ws-1", { userId: "user-9" });
@@ -163,8 +174,16 @@ describe("assignContentToWorkspace", () => {
     const ciUpdate = state.calls.find((c) => c.table === "content_item" && c.op === "update");
     expect(ciUpdate.payload).toEqual({ workspace_id: "ws-1" });
     expect(ciUpdate.filters.id).toBe("ci-1");
+    expect(ciUpdate.filters.user_id).toBe("user-9");
     const grainUpdate = state.calls.find((c) => c.table === "grain" && c.op === "update");
     expect(grainUpdate.payload).toEqual({ workspace_id: "ws-1" });
     expect(grainUpdate.filters.content_item_id).toBe("ci-1");
+    expect(grainUpdate.filters.user_id).toBe("user-9");
+  });
+
+  it("rejects assignment outside a workspace owned by the caller", async () => {
+    state.results["workspace:select"] = { data: null, error: null };
+    await expect(assignContentToWorkspace("ci-1", "ws-1", { userId: "user-9" })).rejects.toThrow(/access/i);
+    expect(state.calls.some((c) => c.op === "update")).toBe(false);
   });
 });
