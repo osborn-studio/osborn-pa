@@ -9,6 +9,7 @@ import { getWeekDays, formatWeekRange, getTZ } from "./lib";
 import { localDateISO } from "../lib/i18n/timezone.js";
 import { collectGoalDueDatesFromEvents } from "./goal-metadata";
 import scheduleRepo from "../lib/local/repos/schedule";
+import useCoarsePointer from "./useCoarsePointer";
 
 const CATEGORY_COLORS = {
   Work:   "#4285F4",
@@ -35,6 +36,7 @@ function broadcastGoalDueDates(events) {
 
 export default function WeekScheduleView({ inboxToken, onAddLinkedGoal }) {
   const todayISO = useMemo(() => localDateISO(getTZ()), []);
+  const isCoarse = useCoarsePointer();
 
   const [weekOffset, setWeekOffset]     = useState(0);
   const weekDays = useMemo(() => getWeekDays(weekOffset), [weekOffset]);
@@ -115,22 +117,22 @@ export default function WeekScheduleView({ inboxToken, onAddLinkedGoal }) {
 
       {/* 周切换工具栏 */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", gap: 8, marginBottom: 8, padding: "0 2px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-          <button onClick={() => setWeekOffset(o => o - 1)} title="上一周" style={NAV_BTN}>‹</button>
+        <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+          <button onClick={() => setWeekOffset(o => o - 1)} title="上一周" style={{ ...NAV_BTN, minHeight: isCoarse ? 34 : undefined, padding: isCoarse ? "6px 12px" : "3px 8px" }}>‹</button>
           <button
             onClick={() => setWeekOffset(0)}
             disabled={isCurrentWeek}
             title="本周"
-            style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer" }}
+            style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer", minHeight: isCoarse ? 34 : undefined, padding: isCoarse ? "6px 12px" : "3px 8px" }}
           >本周</button>
-          <button onClick={() => setWeekOffset(o => o + 1)} title="下一周" style={NAV_BTN}>›</button>
+          <button onClick={() => setWeekOffset(o => o + 1)} title="下一周" style={{ ...NAV_BTN, minHeight: isCoarse ? 34 : undefined, padding: isCoarse ? "6px 12px" : "3px 8px" }}>›</button>
           <span style={{ fontSize: 11, color: "rgba(232,230,225,.5)", marginLeft: 6 }}>{formatWeekRange(weekDays)}</span>
         </div>
         <button
           onClick={() => setWeekOffset(0)}
           disabled={isCurrentWeek}
           title="定位到今天所在周"
-          style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer", minWidth: 46 }}
+          style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer", minWidth: 46, minHeight: isCoarse ? 34 : undefined, padding: isCoarse ? "6px 12px" : "3px 8px" }}
         >今日</button>
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
           {loading && <span style={{ fontSize: 10, color: "rgba(232,230,225,.3)" }}>加载中…</span>}

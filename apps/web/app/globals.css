@@ -113,14 +113,15 @@ body {
 .humaner-header-title-sub { display: inline; }
 
 /* ─── Responsive: Mobile (≤600px) ────────────────────── */
+/* 2026-08-15 — .humaner-nav no longer docks to the bottom on phones.
+   It used to collide with the global BottomNav (.pa-bottom-nav, fixed
+   bottom, z-index 900) which fully covered the module tabs (z-50) on
+   every PA page ≤600px, making 日程/工作台/目标 tabs unreachable.
+   The module nav now stays sticky at the top (same as 601-767px) and
+   BottomNav keeps the bottom alone. */
 @media (max-width: 600px) {
-  .humaner-nav {
-    position: fixed; bottom: 0; top: auto; left: 0; right: 0;
-    border-top: 1px solid var(--border); border-bottom: none;
-    padding-bottom: env(safe-area-inset-bottom, 0px); z-index: 50;
-    background: rgba(8,12,18,.96);
-  }
   .humaner-main {
+    /* BottomNav clearance: 56px bar + breathing room */
     padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
   }
   .humaner-nav button {
@@ -165,6 +166,11 @@ body {
     -webkit-backdrop-filter: blur(16px);
     border-top: 1px solid var(--border-glow);
   }
+  /* 601-767px: BottomNav is visible here too — give PA main content the
+     same bottom clearance the ≤600px block has (2026-08-15). */
+  .humaner-main {
+    padding-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
 }
 .pa-bottom-nav-item {
   flex: 1;
@@ -178,4 +184,32 @@ body {
 }
 .pa-bottom-nav-active {
   color: var(--primary);
+}
+
+/* ── 日程弹窗移动端优化（2026-08-15 手机端日程修复）──────────────────
+   WeekGridView 与 DailyScheduleView 的新增/编辑弹窗共用这些 class：
+   - 手机上从居中卡片变为底部抽屉（bottom sheet），拇指可达
+   - 表单字段允许换行：日期独占一行，开始/结束并排
+   - 输入框 16px 字号避免 iOS Safari 聚焦时整页缩放
+   - 按钮最小高度 42px 达到可用的触控目标 */
+.wk-modal-row { flex-wrap: wrap; }
+.wk-modal-row > div { flex: 1 1 100px; min-width: 0; }
+.wk-modal-date { flex: 1 1 140px; }
+@media (max-width: 600px) {
+  .wk-modal-overlay { align-items: flex-end; padding: 0; }
+  .wk-modal-card {
+    border-radius: 14px 14px 0 0;
+    max-height: calc(100vh - 48px);
+    max-height: calc(100dvh - 48px);
+  }
+  .wk-modal-date { flex-basis: 100%; }
+  .wk-modal-card input,
+  .wk-modal-card select { font-size: 16px !important; }
+  .wk-btn { min-height: 42px; }
+}
+
+/* 月视图窄屏事件条：≤600px 只显示色点（+N 计数），点击格子进入
+   当日时间轴查看详情 — 与 Google Calendar 手机月视图一致。 */
+@media (max-width: 600px) {
+  .mc-ev-text { display: none; }
 }

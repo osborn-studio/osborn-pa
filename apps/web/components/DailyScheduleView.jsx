@@ -62,9 +62,9 @@ function AddSchModal({ onSave, onClose }) {
   const [f, setF] = useState({ title: "", date: todayStr(), timeStart: "", timeEnd: "", category: "Work", notes: "", recurrenceFrequency: "none", recurrenceEndMode: "date", recurrenceUntil: defaultRecurrenceUntil(todayStr()) });
 
   return (
-    <div style={MODAL_OVERLAY}
+    <div className="wk-modal-overlay" style={MODAL_OVERLAY}
       onClick={onClose}>
-      <div style={MODAL_CARD}
+      <div className="wk-modal-card" style={MODAL_CARD}
         onClick={e => e.stopPropagation()}>
         <h3 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 14px", color: "#e8e6e1" }}>新增日程</h3>
 
@@ -79,17 +79,17 @@ function AddSchModal({ onSave, onClose }) {
         </div>
 
         {/* 日期 + 时间 */}
-        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-          <div style={{ flex: 1 }}><label style={S.lbl}>日期</label>
+        <div className="wk-modal-row" style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <div className="wk-modal-date"><label style={S.lbl}>日期</label>
             <input style={S.inp} type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value, recurrenceUntil: defaultRecurrenceUntil(e.target.value) })} /></div>
-          <div style={{ flex: 1 }}><label style={S.lbl}>开始</label>
+          <div><label style={S.lbl}>开始</label>
             <input style={S.inp} type="time" value={f.timeStart} onChange={e => setF({ ...f, timeStart: e.target.value })} /></div>
-          <div style={{ flex: 1 }}><label style={S.lbl}>结束</label>
+          <div><label style={S.lbl}>结束</label>
             <input style={S.inp} type="time" value={f.timeEnd} onChange={e => setF({ ...f, timeEnd: e.target.value })} /></div>
         </div>
 
-        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-          <div style={{ flex: 1 }}>
+        <div className="wk-modal-row" style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <div>
             <label style={S.lbl}>重复</label>
             <select style={S.inp} value={f.recurrenceFrequency} onChange={e => setF({ ...f, recurrenceFrequency: e.target.value })}>
               <option value="none">不重复</option>
@@ -98,7 +98,7 @@ function AddSchModal({ onSave, onClose }) {
             </select>
           </div>
           {f.recurrenceFrequency !== "none" && (
-            <div style={{ flex: 1 }}>
+            <div>
               <label style={S.lbl}>结束方式</label>
               <select style={S.inp} value={f.recurrenceEndMode} onChange={e => setF({ ...f, recurrenceEndMode: e.target.value })}>
                 <option value="date">结束日期</option>
@@ -108,8 +108,8 @@ function AddSchModal({ onSave, onClose }) {
           )}
         </div>
         {f.recurrenceFrequency !== "none" && f.recurrenceEndMode === "date" && (
-          <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-            <div style={{ flex: 1 }}>
+          <div className="wk-modal-row" style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+            <div className="wk-modal-date">
               <label style={S.lbl}>结束日期</label>
               <input style={S.inp} type="date" min={f.date} value={f.recurrenceUntil} onChange={e => setF({ ...f, recurrenceUntil: e.target.value })} />
             </div>
@@ -137,9 +137,9 @@ function AddSchModal({ onSave, onClose }) {
         </div>
 
         <div style={{ display: "flex", gap: 8 }}>
-          <button style={{ flex: 1, padding: "8px", background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.55)", fontSize: 12, cursor: "pointer" }}
+          <button className="wk-btn" style={{ flex: 1, padding: "8px", background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.55)", fontSize: 12, cursor: "pointer" }}
             onClick={onClose}>取消</button>
-          <button style={S.saveBtn}
+          <button className="wk-btn" style={S.saveBtn}
             onClick={() => { if (f.title.trim()) onSave({ title: enrichTitle(f.title.trim()), date: f.date, timeStart: f.timeStart || null, timeEnd: f.timeEnd || null, category: f.category, notes: f.notes, recurrence: { frequency: f.recurrenceFrequency, endMode: f.recurrenceEndMode, until: f.recurrenceUntil } }); }}>
             添加
           </button>
@@ -175,9 +175,9 @@ function EditSchModal({ event, onSave, onClose, onDelete, onToggleDone }) {
     onSave(event.id, patch);
   };
   return (
-    <div style={MODAL_OVERLAY}
+    <div className="wk-modal-overlay" style={MODAL_OVERLAY}
       onClick={onClose}>
-      <div style={{ ...MODAL_CARD, maxWidth: 460 }}
+      <div className="wk-modal-card" style={{ ...MODAL_CARD, maxWidth: 460 }}
         onClick={e => e.stopPropagation()}>
         <h3 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 14px", color: "#e8e6e1" }}>编辑日程</h3>
         <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
@@ -191,16 +191,16 @@ function EditSchModal({ event, onSave, onClose, onDelete, onToggleDone }) {
           />
           <MicButton onTranscript={t => setF(p => ({ ...p, title: t }))} style={{ height: 32 }} />
         </div>
-        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-          <div style={{ flex: 1 }}>
+        <div className="wk-modal-row" style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <div className="wk-modal-date">
             <div style={{ fontSize: 10, color: "rgba(232,230,225,.4)", marginBottom: 4 }}>日期</div>
             <input type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} style={{ background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, color: "#e8e6e1", fontSize: 12, padding: "6px 8px", width: "100%", outline: "none", boxSizing: "border-box" }} />
           </div>
-          <div style={{ flex: 1 }}>
+          <div>
             <div style={{ fontSize: 10, color: "rgba(232,230,225,.4)", marginBottom: 4 }}>开始</div>
             <input type="time" value={f.timeStart} onChange={e => setF({ ...f, timeStart: e.target.value })} style={{ background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, color: "#e8e6e1", fontSize: 12, padding: "6px 8px", width: "100%", outline: "none", boxSizing: "border-box" }} />
           </div>
-          <div style={{ flex: 1 }}>
+          <div>
             <div style={{ fontSize: 10, color: "rgba(232,230,225,.4)", marginBottom: 4 }}>结束</div>
             <input type="time" value={f.timeEnd} onChange={e => setF({ ...f, timeEnd: e.target.value })} style={{ background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, color: "#e8e6e1", fontSize: 12, padding: "6px 8px", width: "100%", outline: "none", boxSizing: "border-box" }} />
           </div>
@@ -233,14 +233,19 @@ function EditSchModal({ event, onSave, onClose, onDelete, onToggleDone }) {
           </button>
           <button
             type="button"
+            className="wk-btn"
             style={{ flex: 1, padding: 8, background: "rgba(232,93,93,.08)", border: "1px solid rgba(232,93,93,.28)", borderRadius: 7, color: "#e85d5d", fontSize: 12, cursor: "pointer" }}
             onClick={() => onDelete(event)}
           >删除</button>
           <button
+            type="button"
+            className="wk-btn"
             style={{ flex: 1, padding: 8, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.5)", fontSize: 12, cursor: "pointer" }}
             onClick={onClose}
           >取消</button>
           <button
+            type="button"
+            className="wk-btn"
             style={{ flex: 2, padding: 8, background: "#5dafb8", border: "none", borderRadius: 7, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
             onClick={save}
           >保存</button>

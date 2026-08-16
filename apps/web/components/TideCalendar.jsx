@@ -22,6 +22,7 @@ import ErrorBoundary from "./ErrorBoundary";
 import MorningView from "./MorningView";
 import EveningView from "./EveningView";
 import AppHeaderNav from "./AppHeaderNav";
+import useCoarsePointer from "./useCoarsePointer";
 import { upsertGoalDueDateNote } from "./goal-metadata";
 import { applyGoalPatch } from "./goal-patch-state";
 import goalRepo from "../lib/local/repos/goal";
@@ -363,6 +364,17 @@ export default function TideCalendar({ surface = "shell" }) {
   const [scheduleView, setScheduleView] = useState("grid"); // "strip" | "grid" — default to weekly grid
   const [calendarRange, setCalendarRange] = useState("week");
   const [calendarAnchorDate, setCalendarAnchorDate] = useState(todayStr());
+  const isCoarse = useCoarsePointer();
+
+  // 2026-08-15 手机端日程修复：7 列周网格在 ~375px 宽的手机上每列不足
+  // 50px，事件标题不可读、无法点按。窄屏首帧后切到 3 日视图（Google
+  // Calendar 手机版的做法）；桌面保持周视图。放在 effect 里而不是初始
+  // state，避免 SSR/客户端 hydration 漂移（同 BottomNav 哲学）。
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 760px)").matches) {
+      setCalendarRange("3day");
+    }
+  }, []);
 
   // 2026-07-14 token split — /api/notion-* and /api/life/* authenticate via
   // the Supabase session cookie (this page only renders behind the auth
@@ -833,20 +845,20 @@ export default function TideCalendar({ surface = "shell" }) {
           {scheduleView === "grid" && (
             <div role="group" aria-label="日历范围" style={{ display: "flex", border: "1px solid rgba(255,255,255,.08)", borderRadius: 6, overflow: "hidden" }}>
               {[["day", "日"], ["3day", "3日"], ["week", "周"], ["month", "月"]].map(([mode, label]) => (
-                <button key={mode} type="button" onClick={() => setCalendarRange(mode)} aria-pressed={calendarRange === mode} style={{ height: 26, minWidth: 34, padding: "0 8px", border: "none", borderRight: mode === "month" ? "none" : "1px solid rgba(255,255,255,.06)", background: calendarRange === mode ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.025)", color: calendarRange === mode ? "#5dafb8" : "rgba(232,230,225,.45)", fontSize: 10.5, cursor: "pointer" }}>{label}</button>
+                <button key={mode} type="button" onClick={() => setCalendarRange(mode)} aria-pressed={calendarRange === mode} style={{ height: isCoarse ? 34 : 26, minWidth: isCoarse ? 44 : 34, padding: "0 8px", border: "none", borderRight: mode === "month" ? "none" : "1px solid rgba(255,255,255,.06)", background: calendarRange === mode ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.025)", color: calendarRange === mode ? "#5dafb8" : "rgba(232,230,225,.45)", fontSize: isCoarse ? 12 : 10.5, cursor: "pointer" }}>{label}</button>
               ))}
             </div>
           )}
           <button
             onClick={() => setScheduleView("strip")}
             title="列表模式 — 每天日程按时间线性排列"
-            style={{ background: scheduleView === "strip" ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.15)", borderRadius: 6, color: scheduleView === "strip" ? "#5dafb8" : "rgba(232,230,225,.4)", fontSize: 13, padding: "3px 8px", cursor: "pointer" }}>
+            style={{ background: scheduleView === "strip" ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.15)", borderRadius: 6, color: scheduleView === "strip" ? "#5dafb8" : "rgba(232,230,225,.4)", fontSize: isCoarse ? 15 : 13, padding: isCoarse ? "6px 12px" : "3px 8px", minHeight: isCoarse ? 34 : undefined, cursor: "pointer" }}>
             ☰
           </button>
           <button
             onClick={() => setScheduleView("grid")}
             title="日历模式 — 类似 Google Calendar 可拖拽调整"
-            style={{ background: scheduleView === "grid" ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.15)", borderRadius: 6, color: scheduleView === "grid" ? "#5dafb8" : "rgba(232,230,225,.4)", fontSize: 13, padding: "3px 8px", cursor: "pointer" }}>
+            style={{ background: scheduleView === "grid" ? "rgba(93,175,184,.18)" : "rgba(255,255,255,.04)", border: "1px solid rgba(93,175,184,.15)", borderRadius: 6, color: scheduleView === "grid" ? "#5dafb8" : "rgba(232,230,225,.4)", fontSize: isCoarse ? 15 : 13, padding: isCoarse ? "6px 12px" : "3px 8px", minHeight: isCoarse ? 34 : undefined, cursor: "pointer" }}>
             ⊞
           </button>
         </div>
@@ -878,12 +890,19 @@ export default function TideCalendar({ surface = "shell" }) {
           flex-direction: column;
           background: rgba(13,20,32,.24);
         }
+        /* 2026-08-15 手机端日程修复：≤760px 解除桌面 app-shell 的固定高度
+           （calc(100vh - 106px) + overflow hidden）。固定壳在手机上造成
+           页面/网格/任务面板三层嵌套滚动，且 106px 是按桌面 header+nav
+           算的，配合底部 BottomNav 会截断内容。手机上改为自然文档流：
+           日历网格 24×52px 自然展开、日期头 sticky 跟随、整页单层滚动，
+           底部留白由 .humaner-main 的 padding 处理（globals.css）。 */
         @media (max-width: 760px) {
-          .calendar-with-tasks { flex-direction: column; overflow: auto !important; }
+          .life-os-schedule-surface { height: auto !important; overflow: visible !important; }
+          .calendar-with-tasks { flex-direction: column; overflow: visible !important; }
           .calendar-task-panel {
             width: auto;
             flex: 0 0 auto;
-            max-height: 240px;
+            max-height: none;
             border-left: none;
             border-top: 1px solid rgba(255,255,255,.06);
           }

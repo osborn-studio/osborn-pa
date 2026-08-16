@@ -7,6 +7,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } fr
 import { enrichTitle, getWeekDays, formatWeekRange, getTZ } from "./lib";
 import { addDaysToISODate, localDateISO, localHHMM } from "../lib/i18n/timezone.js";
 import MicButton from "./MicButton";
+import useCoarsePointer from "./useCoarsePointer";
 import { collectGoalDueDatesFromEvents } from "./goal-metadata";
 import scheduleRepo from "../lib/local/repos/schedule";
 import outbox from "../lib/local/outbox";
@@ -143,9 +144,9 @@ function AddModal({ defaultDate, defaultTime, onSave, onClose }) {
     recurrenceFrequency: "none", recurrenceEndMode: "date", recurrenceUntil: defaultRecurrenceUntil(defaultDate),
   });
   return (
-    <div style={MODAL_OVERLAY}
+    <div className="wk-modal-overlay" style={MODAL_OVERLAY}
       onClick={onClose}>
-      <div style={MODAL_CARD}
+      <div className="wk-modal-card" style={MODAL_CARD}
         onClick={e => e.stopPropagation()}>
         <h3 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 14px", color: "#e8e6e1" }}>新增日程</h3>
         <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
@@ -153,13 +154,13 @@ function AddModal({ defaultDate, defaultTime, onSave, onClose }) {
             onChange={e => setF({ ...f, title: e.target.value })} autoFocus style={{ ...INP, flex: 1 }} />
           <MicButton onTranscript={t => setF(p => ({ ...p, title: t }))} style={{ height: 32 }} />
         </div>
-        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-          <div style={{ flex: 1 }}><LBL>日期</LBL><input style={INP} type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value, recurrenceUntil: defaultRecurrenceUntil(e.target.value) })} /></div>
-          <div style={{ flex: 1 }}><LBL>开始</LBL><input style={INP} type="time" value={f.timeStart} onChange={e => setF({ ...f, timeStart: e.target.value })} /></div>
-          <div style={{ flex: 1 }}><LBL>结束</LBL><input style={INP} type="time" value={f.timeEnd} onChange={e => setF({ ...f, timeEnd: e.target.value })} /></div>
+        <div className="wk-modal-row" style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <div className="wk-modal-date"><LBL>日期</LBL><input style={INP} type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value, recurrenceUntil: defaultRecurrenceUntil(e.target.value) })} /></div>
+          <div><LBL>开始</LBL><input style={INP} type="time" value={f.timeStart} onChange={e => setF({ ...f, timeStart: e.target.value })} /></div>
+          <div><LBL>结束</LBL><input style={INP} type="time" value={f.timeEnd} onChange={e => setF({ ...f, timeEnd: e.target.value })} /></div>
         </div>
-        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-          <div style={{ flex: 1 }}>
+        <div className="wk-modal-row" style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <div>
             <LBL>重复</LBL>
             <select style={INP} value={f.recurrenceFrequency} onChange={e => setF({ ...f, recurrenceFrequency: e.target.value })}>
               <option value="none">不重复</option>
@@ -168,7 +169,7 @@ function AddModal({ defaultDate, defaultTime, onSave, onClose }) {
             </select>
           </div>
           {f.recurrenceFrequency !== "none" && (
-            <div style={{ flex: 1 }}>
+            <div>
               <LBL>结束方式</LBL>
               <select style={INP} value={f.recurrenceEndMode} onChange={e => setF({ ...f, recurrenceEndMode: e.target.value })}>
                 <option value="date">结束日期</option>
@@ -178,8 +179,8 @@ function AddModal({ defaultDate, defaultTime, onSave, onClose }) {
           )}
         </div>
         {f.recurrenceFrequency !== "none" && f.recurrenceEndMode === "date" && (
-          <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-            <div style={{ flex: 1 }}>
+          <div className="wk-modal-row" style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+            <div className="wk-modal-date">
               <LBL>结束日期</LBL>
               <input style={INP} type="date" min={f.date} value={f.recurrenceUntil} onChange={e => setF({ ...f, recurrenceUntil: e.target.value })} />
             </div>
@@ -197,9 +198,9 @@ function AddModal({ defaultDate, defaultTime, onSave, onClose }) {
           ))}
         </div>
         <div style={{ display: "flex", gap: 8 }}>
-          <button style={{ flex: 1, padding: 8, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.5)", fontSize: 12, cursor: "pointer" }}
+          <button className="wk-btn" style={{ flex: 1, padding: 8, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.5)", fontSize: 12, cursor: "pointer" }}
             onClick={onClose}>取消</button>
-          <button style={{ flex: 2, padding: 8, background: "#5dafb8", border: "none", borderRadius: 7, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+          <button className="wk-btn" style={{ flex: 2, padding: 8, background: "#5dafb8", border: "none", borderRadius: 7, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
             onClick={() => { if (f.title.trim()) onSave({ title: enrichTitle(f.title.trim()), date: f.date, timeStart: f.timeStart || null, timeEnd: f.timeEnd || null, category: f.category, recurrence: { frequency: f.recurrenceFrequency, endMode: f.recurrenceEndMode, until: f.recurrenceUntil } }); }}>
             添加
           </button>
@@ -233,9 +234,9 @@ function EditModal({ event, onSave, onClose, onDelete, onToggleDone }) {
     onSave(event.id, patch);
   };
   return (
-    <div style={MODAL_OVERLAY}
+    <div className="wk-modal-overlay" style={MODAL_OVERLAY}
       onClick={onClose}>
-      <div style={MODAL_CARD}
+      <div className="wk-modal-card" style={MODAL_CARD}
         onClick={e => e.stopPropagation()}>
         <h3 style={{ fontSize: 15, fontWeight: 600, margin: "0 0 14px", color: "#e8e6e1" }}>编辑日程</h3>
         <div style={{ display: "flex", gap: 6, marginBottom: 10 }}>
@@ -245,10 +246,10 @@ function EditModal({ event, onSave, onClose, onDelete, onToggleDone }) {
             autoFocus />
           <MicButton onTranscript={t => setF(p => ({ ...p, title: t }))} style={{ height: 32 }} />
         </div>
-        <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
-          <div style={{ flex: 1 }}><LBL>日期</LBL><input style={INP} type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></div>
-          <div style={{ flex: 1 }}><LBL>开始</LBL><input style={INP} type="time" value={f.timeStart} onChange={e => setF({ ...f, timeStart: e.target.value })} /></div>
-          <div style={{ flex: 1 }}><LBL>结束</LBL><input style={INP} type="time" value={f.timeEnd} onChange={e => setF({ ...f, timeEnd: e.target.value })} /></div>
+        <div className="wk-modal-row" style={{ display: "flex", gap: 8, marginBottom: 10 }}>
+          <div className="wk-modal-date"><LBL>日期</LBL><input style={INP} type="date" value={f.date} onChange={e => setF({ ...f, date: e.target.value })} /></div>
+          <div><LBL>开始</LBL><input style={INP} type="time" value={f.timeStart} onChange={e => setF({ ...f, timeStart: e.target.value })} /></div>
+          <div><LBL>结束</LBL><input style={INP} type="time" value={f.timeEnd} onChange={e => setF({ ...f, timeEnd: e.target.value })} /></div>
         </div>
         <div style={{ display: "flex", gap: 6, marginBottom: 14 }}>
           {CATS.map(cat => (
@@ -273,12 +274,16 @@ function EditModal({ event, onSave, onClose, onDelete, onToggleDone }) {
           </button>
           <button
             type="button"
+            className="wk-btn"
             style={{ flex: 1, padding: 8, background: "rgba(232,93,93,.08)", border: "1px solid rgba(232,93,93,.28)", borderRadius: 7, color: "#e85d5d", fontSize: 12, cursor: "pointer" }}
             onClick={() => onDelete(event)}
           >删除</button>
-          <button style={{ flex: 1, padding: 8, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.5)", fontSize: 12, cursor: "pointer" }}
+          <button
+            type="button"
+            className="wk-btn"
+            style={{ flex: 1, padding: 8, background: "rgba(255,255,255,.04)", border: "1px solid rgba(255,255,255,.08)", borderRadius: 7, color: "rgba(232,230,225,.5)", fontSize: 12, cursor: "pointer" }}
             onClick={onClose}>取消</button>
-          <button style={{ flex: 2, padding: 8, background: "#5dafb8", border: "none", borderRadius: 7, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
+          <button className="wk-btn" style={{ flex: 2, padding: 8, background: "#5dafb8", border: "none", borderRadius: 7, color: "#fff", fontSize: 13, fontWeight: 600, cursor: "pointer" }}
             onClick={save}>保存</button>
         </div>
       </div>
@@ -339,6 +344,8 @@ function visiblePeriodDays(anchorDate, dayCount, offset) {
 export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7, anchorDate = null, onAnchorDateChange }) {
   const todayISO = useMemo(todaySh, []);
   const baseDate = anchorDate || todayISO;
+  // 触屏主设备：卡片不拦截滚动手势、点击直接编辑、按钮按触控目标放大
+  const isCoarse = useCoarsePointer();
 
   const [weekOffset, setWeekOffset] = useState(0);
   const weekDays = useMemo(
@@ -371,7 +378,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
 
   // Drag state (mode: "move" | "resize-top" | "resize-bottom")
   const [drag, setDrag] = useState(null);
-  // drag = { id, mode, origDate, origTs, origTe, curDate, curTs, curTe, startClientX, startClientY }
+  // drag = { id, mode, origDate, origTs, origTe, curDate, curTs, curTe, startClientX, startClientY, grabOffsetY, moved }
 
   const gridRef   = useRef(null);
   const colRefs   = useRef({});   // date → DOM element
@@ -392,6 +399,14 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
     const measure = () => {
       const gridEl = gridRef.current;
       if (!gridEl) return;
+      // 2026-08-15 手机端：≤760px 时 .life-os-schedule-surface 高度改为
+      // auto（TideCalendar CSS），容器高度 = 内容高度，"fit" 计算会自引
+      // 用（含全天事件时正反馈把 slotH 推到 MAX）。窄屏直接用自然行高，
+      // 24 小时网格在页面流中自然展开，由整页滚动。
+      if (window.matchMedia?.("(max-width: 760px)").matches) {
+        setSlotH(prev => (prev === NATURAL_SLOT_H ? prev : NATURAL_SLOT_H));
+        return;
+      }
       const available = gridEl.clientHeight - HEADER_H;
       if (available <= 0) return;
       const fitted = available / TOTAL_HOURS;
@@ -631,7 +646,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
       origDate: ev.date, origTs: ev.timeStart, origTe: ev.timeEnd,
       curDate: ev.date,  curTs:  ev.timeStart,  curTe:  ev.timeEnd,
       startClientY: e.clientY, startClientX: e.clientX,
-      grabOffsetY,
+      grabOffsetY, moved: false,
     });
     e.target.setPointerCapture?.(e.pointerId);
   }, [measureCols, slotH]);
@@ -684,8 +699,21 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
   const onPointerMove = useCallback((e) => {
     if (!drag) return;
     dragPosRef.current = { x: e.clientX, y: e.clientY };
+    // 累计位移超过阈值视为真实拖拽/滚动 — pointerup 时不再当作点击
+    if (!drag.moved && Math.abs(e.clientX - drag.startClientX) + Math.abs(e.clientY - drag.startClientY) > 6) {
+      setDrag(d => d ? { ...d, moved: true } : d);
+    }
     applyDragMove(e.clientX, e.clientY);
   }, [drag, applyDragMove]);
+
+  // 浏览器接管手势（触屏上通常是滚动）时触发 pointercancel：只清状态，
+  // 绝不当作点击打开编辑弹窗 — 否则手机上滚动网格会误弹编辑窗。
+  const onPointerCancel = useCallback(() => {
+    if (!drag) return;
+    setDrag(null);
+    dragJustEnded.current = true;
+    setTimeout(() => { dragJustEnded.current = false; }, 200);
+  }, [drag]);
 
   // 拖拽时自动滚动（指针靠近视口上下边缘时持续滚动）
   useEffect(() => {
@@ -733,9 +761,13 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
       // Bug #3 (2026-05-13) — pointerdown→pointerup without movement on
       // an event card (mode === "move") is treated as a click → open the
       // edit modal. Resize modes are ignored (they have dedicated handles).
+      // 2026-08-15 — moved 阈值：轻微位移（<6px）仍算点击，真实拖拽后
+      // 松手不再弹窗。
       if (mode === "move") {
-        const ev = events.find(e => e.id === id);
-        if (ev) setEditModal(ev);
+        if (!drag.moved) {
+          const ev = events.find(e => e.id === id);
+          if (ev) setEditModal(ev);
+        }
       }
       return;
     }
@@ -749,6 +781,25 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
     if (curTe) patch.timeEnd = curTe;
     await patchEvent(id, patch);
   }, [drag, events, patchEvent]);
+
+  // ── 手机端自动定位到当前时间（2026-08-15）────────────────────────────────
+  // 手机上日程面是自然文档流（24×52px 网格约 1250px 高），首屏会落在
+  // 00:00。进入本周视图时滚动页面让"现在"可见；仅在用户尚未滚动时执行
+  // 一次，不打断用户的滚动位置。
+  const autoScrolledRef = useRef(false);
+  useEffect(() => {
+    if (!isCoarse || autoScrolledRef.current) return;
+    if (typeof window === "undefined" || window.innerWidth > 760) return;
+    if (!isCurrentWeek || window.scrollY !== 0) return;
+    const gridEl = gridRef.current;
+    if (!gridEl) return;
+    const [h, m] = localHHMM(getTZ()).split(":").map(Number);
+    const nowY = (h + m / 60 - HOUR_START) * slotH;
+    autoScrolledRef.current = true;
+    if (nowY < 180) return; // 当前时间靠近顶部，无需滚动
+    const top = gridEl.getBoundingClientRect().top + window.scrollY + HEADER_H + nowY - 140;
+    window.scrollTo(0, Math.max(0, top));
+  }, [isCoarse, slotH, isCurrentWeek]);
 
   // ── 点击空白区域新增 ────────────────────────────────────────────────────────
   const onGridClick = useCallback((e, date) => {
@@ -853,7 +904,10 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
         <div
           key={ev.id}
           data-event-card="true"
-          onPointerDown={e => onPointerDown(e, ev, "move")}
+          onPointerDown={isCoarse ? undefined : e => onPointerDown(e, ev, "move")}
+          onClick={isCoarse
+            ? e => { e.stopPropagation(); setEditModal(ev); }
+            : undefined}
           style={{
             position: "absolute",
             top,
@@ -865,9 +919,11 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
             borderLeft: `3px solid ${color}`,
             borderRadius: 5,
             padding: "2px 4px",
-            cursor: isDragging ? (isResizing ? "ns-resize" : "grabbing") : "grab",
+            cursor: isCoarse ? "pointer" : isDragging ? (isResizing ? "ns-resize" : "grabbing") : "grab",
             userSelect: "none",
-            touchAction: "none",
+            // 触屏：pan-y 让滚动手势穿透卡片（不启动拖拽）；桌面：none 保
+            // 证拖拽期间浏览器不滚动
+            touchAction: isCoarse ? "pan-y" : "none",
             opacity: isDragging ? 0.75 : ev.done ? 0.4 : 1,
             boxShadow: isDragging ? `0 4px 12px ${color}44` : "none",
             zIndex: isDragging ? 10 : 1,
@@ -879,11 +935,12 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
           <div
             onPointerDown={e => onPointerDown(e, ev, "resize-top")}
             style={{
-              position: "absolute", top: 0, left: 0, right: 0, height: 6,
+              position: "absolute", top: 0, left: 0, right: 0, height: isCoarse ? 14 : 6,
               cursor: "n-resize", zIndex: 2,
+              touchAction: "none",
             }}
           />
-          <p style={{ margin: 0, fontSize: 10, fontWeight: 600, color, lineHeight: 1.3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+          <p style={{ margin: 0, fontSize: isCoarse ? 11 : 10, fontWeight: 600, color, lineHeight: 1.3, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
             {ev.title}
           </p>
           {height > 30 && (
@@ -891,16 +948,17 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
               {ts}{te ? `–${te}` : ""}
             </p>
           )}
-          {height > 50 && (
+          {height > (isCoarse ? 36 : 50) && (
             <>
               {/* 2026-05-13: ✓ moved from right-bottom to left-bottom.
-                  ✓ means "event executed" — does NOT mark any linked goal as done. */}
+                  ✓ means "event executed" — does NOT mark any linked goal as done.
+                  2026-08-15: 触屏 24px 触控目标（桌面 16px 不变）。 */}
               <button
                 onPointerDown={e => e.stopPropagation()}
                 onClick={e => { e.stopPropagation(); toggleDone(ev); }}
                 aria-label={ev.done ? "取消完成" : "标记完成"}
                 title={ev.done ? "取消完成" : "标记完成（仅事件执行）"}
-                style={{ position: "absolute", bottom: 6, left: 4, width: 16, height: 16, borderRadius: "50%", border: `1px solid ${color}88`, background: ev.done ? color : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, zIndex: 3 }}>
+                style={{ position: "absolute", bottom: 6, left: 4, width: isCoarse ? 24 : 16, height: isCoarse ? 24 : 16, borderRadius: "50%", border: `1px solid ${color}88`, background: ev.done ? color : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, zIndex: 3 }}>
                 {ev.done && <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="3"><polyline points="20 6 9 17 4 12"/></svg>}
               </button>
               {/* 2026-05-13: NEW `…` overflow menu trigger. Panel renders via
@@ -914,7 +972,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
                 aria-haspopup="menu"
                 aria-expanded={menuOpenId === ev.id}
                 title="更多操作"
-                style={{ position: "absolute", bottom: 6, right: 4, width: 16, height: 16, borderRadius: 4, border: `1px solid ${color}55`, background: menuOpenId === ev.id ? `${color}33` : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, color, fontSize: 13, lineHeight: 1, zIndex: 3 }}
+                style={{ position: "absolute", bottom: 6, right: 4, width: isCoarse ? 24 : 16, height: isCoarse ? 24 : 16, borderRadius: 4, border: `1px solid ${color}55`, background: menuOpenId === ev.id ? `${color}33` : "transparent", display: "flex", alignItems: "center", justifyContent: "center", cursor: "pointer", padding: 0, color, fontSize: 13, lineHeight: 1, zIndex: 3 }}
               >⋯</button>
             </>
           )}
@@ -922,8 +980,9 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
           <div
             onPointerDown={e => onPointerDown(e, ev, "resize-bottom")}
             style={{
-              position: "absolute", bottom: 0, left: 0, right: 0, height: 6,
+              position: "absolute", bottom: 0, left: 0, right: 0, height: isCoarse ? 14 : 6,
               cursor: "s-resize", zIndex: 2,
+              touchAction: "none",
             }}
           />
         </div>
@@ -943,22 +1002,22 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
 
       {/* ─── 顶部工具栏 ───────────────────────────────────────────────────── */}
       <div style={{ display: "grid", gridTemplateColumns: "1fr auto 1fr", alignItems: "center", gap: 8, padding: "0 0 8px" }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
           <button
             onClick={() => setWeekOffset(o => o - 1)}
             title="上一周"
-            style={NAV_BTN}
+            style={{ ...NAV_BTN, minHeight: isCoarse ? 34 : undefined, padding: isCoarse ? "6px 12px" : "3px 8px" }}
           >‹</button>
           <button
             onClick={goToday}
             disabled={isCurrentWeek}
             title="本周"
-            style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer" }}
+            style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer", minHeight: isCoarse ? 34 : undefined, padding: isCoarse ? "6px 12px" : "3px 8px" }}
           >本周</button>
           <button
             onClick={() => setWeekOffset(o => o + 1)}
             title="下一周"
-            style={NAV_BTN}
+            style={{ ...NAV_BTN, minHeight: isCoarse ? 34 : undefined, padding: isCoarse ? "6px 12px" : "3px 8px" }}
           >›</button>
           <span style={{ fontSize: 11, color: "rgba(232,230,225,.5)", marginLeft: 6 }}>
             {formatWeekRange(weekDays)}
@@ -968,7 +1027,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
           onClick={goToday}
           disabled={isCurrentWeek}
           title="定位到今天所在周"
-          style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer", minWidth: 46 }}
+          style={{ ...NAV_BTN, opacity: isCurrentWeek ? 0.4 : 1, cursor: isCurrentWeek ? "default" : "pointer", minWidth: 46, minHeight: isCoarse ? 34 : undefined, padding: isCoarse ? "6px 12px" : "3px 8px" }}
         >今日</button>
         <div style={{ display: "flex", justifyContent: "flex-end" }}>
           {loading && <span style={{ fontSize: 10, color: "rgba(232,230,225,.3)" }}>加载中…</span>}
@@ -980,7 +1039,7 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
         ref={gridRef}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+        onPointerCancel={onPointerCancel}
         style={{ flex: 1, overflowY: "auto", overflowX: "auto", position: "relative", touchAction: drag ? "none" : "pan-y" }}
       >
         <div style={{ display: "flex", minWidth: 320, position: "relative" }}>
