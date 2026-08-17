@@ -165,7 +165,12 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
   const [schGoal,setSchGoal]=useState(null); // goal being converted to schedule
   useEffect(()=>{if(!menu)return;const h=e=>{if(!e.target.closest('[data-cm]'))setMenu(null);};document.addEventListener("click",h);return()=>document.removeEventListener("click",h);},[menu]);
   useEffect(()=>saveHiddenColumnIds(hiddenColumnIds),[hiddenColumnIds]);
-  const sub=()=>{if(addTxt.trim()&&addCol){onAdd(enrichTitle(addTxt.trim()),addCol);setAddTxt("");setAddCol(null);}};
+  const sub=async targetColumn=>{
+    const text=addTxt.trim();
+    if(!text||!targetColumn)return;
+    const created=await onAdd(enrichTitle(text),{column:targetColumn});
+    if(created){setAddTxt("");setAddCol(null);}
+  };
   const visibleColumns=COLS.filter(col=>!hiddenColumnIds.includes(col.id));
   const hiddenColumns=COLS.filter(col=>hiddenColumnIds.includes(col.id));
   const hideColumn=(col,items)=>{
@@ -221,9 +226,9 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
             {items.map(g=><GCard key={g.id} g={g} col={col} onToggle={onToggle} onDelete={onDelete} onArchive={onArchive} onMove={onMove} onStatus={onStatus} onSchedule={setSchGoal} onRename={onRename} menu={menu} setMenu={setMenu} setDragId={setDragId} dragId={dragId}/>)}
             {addCol===col.id
               ?(<div style={{display:"flex",flexDirection:"column",gap:6}}>
-                  <textarea style={S.addInp} placeholder="输入目标，或点麦克风说话…" value={addTxt} onChange={e=>setAddTxt(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sub();}}} autoFocus rows={2}/>
+                  <textarea style={S.addInp} placeholder="输入目标，或点麦克风说话…" value={addTxt} onChange={e=>setAddTxt(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sub(col.id);}}} autoFocus rows={2}/>
                   <div style={{display:"flex",gap:6,alignItems:"stretch"}}>
-                    <button style={S.addSubmit} onClick={sub}>添加</button>
+                    <button type="button" style={S.addSubmit} onClick={()=>sub(col.id)}>添加</button>
                     <MicButton onTranscript={t=>setAddTxt(t)} />
                     <button style={S.addCancel} onClick={()=>{setAddCol(null);setAddTxt("");}}><I.X/></button>
                   </div>

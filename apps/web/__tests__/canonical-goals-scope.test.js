@@ -56,6 +56,13 @@ describe('listGoals scope', () => {
 });
 
 describe('createGoal scope', () => {
+  it('persists and returns an explicitly selected tomorrow column', async () => {
+    fake = makeFakeSupabase([{ id: 'g1', title: 'hi', column_name: 'tomorrow' }]);
+    const created = await createGoal({ text: 'hi', column: 'tomorrow', source: 'manual' });
+    expect(fake.calls.insertPayload.column_name).toBe('tomorrow');
+    expect(created.column).toBe('tomorrow');
+  });
+
   it('stamps user_id on insert when provided', async () => {
     fake = makeFakeSupabase([{ id: 'g1', title: 'hi' }]);
     await createGoal({ text: 'hi' }, { userId: OWNER });

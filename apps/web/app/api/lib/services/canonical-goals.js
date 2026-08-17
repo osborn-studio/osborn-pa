@@ -91,6 +91,17 @@ function validationError(message) {
   return err;
 }
 
+export function normalizeGoalCreatePayload(payload) {
+  if (!payload?.text) throw validationError("text is required");
+  if (payload.source === "manual" && !payload.column) {
+    throw validationError("column is required for manual goal creation");
+  }
+  const column = payload.column || "today";
+  if (!GOAL_HORIZONS.includes(column)) throw validationError(`invalid column: ${column}`);
+  if (payload.status && !GOAL_STATUSES.includes(payload.status)) throw validationError("invalid status");
+  return { ...payload, column };
+}
+
 function applyOptionalGoalFields(target, payload) {
   if (payload.targetDate !== undefined) target.target_date = payload.targetDate || null;
   if (payload.dueAt !== undefined) target.due_at = payload.dueAt || null;
@@ -114,22 +125,15 @@ function applyOptionalGoalFields(target, payload) {
 
 /** POST — create a new goal. Returns the wire-format row. */
 export async function createGoal(payload, scope = {}) {
-  if (!payload?.text) {
-    const err = new Error("text is required");
-    err.statusCode = 400;
-    throw err;
-  }
-  const column = payload.column || "today";
-  if (!GOAL_HORIZONS.includes(column)) throw validationError("invalid column");
-  if (payload.status && !GOAL_STATUSES.includes(payload.status)) throw validationError("invalid status");
+  const normalized = normalizeGoalCreatePayload(payload);
   const insert = {
-    title: payload.text,
-    column_name: column,
-    status: payload.status || "todo",
-    source_channel: payload.source || "web",
-    notes: payload.note || null,
+    title: normalized.text,
+    column_name: normalized.column,
+    status: normalized.status || "todo",
+    source_channel: normalized.source || "web",
+    notes: normalized.note || null,
   };
-  applyOptionalGoalFields(insert, payload);
+  applyOptionalGoalFields(insert, normalized);
   // Stamp ownership when known. Safe even today: the column already
   // defaults to the owner, so an explicit owner id is identical.
   if (scope.userId) insert.user_id = scope.userId;
