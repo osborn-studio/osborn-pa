@@ -98,6 +98,13 @@ export function normalizeGoalCreatePayload(payload) {
   }
   const column = payload.column || "today";
   if (!GOAL_HORIZONS.includes(column)) throw validationError(`invalid column: ${column}`);
+  if (payload.clientColumnIntent !== undefined) {
+    if (!GOAL_HORIZONS.includes(payload.clientColumnIntent)) throw validationError("invalid column intent");
+    if (payload.clientColumnIntent !== column) throw validationError("column intent mismatch");
+  }
+  if (payload.source === "manual" && !payload.clientColumnIntent) {
+    throw validationError("column intent is required for manual goal creation");
+  }
   if (payload.status && !GOAL_STATUSES.includes(payload.status)) throw validationError("invalid status");
   return { ...payload, column };
 }
