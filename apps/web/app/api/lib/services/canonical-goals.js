@@ -140,6 +140,9 @@ export async function createGoal(payload, scope = {}) {
     source_channel: normalized.source || "web",
     notes: normalized.note || null,
   };
+  if (normalized.source === "manual" && normalized.clientColumnIntent) {
+    insert.rollover_policy = "manual";
+  }
   applyOptionalGoalFields(insert, normalized);
   // Stamp ownership when known. Safe even today: the column already
   // defaults to the owner, so an explicit owner id is identical.
@@ -169,6 +172,7 @@ export async function updateGoal(id, patch, scope = {}) {
       throw validationError("column patch precondition is required");
     }
     row.column_name = patch.column;
+    if (patch.rolloverPolicy === undefined) row.rollover_policy = "manual";
   }
   if (patch.done !== undefined) {
     row.done = !!patch.done;

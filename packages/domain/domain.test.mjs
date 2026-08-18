@@ -59,6 +59,7 @@ const boundaryGoals = [
   { id: "next-week", column: "next_week", updatedAt: "2026-07-31T02:00:00Z", status: "todo" },
   { id: "next-month", column: "next_month", updatedAt: "2026-07-01T02:00:00Z", status: "todo" },
   { id: "pinned", column: "tomorrow", updatedAt: "2026-08-01T02:00:00Z", pinnedPriority: true },
+  { id: "manual", column: "tomorrow", updatedAt: "2026-08-01T02:00:00Z", rolloverPolicy: "manual" },
   { id: "deferred", column: "next_week", updatedAt: "2026-07-01T02:00:00Z", status: "deferred" },
   { id: "lifetime", column: "lifetime", targetDate: "2026-08-02", status: "todo" },
   { id: "year", column: "this_year", targetDate: "2026-08-02", status: "todo" },
