@@ -62,6 +62,7 @@ export async function PATCH(request) {
     return NextResponse.json(
       {
         error: err.statusCode === 404 ? "not_found"
+          : err.statusCode === 409 ? "conflict"
           : err.statusCode === 400 ? "validation_error" : "internal_error",
         message: err.message,
       },
