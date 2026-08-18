@@ -7,6 +7,7 @@ describe("goal create column routing", () => {
     expect(buildGoalCreatePayload("  Ship the founder demo  ", { column: "tomorrow" })).toEqual({
       text: "Ship the founder demo",
       column: "tomorrow",
+      clientColumnIntent: "tomorrow",
       source: "manual",
     });
   });
@@ -15,6 +16,7 @@ describe("goal create column routing", () => {
     expect(buildGoalCreatePayload("Prepare next week's plan", { column: "next_week" })).toEqual({
       text: "Prepare next week's plan",
       column: "next_week",
+      clientColumnIntent: "next_week",
       source: "manual",
     });
   });
@@ -23,6 +25,20 @@ describe("goal create column routing", () => {
     expect(() => buildGoalCreatePayload("Ship the founder demo")).toThrow("column is required");
     expect(() => normalizeGoalCreatePayload({ text: "Ship the founder demo", source: "manual" }))
       .toThrow("column is required");
+  });
+
+  it("rejects manual creates from stale clients without explicit column intent", () => {
+    expect(() => normalizeGoalCreatePayload({ text: "Ship the founder demo", column: "tomorrow", source: "manual" }))
+      .toThrow("column intent is required");
+  });
+
+  it("rejects manual creates when the selected column and client intent diverge", () => {
+    expect(() => normalizeGoalCreatePayload({
+      text: "Ship the founder demo",
+      column: "today",
+      clientColumnIntent: "tomorrow",
+      source: "manual",
+    })).toThrow("column intent mismatch");
   });
 
   it("rejects an unknown board column instead of silently using today", () => {
