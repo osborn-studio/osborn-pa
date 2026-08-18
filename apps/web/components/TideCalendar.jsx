@@ -404,6 +404,13 @@ export default function TideCalendar({ surface = "shell" }) {
   // 失败/离线时保留在队列里，下次 OutboxReplay 触发自动重放。
   const patchGoal = useCallback(async (id, fields) => {
     if (!inboxToken) return;
+    const currentGoal = [
+      ...goalCollectionsRef.current.active,
+      ...goalCollectionsRef.current.archived,
+    ].find(goal => goal.id === id);
+    const requestFields = fields.column !== undefined
+      ? { ...fields, ifUnmodifiedSince: currentGoal?.updatedAt || currentGoal?.updated_at || null }
+      : fields;
     const next = applyGoalPatch(
       goalCollectionsRef.current.active,
       goalCollectionsRef.current.archived,
@@ -424,7 +431,7 @@ export default function TideCalendar({ surface = "shell" }) {
           url: `${GOALS_API}?id=${encodeURIComponent(id)}`,
           method: "PATCH",
           headers: notionHeaders,
-          body: fields,
+          body: requestFields,
         },
       });
       await outbox.replay({ fetcher: fetch });
@@ -598,10 +605,11 @@ export default function TideCalendar({ surface = "shell" }) {
         ? [...result.active, ...result.archived].find((goal) => goal.id === created?.id)
         : null) || created;
       if (created?.id && persisted?.column !== payload.column) {
+        const repairPrecondition = persisted?.updatedAt || created?.updatedAt || null;
         const repairRes = await fetch(`${GOALS_API}?id=${encodeURIComponent(created.id)}`, {
           method: "PATCH",
           headers: notionHeaders,
-          body: JSON.stringify({ column: payload.column }),
+          body: JSON.stringify({ column: payload.column, ifUnmodifiedSince: repairPrecondition }),
         });
         const repaired = await repairRes.json().catch(() => null);
         if (!repairRes.ok) {
@@ -674,7 +682,7 @@ export default function TideCalendar({ surface = "shell" }) {
         await fetch(`${GOALS_API}?id=${encodeURIComponent(goal.id)}`, {
           method: "PATCH",
           headers: notionHeaders,
-          body: JSON.stringify({ column: toColumnId }),
+          body: JSON.stringify({ column: toColumnId, ifUnmodifiedSince: goal.updatedAt || goal.updated_at || null }),
         });
       }
       const result = await fetchNotionGoals(true);
@@ -699,7 +707,7 @@ export default function TideCalendar({ surface = "shell" }) {
         await fetch(`${GOALS_API}?id=${encodeURIComponent(goal.id)}`, {
           method: "PATCH",
           headers: notionHeaders,
-          body: JSON.stringify({ column: "inbox" }),
+          body: JSON.stringify({ column: "inbox", ifUnmodifiedSince: goal.updatedAt || goal.updated_at || null }),
         });
       }
       const result = await fetchNotionGoals(true);

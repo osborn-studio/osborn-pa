@@ -165,6 +165,9 @@ export async function updateGoal(id, patch, scope = {}) {
   if (patch.text !== undefined) row.title = patch.text;
   if (patch.column !== undefined) {
     if (!GOAL_HORIZONS.includes(patch.column)) throw validationError("invalid column");
+    if (!patch.ifUnmodifiedSince || typeof patch.ifUnmodifiedSince !== "string") {
+      throw validationError("column patch precondition is required");
+    }
     row.column_name = patch.column;
   }
   if (patch.done !== undefined) {
@@ -203,12 +206,15 @@ export async function updateGoal(id, patch, scope = {}) {
 
   const sb = getSupabaseClient();
   let query = sb.from("goals").update(row).eq("id", id);
+  if (patch.ifUnmodifiedSince !== undefined) query = query.eq("updated_at", patch.ifUnmodifiedSince);
   // When scoping is active, a user can only patch rows they own.
   if (scope.scopeReads && scope.userId) query = query.eq("user_id", scope.userId);
   const { data, error } = await query.select("*").single();
   if (error?.code === "PGRST116") {
-    const err = new Error("not found");
-    err.statusCode = 404;
+    const err = patch.ifUnmodifiedSince !== undefined
+      ? new Error("stale goal update")
+      : new Error("not found");
+    err.statusCode = patch.ifUnmodifiedSince !== undefined ? 409 : 404;
     throw err;
   }
   if (error) throw new Error(`supabase: ${error.message}`);

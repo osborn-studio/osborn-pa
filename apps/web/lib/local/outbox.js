@@ -73,6 +73,14 @@ function stringifyBody(obj) {
   return typeof obj === 'string' ? obj : JSON.stringify(obj);
 }
 
+function isLegacyUnversionedGoalColumnPatch(entry) {
+  if (entry?.entity !== 'goals' || entry?.op !== 'patch') return false;
+  const method = String(entry.request?.method || '').toUpperCase();
+  if (method !== 'PATCH') return false;
+  const body = parseBody(entry.request?.body);
+  return body.column !== undefined && !body.ifUnmodifiedSince;
+}
+
 /**
  * Enqueue a mutation. If an existing pending entry has the same dedupe key,
  * its payload is merged (last-writer-wins on overlapping body fields) and the
@@ -316,6 +324,18 @@ async function _replayImpl({
   for (const entry of pending) {
     if (!isReady(entry, now, { ignoreBackoff })) continue;
     summary.attempted += 1;
+
+    if (isLegacyUnversionedGoalColumnPatch(entry)) {
+      await markStatus(entry.seq, {
+        status: OUTBOX_STATUS.dead,
+        attempts: MAX_ATTEMPTS,
+        last_attempt_at: new Date(now).toISOString(),
+        last_error: 'unversioned goal column patch blocked as stale',
+      }, now);
+      summary.dead += 1;
+      notify();
+      continue;
+    }
 
     await markStatus(entry.seq, { status: OUTBOX_STATUS.inFlight }, now);
     notify();

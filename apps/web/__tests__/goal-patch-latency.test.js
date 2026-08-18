@@ -53,7 +53,10 @@ describe("fast goal patches", () => {
 
     expect(TIDE).toMatch(/const GOALS_API = "\/api\/life\/goals"/);
     expect(source).toMatch(/applyGoalPatch\(/);
+    expect(source).toMatch(/const requestFields = fields\.column !== undefined/);
+    expect(source).toMatch(/ifUnmodifiedSince: currentGoal\?\.updatedAt \|\| currentGoal\?\.updated_at \|\| null/);
     expect(source).toMatch(/url: `\$\{GOALS_API\}\?id=/);
+    expect(source).toMatch(/body: requestFields/);
     expect(source).not.toMatch(/fetchNotionGoals\(/);
   });
 

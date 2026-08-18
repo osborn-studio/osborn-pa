@@ -35,7 +35,7 @@ describe("GoalBoard column menu", () => {
   it("wires copy, move, and delete column callbacks through TideCalendar", () => {
     expect(TIDE).toMatch(/const copyGoalColumn = useCallback/);
     expect(TIDE).toMatch(/const moveGoalColumn = useCallback/);
-    expect(TIDE).toMatch(/body: JSON\.stringify\(\{ column: toColumnId \}\)/);
+    expect(TIDE).toMatch(/body: JSON\.stringify\(\{ column: toColumnId, ifUnmodifiedSince: goal\.updatedAt \|\| goal\.updated_at \|\| null \}\)/);
     expect(TIDE).toMatch(/已移动 \$\{affected\.length\} 张卡片到\$\{target\}/);
     expect(TIDE).toMatch(/const deleteGoalColumn = useCallback/);
     expect(TIDE).toMatch(/onCopyColumn=\{copyGoalColumn\}/);
