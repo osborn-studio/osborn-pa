@@ -6,7 +6,7 @@
 //   - MorningView / EveningView 进入对应仪式界面
 //   - ScheduleView → DailyScheduleView（Notion 后端）
 
-import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { SK, ld, sv, todayStr, todayLabel, I, S, COLS, TIMEZONES, setTZ, getTZ } from "./lib";
 import { DEFAULT_TIMEZONE, localHHMM } from "../lib/i18n/timezone.js";
@@ -370,7 +370,7 @@ export default function TideCalendar({ surface = "shell" }) {
   // middleware). The legacy inbox-token gate is permanently satisfied and no
   // credential is attached to requests anymore.
   const inboxToken = true;
-  const notionHeaders = { "Content-Type": "application/json" };
+  const notionHeaders = useMemo(() => ({ "Content-Type": "application/json" }), []);
 
   useLayoutEffect(() => {
     goalCollectionsRef.current = { active: goals, archived };
@@ -397,7 +397,7 @@ export default function TideCalendar({ surface = "shell" }) {
       if (!silent) setNotionToast({ type: "error", msg: "云端连接失败，显示本地缓存" });
       return null;
     }
-  }, [inboxToken]);
+  }, [inboxToken, notionHeaders]);
 
   // ── PATCH 单个目标 ────────────────────────────────────────────────────────
   // Phase B: 走 outbox 队列。乐观更新 IDB，立即入队，由 outbox 负责 fetch；
@@ -468,6 +468,50 @@ export default function TideCalendar({ surface = "shell" }) {
       if (result) { setGoals(result.active); setArchived(result.archived); }
     })();
   }, []);
+
+  useEffect(() => {
+    if (!inboxToken || typeof window === "undefined") return undefined;
+    let disposed = false;
+    let refreshTimer = null;
+    const applyResult = (result) => {
+      if (!result || disposed) return;
+      setGoals(result.active);
+      setArchived(result.archived);
+    };
+    const applyFreshCache = () => {
+      const cached = readCache();
+      if (!cached || disposed) return;
+      const { active, archived: arch } = splitGoals(cached);
+      setGoals(active);
+      setArchived(arch);
+    };
+    const refreshFromCloud = async () => {
+      refreshTimer = null;
+      applyResult(await fetchNotionGoals(true));
+    };
+    const scheduleRefresh = () => {
+      if (refreshTimer != null) return;
+      refreshTimer = window.setTimeout(refreshFromCloud, 250);
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") scheduleRefresh();
+    };
+    const onStorage = (event) => {
+      if (event.key !== CACHE_KEY) return;
+      applyFreshCache();
+      scheduleRefresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", scheduleRefresh);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      disposed = true;
+      if (refreshTimer != null) window.clearTimeout(refreshTimer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", scheduleRefresh);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [fetchNotionGoals, inboxToken]);
 
   const handleTzChange = useCallback((newTz) => {
     setTZ(newTz);

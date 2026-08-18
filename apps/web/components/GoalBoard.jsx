@@ -159,17 +159,19 @@ function ToScheduleModal({ goal, onConfirm, onCancel }) {
 // onRename(id, text) — 重命名目标卡片标题（Bug #1 fix 2026-05-13）。如果父组件
 // 未提供该 prop，编辑功能优雅退化为只读（按 Esc/Blur 还原原文）。
 export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAdd,onStatus,onToSchedule,onRename,onCopyColumn,onDeleteColumn,onMoveColumn}){
-  const [addCol,setAddCol]=useState(null);const [addTxt,setAddTxt]=useState("");
+  const [addDraft,setAddDraft]=useState({openColumnId:null,targetColumnId:null,text:""});
   const [menu,setMenu]=useState(null);const [dragId,setDragId]=useState(null);const [overCol,setOverCol]=useState(null);
   const [hiddenColumnIds,setHiddenColumnIds]=useState(loadHiddenColumnIds);
   const [schGoal,setSchGoal]=useState(null); // goal being converted to schedule
   useEffect(()=>{if(!menu)return;const h=e=>{if(!e.target.closest('[data-cm]'))setMenu(null);};document.addEventListener("click",h);return()=>document.removeEventListener("click",h);},[menu]);
   useEffect(()=>saveHiddenColumnIds(hiddenColumnIds),[hiddenColumnIds]);
-  const sub=async targetColumn=>{
-    const text=addTxt.trim();
+  const clearAddDraft=()=>setAddDraft({openColumnId:null,targetColumnId:null,text:""});
+  const sub=async ()=>{
+    const targetColumn=addDraft.targetColumnId||addDraft.openColumnId;
+    const text=addDraft.text.trim();
     if(!text||!targetColumn)return;
-    const created=await onAdd(enrichTitle(text),{column:targetColumn});
-    if(created){setAddTxt("");setAddCol(null);}
+    const created=await onAdd(enrichTitle(text),{column:targetColumn,clientColumnIntent:targetColumn});
+    if(created)clearAddDraft();
   };
   const visibleColumns=COLS.filter(col=>!hiddenColumnIds.includes(col.id));
   const hiddenColumns=COLS.filter(col=>hiddenColumnIds.includes(col.id));
@@ -185,7 +187,7 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
     if(secondCheck !== col.short) return;
     if(cardCount>0&&typeof onDeleteColumn==="function") onDeleteColumn(col.id);
     setHiddenColumnIds(prev=>prev.includes(col.id)?prev:[...prev,col.id]);
-    if(addCol===col.id){setAddCol(null);setAddTxt("");}
+    if(addDraft.openColumnId===col.id)clearAddDraft();
     if(cardCount===0&&typeof onDeleteColumn==="function") onDeleteColumn(col.id);
   };
   const restoreColumn=id=>setHiddenColumnIds(prev=>prev.filter(item=>item!==id));
@@ -203,8 +205,8 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
       </div>
     )}
     <div style={S.boardScroll}><div style={S.boardTrack}>
-      {visibleColumns.map(col=>{const items=sortGoalsForBoard(goals.filter(g=>(g.column||"inbox")===col.id));const pend=items.filter(g=>!g.done);
-        return(<div key={col.id} style={{...S.column,...(overCol===col.id?{background:"rgba(93,175,184,.08)",borderColor:"rgba(93,175,184,.3)"}:{})}}
+      {visibleColumns.map(col=>{const items=sortGoalsForBoard(goals.filter(g=>(g.column||"inbox")===col.id));const pend=items.filter(g=>!g.done);const selectedColumn=COLS.find(item=>item.id===(addDraft.targetColumnId||col.id))||col;
+        return(<div key={col.id} data-goal-column={col.id} style={{...S.column,...(overCol===col.id?{background:"rgba(93,175,184,.08)",borderColor:"rgba(93,175,184,.3)"}:{})}}
           onDragOver={e=>{e.preventDefault();setOverCol(col.id);}} onDrop={e=>{e.preventDefault();if(dragId)onMove(dragId,col.id);setDragId(null);setOverCol(null);}} onDragLeave={()=>setOverCol(null)}>
           <div style={S.colHdr}>
             <div style={{display:"flex",alignItems:"center",gap:8,minWidth:0}}>
@@ -224,16 +226,29 @@ export default function GoalBoard({goals,onMove,onToggle,onDelete,onArchive,onAd
           </div>
           <div style={S.colBody}>
             {items.map(g=><GCard key={g.id} g={g} col={col} onToggle={onToggle} onDelete={onDelete} onArchive={onArchive} onMove={onMove} onStatus={onStatus} onSchedule={setSchGoal} onRename={onRename} menu={menu} setMenu={setMenu} setDragId={setDragId} dragId={dragId}/>)}
-            {addCol===col.id
-              ?(<div style={{display:"flex",flexDirection:"column",gap:6}}>
-                  <textarea style={S.addInp} placeholder="输入目标，或点麦克风说话…" value={addTxt} onChange={e=>setAddTxt(e.target.value)} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sub(col.id);}}} autoFocus rows={2}/>
+            {addDraft.openColumnId===col.id
+              ?(<div data-goal-add-form data-goal-open-column={col.id} data-goal-target-column={selectedColumn.id} style={{display:"flex",flexDirection:"column",gap:6}}>
+                  <label style={localStyles.addDestinationRow}>
+                    <span style={localStyles.addDestinationLabel}>添加到</span>
+                    <select
+                      value={selectedColumn.id}
+                      onChange={e=>setAddDraft(prev=>({...prev,targetColumnId:e.target.value}))}
+                      aria-label={`选择新增目标看板，当前为${selectedColumn.label}`}
+                      style={localStyles.addDestinationSelect}
+                    >
+                      {visibleColumns.map(target=>(
+                        <option key={target.id} value={target.id}>{target.label}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <textarea data-goal-add-input={col.id} aria-label={`输入要添加到${selectedColumn.label}的目标`} style={S.addInp} placeholder={`输入目标，会添加到${selectedColumn.label}…`} value={addDraft.text} onChange={e=>setAddDraft(prev=>({...prev,text:e.target.value}))} onKeyDown={e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();sub();}}} autoFocus rows={2}/>
                   <div style={{display:"flex",gap:6,alignItems:"stretch"}}>
-                    <button type="button" style={S.addSubmit} onClick={()=>sub(col.id)}>添加</button>
-                    <MicButton onTranscript={t=>setAddTxt(t)} />
-                    <button style={S.addCancel} onClick={()=>{setAddCol(null);setAddTxt("");}}><I.X/></button>
+                    <button type="button" data-goal-add-submit={selectedColumn.id} aria-label={`确认添加到${selectedColumn.label}`} style={S.addSubmit} onClick={()=>sub()}>添加</button>
+                    <MicButton onTranscript={t=>setAddDraft(prev=>({...prev,text:t}))} />
+                    <button type="button" data-goal-add-cancel={col.id} style={S.addCancel} onClick={clearAddDraft}><I.X/></button>
                   </div>
                 </div>)
-              :<button style={S.addCardBtn} onClick={()=>{setAddCol(col.id);setAddTxt("");}}><I.Plus/> 添加卡片</button>
+              :<button type="button" data-goal-add-open={col.id} aria-label={`在${col.label}添加卡片`} style={S.addCardBtn} onClick={()=>setAddDraft({openColumnId:col.id,targetColumnId:col.id,text:""})}><I.Plus/> 添加卡片</button>
             }
           </div>
         </div>);
@@ -301,6 +316,9 @@ function ColumnHeaderMenu({ col, itemCount, canDelete, targetColumns, onCopy, on
 const localStyles = {
   hiddenBar: { display:"flex",alignItems:"center",gap:6,margin:"8px 10px 0",padding:"6px 8px",border:"1px solid rgba(255,255,255,.06)",borderRadius:8,background:"rgba(13,20,32,.45)",color:"rgba(232,230,225,.45)",fontSize:11,overflowX:"auto" },
   restoreChip: { padding:"4px 7px",border:"1px solid rgba(93,175,184,.2)",borderRadius:999,background:"rgba(93,175,184,.08)",color:"var(--primary)",fontSize:11,cursor:"pointer",whiteSpace:"nowrap" },
+  addDestinationRow: { display:"flex",alignItems:"center",gap:6,padding:"5px 7px",border:"1px solid rgba(93,175,184,.16)",borderRadius:6,background:"rgba(93,175,184,.07)",color:"rgba(232,230,225,.68)",fontSize:10 },
+  addDestinationLabel: { flexShrink:0,color:"rgba(232,230,225,.45)",fontWeight:700,letterSpacing:.2 },
+  addDestinationSelect: { flex:1,minWidth:0,background:"rgba(13,20,32,.7)",border:"1px solid rgba(255,255,255,.08)",borderRadius:5,color:"var(--text)",fontSize:11,padding:"4px 6px",outline:"none",fontFamily:"inherit" },
   menuSectionTitle: { padding:"5px 9px 3px",color:"rgba(232,230,225,.38)",fontSize:10,fontWeight:800,letterSpacing:0 },
   menuDot: { width:7,height:7,borderRadius:2,flexShrink:0 },
 };
