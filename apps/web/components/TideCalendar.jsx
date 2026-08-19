@@ -893,14 +893,15 @@ export default function TideCalendar({ surface = "shell" }) {
   const renderGoalPrioritySurface = () => (
     <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} onArchiveGoal={achieveAndArchiveGoal} onDeleteGoal={deleteGoal} onAddGoal={addGoal} />
   );
-  const renderSchedule = () => (
+  const renderSchedule = ({ embedded = false } = {}) => (
     // 2026-05-13 — wrap Schedule in an explicit-height flex column so the
     // WeekGridView inside gets a finite parent to size its 0:00-24:00 grid
     // against. Without this, the standalone /schedule tab let the grid
     // expand the page (because <main> has no height), and the 24h grid
     // could not "single-page fit". Workbench got the same effect via its
-    // grid row's `height: calc(100vh - 106px)`.
-    <div className="life-os-schedule-surface" style={{ height: "calc(100vh - 106px)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+    // grid row's bounded height. In workspace mode the parent owns the
+    // height so mobile portrait/landscape can choose different layouts.
+    <div className="life-os-schedule-surface" data-workspace-embedded={embedded ? "true" : undefined} style={{ height: embedded ? "100%" : "calc(100dvh - 106px)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "4px 12px 0", flexShrink: 0, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
           <span style={{ fontSize: 10, color: "rgba(232,230,225,.35)", fontFamily: "var(--font-mono)", textTransform: "uppercase" }}>Calendar</span>
@@ -977,26 +978,76 @@ export default function TideCalendar({ surface = "shell" }) {
     // mismatched heights. Fix: give the grid row explicit `height`, make
     // the right section a flex column, and override the GoalBoard tree's
     // height caps via scoped CSS so the columns stretch to match.
-    <div className="life-os-workspace-stack" style={{ display: "grid", gridTemplateColumns: "minmax(340px, 0.95fr) minmax(360px, 1.05fr)", gap: 0, height: "calc(100vh - 106px)", overflow: "hidden" }}>
+    <div className="life-os-workspace-stack" style={{ display: "grid", gridTemplateColumns: "minmax(340px, 0.95fr) minmax(360px, 1.05fr)", gap: 0, height: "calc(100dvh - 106px)", overflow: "hidden" }}>
       <section className="life-os-workspace-calendar-section" style={{ minWidth: 0, borderRight: "1px solid var(--border)", overflow: "hidden" }} aria-label="Calendar Skill">
-        {renderSchedule()}
+        <a className="life-os-workspace-mobile-goal-link" href="/goal" aria-label="打开目标看板">
+          <span>🎯 目标看板</span>
+          <span>打开</span>
+        </a>
+        {renderSchedule({ embedded: true })}
       </section>
       <section className="life-os-workspace-goal-section" style={{ minWidth: 0, overflow: "hidden", display: "flex", flexDirection: "column" }} aria-label="Goal Skill">
         {renderGoalBoard()}
       </section>
       <style>{`
-        /* 2026-05-16 — design doc 31, bug-1.
-           On mobile the user wants Goals first, Calendar below.
-           DOM order stays Calendar→Goal (preserves desktop side-by-side
-           and tab-focus order); we only swap the painted order inside
-           this media query. */
-        @media (max-width: 900px) {
+        .life-os-workspace-mobile-goal-link {
+          display: none;
+        }
+        /* 2026-08-19 — mobile workspace split.
+           Phone portrait is Calendar-first and hides the embedded Goal
+           board to avoid the two independent scroll containers covering
+           each other. The dedicated /goal surface remains one tap away.
+           Phone landscape keeps the desktop mental model: Calendar + Goal
+           visible side-by-side in compact columns. */
+        @media (max-width: 760px) and (orientation: portrait) {
           .life-os-workspace-stack {
             grid-template-columns: 1fr !important;
-            height: auto !important;
+            height: calc(100dvh - 122px - env(safe-area-inset-bottom, 0px)) !important;
+            overflow: hidden !important;
           }
-          .life-os-workspace-goal-section     { order: 1; border-bottom: 1px solid var(--border); }
-          .life-os-workspace-calendar-section { order: 2; border-right: none; }
+          .life-os-workspace-calendar-section {
+            height: 100%;
+            border-right: none !important;
+            display: flex;
+            flex-direction: column;
+          }
+          .life-os-workspace-goal-section {
+            display: none !important;
+          }
+          .life-os-workspace-mobile-goal-link {
+            display: flex !important;
+            align-items: center;
+            justify-content: space-between;
+            flex: 0 0 auto;
+            margin: 6px 10px 0;
+            padding: 8px 10px;
+            border: 1px solid rgba(93,175,184,.16);
+            border-radius: var(--radius-md);
+            background: rgba(93,175,184,.08);
+            color: var(--primary);
+            font-size: 12px;
+            font-weight: 600;
+            text-decoration: none;
+            font-family: var(--font-body);
+          }
+          .life-os-workspace-calendar-section .life-os-schedule-surface {
+            flex: 1 1 0;
+            min-height: 0;
+            height: 100% !important;
+          }
+        }
+        @media (max-height: 520px) and (orientation: landscape) {
+          .life-os-workspace-stack {
+            grid-template-columns: minmax(300px, 1fr) minmax(260px, .9fr) !important;
+            height: calc(100dvh - 92px) !important;
+            overflow: hidden !important;
+          }
+          .life-os-workspace-calendar-section {
+            border-right: 1px solid var(--border) !important;
+          }
+          .life-os-workspace-goal-section {
+            display: flex !important;
+          }
         }
         /* Workbench height alignment (Bug 2026-05-13).
            Stretch the GoalBoard's boardScroll → boardTrack → column chain
