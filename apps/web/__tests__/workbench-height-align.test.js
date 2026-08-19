@@ -50,9 +50,9 @@ describe('Workbench height alignment — 2026-05-13 regression guard', () => {
     // The bug pre-fix used `minHeight: "calc(100vh - 106px)"` which left
     // the grid row auto-sized to its tallest content, blocking height:100%
     // cascade in the right section.
-    expect(fn).toMatch(/height:\s*["']calc\(100vh\s*-\s*106px\)["']/);
+    expect(fn).toMatch(/height:\s*["']calc\(100dvh\s*-\s*106px\)["']/);
     // Direct `minHeight:` on the grid container would re-introduce the bug.
-    expect(fn).not.toMatch(/minHeight:\s*["']calc\(100vh\s*-\s*106px\)["'][^,}]*,[^}]*gridTemplateColumns/s);
+    expect(fn).not.toMatch(/minHeight:\s*["']calc\(100d?vh\s*-\s*106px\)["'][^,}]*,[^}]*gridTemplateColumns/s);
   });
 
   it('Goal Skill section is a flex column with the alignment classname', () => {
@@ -72,11 +72,17 @@ describe('Workbench height alignment — 2026-05-13 regression guard', () => {
     expect(fn).toMatch(/>\s*div:last-of-type\s*>\s*div\s*>\s*div\s*\{[^}]*max-height:\s*none\s*!important/);
   });
 
-  it('mobile media query collapses to single column AND drops the fixed height', () => {
-    // The pre-fix media query only set grid-template-columns:1fr — leaving
-    // height:calc(100vh - 106px) would cause vertical clipping when the
-    // Calendar + GoalBoard stack on mobile. Both must relax.
-    expect(fn).toMatch(/@media\s*\(max-width:\s*900px\)[^}]*grid-template-columns:\s*1fr\s*!important/s);
-    expect(fn).toMatch(/@media\s*\(max-width:\s*900px\)[^}]*height:\s*auto\s*!important/s);
+  it('phone portrait keeps calendar focused and removes the embedded goal board', () => {
+    // The previous mobile stack put two independent scroll regions in the
+    // same vertical flow. Portrait phones now keep the workspace calendar
+    // focused and link to the dedicated /goal surface instead.
+    expect(fn).toMatch(/@media\s*\(max-width:\s*760px\) and \(orientation:\s*portrait\)[\s\S]*grid-template-columns:\s*1fr\s*!important/);
+    expect(fn).toMatch(/@media\s*\(max-width:\s*760px\) and \(orientation:\s*portrait\)[\s\S]*\.life-os-workspace-goal-section\s*\{[^}]*display:\s*none\s*!important/);
+    expect(fn).toMatch(/@media\s*\(max-width:\s*760px\) and \(orientation:\s*portrait\)[\s\S]*\.life-os-workspace-mobile-goal-link\s*\{[^}]*display:\s*flex\s*!important/);
+  });
+
+  it('phone landscape keeps a compact two-column layout', () => {
+    expect(fn).toMatch(/@media\s*\(max-height:\s*520px\) and \(orientation:\s*landscape\)[\s\S]*grid-template-columns:\s*minmax\(300px,\s*1fr\)\s*minmax\(260px,\s*\.9fr\)\s*!important/);
+    expect(fn).toMatch(/@media\s*\(max-height:\s*520px\) and \(orientation:\s*landscape\)[\s\S]*\.life-os-workspace-goal-section\s*\{[^}]*display:\s*flex\s*!important/);
   });
 });

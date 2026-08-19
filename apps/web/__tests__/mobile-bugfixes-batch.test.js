@@ -53,9 +53,9 @@ describe('toLocalDateString — defensive YYYY-MM-DD normaliser', () => {
   });
 });
 
-// ── 2. Bug-1 — workbench mobile order swap ──────────────────────────────────
+// ── 2. Bug-1 — workspace mobile layout ──────────────────────────────────────
 
-describe('TideCalendar workspace — mobile order swap (design doc 31, bug-1)', () => {
+describe('TideCalendar workspace — mobile portrait keeps calendar focused', () => {
   const SRC = read('components/TideCalendar.jsx');
 
   it('calendar section now carries className="life-os-workspace-calendar-section"', () => {
@@ -66,11 +66,21 @@ describe('TideCalendar workspace — mobile order swap (design doc 31, bug-1)', 
     expect(SRC).toMatch(/className="life-os-workspace-goal-section"/);
   });
 
-  it('@media (max-width: 900px) sets order:1 on goal section and order:2 on calendar section', () => {
-    // Pull out the @media rule block.
-    const media = SRC.match(/@media \(max-width: 900px\)[\s\S]*?\n\s*\}\s*`/)?.[0] || '';
-    expect(media).toMatch(/\.life-os-workspace-goal-section\s*\{[^}]*order:\s*1/);
-    expect(media).toMatch(/\.life-os-workspace-calendar-section\s*\{[^}]*order:\s*2/);
+  it('phone portrait hides the goal section instead of stacking it under the calendar', () => {
+    const media = SRC.match(/@media \(max-width:\s*760px\) and \(orientation:\s*portrait\)[\s\S]*?@media/s)?.[0] || '';
+    expect(media).toMatch(/\.life-os-workspace-goal-section\s*\{[^}]*display:\s*none/);
+    expect(media).toMatch(/\.life-os-workspace-calendar-section\s*\{[^}]*height:\s*100%/);
+  });
+
+  it('phone portrait exposes a lightweight link to the dedicated goal board', () => {
+    expect(SRC).toMatch(/className="life-os-workspace-mobile-goal-link"/);
+    expect(SRC).toMatch(/href="\/goal"/);
+  });
+
+  it('phone landscape keeps a compact two-column workspace', () => {
+    const media = SRC.match(/@media \(max-height:\s*520px\) and \(orientation:\s*landscape\)[\s\S]*?\/\*/s)?.[0] || '';
+    expect(media).toMatch(/grid-template-columns:\s*minmax\(300px,\s*1fr\)\s*minmax\(260px,\s*\.9fr\)/);
+    expect(media).toMatch(/\.life-os-workspace-goal-section\s*\{[^}]*display:\s*flex/);
   });
 
   it('DOM order in renderWorkspace is unchanged — Calendar first, Goal second (desktop integrity)', () => {
