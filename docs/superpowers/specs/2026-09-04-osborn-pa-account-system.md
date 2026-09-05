@@ -254,3 +254,54 @@ Supabase redirect allowlists must include the production, preview, and local
    open public signup once the migration and two-user RLS acceptance test pass?
 3. Profile scope: include only display name/locale/timezone now, or also add an
    avatar upload? Recommendation: defer avatar storage to a separate slice.
+
+## Implementation Plan
+
+1. Establish pure account rules first: provider allowlisting, stable error
+   categories, resend cooldown, and same-origin redirect normalization.
+2. Wire those rules into the existing login and registration pages, preserving
+   the current visual language and signup guard.
+3. Harden the callback and request gate so authenticated users do not see auth
+   screens and callback redirects remain local.
+4. Add the profile table, self-read RLS, server-controlled fields, safe profile
+   update RPC, signup/email-sync triggers, and existing-user backfill.
+5. Extend account settings with profile editing and OAuth identity management.
+6. Remove the legacy shared-password route and document deploy-time controls.
+7. Run focused tests after every slice, followed by full web, build, workspace,
+   dependency-audit, and browser-flow verification.
+
+Risk order: redirect validation and profile write permissions ship before UI
+convenience because they define the security boundary. Production database
+application and provider enablement remain separate owner-controlled steps.
+
+## Tasks
+
+- [ ] Task 1: Add and test pure account helpers.
+  - Acceptance: provider, error, cooldown, and redirect edge cases pass.
+  - Verify: `npm test --workspace human-calendar -- --run __tests__/account-system.test.js`
+  - Files: `apps/web/__tests__/account-system.test.js`, `apps/web/lib/auth/*.js`
+- [ ] Task 2: Add OAuth and confirmation resend to login/register.
+  - Acceptance: only configured providers render; email flows use stable errors
+    and cooldown; existing password flow remains intact.
+  - Verify: focused account and multi-tenant auth tests.
+  - Files: login/register pages, shared auth form, translation files.
+- [ ] Task 3: Harden callback and proxy redirects.
+  - Acceptance: callback accepts local relative destinations only; authenticated
+    users leave login/register; signup default remains off.
+  - Verify: focused account and Phase 0 hardening tests.
+  - Files: callback route, middleware, redirect helper, tests.
+- [ ] Task 4: Add the profile migration.
+  - Acceptance: signup and backfill create one profile; self-read works; direct
+    client writes cannot change server-controlled entitlement fields.
+  - Verify: migration contract tests and `git diff --check`.
+  - Files: one migration and account-system test.
+- [ ] Task 5: Extend account settings.
+  - Acceptance: display name/locale/timezone save safely; configured identities
+    can link/unlink; final identity cannot be removed.
+  - Verify: focused account tests and production build.
+  - Files: account settings page, translations, account-system test.
+- [ ] Task 6: Retire the shared-password endpoint and document operations.
+  - Acceptance: `/api/auth` is absent; account deployment variables, migration,
+    OAuth redirect setup, and safe launch sequence are documented.
+  - Verify: repository search plus focused and full regression suites.
+  - Files: legacy route removal, runbook, account-system test.
