@@ -143,3 +143,55 @@ describe('session boundary redirects', () => {
     expect(middleware).toMatch(/request\.nextUrl\.search/);
   });
 });
+
+describe('account profile migration', () => {
+  const migrationPath = '../../supabase/migrations/20260904090000_account_profiles.sql';
+  const rollbackPath = '../../supabase/rollbacks/20260904090000_account_profiles.rollback.sql';
+
+  it('creates a one-to-one profile with constrained server-controlled fields', () => {
+    const sql = read(migrationPath);
+    expect(sql).toMatch(/create table if not exists public\.profiles/);
+    expect(sql).toMatch(/id\s+uuid primary key references auth\.users\(id\) on delete cascade/);
+    expect(sql).toMatch(/check \(plan in \('free', 'pro'\)\)/);
+    expect(sql).toMatch(/check \(role in \('user', 'admin'\)\)/);
+  });
+
+  it('allows self-read but prevents direct entitlement writes', () => {
+    const sql = read(migrationPath);
+    expect(sql).toMatch(/enable row level security/);
+    expect(sql).toMatch(/for select[\s\S]*auth\.uid\(\) = id/);
+    expect(sql).toMatch(/revoke (insert, update, delete|all)[\s\S]*from authenticated/);
+    expect(sql).toMatch(/grant select on public\.profiles to authenticated/);
+  });
+
+  it('updates only allowlisted profile fields through an authenticated RPC', () => {
+    const sql = read(migrationPath);
+    const rpc = sql.match(/create or replace function public\.update_own_profile[\s\S]*?\$\$;/)?.[0] || '';
+    expect(rpc).toMatch(/security definer/);
+    expect(rpc).toMatch(/auth\.uid\(\)/);
+    expect(rpc).toMatch(/display_name\s*=/);
+    expect(rpc).toMatch(/locale\s*=/);
+    expect(rpc).toMatch(/timezone\s*=/);
+    expect(rpc).not.toMatch(/plan\s*=/);
+    expect(rpc).not.toMatch(/role\s*=/);
+    expect(rpc).not.toMatch(/usage\s*=/);
+    expect(sql).toMatch(/grant execute on function public\.update_own_profile/);
+  });
+
+  it('creates profiles for new users, syncs email, and backfills existing users', () => {
+    const sql = read(migrationPath);
+    expect(sql).toMatch(/after insert on auth\.users/);
+    expect(sql).toMatch(/after update of email on auth\.users/);
+    expect(sql).toMatch(/select[\s\S]*from auth\.users/);
+    expect(sql).toMatch(/on conflict \(id\) do nothing/);
+  });
+
+  it('is transactional and has an explicit rollback', () => {
+    const sql = read(migrationPath);
+    const rollback = read(rollbackPath);
+    expect(sql).toMatch(/^begin;/m);
+    expect(sql).toMatch(/^commit;/m);
+    expect(rollback).toMatch(/drop trigger if exists on_auth_user_profile_created/);
+    expect(rollback).toMatch(/drop table if exists public\.profiles/);
+  });
+});
