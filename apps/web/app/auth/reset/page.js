@@ -11,6 +11,13 @@
 
 import { useState, useEffect } from 'react';
 import { useTranslations } from 'next-intl';
+import {
+  EMAIL_REQUEST_COOLDOWN_MS,
+  emailCooldownStorageKey,
+  remainingEmailCooldownSeconds,
+} from '../../../lib/auth/email-cooldown';
+import { stableAuthErrorCode } from '../../../lib/auth/errors';
+import { authCallbackUrl } from '../../../lib/auth/redirects';
 import { getBrowserSupabase } from '../../../lib/supabase/client';
 import { AUTH_S, onInputFocus, onInputBlur } from '../../auth-ui';
 
@@ -25,6 +32,9 @@ export default function ResetPage() {
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [loading, setLoading] = useState(false);
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [now, setNow] = useState(0);
+  const cooldownSeconds = remainingEmailCooldownSeconds(cooldownUntil, now);
 
   // Decide initial stage: explicit ?stage=set, or an active recovery
   // session that Supabase established from the email link.
@@ -47,22 +57,39 @@ export default function ResetPage() {
     return () => { cancelled = true; };
   }, []);
 
+  useEffect(() => {
+    const stored = Number(localStorage.getItem(emailCooldownStorageKey('recovery')) || 0);
+    setCooldownUntil(stored);
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const startRecoveryCooldown = () => {
+    const until = Date.now() + EMAIL_REQUEST_COOLDOWN_MS;
+    localStorage.setItem(emailCooldownStorageKey('recovery'), String(until));
+    setCooldownUntil(until);
+    setNow(Date.now());
+  };
+
   const sendReset = async (e) => {
     e.preventDefault();
     setErr('');
     setMsg('');
     if (!email.includes('@')) { setErr(t('invalidEmail')); return; }
+    if (cooldownSeconds > 0) return;
     setLoading(true);
     try {
       const supabase = getBrowserSupabase();
       const origin = window.location.origin;
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-        redirectTo: `${origin}/auth/callback?next=${encodeURIComponent('/auth/reset?stage=set')}`,
+        redirectTo: authCallbackUrl(origin, '/auth/reset?stage=set'),
       });
-      if (error) { setErr(error.message || t('sendFailed')); return; }
+      if (error) { setErr(t(`errors.${stableAuthErrorCode(error)}`)); return; }
+      startRecoveryCooldown();
       setMsg(t('resetLinkSent'));
-    } catch (e2) {
-      setErr(e2?.message || t('connectionFailed'));
+    } catch (error) {
+      setErr(t(`errors.${stableAuthErrorCode(error)}`));
     } finally {
       setLoading(false);
     }
@@ -78,11 +105,11 @@ export default function ResetPage() {
     try {
       const supabase = getBrowserSupabase();
       const { error } = await supabase.auth.updateUser({ password: pw });
-      if (error) { setErr(error.message || t('resetFailed')); return; }
+      if (error) { setErr(t(`errors.${stableAuthErrorCode(error)}`)); return; }
       setMsg(t('resetSuccess'));
       setTimeout(() => { window.location.href = '/login'; }, 1500);
-    } catch (e2) {
-      setErr(e2?.message || t('connectionFailed'));
+    } catch (error) {
+      setErr(t(`errors.${stableAuthErrorCode(error)}`));
     } finally {
       setLoading(false);
     }
@@ -112,8 +139,16 @@ export default function ResetPage() {
             />
             {err && <p style={AUTH_S.err}>{err}</p>}
             {msg && <p style={AUTH_S.ok}>{msg}</p>}
-            <button type="submit" disabled={loading || !email} style={AUTH_S.primaryBtn(loading || !email)}>
-              {loading ? t('sending') : t('sendResetLink')}
+            <button
+              type="submit"
+              disabled={loading || !email || cooldownSeconds > 0}
+              style={AUTH_S.primaryBtn(loading || !email || cooldownSeconds > 0)}
+            >
+              {loading
+                ? t('sending')
+                : cooldownSeconds > 0
+                  ? t('resendIn', { seconds: cooldownSeconds })
+                  : t('sendResetLink')}
             </button>
           </form>
         ) : (
