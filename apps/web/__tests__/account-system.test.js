@@ -195,3 +195,34 @@ describe('account profile migration', () => {
     expect(rollback).toMatch(/drop table if exists public\.profiles/);
   });
 });
+
+describe('account settings profile and identities', () => {
+  it('reads the current profile and saves only through the allowlisted RPC', () => {
+    const page = read('app/settings/account/page.js');
+    expect(page).toMatch(/from\(['"]profiles['"]\)/);
+    expect(page).toMatch(/select\(['"]display_name, locale, timezone, plan['"]\)/);
+    expect(page).toMatch(/rpc\(['"]update_own_profile['"]/);
+    expect(page).toMatch(/p_display_name/);
+    expect(page).toMatch(/p_locale/);
+    expect(page).toMatch(/p_timezone/);
+    expect(page).not.toMatch(/p_plan|p_role|p_usage/);
+  });
+
+  it('shows the plan as read-only account metadata', () => {
+    const page = read('app/settings/account/page.js');
+    expect(page).toMatch(/profile\.plan/);
+    expect(page).toMatch(/readOnlyPlan/);
+    expect(page).not.toMatch(/setProfile\([^)]*plan:/);
+  });
+
+  it('only links configured OAuth providers and preserves a final identity', () => {
+    expect(existsSync(resolve(appRoot, 'components/AccountIdentitySettings.jsx'))).toBe(true);
+    const component = read('components/AccountIdentitySettings.jsx');
+    expect(component).toMatch(/configuredOAuthProviders/);
+    expect(component).toMatch(/NEXT_PUBLIC_AUTH_OAUTH_PROVIDERS/);
+    expect(component).toMatch(/auth\.linkIdentity/);
+    expect(component).toMatch(/auth\.unlinkIdentity/);
+    expect(component).toMatch(/identities\.length <= 1/);
+    expect(component).toMatch(/authCallbackUrl/);
+  });
+});
