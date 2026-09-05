@@ -83,7 +83,7 @@ describe('register page', () => {
   it('exists and calls signUp with emailRedirectTo /auth/callback', () => {
     expect(exists('app/register/page.js')).toBe(true);
     expect(src).toMatch(/supabase\.auth\.signUp\(/);
-    expect(src).toMatch(/emailRedirectTo:\s*`\$\{origin\}\/auth\/callback`/);
+    expect(src).toMatch(/emailRedirectTo:\s*authCallbackUrl\(origin, ['"]\/['"]\)/);
   });
   it('validates password length + confirmation match', () => {
     expect(src).toMatch(/MIN_PW/);

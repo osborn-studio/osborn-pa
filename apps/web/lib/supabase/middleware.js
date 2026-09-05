@@ -1,14 +1,14 @@
 // lib/supabase/middleware.js — session refresh + auth gate for middleware.
 //
-// Multi-tenant auth foundation (design doc 37, Phase 1). Replaces the
-// old single shared-password gate (humaner_session=ok cookie) with a
-// real Supabase Auth check.
+// Multi-tenant auth foundation (design doc 37, Phase 1). Validates a real
+// Supabase Auth user and refreshes the browser session cookies.
 //
 // Returns a NextResponse that either (a) carries refreshed auth cookies
 // and continues, or (b) redirects to /login when there's no valid user.
 
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse } from 'next/server';
+import { safeNextPath } from '../auth/redirects';
 
 // Path prefixes reachable WITHOUT a session.
 const PUBLIC_PREFIXES = [
@@ -36,6 +36,25 @@ function isRegisterPath(pathname) {
   return pathname === '/register' || pathname.startsWith('/register/');
 }
 
+function isAuthEntryPath(pathname) {
+  return pathname === '/login' || pathname === '/register';
+}
+
+function redirectWithSessionCookies(url, response) {
+  const redirect = NextResponse.redirect(url);
+  for (const cookie of response.cookies.getAll()) {
+    redirect.cookies.set(cookie);
+  }
+  return redirect;
+}
+
+function requestedPath(request) {
+  return safeNextPath(
+    `${request.nextUrl.pathname}${request.nextUrl.search || ''}`,
+    '/',
+  );
+}
+
 export async function updateSession(request) {
   let response = NextResponse.next({ request });
 
@@ -52,6 +71,7 @@ export async function updateSession(request) {
   if (!url || !key) {
     if (isPublicPath(request.nextUrl.pathname)) return response;
     const loginUrl = new URL('/login', request.url);
+    loginUrl.searchParams.set('next', requestedPath(request));
     return NextResponse.redirect(loginUrl);
   }
 
@@ -80,9 +100,15 @@ export async function updateSession(request) {
 
   const { pathname } = request.nextUrl;
 
+  if (user && isAuthEntryPath(pathname)) {
+    const next = safeNextPath(request.nextUrl.searchParams?.get('next'), '/');
+    return redirectWithSessionCookies(new URL(next, request.url), response);
+  }
+
   if (!user && !isPublicPath(pathname)) {
     const loginUrl = new URL('/login', request.url);
-    return NextResponse.redirect(loginUrl);
+    loginUrl.searchParams.set('next', requestedPath(request));
+    return redirectWithSessionCookies(loginUrl, response);
   }
 
   return response;
