@@ -117,3 +117,29 @@ describe('login and registration account flows', () => {
     expect(example).not.toMatch(/NEXT_PUBLIC_AUTH_OAUTH_PROVIDERS=(google|github|apple)/);
   });
 });
+
+describe('session boundary redirects', () => {
+  it('normalizes callback destinations and never exposes provider errors', () => {
+    const callback = read('app/auth/callback/route.js');
+    const login = read('app/login/page.js');
+    expect(callback).toMatch(/safeNextPath/);
+    expect(callback).toMatch(/safeNextPath\(searchParams\.get\(['"]next['"]\), ['"]\/['"]\)/);
+    expect(callback).not.toMatch(/error\.message/);
+    expect(callback).toMatch(/error=auth_failed/);
+    expect(login).toMatch(/searchParams\.get\(['"]error['"]\)/);
+    expect(login).toMatch(/errors\.auth_error/);
+  });
+
+  it('returns authenticated users from auth entry pages to the app', () => {
+    const middleware = read('lib/supabase/middleware.js');
+    expect(middleware).toMatch(/isAuthEntryPath/);
+    expect(middleware).toMatch(/user && isAuthEntryPath\(pathname\)/);
+    expect(middleware).toMatch(/safeNextPath/);
+  });
+
+  it('preserves the requested protected path through the login redirect', () => {
+    const middleware = read('lib/supabase/middleware.js');
+    expect(middleware).toMatch(/searchParams\.set\(['"]next['"]/);
+    expect(middleware).toMatch(/request\.nextUrl\.search/);
+  });
+});

@@ -3,7 +3,7 @@
 // (design doc 37, Phase 1). Replaces the single shared-password gate.
 // i18n via next-intl (blueprint v2 PR8) — all copy lives in messages/.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import OAuthProviderButtons from '../../components/OAuthProviderButtons';
@@ -19,6 +19,11 @@ export default function LoginPage() {
   const [err, setErr] = useState('');
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+
+  useEffect(() => {
+    const searchParams = new URLSearchParams(window.location.search);
+    if (searchParams.get('error')) setErr(t('errors.auth_error'));
+  }, [t]);
 
   const submit = async (e) => {
     e.preventDefault();
