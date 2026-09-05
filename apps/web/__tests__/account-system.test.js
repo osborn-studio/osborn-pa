@@ -116,6 +116,15 @@ describe('login and registration account flows', () => {
     expect(example).toMatch(/NEXT_PUBLIC_AUTH_OAUTH_PROVIDERS=/);
     expect(example).not.toMatch(/NEXT_PUBLIC_AUTH_OAUTH_PROVIDERS=(google|github|apple)/);
   });
+
+  it('rate-limits recovery email requests and uses stable errors', () => {
+    const reset = read('app/auth/reset/page.js');
+    expect(reset).toMatch(/emailCooldownStorageKey\(['"]recovery['"]\)/);
+    expect(reset).toMatch(/remainingEmailCooldownSeconds/);
+    expect(reset).toMatch(/stableAuthErrorCode/);
+    expect(reset).toMatch(/authCallbackUrl/);
+    expect(reset).not.toMatch(/error\.message|e2\?\.message/);
+  });
 });
 
 describe('session boundary redirects', () => {
