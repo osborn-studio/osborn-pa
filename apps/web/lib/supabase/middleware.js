@@ -1,8 +1,7 @@
 // lib/supabase/middleware.js — session refresh + auth gate for middleware.
 //
-// Multi-tenant auth foundation (design doc 37, Phase 1). Replaces the
-// old single shared-password gate (humaner_session=ok cookie) with a
-// real Supabase Auth check.
+// Multi-tenant auth foundation (design doc 37, Phase 1). Validates a real
+// Supabase Auth user and refreshes the browser session cookies.
 //
 // Returns a NextResponse that either (a) carries refreshed auth cookies
 // and continues, or (b) redirects to /login when there's no valid user.

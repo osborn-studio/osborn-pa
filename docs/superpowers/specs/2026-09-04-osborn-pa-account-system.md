@@ -1,6 +1,6 @@
 # Spec: OSBORN PA Account System
 
-Status: Draft for owner review
+Status: Implemented; production migration and provider enablement pending owner approval
 Date: 2026-09-04
 Branch: `codex/account-system`
 Reference: Stock Monitor `origin/main` at `c8a58aafa891260cf0284d55a57ccd5828676990`
@@ -276,31 +276,31 @@ application and provider enablement remain separate owner-controlled steps.
 
 ## Tasks
 
-- [ ] Task 1: Add and test pure account helpers.
+- [x] Task 1: Add and test pure account helpers.
   - Acceptance: provider, error, cooldown, and redirect edge cases pass.
   - Verify: `npm test --workspace human-calendar -- --run __tests__/account-system.test.js`
   - Files: `apps/web/__tests__/account-system.test.js`, `apps/web/lib/auth/*.js`
-- [ ] Task 2: Add OAuth and confirmation resend to login/register.
+- [x] Task 2: Add OAuth and confirmation resend to login/register.
   - Acceptance: only configured providers render; email flows use stable errors
     and cooldown; existing password flow remains intact.
   - Verify: focused account and multi-tenant auth tests.
   - Files: login/register pages, shared auth form, translation files.
-- [ ] Task 3: Harden callback and proxy redirects.
+- [x] Task 3: Harden callback and proxy redirects.
   - Acceptance: callback accepts local relative destinations only; authenticated
     users leave login/register; signup default remains off.
   - Verify: focused account and Phase 0 hardening tests.
   - Files: callback route, middleware, redirect helper, tests.
-- [ ] Task 4: Add the profile migration.
+- [x] Task 4: Add the profile migration.
   - Acceptance: signup and backfill create one profile; self-read works; direct
     client writes cannot change server-controlled entitlement fields.
   - Verify: migration contract tests and `git diff --check`.
   - Files: one migration and account-system test.
-- [ ] Task 5: Extend account settings.
+- [x] Task 5: Extend account settings.
   - Acceptance: display name/locale/timezone save safely; configured identities
     can link/unlink; final identity cannot be removed.
   - Verify: focused account tests and production build.
   - Files: account settings page, translations, account-system test.
-- [ ] Task 6: Retire the shared-password endpoint and document operations.
+- [x] Task 6: Retire the shared-password endpoint and document operations.
   - Acceptance: `/api/auth` is absent; account deployment variables, migration,
     OAuth redirect setup, and safe launch sequence are documented.
   - Verify: repository search plus focused and full regression suites.

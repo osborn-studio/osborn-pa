@@ -226,3 +226,27 @@ describe('account settings profile and identities', () => {
     expect(component).toMatch(/authCallbackUrl/);
   });
 });
+
+describe('account deployment boundary', () => {
+  it('removes the legacy shared-password endpoint and runtime references', () => {
+    expect(existsSync(resolve(appRoot, 'app/api/auth/route.js'))).toBe(false);
+    for (const path of [
+      'lib/supabase/middleware.js',
+      'app/api/vault-image/route.js',
+    ]) {
+      expect(read(path)).not.toMatch(/SITE_PASSWORD|humaner_session/);
+    }
+  });
+
+  it('documents migration-first rollout and explicit signup/OAuth enablement', () => {
+    const runbookPath = '../../docs/osborn-pa-cloud/41_ACCOUNT_SYSTEM_RUNBOOK.md';
+    expect(existsSync(resolve(appRoot, runbookPath))).toBe(true);
+    const runbook = read(runbookPath);
+    expect(runbook).toMatch(/20260904090000_account_profiles\.sql/);
+    expect(runbook).toMatch(/SIGNUPS_ENABLED=false/);
+    expect(runbook).toMatch(/NEXT_PUBLIC_AUTH_OAUTH_PROVIDERS/);
+    expect(runbook).toMatch(/\/auth\/callback/);
+    expect(runbook).toMatch(/two-user RLS/i);
+    expect(runbook).toMatch(/rollback/i);
+  });
+});

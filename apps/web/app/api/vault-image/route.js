@@ -1,6 +1,6 @@
 // app/api/vault-image/route.js — Serve images from Obsidian vault _attachments
 // GET /api/vault-image?path=_attachments/abc123/img-xxx.jpg
-// Auth: Bearer INBOX_TOKEN or humaner_session cookie
+// Auth: Bearer integration token or authenticated Supabase session
 // Only serves files from _attachments/ directory (security)
 
 import { NextResponse } from "next/server";
@@ -21,9 +21,8 @@ const MIME_TYPES = {
 };
 
 async function auth(request) {
-  // Private INTEGRATION_TOKEN bearer or authenticated Supabase session —
-  // <img> requests carry the session cookies automatically. The legacy
-  // humaner_session=ok static cookie predates Supabase auth and is gone.
+  // Private INTEGRATION_TOKEN bearer or authenticated Supabase session.
+  // Browser <img> requests carry the session cookies automatically.
   return privilegedAuth(request);
 }
 
