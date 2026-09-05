@@ -12,6 +12,11 @@
     "emailNotConfirmed": "Please confirm your email via the link we sent before signing in",
     "signInFailed": "Sign-in failed",
     "connectionFailed": "Connection failed, please retry",
+    "providerGoogle": "Google",
+    "providerGithub": "GitHub",
+    "providerApple": "Apple",
+    "oauthConnecting": "Connecting…",
+    "orUseEmail": "or use email",
     "noAccount": "No account yet? ",
     "register": "Sign up",
     "forgotPassword": "Forgot password?",
@@ -30,6 +35,8 @@
     "checkInboxTitle": "Confirm your email",
     "checkInboxSubtitle": "CHECK YOUR INBOX",
     "confirmationSent": "We sent a confirmation email to <b>{email}</b>. Click the link inside to finish signing up — you'll be signed in automatically.",
+    "resendConfirmation": "Resend confirmation email",
+    "resendIn": "Resend in {seconds}s",
     "backToSignIn": "Back to sign in",
     "resetTitle": "Reset password",
     "resetSubtitle": "RESET PASSWORD",
@@ -46,7 +53,15 @@
     "resetPassword": "Reset password",
     "submitting": "Submitting…",
     "resetFailed": "Reset failed",
-    "resetSuccess": "Password reset — redirecting to sign in…"
+    "resetSuccess": "Password reset — redirecting to sign in…",
+    "errors": {
+      "email_not_confirmed": "Confirm your email before signing in",
+      "invalid_credentials": "Incorrect email or password",
+      "rate_limited": "Too many requests. Wait a moment and try again",
+      "invalid_email": "Enter a valid email address",
+      "network_error": "Connection failed. Check your network and retry",
+      "auth_error": "Authentication failed. Please try again"
+    }
   },
   "nav": {
     "mainNav": "Main navigation",

@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { configuredOAuthProviders } from '../lib/auth/providers.js';
 import { stableAuthErrorCode } from '../lib/auth/errors.js';
 import {
@@ -7,6 +10,10 @@ import {
   remainingEmailCooldownSeconds,
 } from '../lib/auth/email-cooldown.js';
 import { authCallbackUrl, safeNextPath } from '../lib/auth/redirects.js';
+
+const testDir = dirname(fileURLToPath(import.meta.url));
+const appRoot = resolve(testDir, '..');
+const read = (path) => readFileSync(resolve(appRoot, path), 'utf8');
 
 describe('account provider configuration', () => {
   it('returns only supported providers in stable de-duplicated order', () => {
@@ -75,5 +82,38 @@ describe('post-auth redirects', () => {
     expect(authCallbackUrl('https://osbornpa.com', '/goal?column=now')).toBe(
       'https://osbornpa.com/auth/callback?next=%2Fgoal%3Fcolumn%3Dnow',
     );
+  });
+});
+
+describe('login and registration account flows', () => {
+  it('renders only configured OAuth providers through a shared component', () => {
+    expect(existsSync(resolve(appRoot, 'components/OAuthProviderButtons.jsx'))).toBe(true);
+    const component = read('components/OAuthProviderButtons.jsx');
+    expect(component).toMatch(/configuredOAuthProviders/);
+    expect(component).toMatch(/NEXT_PUBLIC_AUTH_OAUTH_PROVIDERS/);
+    expect(component).toMatch(/signInWithOAuth/);
+    expect(component).toMatch(/authCallbackUrl/);
+  });
+
+  it('wires OAuth and stable errors into login', () => {
+    const login = read('app/login/page.js');
+    expect(login).toMatch(/OAuthProviderButtons/);
+    expect(login).toMatch(/stableAuthErrorCode/);
+    expect(login).not.toMatch(/error\.message\s*===/);
+  });
+
+  it('wires OAuth, stable errors, and confirmation resend into registration', () => {
+    const register = read('app/register/page.js');
+    expect(register).toMatch(/OAuthProviderButtons/);
+    expect(register).toMatch(/stableAuthErrorCode/);
+    expect(register).toMatch(/supabase\.auth\.resend/);
+    expect(register).toMatch(/emailCooldownStorageKey/);
+    expect(register).toMatch(/remainingEmailCooldownSeconds/);
+  });
+
+  it('keeps OAuth providers disabled unless explicitly configured', () => {
+    const example = read('.env.example');
+    expect(example).toMatch(/NEXT_PUBLIC_AUTH_OAUTH_PROVIDERS=/);
+    expect(example).not.toMatch(/NEXT_PUBLIC_AUTH_OAUTH_PROVIDERS=(google|github|apple)/);
   });
 });

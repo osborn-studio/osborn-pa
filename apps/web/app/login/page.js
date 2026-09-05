@@ -6,6 +6,9 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import OAuthProviderButtons from '../../components/OAuthProviderButtons';
+import { stableAuthErrorCode } from '../../lib/auth/errors';
+import { safeNextPath } from '../../lib/auth/redirects';
 import { getBrowserSupabase } from '../../lib/supabase/client';
 import { AUTH_S, onInputFocus, onInputBlur } from '../auth-ui';
 
@@ -28,19 +31,17 @@ export default function LoginPage() {
         password: pw,
       });
       if (error) {
-        setErr(
-          error.message === 'Invalid login credentials'
-            ? t('invalidCredentials')
-            : error.message === 'Email not confirmed'
-              ? t('emailNotConfirmed')
-              : error.message || t('signInFailed'),
-        );
+        setErr(t(`errors.${stableAuthErrorCode(error)}`));
         return;
       }
-      router.push('/');
+      const next = safeNextPath(
+        new URLSearchParams(window.location.search).get('next'),
+        '/',
+      );
+      router.push(next);
       router.refresh();
     } catch (e2) {
-      setErr(e2?.message || t('connectionFailed'));
+      setErr(t(`errors.${stableAuthErrorCode(e2)}`));
     } finally {
       setLoading(false);
     }
@@ -53,6 +54,8 @@ export default function LoginPage() {
         <img src="/avatars/osborn.png" alt="OSBORN" style={AUTH_S.logo} />
         <h1 style={AUTH_S.title}>{t('appName')}</h1>
         <p style={AUTH_S.subtitle}>{t('signInSubtitle')}</p>
+
+        <OAuthProviderButtons onError={setErr} />
 
         <form onSubmit={submit}>
           <label style={AUTH_S.label}>{t('email')}</label>

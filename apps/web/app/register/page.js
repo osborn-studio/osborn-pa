@@ -4,8 +4,16 @@
 // email; the user clicks it → /auth/callback → session → /.
 // i18n via next-intl (blueprint v2 PR8) — all copy lives in messages/.
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import OAuthProviderButtons from '../../components/OAuthProviderButtons';
+import {
+  EMAIL_REQUEST_COOLDOWN_MS,
+  emailCooldownStorageKey,
+  remainingEmailCooldownSeconds,
+} from '../../lib/auth/email-cooldown';
+import { stableAuthErrorCode } from '../../lib/auth/errors';
+import { authCallbackUrl } from '../../lib/auth/redirects';
 import { getBrowserSupabase } from '../../lib/supabase/client';
 import { AUTH_S, onInputFocus, onInputBlur } from '../auth-ui';
 
@@ -19,6 +27,24 @@ export default function RegisterPage() {
   const [err, setErr] = useState('');
   const [done, setDone] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [cooldownUntil, setCooldownUntil] = useState(0);
+  const [now, setNow] = useState(0);
+  const cooldownSeconds = remainingEmailCooldownSeconds(cooldownUntil, now);
+
+  useEffect(() => {
+    const stored = Number(localStorage.getItem(emailCooldownStorageKey('signup')) || 0);
+    setCooldownUntil(stored);
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const startCooldown = () => {
+    const until = Date.now() + EMAIL_REQUEST_COOLDOWN_MS;
+    localStorage.setItem(emailCooldownStorageKey('signup'), String(until));
+    setCooldownUntil(until);
+    setNow(Date.now());
+  };
 
   const validate = () => {
     if (!email.includes('@')) return t('invalidEmail');
@@ -39,12 +65,13 @@ export default function RegisterPage() {
       const { data, error } = await supabase.auth.signUp({
         email: email.trim(),
         password: pw,
-        options: { emailRedirectTo: `${origin}/auth/callback` },
+        options: { emailRedirectTo: authCallbackUrl(origin, '/') },
       });
       if (error) {
-        setErr(error.message || t('registerFailed'));
+        setErr(t(`errors.${stableAuthErrorCode(error)}`));
         return;
       }
+      startCooldown();
       // If email confirmation is required, data.session is null and the
       // user must click the email link. If confirmation is disabled in
       // the Supabase project, a session is returned immediately.
@@ -54,7 +81,30 @@ export default function RegisterPage() {
       }
       setDone(true);
     } catch (e2) {
-      setErr(e2?.message || t('connectionFailed'));
+      setErr(t(`errors.${stableAuthErrorCode(e2)}`));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const resendConfirmation = async () => {
+    if (!email || cooldownSeconds > 0 || loading) return;
+    setErr('');
+    setLoading(true);
+    try {
+      const supabase = getBrowserSupabase();
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: email.trim(),
+        options: { emailRedirectTo: authCallbackUrl(window.location.origin, '/') },
+      });
+      if (error) {
+        setErr(t(`errors.${stableAuthErrorCode(error)}`));
+        return;
+      }
+      startCooldown();
+    } catch (error) {
+      setErr(t(`errors.${stableAuthErrorCode(error)}`));
     } finally {
       setLoading(false);
     }
@@ -74,6 +124,19 @@ export default function RegisterPage() {
               b: (chunks) => <b style={{ color: 'var(--text)' }}>{chunks}</b>,
             })}
           </p>
+          {err && <p style={AUTH_S.err}>{err}</p>}
+          <button
+            type="button"
+            onClick={resendConfirmation}
+            disabled={loading || cooldownSeconds > 0}
+            style={AUTH_S.primaryBtn(loading || cooldownSeconds > 0)}
+          >
+            {loading
+              ? t('sending')
+              : cooldownSeconds > 0
+                ? t('resendIn', { seconds: cooldownSeconds })
+                : t('resendConfirmation')}
+          </button>
           <p style={AUTH_S.footer}>
             <a href="/login" style={AUTH_S.link}>{t('backToSignIn')}</a>
           </p>
@@ -89,6 +152,8 @@ export default function RegisterPage() {
         <img src="/avatars/osborn.png" alt="OSBORN" style={AUTH_S.logo} />
         <h1 style={AUTH_S.title}>{t('registerTitle')}</h1>
         <p style={AUTH_S.subtitle}>{t('registerSubtitle')}</p>
+
+        <OAuthProviderButtons onError={setErr} />
 
         <form onSubmit={submit}>
           <label style={AUTH_S.label}>{t('email')}</label>
