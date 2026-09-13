@@ -12,9 +12,10 @@ export function createReaderQueries(database,userId) {
       if(cursor) {
         let anchor;
         try { if(cursor.length>1500) throw new Error(); anchor=JSON.parse(Buffer.from(cursor,'base64url').toString('utf8')); } catch { throw new Error('CURSOR_EXPIRED'); }
-        if(anchor.user!==userId||anchor.version!==1||anchor.scope!=='collection'||!Number.isFinite(anchor.expires)||anchor.expires<Date.now()
-          || typeof anchor.id!=='string'||!/^[0-9a-f-]{36}$/i.test(anchor.id)
-          || typeof anchor.time!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(anchor.time)||!Number.isFinite(Date.parse(anchor.time))) throw new Error('CURSOR_EXPIRED');
+        if(!anchor||typeof anchor!=='object'||Array.isArray(anchor)||anchor.user!==userId||anchor.version!==1||anchor.scope!=='collection'||!Number.isFinite(anchor.expires)||anchor.expires<Date.now()
+          || typeof anchor.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(anchor.id)
+          || typeof anchor.time!=='string'||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(anchor.time)||!Number.isFinite(Date.parse(anchor.time))
+          ||new Date(anchor.time).toISOString().slice(0,19)!==anchor.time.slice(0,19)) throw new Error('CURSOR_EXPIRED');
         query=query.or(`first_seen_at.lt.${anchor.time},and(first_seen_at.eq.${anchor.time},id.lt.${anchor.id})`);
       }
       const rows=await take(query.order('first_seen_at',{ascending:false}).order('id',{ascending:false}).limit(limit+1));

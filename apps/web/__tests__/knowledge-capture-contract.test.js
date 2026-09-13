@@ -46,7 +46,7 @@ describe('versioned capture envelope', () => {
   });
   it.each([
     ['client_event_uuid', 'no'], ['capture_epoch', -1], ['capture_epoch', 1.5], ['contract_version', 3],
-    ['captured_at', 'yesterday'], ['captured_at', '2026-02-30T00:00:00Z'], ['intent', 'pretend'], ['processing_mode', 'unknown'],
+    ['captured_at', 'yesterday'], ['captured_at', '2026-02-30T00:00:00Z'], ['captured_at','0000-01-01T00:00:00Z'], ['captured_at','0999-01-01T00:00:00Z'], ['intent', 'pretend'], ['processing_mode', 'unknown'],
   ])('rejects invalid %s', (key, value) => {
     const a = input(); a.capture[key] = value; expect(() => parseCapture(a, options)).toThrow();
   });
