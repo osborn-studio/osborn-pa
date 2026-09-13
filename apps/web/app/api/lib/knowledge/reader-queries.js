@@ -1,3 +1,4 @@
+import { isCurrentValidScore } from './article-quality/index.js';
 import { isCalendarDate } from './calendar-date.js';
 const ITEM_FIELDS='id,canonical_id,title_norm,url_norm,channel,first_seen_at,current_revision_id,identity_state,saved_url_id,row_version,removed_at';
 const take = async query => { const {data,error}=await query; if(error) throw new Error('KNOWLEDGE_QUERY_FAILED'); return data; };
@@ -45,7 +46,10 @@ export function createReaderQueries(database,userId) {
         item.current_revision_id?take(owned('knowledge_rule_score').eq('revision_id',item.current_revision_id).order('created_at',{ascending:false}).limit(1)):[],
         item.saved_url_id?take(database.from('saved_urls').select('id,title,content,source_type,author').eq('user_id',userId).eq('id',item.saved_url_id).maybeSingle()):null,
       ]);
-      return {item:{...item,title:legacy?.title||item.title_norm||item.url_norm||'未命名资料'},revision,reader,values,score:scores[0]??null,
+      const stored=scores[0]??null;
+      const snapshot=stored?.result_snapshot ?? stored;
+      const score=snapshot?{...snapshot,current_valid:isCurrentValidScore(snapshot,revision)}:null;
+      return {item:{...item,title:legacy?.title||item.title_norm||item.url_norm||'未命名资料'},revision,reader,values,score,
         legacy_body:!revision&&legacy?.content?{text:legacy.content,provenance:'legacy_unverified',extraction_state:'unknown'}:null};
     },
   };

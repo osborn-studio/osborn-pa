@@ -219,9 +219,9 @@ export default function ReaderWorkspace({ request = requestJson }) {
         selectionGeneration.current !== viewGeneration
       )
         return;
-      readingRequest.current = null;
       if (!Number.isSafeInteger(reader?.row_version))
         throw new Error("INVALID_READER");
+      readingRequest.current = null;
       recordGeneration.current++;
       setRecord((old) =>
         old?.item?.id === selected &&
@@ -390,7 +390,7 @@ export default function ReaderWorkspace({ request = requestJson }) {
             </div>
             <details className={styles.score}>
               <summary>
-                {record.score?.applicability === "applicable"
+                {record.score?.current_valid === true
                   ? `规则 ${record.score.level} · ${record.score.score}/110`
                   : "规则评分尚不可用"}{" "}
                 · 查看依据
