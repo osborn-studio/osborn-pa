@@ -1,6 +1,6 @@
 # 开发测试、产品验证与发布门槛
 
-本文件定义未来需要执行的测试；除 [本轮交付核验](validation.json) 中明确标注的文档检查外，**没有声称下列产品测试已经通过**。所有实际测试输出应关联commit、环境、fixture版本和时间。
+本文件定义完整产品验收矩阵。[实施状态](IMPLEMENTATION-STATUS.md) 记录当前已通过的本地子集；[设计交付核验来源](design-provenance.md#document-validation) 只证明文档完整性。未执行的真机、完整端到端和部署检查仍待验收。所有实际测试输出关联 commit、环境、fixture 版本和时间。
 
 ## 1. 分层测试与责任
 

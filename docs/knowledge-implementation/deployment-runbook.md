@@ -19,7 +19,7 @@ API/Web、worker、schema、评分Skill与扩展包分别有版本，发布清�
 
 已有：Supabase URL/anon/service-role、OWNER_USER_ID、INTEGRATION_TOKEN、INBOX_TOKEN、MULTI_TENANT_READS、CRON_SECRET、SIGNUPS_ENABLED及OAuth providers，逐个核实使用边界。不能让全局MULTI_TENANT_READS=off使新知识API变成全局查询。
 
-当前已实现的阅读入口旗标是 `KNOWLEDGE_READER_V2`：未设置或 `off` 关闭；`owner` 仅允许 `OWNER_USER_ID`；`allowlist` 仅允许 `KNOWLEDGE_READER_ALLOWLIST` 中逗号分隔的完整 UUID（本人也需显式加入）。所有新知识读写 API 都在服务端认证后再做名单检查。`on` 保留为明确向所有已认证用户开放的测试模式，owner alpha 不使用它。页面壳可存在，但未入选账号无数据读取/修改能力。此旗标不开放注册，也不改变数据库的逐用户隔离。
+当前已实现的阅读入口旗标是 `KNOWLEDGE_READER_V2`：未设置或 `off` 关闭；`owner` 仅允许 `OWNER_USER_ID`；`allowlist` 仅允许 `KNOWLEDGE_READER_ALLOWLIST` 中逗号分隔的完整 UUID（本人也需显式加入）。所有新知识读写 API 都在服务端认证后再做名单检查。`on` 只在 `NODE_ENV=development/test` 下可用；production、staging 字面值或未设置环境时拒绝该模式。预发布环境和 owner alpha 均使用本人/名单模式。页面壳可存在，但未入选账号无数据读取/修改能力。此旗标不开放注册，也不改变数据库的逐用户隔离。
 
 后续计划的 server-only feature flags：`KNOWLEDGE_CAPTURE_V2`、`KNOWLEDGE_DISCOVERY`、`KNOWLEDGE_SCORING`、`KNOWLEDGE_READER_V2`、`KNOWLEDGE_HEATMAP`、`KNOWLEDGE_INVITE_BETA`；每个支持off/owner/allowlist，服务端判定，浏览器仅接收最终能力列表。另有worker暂停和来源级processing policy。默认新旗标off，不因客户端路由存在就开放。
 

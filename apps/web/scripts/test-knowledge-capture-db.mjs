@@ -253,6 +253,32 @@ try {
   assert.deepEqual(counts(), beforeMissingProjection);
   assert.equal(sql(`SELECT count(*) FROM articles_queue WHERE canonical_item_id=${quote(completeItem)}`), '0');
 
+  // Preserve published extractor output even when it is not complete.
+  for (const state of ['partial','failed','blocked','link_only']) {
+    const url='https://example.com/published-'+state;
+    const publishedCapture=capture(input(url,'manual','published body'));
+    const published=randomUUID(), publishedItem=publishedCapture.canonical.content_item_id;
+    sql(`INSERT INTO knowledge_content_revision(id,user_id,item_id,body_text,body_hash,format,extraction_state,extractor_version,source_metadata)
+      SELECT ${quote(published)},user_id,item_id,body_text,body_hash,format,${quote(state)},'trusted-extractor-v1',source_metadata
+      FROM knowledge_content_revision WHERE id=${quote(publishedCapture.canonical.revision_id)};
+      UPDATE content_item SET current_revision_id=${quote(published)} WHERE id=${quote(publishedItem)}`);
+    const beforeProjection=sql(`SELECT json_agg(row_to_json(q)) FROM articles_queue q WHERE canonical_item_id=${quote(publishedItem)}`);
+    const candidate=capture(input(url,'manual','client selection'));
+    assert.equal(candidate.canonical.revision_id,published);
+    assert.notEqual(candidate.canonical.candidate_revision_id,published);
+    assert.equal(candidate.processing.extraction_state,state);
+    assert.equal(sql(`SELECT json_agg(row_to_json(q)) FROM articles_queue q WHERE canonical_item_id=${quote(publishedItem)}`),beforeProjection);
+  }
+  // A failed or unknown queue status must not be advertised as pending sync.
+  const failedCapture=capture(input('https://example.com/failed-projection'));
+  for (const [state,expected] of [['failed','failed'],['future_unknown','blocked'],['pending','pending_sync'],['processing','pending_sync'],['waiting_for_body','pending_sync'],['synced','already_exists']]) {
+    sql(`UPDATE articles_queue SET status=${quote(state)} WHERE id=${quote(failedCapture.materialization.queue_id)}`);
+    const duplicate=capture(input('https://example.com/failed-projection'));
+    assert.equal(duplicate.materialization.sync_status,expected);
+    assert.equal(duplicate.materialization.queue_state,state);
+    assert.equal(duplicate.materialization.queue_id,failedCapture.materialization.queue_id);
+  }
+
   const trustInput = input('https://example.com/trust-history', 'manual', 'current partial');
   const trustCapture = capture(trustInput); const historical = randomUUID();
   sql(`INSERT INTO knowledge_content_revision(id,user_id,item_id,body_text,body_hash,format,extraction_state,extractor_version,source_metadata)

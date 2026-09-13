@@ -23,6 +23,15 @@ describe('reader server rollout', () => {
     expect(knowledgeReaderEnabled(invited)).toBe(true);
     expect(knowledgeReaderEnabled(owner)).toBe(false);
   });
+  it('limits explicit all-authenticated mode to development and test', () => {
+    vi.stubEnv('KNOWLEDGE_READER_V2','on');
+    for (const env of ['production','', 'staging']) {
+      vi.stubEnv('NODE_ENV',env);expect(knowledgeReaderEnabled()).toBe(false);expect(knowledgeReaderEnabled(owner)).toBe(false);
+    }
+    for (const env of ['development','test']) {
+      vi.stubEnv('NODE_ENV',env);expect(knowledgeReaderEnabled(owner)).toBe(true);expect(knowledgeReaderEnabled(null)).toBe(false);
+    }
+  });
   it.each(['', 'off', 'true', 'OWNER'])('fails closed for mode %j', mode => {
     vi.stubEnv('KNOWLEDGE_READER_V2', mode);
     expect(knowledgeReaderEnabled(owner)).toBe(false);
