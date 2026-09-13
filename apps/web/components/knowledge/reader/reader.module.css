@@ -406,3 +406,58 @@
   width: 100%;
   font-size: 12px;
 }
+
+.body blockquote {
+  margin: 1.5em 0;
+  padding: 0.4em 1em;
+  border-left: 3px solid #b3c4b8;
+  color: #4b6658;
+}
+.body table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+}
+.body th,
+.body td {
+  padding: 0.6em 0.8em;
+  text-align: left;
+  border-bottom: 1px solid #d9e1d8;
+}
+.body th {
+  background: #eef1e9;
+}
+.body img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 6px;
+  margin: 1em auto;
+}
+.body h3,
+.body h4,
+.body h5,
+.body h6 {
+  font-weight: 600;
+  line-height: 1.5;
+  margin: 1.8em 0 0.8em;
+  font-size: 1.1em;
+}
+.body pre {
+  overflow-x: auto;
+  max-width: 100%;
+  background: #edf1e8;
+  padding: 1em;
+  border-radius: 6px;
+  font-size: 0.85em;
+}
+.body :not(pre) > code {
+  background: #edf1e8;
+  border-radius: 3px;
+  padding: 0.1em 0.2em;
+}
+.body a {
+  color: #236b52;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}

@@ -29,7 +29,9 @@ async function requestJson(url, options = {}) {
 }
 const validId = (id) =>
   typeof id === "string" &&
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+    id,
+  );
 const validateRecord = (data, id) => {
   if (!data || data.item?.id !== id || !Array.isArray(data.values))
     throw new Error("INVALID_RECORD");
@@ -63,16 +65,18 @@ export default function ReaderWorkspace({ request = requestJson }) {
   const listGeneration = useRef(0);
   const selectionGeneration = useRef(0);
   const recordGeneration = useRef(0);
-  // A new visit to the same item is a separate request scope (A → B → A).
-  const previousSelection = useRef(selected);
-  if (previousSelection.current !== selected) {
-    previousSelection.current = selected;
-    selectionGeneration.current++;
-    recordGeneration.current++;
-  }
+  const activeItem = useRef(null);
+  const refreshFlight = useRef(null);
+  const [refreshBusy, setRefreshBusy] = useState(false);
+  const changeSelection = (id) => {
+    if (activeItem.current !== id) {
+      activeItem.current = id;
+      selectionGeneration.current++;
+      recordGeneration.current++;
+    }
+    setSelected(id);
+  };
   const viewGeneration = selectionGeneration.current;
-  const activeItem = useRef(selected);
-  activeItem.current = selected;
   const loadList = async (next = null) => {
     const generation = ++listGeneration.current;
     setListState("loading");
@@ -107,7 +111,7 @@ export default function ReaderWorkspace({ request = requestJson }) {
   useEffect(() => {
     const readLocation = () => {
       const params = new URLSearchParams(window.location.search);
-      setSelected(validId(params.get("item")) ? params.get("item") : null);
+      changeSelection(validId(params.get("item")) ? params.get("item") : null);
       setFilterDate(
         isCalendarDate(params.get("date")) ? params.get("date") : null,
       );
@@ -116,25 +120,42 @@ export default function ReaderWorkspace({ request = requestJson }) {
     window.addEventListener("popstate", readLocation);
     return () => window.removeEventListener("popstate", readLocation);
   }, []);
-  const refresh = async () => {
+  const refresh = () => {
+    if (refreshFlight.current?.view === viewGeneration)
+      return refreshFlight.current.promise;
     const generation = recordGeneration.current;
-    const data = validateRecord(
-      await request(`/api/knowledge/items/${encodeURIComponent(selected)}`),
-      selected,
-    );
-    if (
-      selectionGeneration.current !== viewGeneration ||
-      generation !== recordGeneration.current
-    )
-      throw new Error("STALE_REFRESH");
-    recordGeneration.current++;
-    readingRequest.current = null;
-    setReadingConflict(false);
-    setRecord(data);
-    return data;
+    setRefreshBusy(true);
+    const promise = (async () => {
+      try {
+        const data = validateRecord(
+          await request(`/api/knowledge/items/${encodeURIComponent(selected)}`),
+          selected,
+        );
+        if (
+          selectionGeneration.current !== viewGeneration ||
+          generation !== recordGeneration.current
+        )
+          throw new Error("STALE_REFRESH");
+        recordGeneration.current++;
+        readingRequest.current = null;
+        setReadingConflict(false);
+        setActionState("");
+        setRecord(data);
+        return data;
+      } finally {
+        if (refreshFlight.current?.view === viewGeneration) {
+          refreshFlight.current = null;
+          setRefreshBusy(false);
+        }
+      }
+    })();
+    refreshFlight.current = { view: viewGeneration, promise };
+    return promise;
   };
   useEffect(() => {
     setRecord(null);
+    refreshFlight.current = null;
+    setRefreshBusy(false);
     readingRequest.current = null;
     setActionState("");
     setActionBusy(false);
@@ -181,7 +202,7 @@ export default function ReaderWorkspace({ request = requestJson }) {
     if (id) url.searchParams.set("item", id);
     else url.searchParams.delete("item");
     window.history.pushState({}, "", url);
-    setSelected(id);
+    changeSelection(id);
     if (!id)
       requestAnimationFrame(() => {
         if (list.current) list.current.scrollTop = listScroll.current;
@@ -195,7 +216,7 @@ export default function ReaderWorkspace({ request = requestJson }) {
     if (date) url.searchParams.set("date", date);
     else url.searchParams.delete("date");
     window.history.pushState({}, "", url);
-    setSelected(null);
+    changeSelection(null);
     setFilterDate(date);
   };
   const toggleReading = async () => {
@@ -417,7 +438,7 @@ export default function ReaderWorkspace({ request = requestJson }) {
             </label>
             {body ? (
               <article className={styles.body} style={{ fontSize }}>
-                <ReaderDocument text={body} />
+                <ReaderDocument text={body} source={source} />
               </article>
             ) : (
               <div className={styles.empty}>
@@ -461,6 +482,7 @@ export default function ReaderWorkspace({ request = requestJson }) {
                 <p role="status">{actionState}</p>
                 {readingConflict && (
                   <button
+                    disabled={refreshBusy}
                     onClick={async () => {
                       try {
                         await refresh();

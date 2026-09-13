@@ -43,7 +43,7 @@ const makeRecord = (id, title) => ({
     id,
     extraction_state: "complete",
     body_text:
-      "# 注意力应该花在哪里\n\n这是一段用于组件验收的合成文章。收藏可以帮助我们保留上下文，但真正重要的是：把注意力留给那些值得深入理解的内容。\n\n## 从保存走向判断\n\n好的阅读体验应保留原文、评分依据和个人判断之间的区别。规则分只统计结构信号，不保证事实为真。\n\n- 我可以给文章 0 分。\n- 我可以不打分就明确读完。\n- 重复提交不应覆盖另一处的修改。\n\n<script>window.__sourceExecuted=true</script>\n\n" +
+      "**证据链** 与 [原始证据](https://example.com/evidence)\n\n[禁止脚本](javascript:alert%281%29)\n\n| 判断 | 依据 |\n| --- | --- |\n| 值得精读 | 有原始证据 |\n\n> 保留原文中的不确定性。\n\n![图例](https://example.com/figure.png)\n\n# 注意力应该花在哪里\n\n这是一段用于组件验收的合成文章。收藏可以帮助我们保留上下文，但真正重要的是：把注意力留给那些值得深入理解的内容。\n\n## 从保存走向判断\n\n好的阅读体验应保留原文、评分依据和个人判断之间的区别。规则分只统计结构信号，不保证事实为真。\n\n- 我可以给文章 0 分。\n- 我可以不打分就明确读完。\n- 重复提交不应覆盖另一处的修改。\n\n<script>window.__sourceExecuted=true</script>\n\n" +
       "读完一篇文章之后，我们会获得新的背景知识，也会发现尚未解决的问题。\n\n".repeat(
         6,
       ),
@@ -60,6 +60,7 @@ const makeRecord = (id, title) => ({
   },
   legacy_body: null,
 });
+let readGetCount = 0;
 let records,
   requests,
   conflictNext = false,
@@ -122,6 +123,7 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (req.method === "GET") {
+      readGetCount++;
       if (holdGet) {
         holdGet = false;
         const snapshot = structuredClone(record);
@@ -141,7 +143,12 @@ const server = createServer(async (req, res) => {
     }
     if (conflictNext) {
       conflictNext = false;
-      record.values = [{ phase: "after_read", value: 80, row_version: 1 }];
+      if (match[2] === "reading")
+        record.reader = {
+          completed_at: "2026-09-13T00:00:00Z",
+          row_version: 1,
+        };
+      else record.values = [{ phase: "after_read", value: 80, row_version: 1 }];
       send(409, { error: { code: "VERSION_CONFLICT", current_version: 1 } });
       return;
     }
@@ -182,7 +189,7 @@ const server = createServer(async (req, res) => {
   }
   res.setHeader("Content-Type", "text/html; charset=utf-8");
   res.end(
-    '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"><body style="margin:0"><div style="background:#e6ebdf;padding:6px;text-align:center;font:12px sans-serif">组件验收 · 合成数据 · 非生产账户</div><div id="root"></div><script src="/app.js"></script></body></html>',
+    '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"><body style="margin:0"><div style="background:#e6ebdf;color:#234338;padding:6px;text-align:center;font:12px sans-serif">组件验收 · 合成数据 · 非生产账户</div><div id="root"></div><script src="/app.js"></script></body></html>',
   );
 });
 await new Promise((resolveListen) =>
@@ -297,6 +304,30 @@ try {
     date + "，首次收藏 1 篇",
   );
   checks.push("heatmap arrow-key navigation");
+  await page.getByRole("button", { name: /把好内容，读成自己的判断/ }).click();
+  assert.equal(
+    await page
+      .getByRole("link", { name: "原始证据", exact: true })
+      .getAttribute("href"),
+    "https://example.com/evidence",
+  );
+  assert.equal(
+    await page.getByRole("link", { name: "禁止脚本", exact: true }).count(),
+    0,
+  );
+  assert.equal(
+    await page.locator("article strong").first().textContent(),
+    "证据链",
+  );
+  assert.equal(await page.getByRole("table").count(), 1);
+  assert.equal(
+    await page.getByRole("button", { name: "显示图片：图例" }).count(),
+    1,
+  );
+  assert.equal(await page.locator("article img").count(), 0);
+  checks.push(
+    "rich Markdown renders tables/links/quotes; unsafe links blocked and remote images opt in",
+  );
   reset();
   replay.clear();
   await page.goto(address);
@@ -314,6 +345,10 @@ try {
   await page
     .getByRole("heading", { name: "把好内容，读成自己的判断" })
     .waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "撤销读完", exact: true }).count(),
+    1,
+  );
   assert.deepEqual(errors, []);
   checks.push(
     "late reading response cannot corrupt reopened item during loading",
@@ -341,6 +376,34 @@ try {
     1,
   );
   checks.push("older refresh cannot overwrite a completed reading mutation");
+  reset();
+  replay.clear();
+  await page.goto(address);
+  await page.getByRole("button", { name: /把好内容，读成自己的判断/ }).click();
+  conflictNext = true;
+  await page.getByRole("button", { name: "我已读完", exact: true }).click();
+  await page.getByRole("button", { name: "读取最新阅读状态" }).waitFor();
+  const beforeRefresh = readGetCount;
+  holdGet = true;
+  await page
+    .getByRole("button", { name: "读取最新阅读状态" })
+    .evaluate((button) => {
+      button.click();
+      button.click();
+    });
+  await waitHeld(heldGets);
+  assert.equal(readGetCount, beforeRefresh + 1);
+  heldGets.shift()();
+  await page.getByRole("button", { name: "撤销读完", exact: true }).waitFor();
+  await page.getByText("状态已更新，请重新选择。", { exact: true }).waitFor();
+  assert.equal(
+    await page.getByText("读取失败，请重试。", { exact: true }).count(),
+    0,
+  );
+  assert.equal(await page.getByLabel("我的价值分 · 0～100").inputValue(), "");
+  checks.push(
+    "reading conflict refresh is single-flight and preserves an unrated value",
+  );
   await page.goto(address + "?item=..%2Factivity");
   await page.getByRole("heading", { name: "全部收藏", exact: true }).waitFor();
   assert.equal(
