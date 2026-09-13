@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0",
+  "id": "content.article-quality-analyzer",
+  "name": "article-quality-analyzer",
+  "display_name": "Article Quality Analyzer · 八维度文章评级",
+  "summary": "Deterministic 110-point article rating CLI: fast-reject of bulletin filler, eight atomic dimensions (depth, data, terms, citations, headings, lists, conclusion, research value), S/A/B/C levels, explainable per-dimension details, and config-driven domain profiles.",
+  "version": "2.0.0-osborn.1",
+  "status": "evaluated",
+  "visibility": "private",
+  "category": "content",
+  "capability_type": "domain-expert",
+  "source": {
+    "type": "external-curated",
+    "upstream_url": null,
+    "upstream_commit": null,
+    "fork_url": null,
+    "license_review": "Framework semantics documented in the source analysis document (八维度文章分析框架 V2.0, 2026-08-18); OSBORN re-implementation is original MIT code",
+    "captured_from": "05_knowledge_base content_quality.py V2.0 (rating engine semantics, via source document)"
+  },
+  "owners": [
+    { "name": "Osborn", "role": "integration-maintainer" }
+  ],
+  "audience": ["knowledge-base-operator", "content-curator", "research-analyst"],
+  "runtime": {
+    "clients": ["osbornmodel", "codex", "claude-code"],
+    "requires_network": false,
+    "requires_credentials": false,
+    "required_tools": ["node"],
+    "privacy_tier": "confidential"
+  },
+  "contracts": {
+    "inputs": ["title", "article_body_via_file_or_stdin", "optional_category", "optional_config_path"],
+    "outputs": ["score", "level", "max_score", "fast_rejected", "profile", "per_dimension_details"],
+    "forbidden": ["execute-article-content", "network-access", "llm-calls", "modify-article-content", "score-without-explainable-details", "accept-invalid-config"]
+  },
+  "quality": {
+    "score": null,
+    "release_gate": "team",
+    "last_eval": "2026-08-20",
+    "eval_pass_rate": null
+  },
+  "commercial": {
+    "allowed": false,
+    "reason": "Private team integration; framework semantics derive from an internal knowledge-base project that has not completed commercial review."
+  },
+  "distribution": {
+    "package_name": "content.article-quality-analyzer.skill",
+    "pack_ids": ["osbornmodel"]
+  },
+  "ownership": {
+    "namespace": { "kind": "organization", "id": "osborn" },
+    "owner": "osborn",
+    "reuse_scope": "team",
+    "data_classification": "confidential",
+    "client_restrictions": [],
+    "redaction_review": "not_required"
+  }
+}
