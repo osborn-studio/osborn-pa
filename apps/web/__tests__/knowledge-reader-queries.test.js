@@ -1,0 +1,31 @@
+import { describe, it, expect } from 'vitest';
+import { createReaderQueries } from '../app/api/lib/knowledge/reader-queries.js';
+const own='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', other='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+function database() {
+  const tables={content_item:[{id:own,user_id:'a',removed_at:null,current_revision_id:'rev-a',saved_url_id:'saved-a'},
+    {id:other,user_id:'b',removed_at:null,current_revision_id:'rev-b',saved_url_id:'saved-b'}],
+    knowledge_content_revision:[{id:'rev-a',item_id:own,user_id:'a',body_text:'own article',extraction_state:'complete'},
+      {id:'rev-b',item_id:other,user_id:'b',body_text:'private article'}],
+    saved_urls:[{id:'saved-a',user_id:'a',title:'Own title',content:'legacy body'},{id:'saved-b',user_id:'b',content:'private legacy'}],
+    knowledge_rule_score:[{user_id:'a',revision_id:'old-rev',score:110},{user_id:'a',revision_id:'rev-a',score:80}],
+    knowledge_reader_state:[],knowledge_value_feedback:[],knowledge_read_policy:[]};
+  return {from(table) {
+    let rows=[...(tables[table]||[])]; let single=false;
+    const query={select(){return query;},eq(k,v){rows=rows.filter(row=>row[k]===v);return query;},is(k,v){return query.eq(k,v);},
+      order(){return query;},limit(n){rows=rows.slice(0,n);return query;},maybeSingle(){single=true;return query;},
+      then(resolve){return Promise.resolve({data:single?(rows[0]??null):rows,error:null}).then(resolve);}};
+    return query;
+  }};
+}
+describe('reader queries',()=>{
+  it('returns only the authenticated owner’s item and current revision score',async()=>{
+    const queries=createReaderQueries(database(),'a'); const result=await queries.item(own);
+    expect(result.item.title).toBe('Own title'); expect(result.revision.body_text).toBe('own article'); expect(result.score.score).toBe(80);
+    expect(await queries.item(other)).toBeNull();
+  });
+  it('rejects absent identity and isolates collection rows without legacy read flags',async()=>{
+    expect(()=>createReaderQueries(database(),null)).toThrow();
+    const result=await createReaderQueries(database(),'a').list(); expect(result.items.map(item=>item.id)).toEqual([own]);
+    expect(JSON.stringify(result)).not.toContain('private');
+  });
+});
