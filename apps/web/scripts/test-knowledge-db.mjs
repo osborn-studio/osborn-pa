@@ -17,7 +17,7 @@ const fails = (statement, expected) => {
     assert.match(String(error.stderr || error.message), expected);
   }
 };
-call('postgres', `CREATE DATABASE ${db};`);
+call('postgres', `CREATE DATABASE ${db} TEMPLATE template0 ENCODING 'UTF8';`);
 try {
   sql(`CREATE SCHEMA auth;
     CREATE TABLE auth.users(id uuid primary key);

@@ -50,10 +50,11 @@ export function assessApplicability(revision) {
 }
 
 /** No network, LLM, body rewriting, user config, timestamps, or state writes. */
-export function scoreArticleRevision(revision, { title = '' } = {}) {
+const frozenOriginalTitle = revision => typeof revision?.source_metadata?.original_title === 'string' ? revision.source_metadata.original_title : '';
+
+export function scoreArticleRevision(revision) {
   const applicability = assessApplicability(revision);
-  const frozenTitle=revision?.source_metadata?.original_title;
-  const originalTitle = typeof frozenTitle==='string'?frozenTitle:typeof title === 'string' ? title : '';
+  const originalTitle = frozenOriginalTitle(revision);
   const metadata = {
     ...SCORING_IDENTITY, ...applicability,
     revision_id: revision?.id ?? null,
@@ -78,7 +79,7 @@ export function isCurrentValidScore(score, revision) {
   if (assessApplicability(revision).applicability !== 'applicable' || !score) return false;
   if (score.scoring_state !== 'complete' || score.applicability !== 'applicable'
     || score.revision_id !== revision.id || score.body_hash !== hashBody(revision.body_text)
-    || score.title_hash !== hashBody(revision.source_metadata?.original_title ?? '')
+    || score.title_hash !== hashBody(frozenOriginalTitle(revision))
     || score.domain !== revision.domain || score.language !== revision.language || score.format !== revision.format
     || Object.entries(SCORING_IDENTITY).some(([key, value]) => score[key] !== value)) return false;
   if (!Number.isInteger(score.score) || score.score < 0 || score.score > config.max_score || score.max_score !== config.max_score) return false;
