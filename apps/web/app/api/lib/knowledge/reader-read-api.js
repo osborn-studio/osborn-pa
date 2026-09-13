@@ -16,9 +16,9 @@ export async function readKnowledge(request,itemId) {
     }
     const params=new URL(request.url).searchParams;
     if(params.has('scope')&&params.get('scope')!=='collection') return readerError('INVALID_SCOPE',400);
-    return readerResponse(await queries.list({cursor:params.get('cursor'),limit:params.has('limit')?Number(params.get('limit')):30}));
+    return readerResponse(await queries.list({cursor:params.get('cursor'),limit:params.has('limit')?Number(params.get('limit')):30,date:params.get('date')}));
   } catch(error) {
-    if(['CURSOR_EXPIRED','INVALID_LIMIT'].includes(error.message)) return readerError(error.message,400);
+    if(['CURSOR_EXPIRED','INVALID_LIMIT','INVALID_DATE'].includes(error.message)) return readerError(error.message,400);
     return readerError('TEMPORARILY_UNAVAILABLE',503);
   }
 }

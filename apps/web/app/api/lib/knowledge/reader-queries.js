@@ -1,3 +1,4 @@
+import { isCalendarDate } from './calendar-date.js';
 const ITEM_FIELDS='id,canonical_id,title_norm,url_norm,channel,first_seen_at,current_revision_id,identity_state,saved_url_id,row_version,removed_at';
 const take = async query => { const {data,error}=await query; if(error) throw new Error('KNOWLEDGE_QUERY_FAILED'); return data; };
 
@@ -6,8 +7,20 @@ export function createReaderQueries(database,userId) {
   if(!userId) throw new Error('Knowledge queries require authenticated identity');
   const owned=table=>database.from(table).select('*').eq('user_id',userId);
   return {
-    async list({cursor=null,limit=30}={}) {
+    async list({cursor=null,limit=30,date=null}={}) {
       if(!Number.isInteger(limit)||limit<1||limit>50) throw new Error('INVALID_LIMIT');
+      if(date!==null) {
+        if(!isCalendarDate(date)) throw new Error('INVALID_DATE');
+        let after=null;
+        if(cursor) {
+          let anchor;try {if(cursor.length>1500)throw new Error();anchor=JSON.parse(Buffer.from(cursor,'base64url').toString('utf8'));}catch{throw new Error('CURSOR_EXPIRED');}
+          if(!anchor||anchor.user!==userId||anchor.version!==1||anchor.date!==date||!Number.isFinite(anchor.expires)||anchor.expires<Date.now()||typeof anchor.id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(anchor.id))throw new Error('CURSOR_EXPIRED');
+          after=anchor.id;
+        }
+        const rows=await take(database.rpc('knowledge_collected_on',{p_user:userId,p_date:date,p_limit:limit+1,p_after:after}));
+        const items=rows.slice(0,limit).map(row=>Object.fromEntries(ITEM_FIELDS.split(',').map(key=>[key,row[key]])));
+        return {items,next_cursor:rows.length>limit?Buffer.from(JSON.stringify({user:userId,version:1,date,id:items.at(-1).id,expires:Date.now()+86400000})).toString('base64url'):null};
+      }
       let query=database.from('content_item').select(ITEM_FIELDS).eq('user_id',userId).is('removed_at',null);
       if(cursor) {
         let anchor;
