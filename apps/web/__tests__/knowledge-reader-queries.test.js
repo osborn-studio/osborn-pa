@@ -28,4 +28,9 @@ describe('reader queries',()=>{
     const result=await createReaderQueries(database(),'a').list(); expect(result.items.map(item=>item.id)).toEqual([own]);
     expect(JSON.stringify(result)).not.toContain('private');
   });
+  it.each([null,[],{user:'a',version:1,scope:'collection',expires:Date.now()+60000,id:'------------------------------------',time:'2026-09-13T00:00:00Z'},
+    {user:'a',version:1,scope:'collection',expires:Date.now()+60000,id:own,time:'2026-02-30T00:00:00Z'}])('classifies malformed cursor as a client error: %j',async anchor=>{
+    const cursor=Buffer.from(JSON.stringify(anchor)).toString('base64url');
+    await expect(createReaderQueries(database(),'a').list({cursor})).rejects.toThrow('CURSOR_EXPIRED');
+  });
 });

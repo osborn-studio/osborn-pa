@@ -14,7 +14,7 @@ function timezone(value) {
 function utcTimestamp(value) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value)) fail('Invalid captured_at: UTC timestamp required');
   const parsed = new Date(value);
-  if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 19) !== value.slice(0, 19)) fail('Invalid captured_at');
+  if (!Number.isFinite(parsed.getTime()) || parsed.getUTCFullYear()<1970 || parsed.toISOString().slice(0, 19) !== value.slice(0, 19)) fail('Invalid captured_at');
   return parsed;
 }
 
