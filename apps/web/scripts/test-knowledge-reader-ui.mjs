@@ -52,6 +52,7 @@ const makeRecord = (id, title) => ({
   values: [],
   score: {
     applicability: "applicable",
+    current_valid: true,
     level: "S",
     score: 90,
     max_score: 110,
@@ -62,7 +63,8 @@ const makeRecord = (id, title) => ({
 let records,
   requests,
   conflictNext = false,
-  failAfterSave = false;
+  failAfterSave = false,
+  malformedAfterSave = false;
 const reset = () => {
   records = {
     [first]: makeRecord(first, "把好内容，读成自己的判断"),
@@ -165,6 +167,11 @@ const server = createServer(async (req, res) => {
       heldReadings.push(() => send(200, result));
       return;
     }
+    if (malformedAfterSave) {
+      malformedAfterSave = false;
+      send(200, null);
+      return;
+    }
     if (failAfterSave) {
       failAfterSave = false;
       send(503, { error: { code: "TEMPORARILY_UNAVAILABLE" } });
@@ -254,6 +261,16 @@ try {
   await page.getByText("价值分已保存。", { exact: true }).waitFor();
   assert.equal(requests.at(-1).event_uuid, requests.at(-2).event_uuid);
   checks.push("ambiguous save response retries frozen event UUID");
+  malformedAfterSave = true;
+  await page.getByLabel("我的价值分 · 0～100").fill("25");
+  await page.getByRole("button", { name: "保存评分", exact: true }).click();
+  await page
+    .getByText("保存未确认，请重试。草稿已保留。", { exact: true })
+    .waitFor();
+  await page.getByRole("button", { name: "保存评分", exact: true }).click();
+  await page.getByText("价值分已保存。", { exact: true }).waitFor();
+  assert.equal(requests.at(-1).event_uuid, requests.at(-2).event_uuid);
+  checks.push("malformed success response preserves frozen event for retry");
   await page.getByRole("button", { name: "← 返回全部收藏" }).click();
   await page.getByRole("button", { name: /第二篇资料/ }).click();
   await page

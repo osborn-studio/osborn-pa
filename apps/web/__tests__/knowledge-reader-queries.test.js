@@ -20,7 +20,7 @@ function database() {
 describe('reader queries',()=>{
   it('returns only the authenticated owner’s item and current revision score',async()=>{
     const queries=createReaderQueries(database(),'a'); const result=await queries.item(own);
-    expect(result.item.title).toBe('Own title'); expect(result.revision.body_text).toBe('own article'); expect(result.score.score).toBe(80);
+    expect(result.item.title).toBe('Own title'); expect(result.revision.body_text).toBe('own article'); expect(result.score.score).toBe(80); expect(result.score.current_valid).toBe(false);
     expect(await queries.item(other)).toBeNull();
   });
   it('rejects absent identity and isolates collection rows without legacy read flags',async()=>{

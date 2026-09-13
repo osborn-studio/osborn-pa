@@ -40,9 +40,6 @@ export default function PersonalValueEditor({
         `/api/knowledge/items/${encodeURIComponent(record.item.id)}/value`,
         { method: "PUT", body: JSON.stringify(pending.current) },
       );
-      pending.current = null;
-      setConflict(false);
-      setMessage("价值分已保存。");
       if (
         data?.phase !== "after_read" ||
         !Number.isInteger(data.value) ||
@@ -51,6 +48,9 @@ export default function PersonalValueEditor({
         !Number.isSafeInteger(data.row_version)
       )
         throw new Error("INVALID_FEEDBACK");
+      pending.current = null;
+      setConflict(false);
+      setMessage("价值分已保存。");
       onChange(data);
     } catch (error) {
       setConflict(error.status === 409);
