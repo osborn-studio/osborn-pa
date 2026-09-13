@@ -23,6 +23,8 @@ This is an implementation record, not a production release declaration. The 42-t
 - Owner/explicit-UUID allowlist gating across all reader, activity, value, completion and policy APIs; unknown flag values fail closed. The `on` mode is allowed only in development/test, and rejected in production or an unknown environment. Owner alpha and staging use owner/allowlist modes.
 - New local/CI checks for database transactions and browser behavior. `scripts/verify-knowledge-foundation.mjs` runs the complete local foundation gate after capture integration.
 
+- Atomic capture persistence is integrated locally: conservative per-user identity, frozen durable receipts, real compatibility queue rows, raw candidates distinct from published current revisions, epoch/legacy-disable fencing, transactional failures and explicit backfill conflicts. The legacy ingest route has not yet been switched to this adapter.
+
 The new revision-hash guard additionally enforces `body_hash = sha256(UTF8(body_text))` at insertion and validates existing rows without rewriting them. An inconsistent legacy row blocks that migration for investigation.
 
 ## Evidence and review
@@ -34,7 +36,7 @@ Local raw evidence is intentionally ignored by Git under `docs/knowledge-impleme
 - osstack reading-queue task: built in `4b3204e`, then integrated and verified through osstack as `779a32c`. The first integration failed because osstack required a fast-forward; the next artifact check saw only unstaged changes. Both failures are preserved. The final verified run used a squash plus unstaging in an isolated checkout, not a skipped verifier.
 - Initial capture osstack task succeeded as `f87e74b` with real PostgreSQL verification. Parent compatibility corrections are `875ca6d`. Claude round4 lifecycle corrections passed osstack task `task_0124fa3b` with real PostgreSQL verification as `db229dd` and were merged into the integration branch. Parent review additionally rejected claiming local sync from complete cloud content alone; missing queue mappings now require backfill. The combined foundation migration stack passed the capture database suite.
 - Actual Claude CLI reviews used `claude-fable-5-1` in five rounds. Each raw result reports model usage; no other model was relabeled Fable. The earlier Claude Design artifact is at https://claude.ai/design/p/27f64e42-a0a6-4526-b929-24214a1c9f79 .
-- Full monorepo checks passed before the latest queue/UI additions. Targeted regression counts and timestamps are in individual evidence logs; run the complete gate again after integration.
+- Final complete local gate passed at 2026-09-13T16:56:45.379Z on code commit `b11d021`: 2008 Web tests across 151 files; monorepo/shared/bot/Chrome/Safari checks; four real PostgreSQL suites including the combined migration stack; 24 browser checks at 320/390/768/1024/1440; production build. Details and migration checksums are in `local-validation.json`. Remote GitHub CI has not been run or claimed; the workflow is ready in this branch.
 - Browser evidence uses actual React components and a synthetic HTTP fixture server. It does not prove application login, production Supabase REST, mobile share payloads, media completeness or end-to-end channel success.
 - A built Next server returned the expected unauthenticated401 from the new item endpoint, verifying server bundle import (including scorer files). This was not a production-data read.
 
