@@ -12,7 +12,7 @@ const input = (intent = 'manual') => ({ type: 'url', content: 'https://EXAMPLE.c
 const options = { now: new Date('2026-09-13T02:00:00Z') };
 const result = { ok: true, status: 'queued', capture: { receipt_id: randomUUID(), durable: true, first_manual_collection: true },
   canonical: { content_item_id: randomUUID(), canonical_id: randomUUID(), id: randomUUID() },
-  materialization: { status: 'pending_sync', sync_status: 'waiting_for_body', pending_queue_id: randomUUID() } };
+  materialization: { status: 'queued', sync_status: 'pending_sync', queue_state: 'waiting_for_body', pending_queue_id: randomUUID() } };
 const db = (data = result, error = null) => ({ rpc: vi.fn().mockResolvedValue({ data, error }) });
 const run = (overrides = {}) => persistCapture({ db: db(), userId, input: input(), provenance: { source: 'session', originKind: 'manual' }, parseOptions: options, ...overrides });
 

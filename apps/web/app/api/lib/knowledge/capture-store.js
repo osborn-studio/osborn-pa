@@ -31,7 +31,7 @@ export async function persistCapture({ db, userId, input, provenance, parseOptio
   const { data, error } = response || {};
   if (error) fail('CAPTURE_PERSISTENCE_FAILED', 500);
   if (data?.ok === false && data.status === 409 && [
-    'IDEMPOTENCY_CONFLICT', 'CAPTURE_EPOCH_CHANGED', 'LEGACY_IDENTITY_BACKFILL_REQUIRED', 'LEGACY_PROJECTION_BACKFILL_REQUIRED',
+    'IDEMPOTENCY_CONFLICT', 'CAPTURE_EPOCH_CHANGED', 'LEGACY_CAPTURE_DISABLED', 'LEGACY_IDENTITY_BACKFILL_REQUIRED', 'LEGACY_PROJECTION_BACKFILL_REQUIRED',
   ].includes(data.code)) {
     fail(data.code, 409, UUID.test(data.receipt_id || '') ? { receipt_id: data.receipt_id } : {});
   }
