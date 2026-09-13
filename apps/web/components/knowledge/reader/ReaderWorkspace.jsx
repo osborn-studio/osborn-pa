@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import PersonalValueEditor from "./PersonalValueEditor";
 import ReaderDocument from "./ReaderDocument";
+import ScoreBreakdown from "./ScoreBreakdown";
 import CollectionHeatmap from "./CollectionHeatmap";
 import { isCalendarDate } from "../../../app/api/lib/knowledge/calendar-date.js";
 import styles from "./reader.module.css";
@@ -419,9 +420,7 @@ export default function ReaderWorkspace({ request = requestJson }) {
               <p>
                 规则分统计结构信号，不表示事实准确率或来源可信度。本人价值分单独记录。
               </p>
-              {record.score && (
-                <pre>{JSON.stringify(record.score.details, null, 2)}</pre>
-              )}
+              <ScoreBreakdown score={record.score} />
             </details>
             <label className={styles.fontControl}>
               正文字号{" "}

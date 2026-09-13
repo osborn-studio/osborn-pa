@@ -461,3 +461,37 @@
   text-decoration: underline;
   text-underline-offset: 0.2em;
 }
+
+.score :global(.score-dimensions) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 24px;
+  margin: 24px 0;
+}
+.score dt {
+  display: flex;
+  justify-content: space-between;
+  font-weight: 600;
+  font-size: 14px;
+}
+.score dt span {
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+.score dd {
+  margin: 6px 0 0;
+}
+.score dd p {
+  font-size: 12px;
+  margin: 6px 0 0;
+}
+.score meter {
+  width: 100%;
+  height: 8px;
+  accent-color: #236b52;
+}
+@media (max-width: 500px) {
+  .score :global(.score-dimensions) {
+    grid-template-columns: 1fr;
+  }
+}

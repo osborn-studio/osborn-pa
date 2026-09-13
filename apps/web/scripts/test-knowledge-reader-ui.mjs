@@ -56,7 +56,20 @@ const makeRecord = (id, title) => ({
     level: "S",
     score: 90,
     max_score: 110,
-    details: { structure: "合成验收数据" },
+    details: {
+      depth: { score: 30, max: 30, chars: 8000 },
+      data_indicators: { score: 10, max: 10, count: 12 },
+      domain_terms: { score: 8, max: 8, count: 5, matched: ["AI", "Agent"] },
+      citations: { score: 7, max: 7, tier: "tier1" },
+      headings: { score: 10, max: 10, count: 5 },
+      lists: { score: 8, max: 8, count: 6 },
+      conclusion: { score: 7, max: 7, matched: true },
+      research_value: {
+        score: 10,
+        max: 30,
+        tiers: { primary: { hit: true, score: 10 } },
+      },
+    },
   },
   legacy_body: null,
 });
@@ -327,6 +340,13 @@ try {
   assert.equal(await page.locator("article img").count(), 0);
   checks.push(
     "rich Markdown renders tables/links/quotes; unsafe links blocked and remote images opt in",
+  );
+  await page.locator("summary").filter({ hasText: "规则 S" }).click();
+  await page.getByRole("meter", { name: "内容篇幅", exact: true }).waitFor();
+  assert.equal(await page.getByRole("meter").count(), 8);
+  assert.equal(await page.locator("details pre").count(), 0);
+  checks.push(
+    "score explanation uses eight readable dimensions rather than raw implementation JSON",
   );
   reset();
   replay.clear();
