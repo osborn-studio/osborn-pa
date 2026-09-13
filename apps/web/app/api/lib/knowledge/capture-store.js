@@ -36,15 +36,9 @@ export async function persistCapture({ db, userId, input, provenance, parseOptio
   ].includes(data.code)) {
     fail(data.code, 409, UUID.test(data.receipt_id || '') ? { receipt_id: data.receipt_id } : {});
   }
-  // A complete legacy item can retain its verified materialization without any
-  // capture queue row. New/unverified captures still require a durable queue ID.
-  const completeWithoutQueue = data?.status === 'duplicate' && data.processing?.extraction_state === 'complete' &&
-    UUID.test(data.canonical?.revision_id || '') && data.materialization?.status === 'duplicate' &&
-    data.materialization?.sync_status === 'already_exists' && data.materialization?.queue_state === null &&
-    data.materialization?.queue_id === null && data.materialization?.pending_queue_id === null;
   if (data?.ok !== true || !['queued', 'duplicate'].includes(data.status) || data.capture?.durable !== true ||
       !UUID.test(data.capture.receipt_id || '') || !UUID.test(data.canonical?.content_item_id || '') ||
       !UUID.test(data.canonical?.canonical_id || '') || !UUID.test(data.canonical?.id || '') ||
-      (!UUID.test(data.materialization?.pending_queue_id || '') && !completeWithoutQueue)) fail('CAPTURE_PERSISTENCE_FAILED', 500);
+      !UUID.test(data.materialization?.pending_queue_id || '')) fail('CAPTURE_PERSISTENCE_FAILED', 500);
   return data;
 }

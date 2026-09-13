@@ -62,7 +62,14 @@ try {
       CONSTRAINT legacy_status CHECK(status IN ('pending','processing','synced','failed')));`);
   sql(file('migrations/0020-knowledge-canonical-tables.sql'));
   sql(file('../../../supabase/migrations/20260913160000_knowledge_foundation.sql'));
-  sql(file('../../../supabase/migrations/20260913163000_knowledge_activity.sql'));
+  // Exercise the combined foundation stack, not just capture in isolation.
+  for (const migrationFile of [
+    '20260913161000_knowledge_reader_commands.sql',
+    '20260913162000_knowledge_score_jobs.sql',
+    '20260913163000_knowledge_activity.sql',
+    '20260913163500_knowledge_revision_hash_guard.sql',
+    '20260913164000_knowledge_read_policy.sql',
+  ]) sql(file('../../../supabase/migrations/' + migrationFile));
   // The real 0018 establishes per-user arbitration; P09 never guesses/drops global constraints.
   fails(file(migration), /CAPTURE_SCHEMA_PREFLIGHT/);
   sql(file('migrations/0018-saved-urls-user-unique.sql'));
@@ -238,11 +245,12 @@ try {
   assert.equal(sql(`SELECT current_revision_id::text || ':' || content_hash || ':' || row_version FROM content_item WHERE id=${quote(completeItem)}`), currentSnapshot);
   assert.equal(sql(`SELECT content FROM saved_urls WHERE id=${quote(completeCapture.canonical.id)}`), 'Verified materialization');
   assert.equal(sql(`SELECT json_agg(row_to_json(q) ORDER BY id) FROM articles_queue q WHERE canonical_item_id=${quote(completeItem)}`), projectionSnapshot);
-  // A legacy verified item may have no capture queue; never create an unverified overwrite.
+  // A missing projection needs backfill; complete body is not proof of local sync.
   sql(`DELETE FROM articles_queue WHERE canonical_item_id=${quote(completeItem)}`);
+  const beforeMissingProjection = counts();
   const noQueue = capture(input('https://example.com/verified', 'manual', 'another candidate'));
-  assert.equal(noQueue.materialization.pending_queue_id, null);
-  assert.equal(noQueue.materialization.sync_status, 'already_exists');
+  assert.equal(noQueue.code, 'LEGACY_PROJECTION_BACKFILL_REQUIRED');
+  assert.deepEqual(counts(), beforeMissingProjection);
   assert.equal(sql(`SELECT count(*) FROM articles_queue WHERE canonical_item_id=${quote(completeItem)}`), '0');
 
   const trustInput = input('https://example.com/trust-history', 'manual', 'current partial');
