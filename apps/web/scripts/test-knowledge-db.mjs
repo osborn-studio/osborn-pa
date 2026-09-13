@@ -1,7 +1,8 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
+import { promisify } from 'node:util';
 
 // Disposable local database only. Never point fixture creation at production.
 const host = process.env.PGHOST || '127.0.0.1';
@@ -65,8 +66,18 @@ try {
   assert.equal(sql('SELECT value FROM knowledge_value_feedback'),'50');
   assert.equal(sql('SELECT count(*) FROM knowledge_reader_state WHERE completed_at IS NOT NULL'),'1');
   fails(`SET ROLE authenticated; ${command(event,'value',{phase:'after_read',value:50},1)}`, /permission denied/);
+  const concurrent = await Promise.allSettled(Array.from({length:10},()=>promisify(execFile)('psql',
+    ['-X','-qAt','-v','ON_ERROR_STOP=1','-h',host,'-p',port,'-d',db,'-c',command(randomUUID(),'value',{phase:'after_read',value:75},2)],{encoding:'utf8'})));
+  assert.equal(concurrent.filter(result=>result.status==='fulfilled').length,1);
+  assert.equal(concurrent.filter(result=>result.status==='rejected' && result.reason.stderr.includes('VERSION_CONFLICT')).length,9);
+  assert.equal(sql('SELECT row_version FROM knowledge_value_feedback'),'3');
+  const replayEvent=randomUUID();
+  const replay=await Promise.all(Array.from({length:10},()=>promisify(execFile)('psql',
+    ['-X','-qAt','-v','ON_ERROR_STOP=1','-h',host,'-p',port,'-d',db,'-c',command(replayEvent,'value',{phase:'after_read',value:0},3)],{encoding:'utf8'})));
+  assert.equal(new Set(replay.map(result=>result.stdout)).size,1);
+  assert.equal(sql('SELECT row_version FROM knowledge_value_feedback'),'4');
   fails(file('../../../supabase/rollbacks/20260913160000_knowledge_foundation.sql'), /nonempty/);
-  console.log(JSON.stringify({ passed: true, database: 'disposable-local', checks: ['migration replay','cross-user foreign keys','immutable body','revision ownership','zero value','value bounds','two-user RLS','direct writes denied','anonymous denied','nonempty rollback guarded'] }));
+  console.log(JSON.stringify({ passed: true, database: 'disposable-local', checks: ['migration replay','cross-user foreign keys','immutable body','revision ownership','zero value','value bounds','two-user RLS','direct writes denied','anonymous denied','nonempty rollback guarded','idempotency conflict','optimistic conflict','completion independent of value','10-way conflicting writers','10-way same-event replay'] }));
 } finally {
   call('postgres', `DROP DATABASE ${db} WITH (FORCE);`);
 }
