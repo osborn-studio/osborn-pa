@@ -65,14 +65,25 @@ describe('dark canonical capture adapter', () => {
     const duplicate = { ...result, status: 'duplicate' };
     expect(await run({ db: db(duplicate) })).toEqual(duplicate);
   });
-  it.each(['IDEMPOTENCY_CONFLICT', 'CAPTURE_EPOCH_CHANGED', 'LEGACY_IDENTITY_BACKFILL_REQUIRED'])('preserves safe conflict %s', async code => {
+  it.each(['IDEMPOTENCY_CONFLICT', 'CAPTURE_EPOCH_CHANGED', 'LEGACY_IDENTITY_BACKFILL_REQUIRED', 'LEGACY_PROJECTION_BACKFILL_REQUIRED',
+    'IDENTITY_REVIEW_REQUIRED', 'ITEM_REMOVED', 'LEGACY_CAPTURE_DISABLED'])('preserves safe conflict %s', async code => {
     const receipt_id = randomUUID();
     await expect(run({ db: db({ ok: false, status: 409, code, receipt_id }) })).rejects.toMatchObject({ status: 409, code, receipt_id });
   });
   it('sanitizes conflicts and thrown database failures', async () => {
-    try { await run({ db: db({ ok: false, status: 409, code: 'IDEMPOTENCY_CONFLICT', receipt_id: result.capture.receipt_id, body: 'private' }) }); }
-    catch (error) { expect(error.body).toBeUndefined(); expect(error.message).toBe('IDEMPOTENCY_CONFLICT'); }
+    const conflict = run({ db: db({ ok: false, status: 409, code: 'IDEMPOTENCY_CONFLICT', receipt_id: result.capture.receipt_id, body: 'private' }) });
+    await expect(conflict).rejects.toMatchObject({ message: 'IDEMPOTENCY_CONFLICT' });
+    await expect(conflict).rejects.not.toHaveProperty('body');
     await expect(run({ db: { rpc: vi.fn().mockRejectedValue(new Error('private body')) } })).rejects.toMatchObject({ message: 'CAPTURE_PERSISTENCE_FAILED' });
+  });
+  it('preserves separate candidate/current IDs and actual complete extraction state', async () => {
+    const complete = { ...result, status: 'duplicate',
+      canonical: { ...result.canonical, revision_id: randomUUID(), candidate_revision_id: randomUUID() },
+      processing: { extraction_state: 'complete', candidate_extraction_state: 'partial', scoring: 'not_requested' },
+      materialization: { status: 'duplicate', sync_status: 'already_exists', queue_state: null, queue_id: null, pending_queue_id: null } };
+    expect(await run({ db: db(complete) })).toEqual(complete);
+    await expect(run({ db: db({ ...complete, status: 'queued' }) })).rejects.toMatchObject({ code: 'CAPTURE_PERSISTENCE_FAILED' });
+    await expect(run({ db: db({ ...complete, processing: { extraction_state: 'partial' } }) })).rejects.toMatchObject({ code: 'CAPTURE_PERSISTENCE_FAILED' });
   });
   it('never returns durable success for a failed or malformed projection', async () => {
     for (const client of [db(null, { message: 'private body', code: '23514' }), db(null), db({ ok: true }), db({ ...result, materialization: {} })]) {
