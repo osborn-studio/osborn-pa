@@ -1,0 +1,56 @@
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import assert from 'node:assert/strict';
+
+// Disposable local database only. Never point fixture creation at production.
+const host = process.env.PGHOST || '127.0.0.1';
+if (!['127.0.0.1', 'localhost', '::1'].includes(host)) throw new Error('Knowledge DB tests require a local PostgreSQL instance');
+const port = process.env.PGPORT || '55439';
+const db = `pa_test_${randomUUID().replaceAll('-', '')}`;
+const call = (database, sql) => execFileSync('psql', ['-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', host, '-p', port, '-d', database], { input: sql, encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+const sql = value => call(db, value);
+const file = relative => readFileSync(new URL(relative, import.meta.url), 'utf8');
+const fails = (statement, expected) => {
+  try { sql(statement); assert.fail('SQL unexpectedly succeeded'); } catch (error) {
+    assert.match(String(error.stderr || error.message), expected);
+  }
+};
+call('postgres', `CREATE DATABASE ${db};`);
+try {
+  sql(`CREATE SCHEMA auth;
+    CREATE TABLE auth.users(id uuid primary key);
+    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true),'')::uuid $$;
+    DO $$ BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+    DO $$ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+    DO $$ BEGIN CREATE ROLE service_role BYPASSRLS; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+    GRANT USAGE ON SCHEMA public, auth TO authenticated, anon, service_role;
+    INSERT INTO auth.users VALUES ('11111111-1111-4111-8111-111111111111'), ('22222222-2222-4222-8222-222222222222');`);
+  sql(file('migrations/0020-knowledge-canonical-tables.sql'));
+  const migration = file('../../../supabase/migrations/20260913160000_knowledge_foundation.sql');
+  sql(migration);
+  sql(migration); // idempotent replay must preserve constraints and data
+  sql(`INSERT INTO content_item(id,canonical_id,user_id) VALUES
+    ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111'),
+    ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','22222222-2222-4222-8222-222222222222');`);
+  fails(`INSERT INTO knowledge_identity_alias(user_id,item_id,kind,alias_hash,normalization_version) VALUES
+    ('11111111-1111-4111-8111-111111111111','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','url','hash','v1')`, /foreign key/);
+  sql(`INSERT INTO knowledge_content_revision(id,user_id,item_id,body_text,body_hash,format,language,extraction_state,extractor_version) VALUES
+    ('cccccccc-cccc-4ccc-8ccc-cccccccccccc','11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','original','hash','markdown','zh','complete','test-v1');`);
+  fails(`UPDATE knowledge_content_revision SET body_text='rewritten'`, /immutable/);
+  fails(`UPDATE content_item SET current_revision_id='cccccccc-cccc-4ccc-8ccc-cccccccccccc' WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'`, /foreign key/);
+  sql(`INSERT INTO knowledge_reader_state(user_id,item_id,completed_at) VALUES
+    ('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now());`);
+  sql(`INSERT INTO knowledge_value_feedback(user_id,item_id,phase,value) VALUES
+    ('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','after_read',0);`);
+  assert.equal(sql(`SELECT value FROM knowledge_value_feedback`), '0');
+  fails(`UPDATE knowledge_value_feedback SET value=101`, /check constraint/);
+  assert.equal(sql(`SET ROLE authenticated; SET request.jwt.claim.sub='22222222-2222-4222-8222-222222222222'; SELECT count(*) FROM knowledge_content_revision;`), '0');
+  assert.equal(sql(`SET ROLE authenticated; SET request.jwt.claim.sub='11111111-1111-4111-8111-111111111111'; SELECT count(*) FROM knowledge_content_revision;`), '1');
+  fails(`SET ROLE authenticated; UPDATE knowledge_value_feedback SET value=100`, /permission denied/);
+  fails(`SET ROLE anon; SELECT * FROM knowledge_content_revision`, /permission denied/);
+  fails(file('../../../supabase/rollbacks/20260913160000_knowledge_foundation.sql'), /nonempty/);
+  console.log(JSON.stringify({ passed: true, database: 'disposable-local', checks: ['migration replay','cross-user foreign keys','immutable body','revision ownership','zero value','value bounds','two-user RLS','direct writes denied','anonymous denied','nonempty rollback guarded'] }));
+} finally {
+  call('postgres', `DROP DATABASE ${db} WITH (FORCE);`);
+}
