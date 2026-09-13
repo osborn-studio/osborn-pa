@@ -12,6 +12,7 @@ export async function GET(request) {
   try {
     const { userId } = await resolveAuthorizedUser(request);
     if (!userId) return readerError("UNAUTHORIZED", 401);
+    if (!knowledgeReaderEnabled(userId)) return readerError("NOT_FOUND", 404);
     const params = new URL(request.url).searchParams,
       from = params.get("from"),
       to = params.get("to");

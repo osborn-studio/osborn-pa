@@ -74,12 +74,19 @@ const makeRecord = (id, title) => ({
   legacy_body: null,
 });
 let readGetCount = 0;
+let readPolicy;
 let records,
   requests,
   conflictNext = false,
   failAfterSave = false,
   malformedAfterSave = false;
 const reset = () => {
+  readPolicy = {
+    version: 1,
+    rule_min: 80,
+    value_min: 75,
+    allow_personal_override: false,
+  };
   records = {
     [first]: makeRecord(first, "把好内容，读成自己的判断"),
     [second]: makeRecord(second, "第二篇资料：保持独立的阅读状态"),
@@ -111,6 +118,69 @@ const server = createServer(async (req, res) => {
       url.pathname.endsWith(".css") ? "text/css" : "text/javascript",
     );
     res.end(await readFile(join(temp, url.pathname.slice(1))));
+    return;
+  }
+  if (url.pathname === "/api/knowledge/read-policy") {
+    if (req.method === "GET") {
+      send(200, readPolicy);
+      return;
+    }
+    let text = "";
+    for await (const chunk of req) text += chunk;
+    const body = JSON.parse(text);
+    requests.push({ kind: "policy", ...body });
+    if (replay.has(body.event_uuid)) {
+      send(200, replay.get(body.event_uuid));
+      return;
+    }
+    if (body.expected_version !== readPolicy.version) {
+      send(409, { error: { code: "VERSION_CONFLICT" } });
+      return;
+    }
+    readPolicy = {
+      version: readPolicy.version + 1,
+      rule_min: body.rule_min,
+      value_min: body.value_min,
+      allow_personal_override: body.allow_personal_override,
+    };
+    replay.set(body.event_uuid, readPolicy);
+    send(200, readPolicy);
+    return;
+  }
+  if (url.pathname === "/api/knowledge/reading-queue") {
+    const result = {
+      policy: readPolicy,
+      automatic: [],
+      priority: [],
+      scanned_count: Object.keys(records).length,
+      has_more: false,
+      next_cursor: null,
+    };
+    for (const r of Object.values(records)) {
+      const v = r.values.find((v) => v.phase === "after_read")?.value;
+      if (
+        r.reader?.completed_at ||
+        r.score.current_valid !== true ||
+        (v != null && v < readPolicy.value_min)
+      )
+        continue;
+      const bucket =
+        r.score.score >= readPolicy.rule_min
+          ? "automatic"
+          : readPolicy.allow_personal_override &&
+              v != null &&
+              v >= readPolicy.value_min
+            ? "priority"
+            : null;
+      if (bucket)
+        result[bucket].push({
+          item: r.item,
+          revision_id: r.revision.id,
+          rule_score: r.score,
+          after_read_value: v ?? null,
+        });
+    }
+    send(200, result);
     return;
   }
   if (url.pathname === "/api/knowledge/activity") {
@@ -260,6 +330,8 @@ try {
   await page.getByLabel("我的价值分 · 0～100").fill("50");
   conflictNext = true;
   await page.getByRole("button", { name: "保存评分", exact: true }).click();
+  records[first].revision.id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  records[first].item.current_revision_id = records[first].revision.id;
   await page
     .getByRole("button", { name: "读取最新状态，保留我的草稿" })
     .click();
@@ -270,7 +342,9 @@ try {
   await page.getByRole("button", { name: "保存评分", exact: true }).click();
   await page.getByText("价值分已保存。", { exact: true }).waitFor();
   assert.equal(records[first].values[0].value, 50);
-  checks.push("conflict refresh preserves draft and explicit retry");
+  assert.equal(requests.at(-1).based_on_revision_id, first);
+  await page.getByText("正文已更新。当前评分草稿仍基于打开时的旧版原文；保存时会保留这个版本来源。", {exact:true}).waitFor();
+  checks.push("conflict refresh preserves draft, frozen revision provenance and explicit retry");
   await page.getByLabel("我的价值分 · 0～100").fill("75");
   failAfterSave = true;
   await page.getByRole("button", { name: "保存评分", exact: true }).click();
@@ -291,14 +365,14 @@ try {
   await page.getByText("价值分已保存。", { exact: true }).waitFor();
   assert.equal(requests.at(-1).event_uuid, requests.at(-2).event_uuid);
   checks.push("malformed success response preserves frozen event for retry");
-  await page.getByRole("button", { name: "← 返回全部收藏" }).click();
+  await page.getByRole("button", { name: "← 返回列表" }).click();
   await page.getByRole("button", { name: /第二篇资料/ }).click();
   await page
     .getByRole("heading", { name: "第二篇资料：保持独立的阅读状态" })
     .waitFor();
   assert.equal(await page.getByLabel("我的价值分 · 0～100").inputValue(), "");
   checks.push("another item starts unrated");
-  await page.getByRole("button", { name: "← 返回全部收藏" }).click();
+  await page.getByRole("button", { name: "← 返回列表" }).click();
   const date = new Date().toISOString().slice(0, 10);
   await page.getByLabel("按日期查看", { exact: false }).selectOption(date);
   await page.getByRole("heading", { name: date + " 的收藏" }).waitFor();
@@ -350,12 +424,12 @@ try {
   );
   reset();
   replay.clear();
-  await page.goto(address);
+  await page.goto(address+"?view=collection");
   await page.getByRole("button", { name: /把好内容，读成自己的判断/ }).click();
   holdReading = true;
   await page.getByRole("button", { name: "我已读完", exact: true }).click();
   await waitHeld(heldReadings);
-  await page.getByRole("button", { name: "← 返回全部收藏" }).click();
+  await page.getByRole("button", { name: "← 返回列表" }).click();
   holdGet = true;
   await page.getByRole("button", { name: /把好内容，读成自己的判断/ }).click();
   await waitHeld(heldGets);
@@ -424,8 +498,58 @@ try {
   checks.push(
     "reading conflict refresh is single-flight and preserves an unrated value",
   );
+  reset();
+  replay.clear();
+  records[second].score.score = 20;
+  records[second].score.level = "C";
+  await page.goto(address);
+  await page.getByRole("heading", { name: "达标精读", exact: true }).waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: /第二篇资料/ }).count(),
+    0,
+  );
+  await page.getByLabel("资料范围", { exact: true }).selectOption("collection");
+  await page.getByRole("button", { name: /第二篇资料/ }).waitFor();
+  await page.getByLabel("资料范围", { exact: true }).selectOption("automatic");
+  await page.locator("summary").filter({ hasText: "阅读门槛" }).click();
+  await page.getByLabel("规则分至少", { exact: true }).fill("100");
+  await page
+    .getByRole("button", { name: "保存并启用新门槛", exact: true })
+    .click();
+  await page
+    .getByText("新门槛已启用。历史评分保持不变。", { exact: true })
+    .waitFor();
+  await page
+    .getByRole("heading", { name: "目前没有达标文章", exact: true })
+    .waitFor();
+  assert.equal(readPolicy.rule_min, 100);
+  assert.equal(readPolicy.version, 2);
+  checks.push(
+    "default qualified queue hides low scores; explicit versioned policy never relaxes an empty queue",
+  );
+  reset();
+  replay.clear();
+  await page.goto(address + "?view=collection");
+  await page.getByRole("button", { name: /把好内容，读成自己的判断/ }).click();
+  await page.getByLabel("我的价值分 · 0～100").fill("70");
+  await page.evaluate(() => Object.defineProperty(crypto, "randomUUID", { value: undefined, configurable: true }));
+  await page.getByRole("button", { name: "保存评分", exact: true }).click();
+  await page.getByText("保存未确认，请重试。草稿已保留。", { exact: true }).waitFor({timeout:3000});
+  assert.equal(await page.getByRole("button", { name: "保存评分", exact: true }).isEnabled(), true);
+  await page.getByRole("button", { name: "我已读完", exact: true }).click();
+  await page.getByText("保存未确认，请重试。", { exact: true }).waitFor({timeout:3000});
+  assert.equal(await page.getByRole("button", { name: "我已读完", exact: true }).isEnabled(), true);
+  await page.locator("summary").filter({ hasText: "阅读门槛" }).click();
+  await page.getByLabel("规则分至少", { exact: true }).fill("85");
+  await page.getByRole("button", { name: "保存并启用新门槛", exact: true }).click();
+  await page.getByText("保存未确认，请重试。草稿已保留。", { exact: true }).nth(0).waitFor();
+  assert.equal(await page.getByRole("button", { name: "保存并启用新门槛", exact: true }).isEnabled(), true);
+  assert.equal(requests.length, 0);
+  checks.push("missing secure UUID never locks mutation controls or submits an unstable event");
+  reset();
+  replay.clear();
   await page.goto(address + "?item=..%2Factivity");
-  await page.getByRole("heading", { name: "全部收藏", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "达标精读", exact: true }).waitFor();
   assert.equal(
     await page.getByText("正在打开原文…", { exact: true }).count(),
     0,

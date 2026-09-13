@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import PersonalValueEditor from "./PersonalValueEditor";
 import ReaderDocument from "./ReaderDocument";
 import ScoreBreakdown from "./ScoreBreakdown";
+import ReadPolicyEditor from "./ReadPolicyEditor";
 import CollectionHeatmap from "./CollectionHeatmap";
 import { isCalendarDate } from "../../../app/api/lib/knowledge/calendar-date.js";
 import styles from "./reader.module.css";
@@ -57,6 +58,9 @@ export default function ReaderWorkspace({ request = requestJson }) {
     [actionBusy, setActionBusy] = useState(false);
   const [readingConflict, setReadingConflict] = useState(false);
   const [filterDate, setFilterDate] = useState(null);
+  const [libraryRefresh,setLibraryRefresh]=useState(0);
+  const [scope, setScope] = useState("automatic"),
+    [policy, setPolicy] = useState(null);
   const title = useRef(null),
     list = useRef(null),
     listScroll = useRef(0),
@@ -82,18 +86,34 @@ export default function ReaderWorkspace({ request = requestJson }) {
     const generation = ++listGeneration.current;
     setListState("loading");
     try {
+      const endpoint =
+        scope === "collection"
+          ? "/api/knowledge/items?limit=30" +
+            (filterDate ? "&date=" + filterDate : "")
+          : "/api/knowledge/reading-queue?limit=30";
       const data = await request(
-        "/api/knowledge/items?limit=30" +
-          (filterDate ? "&date=" + filterDate : "") +
-          (next ? "&cursor=" + encodeURIComponent(next) : ""),
+        endpoint + (next ? "&cursor=" + encodeURIComponent(next) : ""),
       );
       if (generation !== listGeneration.current) return;
-      if (
-        !Array.isArray(data?.items) ||
-        data.items.some((item) => !validId(item?.id))
-      )
+      let rows;
+      if (scope === "collection") rows = data?.items;
+      else {
+        if (
+          !Array.isArray(data?.[scope]) ||
+          !Number.isSafeInteger(data?.policy?.version)
+        )
+          throw new Error("INVALID_QUEUE");
+        rows = data[scope].map((entry) => ({
+          ...entry.item,
+          current_revision_id: entry.revision_id,
+          rule_score: entry.rule_score,
+          after_read_value: entry.after_read_value,
+        }));
+        setPolicy(data.policy);
+      }
+      if (!Array.isArray(rows) || rows.some((item) => !validId(item?.id)))
         throw new Error("INVALID_LIST");
-      setItems((old) => (next ? [...old, ...data.items] : data.items));
+      setItems((old) => (next ? [...old, ...rows] : rows));
       setCursor(data.next_cursor);
       setListState("ready");
     } catch (error) {
@@ -108,13 +128,21 @@ export default function ReaderWorkspace({ request = requestJson }) {
     return () => {
       listGeneration.current++;
     };
-  }, [request, filterDate]);
+  }, [request, filterDate, scope, libraryRefresh]);
   useEffect(() => {
     const readLocation = () => {
       const params = new URLSearchParams(window.location.search);
       changeSelection(validId(params.get("item")) ? params.get("item") : null);
-      setFilterDate(
-        isCalendarDate(params.get("date")) ? params.get("date") : null,
+      const date = isCalendarDate(params.get("date"))
+        ? params.get("date")
+        : null;
+      setFilterDate(date);
+      setScope(
+        date
+          ? "collection"
+          : ["collection", "automatic", "priority"].includes(params.get("view"))
+            ? params.get("view")
+            : "automatic",
       );
     };
     readLocation();
@@ -193,7 +221,7 @@ export default function ReaderWorkspace({ request = requestJson }) {
   useEffect(() => {
     if (record) title.current?.focus();
   }, [record?.item?.id]);
-  const select = (id) => {
+  const select = async (id) => {
     if (id !== null && !validId(id)) return;
     if (id) {
       listScroll.current = list.current?.scrollTop ?? 0;
@@ -204,31 +232,55 @@ export default function ReaderWorkspace({ request = requestJson }) {
     else url.searchParams.delete("item");
     window.history.pushState({}, "", url);
     changeSelection(id);
-    if (!id)
+    if (!id) {
+      if (scope !== "collection") await loadList();
       requestAnimationFrame(() => {
         if (list.current) list.current.scrollTop = listScroll.current;
         window.scrollTo({ top: windowScroll.current, behavior: "instant" });
-        listButtons.current[selected]?.focus({ preventScroll: true });
+        (listButtons.current[selected] || list.current)?.focus({
+          preventScroll: true,
+        });
       });
+    }
   };
   const selectDate = (date) => {
     const url = new URL(window.location.href);
+    url.searchParams.set("view", "collection");
     url.searchParams.delete("item");
     if (date) url.searchParams.set("date", date);
     else url.searchParams.delete("date");
     window.history.pushState({}, "", url);
     changeSelection(null);
+    setScope("collection");
     setFilterDate(date);
   };
+  const changeScope = (next) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", next);
+    url.searchParams.delete("date");
+    url.searchParams.delete("item");
+    url.hash = "";
+    window.history.pushState({}, "", url);
+    changeSelection(null);
+    setFilterDate(null);
+    setScope(next);
+  };
+  const scopeLabel =
+    scope === "automatic"
+      ? "达标精读"
+      : scope === "priority"
+        ? "本人高分优先"
+        : "全部收藏";
   const toggleReading = async () => {
     setActionBusy(true);
     setActionState("正在保存阅读状态…");
-    readingRequest.current ??= {
-      event_uuid: crypto.randomUUID(),
-      expected_version: record.reader?.row_version ?? 0,
-      action: record.reader?.completed_at ? "reopen" : "complete",
-    };
+
     try {
+      readingRequest.current ??= {
+        event_uuid: crypto.randomUUID(),
+        expected_version: record.reader?.row_version ?? 0,
+        action: record.reader?.completed_at ? "reopen" : "complete",
+      };
       const reader = await request(
         `/api/knowledge/items/${encodeURIComponent(selected)}/reading`,
         {
@@ -286,15 +338,47 @@ export default function ReaderWorkspace({ request = requestJson }) {
         <h1>我的资料库</h1>
         <a href="/knowledge">返回经典资料库</a>
       </header>
-      <aside className={styles.library} ref={list} aria-label="全部收藏">
+      <aside
+        className={styles.library}
+        ref={list}
+        tabIndex={-1}
+        aria-label="资料列表"
+      >
+        <label className={styles.dateSelect}>
+          资料范围
+          <select
+            aria-label="资料范围"
+            value={scope}
+            onChange={(event) => changeScope(event.target.value)}
+          >
+            <option value="automatic">达标精读</option>
+            <option value="priority">本人高分优先</option>
+            <option value="collection">全部收藏</option>
+          </select>
+        </label>
+        <div className={styles.policy}>
+          <ReadPolicyEditor
+            request={request}
+            onSaved={(next) => {
+              setPolicy(next);
+              setLibraryRefresh(value=>value+1);
+            }}
+          />
+        </div>
         <CollectionHeatmap
           request={request}
           selectedDate={filterDate}
           onSelect={selectDate}
         />
         <div className={styles.libraryHeading}>
-          <h2>{filterDate ? `${filterDate} 的收藏` : "全部收藏"}</h2>
-          <p>收藏在这里积累，由你判断什么值得读。</p>
+          <h2>{filterDate ? `${filterDate} 的收藏` : scopeLabel}</h2>
+          <p>
+            {scope === "collection"
+              ? "收藏在这里积累，由你判断什么值得读。"
+              : scope === "priority"
+                ? "本人高分覆盖规则门槛的资料单独放在这里。"
+                : `规则至少 ${policy?.rule_min ?? 80}/110，已评分时本人至少 ${policy?.value_min ?? 75}/100。`}
+          </p>
           {filterDate && (
             <button onClick={() => selectDate(null)}>查看全部日期</button>
           )}
@@ -314,12 +398,30 @@ export default function ReaderWorkspace({ request = requestJson }) {
         {listState === "ready" && items.length === 0 && (
           <div className={styles.empty}>
             <h3>
-              {filterDate
-                ? "这一天没有已确认的首次收藏"
-                : "留住第一篇值得读的内容"}
+              {scope !== "collection"
+                ? cursor
+                  ? "这批收藏暂未入选"
+                  : scope === "automatic"
+                    ? "目前没有达标文章"
+                    : "目前没有本人高分优先文章"
+                : filterDate
+                  ? "这一天没有已确认的首次收藏"
+                  : "留住第一篇值得读的内容"}
             </h3>
-            <p>保存后的资料会出现在这里。</p>
-            <a href="/knowledge">去收藏内容</a>
+            <p>
+              {scope !== "collection"
+                ? cursor
+                  ? "继续检查更多收藏，门槛不会自动降低。"
+                  : "门槛保持不变。你可以查看全部收藏，或明确修改阅读门槛。"
+                : "保存后的资料会出现在这里。"}
+            </p>
+            {scope !== "collection" ? (
+              <button onClick={() => changeScope("collection")}>
+                查看全部收藏
+              </button>
+            ) : (
+              <a href="/knowledge">去收藏内容</a>
+            )}
           </div>
         )}
         <ul className={styles.list}>
@@ -338,11 +440,13 @@ export default function ReaderWorkspace({ request = requestJson }) {
                   {item.title_norm || item.url_norm || "未命名资料"}
                 </strong>
                 <small>
-                  {item.removed_at
-                    ? "已移除 · 收藏记录保留"
-                    : item.current_revision_id
-                      ? "已有正文版本"
-                      : "正文待核验"}
+                  {item.rule_score
+                    ? `规则 ${item.rule_score.level} · ${item.rule_score.score}/110`
+                    : item.removed_at
+                      ? "已移除 · 收藏记录保留"
+                      : item.current_revision_id
+                        ? "已有正文版本"
+                        : "正文待核验"}
                 </small>
               </button>
             </li>
@@ -353,7 +457,7 @@ export default function ReaderWorkspace({ request = requestJson }) {
             disabled={listState === "loading"}
             onClick={() => loadList(cursor)}
           >
-            加载更多收藏
+            {scope === "collection" ? "加载更多收藏" : "继续检查更多收藏"}
           </button>
         )}
       </aside>
@@ -369,7 +473,7 @@ export default function ReaderWorkspace({ request = requestJson }) {
         )}
         {selected && (
           <button className={styles.back} onClick={() => select(null)}>
-            ← 返回全部收藏
+            ← 返回列表
           </button>
         )}
         {detailState === "loading" && <p role="status">正在打开原文…</p>}

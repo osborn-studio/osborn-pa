@@ -27,6 +27,7 @@ export function createReadPolicyHandler(method, {
     try {
       const identity = await resolveUser(request);
       if (!identity.userId) return readerError('UNAUTHORIZED', 401);
+      if (!enabled(identity.userId)) return readerError('NOT_FOUND', 404);
       if (method === 'GET') return readerResponse(await loadReadPolicy(getDatabase(), identity.userId));
       if (method !== 'PUT') return readerError('METHOD_NOT_ALLOWED', 405);
       if (identity.source === 'session' && request.headers.get('origin') !== new URL(request.url).origin) return readerError('ORIGIN_REJECTED', 403);

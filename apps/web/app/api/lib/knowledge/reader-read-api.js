@@ -8,6 +8,7 @@ export async function readKnowledge(request,itemId) {
   try {
     const {userId}=await resolveAuthorizedUser(request);
     if(!userId) return readerError('UNAUTHORIZED',401);
+    if(!knowledgeReaderEnabled(userId)) return readerError('NOT_FOUND',404);
     const queries=createReaderQueries(getServiceSupabase(),userId);
     if(itemId!==undefined) {
       if(!isUUID(itemId)) return readerError('NOT_FOUND',404);

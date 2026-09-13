@@ -14,7 +14,7 @@ if ((process.env.PGHOST && process.env.PGHOST !== '127.0.0.1')
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('PG')));
 env.PGCONNECT_TIMEOUT = '3'; env.PGCLIENTENCODING = 'UTF8';
 const db = `pa_policy_test_${randomUUID().replaceAll('-', '')}`;
-const args = database => ['-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55439', '-d', database];
+const args = database => ['-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55439', ...(process.env.PGUSER ? ['-U', process.env.PGUSER] : []), '-d', database];
 const call = (database, input) => execFileSync('psql', args(database), { input, encoding: 'utf8', env, stdio: ['pipe', 'pipe', 'pipe'] }).trim();
 const sql = input => call(db, input);
 const parallelSql = async input => (await promisify(execFile)('psql', [...args(db), '-c', input], { encoding: 'utf8', env })).stdout.trim();

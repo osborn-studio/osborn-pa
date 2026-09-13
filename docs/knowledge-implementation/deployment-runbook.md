@@ -1,6 +1,6 @@
 # 部署、迁移、验证与回滚实施手册
 
-这是待执行runbook。本轮只创建设计文档与Claude Design原型，没有应用SQL、修改生产环境、启用注册或部署代码。
+这是生产环境待执行的 runbook。通用底座已在隔离分支实现，并在本地一次性 PostgreSQL 数据库执行迁移与测试；没有修改生产环境、启用注册或部署代码。实际进度见 `IMPLEMENTATION-STATUS.md`。
 
 ## 1. 环境与发布单元
 
@@ -19,7 +19,9 @@ API/Web、worker、schema、评分Skill与扩展包分别有版本，发布清�
 
 已有：Supabase URL/anon/service-role、OWNER_USER_ID、INTEGRATION_TOKEN、INBOX_TOKEN、MULTI_TENANT_READS、CRON_SECRET、SIGNUPS_ENABLED及OAuth providers，逐个核实使用边界。不能让全局MULTI_TENANT_READS=off使新知识API变成全局查询。
 
-拟新增server-only feature flags：`KNOWLEDGE_CAPTURE_V2`、`KNOWLEDGE_DISCOVERY`、`KNOWLEDGE_SCORING`、`KNOWLEDGE_READER_V2`、`KNOWLEDGE_HEATMAP`、`KNOWLEDGE_INVITE_BETA`；每个支持off/owner/allowlist，服务端判定，浏览器仅接收最终能力列表。另有worker暂停和来源级processing policy。默认新旗标off，不因客户端路由存在就开放。
+当前已实现的阅读入口旗标是 `KNOWLEDGE_READER_V2`：未设置或 `off` 关闭；`owner` 仅允许 `OWNER_USER_ID`；`allowlist` 仅允许 `KNOWLEDGE_READER_ALLOWLIST` 中逗号分隔的完整 UUID（本人也需显式加入）。所有新知识读写 API 都在服务端认证后再做名单检查。`on` 保留为明确向所有已认证用户开放的测试模式，owner alpha 不使用它。页面壳可存在，但未入选账号无数据读取/修改能力。此旗标不开放注册，也不改变数据库的逐用户隔离。
+
+后续计划的 server-only feature flags：`KNOWLEDGE_CAPTURE_V2`、`KNOWLEDGE_DISCOVERY`、`KNOWLEDGE_SCORING`、`KNOWLEDGE_READER_V2`、`KNOWLEDGE_HEATMAP`、`KNOWLEDGE_INVITE_BETA`；每个支持off/owner/allowlist，服务端判定，浏览器仅接收最终能力列表。另有worker暂停和来源级processing policy。默认新旗标off，不因客户端路由存在就开放。
 
 拟新增worker配置：environment_id、支持payload版本、并发/租约/抓取限额、模型provider及版本、月预算currency/limit、签名资源有效期、日志保留。模型凭据只在worker服务环境；将支持能力送到客户端，不送key。
 

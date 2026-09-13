@@ -1,18 +1,20 @@
+import { cursorTime } from './reader-queries.js';
 import { resolveAuthorizedUser } from '../auth/resolve-user.js';
 import { getServiceSupabase } from './supabase.js';
 import { knowledgeReaderEnabled, isUUID, readerResponse, readerError } from './reader-api.js';
-import { SCORING_IDENTITY } from './article-quality/index.js';
+import { SCORING_IDENTITY, hashBody } from './article-quality/index.js';
 import { evaluateReadingMetadataCandidate } from './reading-policy.js';
 import { loadReadPolicy } from './read-policy-api.js';
 
 const CURSOR_VERSION = 1;
+const CURSOR_IDENTITY = hashBody(JSON.stringify(SCORING_IDENTITY));
 const CURSOR_TTL = 86400000;
 const SCAN_LIMIT = 50;
 function readCursor(cursor, userId, policyVersion) {
   try {
     if (!cursor || cursor.length > 1500 || !/^[A-Za-z0-9_-]+$/.test(cursor)) throw new Error();
     const anchor = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
-    if (!anchor || anchor.user !== userId || anchor.scope !== 'collection' || anchor.policy_version !== policyVersion
+    if (!anchor || anchor.user !== userId || anchor.identity_hash !== CURSOR_IDENTITY || anchor.scope !== 'collection' || anchor.policy_version !== policyVersion
       || anchor.version !== CURSOR_VERSION || !Number.isSafeInteger(anchor.expires) || anchor.expires <= Date.now()
       || !isUUID(anchor.id) || typeof anchor.time !== 'string'
       || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|\+00:00)$/.test(anchor.time)
@@ -21,8 +23,8 @@ function readCursor(cursor, userId, policyVersion) {
   } catch { throw new Error('CURSOR_EXPIRED'); }
 }
 function nextCursor(last, userId, policyVersion) {
-  return Buffer.from(JSON.stringify({ user: userId, scope: 'collection', policy_version: policyVersion,
-    time: last.item.first_seen_at, id: last.item.id, expires: Date.now() + CURSOR_TTL, version: CURSOR_VERSION })).toString('base64url');
+  return Buffer.from(JSON.stringify({ user: userId, scope: 'collection', identity_hash: CURSOR_IDENTITY, policy_version: policyVersion,
+    time: cursorTime(last.item.first_seen_at), id: last.item.id, expires: Date.now() + CURSOR_TTL, version: CURSOR_VERSION })).toString('base64url');
 }
 function publicItem(entry, decision) {
   // Explicit projection: never spread candidate rows or full score snapshots.
@@ -43,6 +45,7 @@ export function createReadingQueueHandler({
     try {
       const { userId } = await resolveUser(request);
       if (!userId) return readerError('UNAUTHORIZED', 401);
+      if (!enabled(userId)) return readerError('NOT_FOUND', 404);
       const params = new URL(request.url).searchParams;
       if ([...params.keys()].some(key => !['scope', 'limit', 'cursor'].includes(key) || params.getAll(key).length !== 1)) return readerError('INVALID_QUERY', 400);
       if (params.has('scope') && params.get('scope') !== 'collection') return readerError('INVALID_SCOPE', 400);

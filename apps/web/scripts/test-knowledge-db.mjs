@@ -31,14 +31,17 @@ try {
   const migration = file('../../../supabase/migrations/20260913160000_knowledge_foundation.sql');
   sql(migration);
   sql(migration); // idempotent replay must preserve constraints and data
+  sql(file('../../../supabase/migrations/20260913163500_knowledge_revision_hash_guard.sql'));
   sql(`INSERT INTO content_item(id,canonical_id,user_id) VALUES
     ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111'),
     ('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','22222222-2222-4222-8222-222222222222');`);
   fails(`INSERT INTO knowledge_identity_alias(user_id,item_id,kind,alias_hash,normalization_version) VALUES
     ('11111111-1111-4111-8111-111111111111','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','url','hash','v1')`, /foreign key/);
   sql(`INSERT INTO knowledge_content_revision(id,user_id,item_id,body_text,body_hash,format,language,extraction_state,extractor_version) VALUES
-    ('cccccccc-cccc-4ccc-8ccc-cccccccccccc','11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','original','hash','markdown','zh','complete','test-v1');`);
+    ('cccccccc-cccc-4ccc-8ccc-cccccccccccc','11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','original',encode(sha256(convert_to('original','UTF8')),'hex'),'markdown','zh','complete','test-v1');`);
   fails(`UPDATE knowledge_content_revision SET body_text='rewritten'`, /immutable/);
+  fails(`INSERT INTO knowledge_content_revision(user_id,item_id,body_text,body_hash,format,extraction_state,extractor_version) VALUES
+    ('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','body','forged','text','partial','test')`,/knowledge_revision_body_hash_matches/);
   fails(`UPDATE content_item SET current_revision_id='cccccccc-cccc-4ccc-8ccc-cccccccccccc' WHERE id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'`, /foreign key/);
   sql(`INSERT INTO knowledge_reader_state(user_id,item_id,completed_at) VALUES
     ('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now());`);
@@ -91,7 +94,7 @@ try {
   assert.equal(sql(`SELECT count(*) FROM knowledge_collected_on('22222222-2222-4222-8222-222222222222','2026-09-13',50,null)`),'0');
   fails(`SELECT * FROM knowledge_activity('11111111-1111-4111-8111-111111111111','2024-01-01','2026-09-13')`,/INVALID_DATE_RANGE/);
   fails(file('../../../supabase/rollbacks/20260913160000_knowledge_foundation.sql'), /nonempty/);
-  console.log(JSON.stringify({ passed: true, database: 'disposable-local', checks: ['migration replay','cross-user foreign keys','immutable body','revision ownership','zero value','value bounds','two-user RLS','direct writes denied','anonymous denied','nonempty rollback guarded','idempotency conflict','optimistic conflict','completion independent of value','10-way conflicting writers','10-way same-event replay'] }));
+  console.log(JSON.stringify({ passed: true, database: 'disposable-local', checks: ['migration replay','cross-user foreign keys','immutable body','body hash enforced at insert','revision ownership','zero value','value bounds','two-user RLS','direct writes denied','anonymous denied','nonempty rollback guarded','idempotency conflict','optimistic conflict','completion independent of value','10-way conflicting writers','10-way same-event replay'] }));
 } finally {
   call('postgres', `DROP DATABASE ${db} WITH (FORCE);`);
 }

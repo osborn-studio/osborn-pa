@@ -27,15 +27,16 @@ export default function PersonalValueEditor({
     }
     setBusy(true);
     setMessage("正在保存…");
-    pending.current ??= {
-      event_uuid: crypto.randomUUID(),
-      expected_version: feedback?.row_version ?? 0,
-      phase: "after_read",
-      value: Number(draft),
-      reasons: [],
-      based_on_revision_id: basedOnRevision.current,
-    };
+
     try {
+      pending.current ??= {
+        event_uuid: crypto.randomUUID(),
+        expected_version: feedback?.row_version ?? 0,
+        phase: "after_read",
+        value: Number(draft),
+        reasons: [],
+        based_on_revision_id: basedOnRevision.current,
+      };
       const data = await request(
         `/api/knowledge/items/${encodeURIComponent(record.item.id)}/value`,
         { method: "PUT", body: JSON.stringify(pending.current) },
@@ -80,6 +81,12 @@ export default function PersonalValueEditor({
     <section aria-labelledby="personal-value-title">
       <h3 id="personal-value-title">对我的价值</h3>
       <p>这是读后的个人判断。50 分表示中性，未评分与 0 分不同。</p>
+      {basedOnRevision.current !== (record.revision?.id ?? null) && (
+        <p role="note">正文已更新。当前评分草稿仍基于打开时的旧版原文；保存时会保留这个版本来源。</p>
+      )}
+      {feedback?.revision_id && feedback.revision_id !== record.revision?.id && (
+        <p role="note">已保存的价值分来自旧版原文。</p>
+      )}
       <form onSubmit={save}>
         <label htmlFor="personal-value">我的价值分 · 0～100</label>
         <div className="value-entry">
