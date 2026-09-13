@@ -1,0 +1,300 @@
+-- P09 persistence FOUNDATION ONLY. Requires 0020, foundation, activity and 0018.
+-- No enabled route/worker. Parent must unify legacy writers and upgrade the
+-- materializer before any flag rollout. No network/filesystem effects in SQL.
+begin;
+
+-- The original legacy DDL is not versioned. 0018 confirms per-user arbitration;
+-- ENGINEERING.md documents an older restrictive queue status CHECK. Do not drop
+-- unknown production constraints or pretend that waiting_for_body is supported.
+do $$
+declare status_att smallint;
+begin
+  if not exists (select 1 from pg_catalog.pg_index x
+      where x.indrelid='public.saved_urls'::regclass and x.indisunique and x.indisvalid
+        and x.indpred is null and x.indexprs is null and x.indnkeyatts=2
+        and (select array_agg(a.attname order by a.attname) from unnest(x.indkey::smallint[]) k
+          join pg_catalog.pg_attribute a on a.attrelid=x.indrelid and a.attnum=k) = array['url','user_id']::name[])
+    or exists (select 1 from pg_catalog.pg_index x
+      where x.indrelid='public.saved_urls'::regclass and x.indisunique and not x.indisprimary
+        and not exists (select 1 from pg_catalog.pg_attribute a where a.attrelid=x.indrelid
+          and a.attname='user_id' and a.attnum=any(x.indkey::smallint[]))) then
+    raise exception 'CAPTURE_SCHEMA_PREFLIGHT: require audited 0018 per-user URL arbitration; inspect all global/expression unique indexes';
+  end if;
+  select attnum into status_att from pg_catalog.pg_attribute where attrelid='public.articles_queue'::regclass
+    and attname='status' and atttypid='text'::regtype and not attisdropped;
+  if status_att is null or exists(select 1 from pg_catalog.pg_constraint
+      where conrelid='public.articles_queue'::regclass and contype='c' and status_att=any(conkey)) then
+    raise exception 'CAPTURE_SCHEMA_PREFLIGHT: articles_queue.status must be unconstrained text; audit waiting_for_body support first';
+  end if;
+end $$;
+
+alter table public.content_item add column if not exists canonical_path text;
+alter table public.articles_queue add column if not exists canonical_item_id uuid;
+alter table public.articles_queue add column if not exists canonical_revision_id uuid;
+alter table public.articles_queue add column if not exists canonical_row_version bigint;
+alter table public.articles_queue add column if not exists available_after timestamptz;
+create unique index if not exists uq_capture_queue_item_version
+  on public.articles_queue(user_id,canonical_item_id,canonical_row_version) where canonical_item_id is not null;
+do $$ begin
+  if not exists(select 1 from pg_catalog.pg_constraint where conrelid='public.articles_queue'::regclass and conname='capture_queue_item_fk') then
+    alter table public.articles_queue add constraint capture_queue_item_fk foreign key(user_id,canonical_item_id)
+      references public.content_item(user_id,id);
+    alter table public.articles_queue add constraint capture_queue_revision_fk foreign key(user_id,canonical_item_id,canonical_revision_id)
+      references public.knowledge_content_revision(user_id,item_id,id);
+    alter table public.articles_queue add constraint capture_queue_metadata_check check (
+      (canonical_item_id is null and canonical_revision_id is null and canonical_row_version is null and available_after is null)
+      or (canonical_item_id is not null and canonical_row_version is not null and canonical_row_version>0 and available_after is not null));
+  end if;
+end $$;
+
+create or replace function public.knowledge_capture(p_user uuid,p_capture jsonb,p_origin_kind text)
+returns jsonb language plpgsql security definer set search_path='' as $$
+declare
+  c jsonb := p_capture;
+  account_epoch bigint;
+  old_receipt public.knowledge_capture_receipt%rowtype;
+  item public.content_item%rowtype;
+  event_id uuid;
+  receipt_id uuid := gen_random_uuid();
+  saved_id uuid;
+  queue_id uuid;
+  queue_status text;
+  revision_id uuid;
+  previous_hash text;
+  raw_body text;
+  actual_body_hash text;
+  actual_request_hash text;
+  semantic text;
+  supplied_semantic text := 'null';
+  alias_kind text;
+  v_alias_hash text;
+  alias_version text;
+  source_url text;
+  title text;
+  placeholder text;
+  first_collection boolean := false;
+  duplicate_collection boolean := false;
+  body_changed boolean := false;
+  v_result jsonb;
+  k text;
+  effective_time timestamptz;
+  frozen_date date;
+begin
+  if p_user is null or jsonb_typeof(c) is distinct from 'object' or p_origin_kind is null
+      or p_origin_kind not in ('manual','discovery_adoption','import','legacy_unknown','automatic') then
+    raise exception 'INVALID_CAPTURE' using errcode='22023';
+  end if;
+  -- Bound the envelope before expensive hashes/casts. parseCapture applies the
+  -- stricter original-request 2 MiB limit; normalized JSON has small overhead.
+  if octet_length(c::text)>2*1024*1024+16384 then
+    raise exception 'CAPTURE_TOO_LARGE' using errcode='22023';
+  end if;
+  foreach k in array array['version','type','content','channel','captured_at','intent','processing_mode',
+      'request_hash','hash_version','client_event_uuid','effective_captured_at','effective_timezone',
+      'timezone_source','local_date','normalization_version','identity_state','extraction_state'] loop
+    if jsonb_typeof(c->k) is distinct from 'string' then raise exception 'INVALID_CAPTURE: required string' using errcode='22023'; end if;
+  end loop;
+  if c->>'version'<>'capture-json-v2.1' or c->>'hash_version'<>'capture-json-v2.1'
+      or c->>'normalization_version'<>'url-conservative-v1' or c->>'type' not in ('url','text')
+      or c->>'intent' not in ('manual','discovery_adoption','import') or c->>'processing_mode' not in ('async','sync')
+      or c->>'identity_state' not in ('resolved','pending_resolution')
+      or c->>'extraction_state' not in ('pending','link_only')
+      or c->>'timezone_source' not in ('client','account_fallback')
+      or jsonb_typeof(c->'time_corrected') is distinct from 'boolean'
+      or jsonb_typeof(c->'capture_epoch') is distinct from 'number'
+      or (c->>'capture_epoch') !~ '^(0|[1-9][0-9]{0,15})$'
+      or (c->>'capture_epoch')::numeric>9007199254740991
+      or c->>'client_event_uuid' !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+      or c->>'request_hash' !~ '^[0-9a-f]{64}$'
+      or char_length(c->>'channel')>64 or char_length(c->>'effective_timezone')>100
+      or char_length(coalesce(c->>'capture_timezone',''))>100
+      or (c->'capture_timezone' is distinct from 'null'::jsonb and jsonb_typeof(c->'capture_timezone') is distinct from 'string')
+      or btrim(c->>'content')='' or octet_length(c->>'content')>2*1024*1024
+      or (p_origin_kind in ('manual','discovery_adoption','import') and p_origin_kind<>c->>'intent')
+      or (p_origin_kind='automatic' and c->>'intent'<>'import') then
+    raise exception 'INVALID_CAPTURE: shape or provenance' using errcode='22023';
+  end if;
+  if c->>'captured_at' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,3})?Z$'
+      or c->>'effective_captured_at' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,3})?Z$'
+      or c->>'local_date' !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      or not exists(select 1 from pg_catalog.pg_timezone_names where name=c->>'effective_timezone') then
+    raise exception 'INVALID_CAPTURE: time' using errcode='22023';
+  end if;
+  begin
+    effective_time := (c->>'effective_captured_at')::timestamptz;
+    frozen_date := (c->>'local_date')::date;
+    if extract(year from (c->>'captured_at')::timestamptz)<1970
+        or frozen_date<>(effective_time at time zone (c->>'effective_timezone'))::date then
+      raise exception 'INVALID_CAPTURE: date';
+    end if;
+  exception when others then raise exception 'INVALID_CAPTURE: date' using errcode='22023'; end;
+
+  if c->'supplied_body' is distinct from 'null'::jsonb then
+    if jsonb_typeof(c->'supplied_body') is distinct from 'object'
+        or jsonb_typeof(c#>'{supplied_body,text}') is distinct from 'string'
+        or coalesce(c#>>'{supplied_body,format}','') not in ('markdown','text','html')
+        or coalesce(c#>>'{supplied_body,coverage}','') not in ('full_page','selection','unknown')
+        or btrim(c#>>'{supplied_body,text}')='' then
+      raise exception 'INVALID_CAPTURE: supplied body' using errcode='22023';
+    end if;
+    raw_body := c#>>'{supplied_body,text}';
+  elsif c->>'type'='text' then raw_body := c->>'content';
+  end if;
+  if raw_body is not null then
+    if octet_length(raw_body)>2*1024*1024 then raise exception 'CAPTURE_TOO_LARGE' using errcode='22023'; end if;
+    actual_body_hash := encode(sha256(convert_to(raw_body,'UTF8')),'hex');
+  end if;
+  if (c->>'body_hash') is distinct from actual_body_hash
+      or c->>'extraction_state'<>(case when raw_body is null then 'link_only' else 'pending' end) then
+    raise exception 'INVALID_CAPTURE: body hash/state' using errcode='22023';
+  end if;
+  -- Match JSON.stringify's fixed semantic key order, including exact UTF8 raw
+  -- body hashes. jsonb::text is NOT the request hash serialization.
+  if c->'supplied_body'<>'null'::jsonb then
+    supplied_semantic := '{"format":'||to_json(c#>>'{supplied_body,format}')::text||',"coverage":'||
+      to_json(c#>>'{supplied_body,coverage}')::text||',"body_hash":'||to_json(actual_body_hash)::text||'}';
+  end if;
+  semantic := '{"version":"capture-json-v2.1","type":'||to_json(c->>'type')::text||
+    ',"content":'||to_json(c->>'content')::text||',"channel":'||to_json(c->>'channel')::text||
+    ',"capture_epoch":'||(c->>'capture_epoch')||',"captured_at":'||to_json(c->>'captured_at')::text||
+    ',"capture_timezone":'||coalesce(to_json(c->>'capture_timezone')::text,'null')||
+    ',"intent":'||to_json(c->>'intent')::text||',"processing_mode":'||to_json(c->>'processing_mode')::text||
+    ',"supplied_body":'||supplied_semantic||'}';
+  actual_request_hash := encode(sha256(convert_to(semantic,'UTF8')),'hex');
+  if actual_request_hash is distinct from c->>'request_hash' then raise exception 'INVALID_CAPTURE: request hash' using errcode='22023'; end if;
+
+  if c->>'type'='url' then
+    -- URL normalization is performed by the server's WHATWG-based parser.
+    -- No fetching/redirect resolution here. Reject unsupported normalized shape.
+    if jsonb_typeof(c->'url_norm') is distinct from 'string' or char_length(c->>'url_norm')>8192
+        or char_length(c->>'content')>8192 or c->>'url_norm' !~ '^https?://[^/@[:space:]?#]+(/[^#[:space:]]*)?$'
+        or c->>'content' !~* '^https?://' then
+      raise exception 'INVALID_CAPTURE: URL' using errcode='22023';
+    end if;
+    if (c->>'identity_state'='pending_resolution') is distinct from
+        (c->>'url_norm' ~ '^https?://(xhslink\.com|www\.xhslink\.com|xhslink\.cn|t\.cn|url\.cn)(:[0-9]+)?/') then
+      raise exception 'INVALID_CAPTURE: identity state' using errcode='22023';
+    end if;
+    alias_kind := 'url'; alias_version := 'url-conservative-v1';
+    v_alias_hash := encode(sha256(convert_to(c->>'url_norm','UTF8')),'hex');
+  else
+    if c->'url_norm' is distinct from 'null'::jsonb or c->>'identity_state'<>'resolved' then
+      raise exception 'INVALID_CAPTURE: text identity' using errcode='22023';
+    end if;
+    -- Exact UTF8 raw-body identity; titles never arbitrate identity.
+    alias_kind := 'body'; alias_version := 'body-exact-v1';
+    v_alias_hash := actual_body_hash;
+  end if;
+
+  insert into public.knowledge_capture_account(user_id,capture_epoch) values(p_user,1) on conflict(user_id) do nothing;
+  select capture_epoch into account_epoch from public.knowledge_capture_account where user_id=p_user for update;
+  -- Held until COMMIT, including replay and every compatibility write. Erase
+  -- must acquire this SAME row lock before deleting data/incrementing epoch.
+  if account_epoch<>(c->>'capture_epoch')::bigint then
+    return jsonb_build_object('ok',false,'status',409,'code','CAPTURE_EPOCH_CHANGED');
+  end if;
+  select * into old_receipt from public.knowledge_capture_receipt
+    where user_id=p_user and client_event_uuid=(c->>'client_event_uuid')::uuid;
+  if found then
+    if old_receipt.request_hash=actual_request_hash and old_receipt.hash_version=c->>'hash_version' and old_receipt.origin_kind=p_origin_kind then
+      return old_receipt.result;
+    end if;
+    return jsonb_build_object('ok',false,'status',409,'code','IDEMPOTENCY_CONFLICT','receipt_id',old_receipt.id);
+  end if;
+
+  select i.* into item from public.knowledge_identity_alias a join public.content_item i on i.user_id=a.user_id and i.id=a.item_id
+    where a.user_id=p_user and a.kind=alias_kind and a.alias_hash=v_alias_hash and a.normalization_version=alias_version for update of i;
+  duplicate_collection := found;
+  if not duplicate_collection then
+    if c->>'type'='url' and exists(select 1 from public.content_item where user_id=p_user and url_norm=c->>'url_norm') then
+      return jsonb_build_object('ok',false,'status',409,'code','LEGACY_IDENTITY_BACKFILL_REQUIRED');
+    end if;
+    if c->>'type'='url' and exists(select 1 from public.saved_urls where user_id=p_user and url=c->>'url_norm') then
+      return jsonb_build_object('ok',false,'status',409,'code','LEGACY_PROJECTION_BACKFILL_REQUIRED');
+    end if;
+    insert into public.content_item(user_id,canonical_id,title_norm,url_norm,channel,identity_signal,identity_version,identity_state)
+      values(p_user,gen_random_uuid(),left(case when c->>'type'='url' then c->>'url_norm' else c->>'content' end,80),
+        c->>'url_norm',c->>'channel',alias_kind,'capture-v1',c->>'identity_state') returning * into item;
+    insert into public.knowledge_identity_alias(user_id,item_id,kind,alias_hash,normalization_version)
+      values(p_user,item.id,alias_kind,v_alias_hash,alias_version);
+  end if;
+  if item.identity_state='conflict' then raise exception 'INVALID_CAPTURE: identity requires review' using errcode='22023'; end if;
+  title := item.title_norm;
+  item.canonical_path := coalesce(item.canonical_path,'00-inbox/'||item.canonical_id::text||'.md');
+  source_url := coalesce(item.url_norm,'/knowledge/reader?item='||item.id::text);
+  revision_id := item.current_revision_id;
+  if revision_id is not null then
+    select body_hash into previous_hash from public.knowledge_content_revision where user_id=p_user and item_id=item.id and id=revision_id;
+  end if;
+  if raw_body is not null and actual_body_hash is distinct from previous_hash then
+    insert into public.knowledge_content_revision(user_id,item_id,body_text,body_hash,format,extraction_state,extractor_version,source_metadata)
+      values(p_user,item.id,raw_body,actual_body_hash,coalesce(c#>>'{supplied_body,format}','text'),'partial','capture-unverified-v1',
+        jsonb_build_object('claimed_coverage',coalesce(c#>>'{supplied_body,coverage}','unknown'),
+          'capture_method',c->>'channel','original_title',title,'content_kind','unverified')) returning id into revision_id;
+    body_changed := true;
+  end if;
+  update public.content_item set canonical_path=item.canonical_path,current_revision_id=revision_id,
+    content_hash=case when body_changed then actual_body_hash else content_hash end,
+    row_version=row_version+case when duplicate_collection and body_changed then 1 else 0 end,
+    removed_at=null,last_seen_at=now() where user_id=p_user and id=item.id returning * into item;
+
+  insert into public.knowledge_capture_receipt(id,user_id,item_id,client_event_uuid,request_hash,hash_version,
+    captured_at,capture_timezone,local_date,origin_kind,result)
+    values(receipt_id,p_user,item.id,(c->>'client_event_uuid')::uuid,actual_request_hash,c->>'hash_version',
+      effective_time,c->>'effective_timezone',frozen_date,p_origin_kind,'{}');
+  if item.identity_state='pending_resolution' then first_collection := null;
+  elsif p_origin_kind in ('manual','discovery_adoption') then
+    insert into public.knowledge_collection_event(user_id,item_id,receipt_id,local_date)
+      values(p_user,item.id,receipt_id,frozen_date) on conflict(user_id,item_id) do nothing returning id into event_id;
+    first_collection := event_id is not null;
+  end if;
+
+  -- Real compatibility projection. Never rewrite an existing saved_urls body or
+  -- a synced queue row. A changed raw revision appends a new waiting version.
+  saved_id := item.saved_url_id;
+  if saved_id is not null and not exists(select 1 from public.saved_urls where user_id=p_user and id=saved_id) then
+    raise exception 'CAPTURE_PROJECTION_FAILED: saved row ownership/missing' using errcode='23503';
+  end if;
+  if saved_id is null then
+    insert into public.saved_urls(user_id,url,title,obsidian_path,content,source_type,channel,tags)
+      values(p_user,source_url,title,item.canonical_path,'Unverified capture; extraction pending.',c->>'type',c->>'channel','{}') returning id into saved_id;
+    update public.content_item set saved_url_id=saved_id where user_id=p_user and id=item.id;
+  end if;
+  placeholder := E'---\nid: '||to_json(saved_id::text)::text||E'\ncanonical_id: '||to_json(item.canonical_id::text)::text||
+    E'\nsource: '||to_json(source_url)::text||E'\ncanonical_path: '||to_json(item.canonical_path)::text||
+    E'\ncontent_kind: "unverified"\n---\n\n[Source](<'||replace(replace(replace(source_url,'<','%3C'),'>','%3E'),E'\\','%5C')||
+    E'>)\n\nUnverified capture. Full-page extraction has not been verified.\n';
+  select id,status into queue_id,queue_status from public.articles_queue
+    where user_id=p_user and canonical_item_id=item.id order by canonical_row_version desc limit 1;
+  if not duplicate_collection or body_changed or queue_id is null then
+    insert into public.articles_queue(user_id,title,content,folder,filename,source_url,status,tags,input_type,channel,
+      canonical_item_id,canonical_revision_id,canonical_row_version,available_after)
+      values(p_user,title,placeholder,'00-inbox',item.canonical_id::text||'.md',source_url,'waiting_for_body','{}',
+        case when c->>'type'='url' then 'article' else 'note_clip' end,c->>'channel',item.id,revision_id,item.row_version,now()+interval '30 seconds')
+      returning id,status into queue_id,queue_status;
+  end if;
+  if item.identity_state='pending_resolution' then
+    insert into public.knowledge_job(user_id,item_id,kind,dedupe_key,payload)
+      values(p_user,item.id,'resolve_identity','resolve_identity:'||item.id::text,
+        jsonb_build_object('receipt_id',receipt_id,'capture_epoch',account_epoch)) on conflict(user_id,dedupe_key) do nothing;
+  end if;
+  insert into public.knowledge_job(user_id,item_id,revision_id,kind,dedupe_key,payload)
+    values(p_user,item.id,revision_id,'extract','extract:'||item.id::text||':'||coalesce(revision_id::text,'link-only'),
+      jsonb_build_object('receipt_id',receipt_id,'capture_epoch',account_epoch)) on conflict(user_id,dedupe_key) do nothing;
+  -- No score job: a trusted extractor must first create a verified revision.
+  v_result := jsonb_build_object('ok',true,'status',case when duplicate_collection then 'duplicate' else 'queued' end,
+    'title',title,'folder','00-inbox','tags','[]'::jsonb,'obsidian_path',item.canonical_path,
+    'canonical',jsonb_build_object('content_item_id',item.id,'canonical_id',item.canonical_id,'id',saved_id,
+      'source_url',source_url,'canonical_path',item.canonical_path,'deep_link_candidates','[]'::jsonb),
+    'materialization',jsonb_build_object('status',case when queue_status='synced' then 'materialized' else 'pending_sync' end,
+      'sync_status',queue_status,'pending_queue_id',queue_id),
+    'capture',jsonb_build_object('receipt_id',receipt_id,'durable',true,'first_manual_collection',first_collection,
+      'local_date',frozen_date,'timezone_source',c->>'timezone_source','time_corrected',c->'time_corrected'),
+    'processing',jsonb_build_object('identity_state',item.identity_state,'extraction_state',case when revision_id is null then 'link_only' else 'partial' end,
+      'scoring','not_requested'), 'reader_link','/knowledge/reader?item='||item.id::text);
+  update public.knowledge_capture_receipt set result=v_result where user_id=p_user and id=receipt_id;
+  return v_result;
+end $$;
+revoke all on function public.knowledge_capture(uuid,jsonb,text) from public,anon,authenticated;
+grant execute on function public.knowledge_capture(uuid,jsonb,text) to service_role;
+commit;
