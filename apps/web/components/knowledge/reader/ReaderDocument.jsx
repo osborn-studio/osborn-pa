@@ -1,36 +1,91 @@
-import { Fragment } from "react";
+"use client";
+import { useState } from "react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
-// Conservative source rendering: React escapes all text. Raw HTML and embedded
-// scripts are never executed. Rich tables/inline Markdown remain visible text.
-export default function ReaderDocument({ text }) {
-  return text.split(/\n\s*\n/).map((block, index) => {
-    if (/^#{1,6}\s/.test(block) && !block.includes("\n"))
-      return <h3 key={index}>{block.replace(/^#{1,6}\s+/, "")}</h3>;
-    if (/^```/.test(block))
-      return (
-        <pre key={index}>
-          <code>
-            {block.replace(/^```[^\n]*\n?/, "").replace(/\n?```$/, "")}
-          </code>
-        </pre>
-      );
-    if (block.split("\n").every((line) => /^\s*[-*]\s/.test(line)))
-      return (
-        <ul key={index}>
-          {block.split("\n").map((line, i) => (
-            <li key={i}>{line.replace(/^\s*[-*]\s+/, "")}</li>
-          ))}
-        </ul>
-      );
+function sourceUrl(value, base) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  if (/^#[a-zA-Z0-9_-]+$/.test(value)) return value;
+  try {
+    const url = new URL(value, base || undefined);
+    return ["http:", "https:"].includes(url.protocol) &&
+      !url.username &&
+      !url.password
+      ? url.href
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+// Until the private asset pipeline supplies archived images, fetching an
+// external image is an explicit reader action. Reading never auto-pings its host.
+function SourceImage({ src, alt = "原文图片" }) {
+  const [loaded, setLoaded] = useState(false);
+  const [failed, setFailed] = useState(false);
+  if (!src) return <span>[{alt}]</span>;
+  if (!loaded)
     return (
-      <p key={index}>
-        {block.split("\n").map((line, i) => (
-          <Fragment key={i}>
-            {i > 0 && <br />}
-            {line}
-          </Fragment>
-        ))}
-      </p>
+      <button type="button" onClick={() => setLoaded(true)}>
+        显示图片：{alt}
+      </button>
     );
-  });
+  if (failed)
+    return (
+      <a href={src} target="_blank" rel="noopener noreferrer">
+        图片暂不可用 · 查看原图：{alt}
+      </a>
+    );
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+export default function ReaderDocument({ text, source }) {
+  return (
+    <Markdown
+      remarkPlugins={[remarkGfm]}
+      // No rehype-raw or dangerouslySetInnerHTML: raw HTML stays escaped text.
+      urlTransform={(value) => sourceUrl(value, source) || ""}
+      components={{
+        h1: ({ children }) => <h3>{children}</h3>,
+        h2: ({ children }) => <h4>{children}</h4>,
+        h3: ({ children }) => <h5>{children}</h5>,
+        h4: ({ children }) => <h6>{children}</h6>,
+        a: ({ href, children }) =>
+          href ? (
+            <a
+              href={href}
+              target={href.startsWith("#") ? undefined : "_blank"}
+              rel="noopener noreferrer"
+            >
+              {children}
+            </a>
+          ) : (
+            <span>{children}</span>
+          ),
+        img: ({ src, alt }) => (
+          <SourceImage src={src?.startsWith("#") ? null : src} alt={alt} />
+        ),
+        table: ({ children }) => (
+          <div
+            role="region"
+            aria-label="文章表格"
+            tabIndex={0}
+            style={{ overflowX: "auto", maxWidth: "100%" }}
+          >
+            <table>{children}</table>
+          </div>
+        ),
+      }}
+    >
+      {text}
+    </Markdown>
+  );
 }

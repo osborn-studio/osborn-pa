@@ -1,5 +1,12 @@
-import { isCurrentValidScore } from './article-quality/index.js';
+import { isCurrentValidScore, SCORING_IDENTITY } from './article-quality/index.js';
 import { isCalendarDate } from './calendar-date.js';
+// Normalize timezone while retaining the six-digit PostgreSQL ordering key.
+function cursorTime(value) {
+  const match=typeof value==='string' && value.match(/\.(\d{1,6})(?:Z|[+-]\d{2}:\d{2})$/);
+  const instant=new Date(value);
+  if (!Number.isFinite(instant.getTime())) throw new Error('INVALID_STORED_TIME');
+  return instant.toISOString().slice(0,19)+'.'+(match?.[1]??'').padEnd(6,'0')+'Z';
+}
 const ITEM_FIELDS='id,canonical_id,title_norm,url_norm,channel,first_seen_at,current_revision_id,identity_state,saved_url_id,row_version,removed_at';
 const take = async query => { const {data,error}=await query; if(error) throw new Error('KNOWLEDGE_QUERY_FAILED'); return data; };
 
@@ -34,7 +41,7 @@ export function createReaderQueries(database,userId) {
       }
       const rows=await take(query.order('first_seen_at',{ascending:false}).order('id',{ascending:false}).limit(limit+1));
       const items=rows.slice(0,limit); const last=items.at(-1);
-      return {items,next_cursor:rows.length>limit?Buffer.from(JSON.stringify({user:userId,version:1,scope:'collection',time:last.first_seen_at,id:last.id,expires:Date.now()+86400000})).toString('base64url'):null};
+      return {items,next_cursor:rows.length>limit?Buffer.from(JSON.stringify({user:userId,version:1,scope:'collection',time:cursorTime(last.first_seen_at),id:last.id,expires:Date.now()+86400000})).toString('base64url'):null};
     },
     async item(id) {
       const item=await take(database.from('content_item').select(ITEM_FIELDS).eq('user_id',userId).eq('id',id).is('removed_at',null).maybeSingle());
@@ -43,7 +50,7 @@ export function createReaderQueries(database,userId) {
         item.current_revision_id?take(owned('knowledge_content_revision').eq('item_id',id).eq('id',item.current_revision_id).maybeSingle()):null,
         take(owned('knowledge_reader_state').eq('item_id',id).maybeSingle()),
         take(owned('knowledge_value_feedback').eq('item_id',id)),
-        item.current_revision_id?take(owned('knowledge_rule_score').eq('revision_id',item.current_revision_id).order('created_at',{ascending:false}).limit(1)):[],
+        item.current_revision_id?take(owned('knowledge_rule_score').eq('revision_id',item.current_revision_id).eq('engine_hash',SCORING_IDENTITY.engine_hash).eq('config_hash',SCORING_IDENTITY.config_hash).eq('normalization_version',SCORING_IDENTITY.normalization_version).order('created_at',{ascending:false}).limit(1)):[],
         item.saved_url_id?take(database.from('saved_urls').select('id,title,content,source_type,author').eq('user_id',userId).eq('id',item.saved_url_id).maybeSingle()):null,
       ]);
       const stored=scores[0]??null;
