@@ -7,7 +7,7 @@ export const SCORING_IDENTITY = Object.freeze({
   engine_hash: 'bd3efa3c0b47ff7bce4004d3cd43002d739d85492368f362afe6fcb9d8a64c13',
   config_version: '2.0.0-osborn.1',
   config_hash: '19407c7e19a1476addbeeebc6fe21a3fa0a2a8ac021689d3f0f30ba53bcdd700',
-  adapter_version: 'pa-article-quality-1',
+  adapter_version: 'pa-article-quality-2',
   normalization_version: 'original-utf8-identity-1',
 });
 
@@ -52,7 +52,8 @@ export function assessApplicability(revision) {
 /** No network, LLM, body rewriting, user config, timestamps, or state writes. */
 export function scoreArticleRevision(revision, { title = '' } = {}) {
   const applicability = assessApplicability(revision);
-  const originalTitle = typeof title === 'string' ? title : '';
+  const frozenTitle=revision?.source_metadata?.original_title;
+  const originalTitle = typeof frozenTitle==='string'?frozenTitle:typeof title === 'string' ? title : '';
   const metadata = {
     ...SCORING_IDENTITY, ...applicability,
     revision_id: revision?.id ?? null,
@@ -77,6 +78,7 @@ export function isCurrentValidScore(score, revision) {
   if (assessApplicability(revision).applicability !== 'applicable' || !score) return false;
   if (score.scoring_state !== 'complete' || score.applicability !== 'applicable'
     || score.revision_id !== revision.id || score.body_hash !== hashBody(revision.body_text)
+    || score.title_hash !== hashBody(revision.source_metadata?.original_title ?? '')
     || score.domain !== revision.domain || score.language !== revision.language || score.format !== revision.format
     || Object.entries(SCORING_IDENTITY).some(([key, value]) => score[key] !== value)) return false;
   if (!Number.isInteger(score.score) || score.score < 0 || score.score > config.max_score || score.max_score !== config.max_score) return false;
