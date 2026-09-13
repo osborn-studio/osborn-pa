@@ -1,0 +1,284 @@
+import { build } from "esbuild";
+import { chromium } from "playwright";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, mkdir, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import assert from "node:assert/strict";
+
+// Real production components + synthetic HTTP fixtures. This deliberately
+// does not claim to test production login, Supabase REST, or capture channels.
+const output = resolve(
+  process.env.KNOWLEDGE_UI_EVIDENCE ||
+    "docs/knowledge-implementation/evidence/reader-ui",
+);
+await mkdir(output, { recursive: true });
+const temp = await mkdtemp(join(tmpdir(), "osborn-reader-ui-"));
+const component = resolve(
+  "apps/web/components/knowledge/reader/ReaderWorkspace.jsx",
+);
+await build({
+  stdin: {
+    contents: `import React from 'react';import {createRoot} from 'react-dom/client';import ${JSON.stringify(resolve("apps/web/app/globals.css"))};import ReaderWorkspace from ${JSON.stringify(component)};createRoot(document.getElementById('root')).render(<ReaderWorkspace/>);`,
+    resolveDir: process.cwd(),
+    loader: "jsx",
+  },
+  bundle: true,
+  jsx: "automatic",
+  outfile: join(temp, "app.js"),
+  define: { "process.env.NODE_ENV": '"production"' },
+});
+const first = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+  second = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const makeRecord = (id, title) => ({
+  item: {
+    id,
+    title,
+    title_norm: title,
+    channel: "浏览器收藏",
+    url_norm: "https://example.com/reading",
+    current_revision_id: id,
+  },
+  revision: {
+    id,
+    extraction_state: "complete",
+    body_text:
+      "# 注意力应该花在哪里\n\n这是一段用于组件验收的合成文章。收藏可以帮助我们保留上下文，但真正重要的是：把注意力留给那些值得深入理解的内容。\n\n## 从保存走向判断\n\n好的阅读体验应保留原文、评分依据和个人判断之间的区别。规则分只统计结构信号，不保证事实为真。\n\n- 我可以给文章 0 分。\n- 我可以不打分就明确读完。\n- 重复提交不应覆盖另一处的修改。\n\n<script>window.__sourceExecuted=true</script>\n\n" +
+      "读完一篇文章之后，我们会获得新的背景知识，也会发现尚未解决的问题。\n\n".repeat(
+        6,
+      ),
+  },
+  reader: null,
+  values: [],
+  score: {
+    applicability: "applicable",
+    level: "S",
+    score: 90,
+    max_score: 110,
+    details: { structure: "合成验收数据" },
+  },
+  legacy_body: null,
+});
+let records,
+  requests,
+  conflictNext = false,
+  failAfterSave = false;
+const reset = () => {
+  records = {
+    [first]: makeRecord(first, "把好内容，读成自己的判断"),
+    [second]: makeRecord(second, "第二篇资料：保持独立的阅读状态"),
+  };
+  requests = [];
+  conflictNext = false;
+  failAfterSave = false;
+};
+reset();
+const replay = new Map();
+const server = createServer(async (req, res) => {
+  const send = (status, data) => {
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(data));
+  };
+  const url = new URL(req.url, "http://localhost");
+  if (url.pathname === "/app.js" || url.pathname === "/app.css") {
+    res.setHeader(
+      "Content-Type",
+      url.pathname.endsWith(".css") ? "text/css" : "text/javascript",
+    );
+    res.end(await readFile(join(temp, url.pathname.slice(1))));
+    return;
+  }
+  if (url.pathname === "/api/knowledge/activity") {
+    send(200, {
+      days: [{ local_date: new Date().toISOString().slice(0, 10), count: 1 }],
+    });
+    return;
+  }
+  if (url.pathname === "/api/knowledge/items") {
+    send(200, {
+      items: Object.values(records).map((r) => r.item),
+      next_cursor: null,
+    });
+    return;
+  }
+  const match = url.pathname.match(
+    /^\/api\/knowledge\/items\/([^/]+)(?:\/(value|reading))?$/,
+  );
+  if (match) {
+    const record = records[match[1]];
+    if (!record) {
+      send(404, { error: { code: "NOT_FOUND" } });
+      return;
+    }
+    if (req.method === "GET") {
+      send(200, record);
+      return;
+    }
+    let text = "";
+    for await (const chunk of req) text += chunk;
+    const body = JSON.parse(text);
+    requests.push({ kind: match[2], ...body });
+    if (replay.has(body.event_uuid)) {
+      send(200, replay.get(body.event_uuid));
+      return;
+    }
+    if (conflictNext) {
+      conflictNext = false;
+      record.values = [{ phase: "after_read", value: 80, row_version: 1 }];
+      send(409, { error: { code: "VERSION_CONFLICT", current_version: 1 } });
+      return;
+    }
+    let result;
+    if (match[2] === "value") {
+      result = {
+        phase: "after_read",
+        value: body.value,
+        row_version: body.expected_version + 1,
+      };
+      record.values = [result];
+    } else {
+      result = {
+        completed_at:
+          body.action === "complete" ? "2026-09-13T00:00:00Z" : null,
+        row_version: body.expected_version + 1,
+      };
+      record.reader = result;
+    }
+    replay.set(body.event_uuid, result);
+    if (failAfterSave) {
+      failAfterSave = false;
+      send(503, { error: { code: "TEMPORARILY_UNAVAILABLE" } });
+      return;
+    }
+    send(200, result);
+    return;
+  }
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.end(
+    '<!doctype html><html lang="zh-CN"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/app.css"><body style="margin:0"><div style="background:#e6ebdf;padding:6px;text-align:center;font:12px sans-serif">组件验收 · 合成数据 · 非生产账户</div><div id="root"></div><script src="/app.js"></script></body></html>',
+  );
+});
+await new Promise((resolveListen) =>
+  server.listen(0, "127.0.0.1", resolveListen),
+);
+const address = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({ headless: true });
+const errors = [];
+const checks = [];
+try {
+  const page = await browser.newPage();
+  page.on("pageerror", (error) => errors.push(error.message));
+  for (const width of [320, 390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto(address);
+    await page
+      .getByRole("button", { name: /把好内容，读成自己的判断/ })
+      .click();
+    await page
+      .getByRole("heading", { name: "把好内容，读成自己的判断" })
+      .waitFor();
+    await page.getByLabel("我的价值分 · 0～100").fill("0");
+    await page.getByRole("button", { name: "保存评分", exact: true }).click();
+    await page.getByText("价值分已保存。", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "我已读完", exact: true }).click();
+    await page.getByRole("button", { name: "撤销读完", exact: true }).waitFor();
+    assert.equal(records[first].values[0].value, 0);
+    assert.equal(
+      await page.evaluate(() => Boolean(window.__sourceExecuted)),
+      false,
+    );
+    const dimensions = await page.evaluate(() => ({
+      viewport: innerWidth,
+      document: document.documentElement.scrollWidth,
+    }));
+    assert.ok(
+      dimensions.document <= dimensions.viewport,
+      `horizontal overflow at ${width}: ${JSON.stringify(dimensions)}`,
+    );
+    await page
+      .getByRole("heading", { name: "我的资料库", exact: true })
+      .scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: join(output, `reader-${width}.png`),
+      fullPage: true,
+    });
+    checks.push(
+      `${width}px: zero value, explicit completion, escaped source, no overflow`,
+    );
+    reset();
+    replay.clear();
+  }
+  await page.goto(address);
+  await page.getByRole("button", { name: /把好内容，读成自己的判断/ }).click();
+  await page.getByLabel("我的价值分 · 0～100").fill("50");
+  conflictNext = true;
+  await page.getByRole("button", { name: "保存评分", exact: true }).click();
+  await page
+    .getByRole("button", { name: "读取最新状态，保留我的草稿" })
+    .click();
+  await page
+    .getByText("已读取最新状态。检查后可再次保存当前草稿。", { exact: true })
+    .waitFor();
+  assert.equal(await page.getByLabel("我的价值分 · 0～100").inputValue(), "50");
+  await page.getByRole("button", { name: "保存评分", exact: true }).click();
+  await page.getByText("价值分已保存。", { exact: true }).waitFor();
+  assert.equal(records[first].values[0].value, 50);
+  checks.push("conflict refresh preserves draft and explicit retry");
+  await page.getByLabel("我的价值分 · 0～100").fill("75");
+  failAfterSave = true;
+  await page.getByRole("button", { name: "保存评分", exact: true }).click();
+  await page
+    .getByText("保存未确认，请重试。草稿已保留。", { exact: true })
+    .waitFor();
+  await page.getByRole("button", { name: "保存评分", exact: true }).click();
+  await page.getByText("价值分已保存。", { exact: true }).waitFor();
+  assert.equal(requests.at(-1).event_uuid, requests.at(-2).event_uuid);
+  checks.push("ambiguous save response retries frozen event UUID");
+  await page.getByRole("button", { name: "← 返回全部收藏" }).click();
+  await page.getByRole("button", { name: /第二篇资料/ }).click();
+  await page
+    .getByRole("heading", { name: "第二篇资料：保持独立的阅读状态" })
+    .waitFor();
+  assert.equal(await page.getByLabel("我的价值分 · 0～100").inputValue(), "");
+  checks.push("another item starts unrated");
+  await page.getByRole("button", { name: "← 返回全部收藏" }).click();
+  const date = new Date().toISOString().slice(0, 10);
+  await page.getByLabel("按日期查看", { exact: false }).selectOption(date);
+  await page.getByRole("heading", { name: date + " 的收藏" }).waitFor();
+  assert.ok(page.url().includes("date=" + date));
+  checks.push("heatmap date selector updates collection scope and URL");
+  await page.getByRole("button", { name: "查看全部日期" }).click();
+  const heat = page.getByRole("button", {
+    name: new RegExp(date + "，首次收藏"),
+  });
+  await heat.focus();
+  await page.keyboard.press("ArrowUp");
+  assert.notEqual(
+    await page.evaluate(() =>
+      document.activeElement?.getAttribute("aria-label"),
+    ),
+    date + "，首次收藏 1 篇",
+  );
+  checks.push("heatmap arrow-key navigation");
+  assert.deepEqual(errors, []);
+  await writeFile(
+    join(output, "validation.json"),
+    JSON.stringify(
+      {
+        passed: true,
+        scope:
+          "browser component integration with synthetic HTTP fixtures; not production E2E",
+        checks,
+        pageErrors: errors,
+      },
+      null,
+      2,
+    ),
+  );
+  console.log(
+    JSON.stringify({ passed: true, checks: checks.length, evidence: output }),
+  );
+} finally {
+  await browser.close();
+  await new Promise((resolveClose) => server.close(resolveClose));
+}
