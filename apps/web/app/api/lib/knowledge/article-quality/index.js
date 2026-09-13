@@ -77,8 +77,25 @@ export function scoreArticleRevision(revision) {
 /** Validate a stored score against the currently active frozen implementation. */
 export function isCurrentValidScore(score, revision) {
   if (assessApplicability(revision).applicability !== 'applicable' || !score) return false;
+  // Full-body callers must always hash actual UTF8 input, never substitute the
+  // stored body_hash. The metadata-only path is reserved for committed rows.
+  return isCurrentValidScoreMetadata(score, { ...revision, has_original_body: true, body_hash: hashBody(revision.body_text) });
+}
+
+/**
+ * Only for immutable revision metadata returned by the server candidate RPC.
+ * The worker checked actual UTF8 bytes against body_hash before atomic commit.
+ * This cannot authenticate arbitrary client metadata or detect DB tampering.
+ */
+export function isCurrentValidScoreMetadata(score, revision) {
+  if (!score || typeof revision?.id !== 'string' || !revision.id.trim()
+    || revision.has_original_body !== true || revision.extraction_state !== 'complete'
+    || revision.source_metadata?.content_kind !== 'original'
+    || revision.source_metadata?.article_format !== 'longform'
+    || !languages.has(revision.language) || !domains.has(revision.domain) || !formats.has(revision.format)
+    || typeof revision.body_hash !== 'string' || !/^[0-9a-f]{64}$/.test(revision.body_hash)) return false;
   if (score.scoring_state !== 'complete' || score.applicability !== 'applicable'
-    || score.revision_id !== revision.id || score.body_hash !== hashBody(revision.body_text)
+    || score.revision_id !== revision.id || score.body_hash !== revision.body_hash
     || score.title_hash !== hashBody(frozenOriginalTitle(revision))
     || score.domain !== revision.domain || score.language !== revision.language || score.format !== revision.format
     || Object.entries(SCORING_IDENTITY).some(([key, value]) => score[key] !== value)) return false;

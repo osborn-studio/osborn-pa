@@ -1,4 +1,4 @@
-import { isCurrentValidScore, SCORING_IDENTITY } from './article-quality/index.js';
+import { isCurrentValidScore, isCurrentValidScoreMetadata, SCORING_IDENTITY } from './article-quality/index.js';
 
 const DEFAULT_POLICY = Object.freeze({ version: 1, rule_min: 80, value_min: 75, allow_personal_override: false });
 
@@ -28,7 +28,7 @@ function afterReadValue(values) {
   return personalValue(feedback[0]?.value);
 }
 
-function evaluate(entry, policy) {
+function evaluate(entry, policy, validateScore = isCurrentValidScore) {
   const decision = (bucket, reason_code) => ({ bucket, reason_code, policy_version: policy.version,
     score_version: bucket === 'automatic' || reason_code === 'personal_override' ? { ...SCORING_IDENTITY } : null });
   const exclude = reason => decision('excluded', reason);
@@ -37,7 +37,7 @@ function evaluate(entry, policy) {
   if (entry.reader?.completed_at != null || entry.reader?.state === 'completed_by_user') return exclude('completed');
   if (entry.explicit_priority === true) return decision('priority', 'explicit_priority');
   if (!entry.item.current_revision_id || entry.item.current_revision_id !== entry.revision?.id
-    || !isCurrentValidScore(entry.score, entry.revision)) return exclude('current_valid_score_required');
+    || !validateScore(entry.score, entry.revision)) return exclude('current_valid_score_required');
 
   const value = afterReadValue(entry.values);
   if (value.state === 'invalid') return exclude('invalid_after_read_value');
@@ -55,6 +55,11 @@ function evaluate(entry, policy) {
  */
 export function evaluateReadingCandidate(entry, policy = {}) {
   return evaluate(entry, resolvePolicy(policy));
+}
+
+/** Same policy over server-owned immutable metadata, without fetching bodies. */
+export function evaluateReadingMetadataCandidate(entry, policy = {}) {
+  return evaluate(entry, resolvePolicy(policy), isCurrentValidScoreMetadata);
 }
 
 /** Preserve caller's chosen time/source/topic ordering within each bucket. */
