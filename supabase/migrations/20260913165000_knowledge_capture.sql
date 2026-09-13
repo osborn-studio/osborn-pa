@@ -68,7 +68,7 @@ declare
   candidate_revision_id uuid;
   candidate_metadata jsonb;
   body_format text;
-  preserve_complete boolean := false;
+  preserve_current boolean := false;
   extraction_state text := 'link_only';
   raw_body text;
   actual_body_hash text;
@@ -256,18 +256,19 @@ begin
     select * into current_revision from public.knowledge_content_revision where user_id=p_user and item_id=item.id and id=revision_id;
     extraction_state := current_revision.extraction_state;
     -- A client full_page claim cannot displace a trusted complete original.
-    -- Conservatively protect every complete revision, even with older metadata.
-    preserve_complete := extraction_state='complete';
+    -- Preserve all published extractor output, including partial/failed states.
+    -- Only raw capture-unverified candidates may directly replace each other.
+    preserve_current := extraction_state='complete' or current_revision.extractor_version<>'capture-unverified-v1';
   end if;
   -- A complete cloud revision does not prove that a local projection exists.
   -- Missing legacy mappings require audited backfill, never a fabricated sync
   -- success or a new unverified queue entry that overwrites the complete body.
-  if preserve_complete and (saved_id is null or not exists(
+  if preserve_current and (saved_id is null or not exists(
       select 1 from public.articles_queue where user_id=p_user and canonical_item_id=item.id)) then
     return jsonb_build_object('ok',false,'status',409,'code','LEGACY_PROJECTION_BACKFILL_REQUIRED');
   end if;
   body_format := coalesce(c#>>'{supplied_body,format}','text');
-  if raw_body is not null and not (preserve_complete
+  if raw_body is not null and not (preserve_current
       and current_revision.body_hash=actual_body_hash and current_revision.body_text=raw_body
       and current_revision.format=body_format) then
     candidate_metadata := jsonb_build_object('claimed_coverage',coalesce(c#>>'{supplied_body,coverage}','unknown'),
@@ -285,7 +286,7 @@ begin
         values(p_user,item.id,raw_body,actual_body_hash,body_format,'partial','capture-unverified-v1',candidate_metadata)
         returning id into candidate_revision_id;
     end if;
-    if not preserve_complete then
+    if not preserve_current then
       body_changed := candidate_revision_id is distinct from revision_id;
       revision_id := candidate_revision_id;
       extraction_state := 'partial';
@@ -321,7 +322,7 @@ begin
     E'>)\n\nUnverified capture. Full-page extraction has not been verified.\n';
   select id,status into queue_id,queue_status from public.articles_queue
     where user_id=p_user and canonical_item_id=item.id order by canonical_row_version desc limit 1;
-  if not preserve_complete and (not duplicate_collection or body_changed or queue_id is null) then
+  if not preserve_current and (not duplicate_collection or body_changed or queue_id is null) then
     insert into public.articles_queue(user_id,title,content,folder,filename,source_url,status,tags,input_type,channel,
       canonical_item_id,canonical_revision_id,canonical_row_version,available_after)
       values(p_user,title,placeholder,'00-inbox',item.canonical_id::text||'.md',source_url,'waiting_for_body','{}',
@@ -334,7 +335,7 @@ begin
         jsonb_build_object('receipt_id',receipt_id,'capture_epoch',account_epoch,
           'revision_id',revision_id,'candidate_revision_id',candidate_revision_id)) on conflict(user_id,dedupe_key) do nothing;
   end if;
-  if not preserve_complete or candidate_revision_id is not null then
+  if not preserve_current or candidate_revision_id is not null then
     insert into public.knowledge_job(user_id,item_id,revision_id,kind,dedupe_key,payload)
       values(p_user,item.id,coalesce(candidate_revision_id,revision_id),'extract',
         'extract:'||item.id::text||':'||coalesce(candidate_revision_id::text,revision_id::text,'link-only'),
@@ -349,7 +350,9 @@ begin
       'source_url',source_url,'canonical_path',item.canonical_path,'obsidian_path',item.canonical_path,
       'deep_link_candidates',jsonb_build_object('web_reader','/knowledge/reader?item='||item.id::text,'source_url',item.url_norm,'obsidian_path',item.canonical_path)),
     'materialization',jsonb_build_object('status',case when duplicate_collection then 'duplicate' else 'queued' end,
-      'sync_status',case when queue_status='synced' then 'already_exists' else 'pending_sync' end,
+      'sync_status',case when queue_status='synced' then 'already_exists'
+        when queue_status in ('pending','processing','waiting_for_body') then 'pending_sync'
+        when queue_status='failed' then 'failed' else 'blocked' end,
       'queue_state',queue_status,'queue_id',queue_id,'pending_queue_id',queue_id),
     'capture',jsonb_build_object('receipt_id',receipt_id,'durable',true,'first_manual_collection',first_collection,
       'local_date',frozen_date,'timezone_source',c->>'timezone_source','time_corrected',c->'time_corrected'),

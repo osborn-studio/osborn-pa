@@ -288,6 +288,14 @@ try {
   for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.goto(address);
+    await page.getByRole("button", { name: /把好内容，读成自己的判断/ }).waitFor();
+    await page.screenshot({path:join(output, `collection-${width}.png`),fullPage:true});
+    await page.locator("summary").filter({hasText:"阅读门槛"}).click();
+    await page.getByLabel("规则分至少",{exact:true}).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true,`collection/policy overflow at ${width}`);
+    await page.screenshot({path:join(output, `policy-${width}.png`),fullPage:true});
+    await page.locator("summary").filter({hasText:"阅读门槛"}).click();
+    checks.push(`${width}px: collection, heatmap and policy controls fit viewport`);
     await page
       .getByRole("button", { name: /把好内容，读成自己的判断/ })
       .click();

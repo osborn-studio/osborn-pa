@@ -6,10 +6,11 @@ const canonicalId = value => typeof value === 'string' && UUID.test(value) ? val
 export function knowledgeReaderEnabled(userId) {
   const mode = process.env.KNOWLEDGE_READER_V2;
   if (!['on', 'owner', 'allowlist'].includes(mode)) return false;
+  if (mode === 'on' && !['development', 'test'].includes(process.env.NODE_ENV)) return false;
   if (userId === undefined) return true;
   const id = canonicalId(userId);
   if (!id) return false;
-  // 'on' is retained for explicit all-authenticated local/staging testing.
+  // 'on' is retained only for explicit all-authenticated development/test use.
   // Owner alpha uses 'owner'; invite beta uses an explicit UUID allowlist.
   if (mode === 'on') return true;
   if (mode === 'owner') return id === canonicalId(process.env.OWNER_USER_ID);

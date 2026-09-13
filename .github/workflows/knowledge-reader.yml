@@ -57,7 +57,7 @@ jobs:
         run: node apps/web/scripts/test-knowledge-reader-ui.mjs
       - name: Production build with reader enabled
         env:
-          KNOWLEDGE_READER_V2: "on"
+          KNOWLEDGE_READER_V2: "owner"
         run: npm run build --workspace human-calendar
       - uses: actions/upload-artifact@v4
         if: always()

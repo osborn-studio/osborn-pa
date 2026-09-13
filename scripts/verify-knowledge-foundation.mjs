@@ -29,7 +29,7 @@ for(const [name,bin,args] of commands){
   const started=Date.now();
   const code=await new Promise(resolveRun=>{
     const log=createWriteStream(join(directory,name+'.log'));
-    active=spawn(bin,args,{cwd:root,env:{...process.env,KNOWLEDGE_READER_V2:'on',KNOWLEDGE_UI_EVIDENCE:join(directory,'browser')},stdio:['ignore','pipe','pipe']});
+    active=spawn(bin,args,{cwd:root,env:{...process.env,KNOWLEDGE_READER_V2:'owner',KNOWLEDGE_UI_EVIDENCE:join(directory,'browser')},stdio:['ignore','pipe','pipe']});
     active.stdout.pipe(log,{end:false});active.stderr.pipe(log,{end:false});
     active.on('error',()=>log.end(()=>resolveRun(1)));
     active.on('close',value=>log.end(()=>resolveRun(value??1)));

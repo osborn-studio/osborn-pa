@@ -1,10 +1,10 @@
 # OSBORN PA 技术设计与接口契约
 
-版本 0.1 · 2026-09-13 · 提案，尚未实施。与 [产品设计](../ancher-reading-2026-09-13/product-design.html) 配套。字段和路径标为“拟新增”的内容并不存在于生产；正式 migration 编号在同步主线后分配。
+设计基线 0.1 · 2026-09-13。通用契约已有部分本地实现；实际范围见 [实施状态](IMPLEMENTATION-STATUS.md)。与 [产品设计](design-provenance.md#product-context) 配套。字段和路径标为“拟新增”的内容并不存在于生产；正式 migration 编号在同步主线后分配。
 
 ## 1. 基线与必须处理的差距
 
-本地 HEAD 为 `348c0a0`，缓存的 origin/main 为 `27a394f9`。新账号系统在后者中；本次仅用 `git show` 阅读，未更新工作区。逐文件 SHA-256 见 [仓库证据](evidence/repository-snapshot.json)。生产数据库、已启用的标志和部署版本尚未读取，不能以源码或历史 changelog 代替生产验收。
+设计基线采集时，本地 HEAD 为 `348c0a0`，缓存的 origin/main 为 `27a394f9`。新账号系统在后者中；设计阶段仅用 `git show` 阅读。实施阶段另建隔离分支，以 `27a394f9` 为起点，原工作区未覆盖。逐文件 SHA-256 见 [仓库证据](design-provenance.md#original-baseline)。生产数据库、已启用的标志和部署版本尚未读取，不能以源码或历史 changelog 代替生产验收。
 
 最新范围：一次分享自动取得微信/小红书/小宇宙完整内容为硬验收；人工补充只能是救援。渠道可行性、手机路径和媒体处理补充以 [渠道关卡](channel-feasibility.md) 为准。本文“首期”若涉及任务/接口，以后续实施backlog阶段为准，不再沿用上一轮两人12周全量交付假设。
 

@@ -12,6 +12,7 @@ Pending external facts: target phone/OS, provider/source cost approval, real sha
 ## Current developer entry points
 
 - `IMPLEMENTATION-STATUS.md`: what exists, verified scope and remaining release gates.
+- `implementation-plan.md` and `channel-feasibility.md`: the detailed schedule, delivery slices and one-share source gates.
 - `backlog.json`: the full roadmap; partial implementation is not marked complete.
 - `scripts/verify-knowledge-foundation.mjs` (repository root): Node 22 local gate, including monorepo checks, PostgreSQL transaction tests, responsive browser regression and production build.
 - `.github/workflows/knowledge-reader.yml`: disposable PostgreSQL 17 and synthetic-browser CI. The service listens at 127.0.0.1:55439; none of these tests target application databases.
