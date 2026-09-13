@@ -1,0 +1,1041 @@
+{
+  "version": "0.1",
+  "status": "proposed_not_started",
+  "estimate_total_person_days": 145,
+  "capacity_assumption": "每工程师每周5天，65%可用于这些任务；人日包含聚焦测试，独立票另计联调/恢复/产品验证。",
+  "tasks": [
+    {
+      "id": "P01",
+      "title": "核对主线与双迁移轨",
+      "estimate_person_days": 2,
+      "owner_role": "A",
+      "depends_on": [],
+      "paths": [
+        "docs/osborn-pa-cloud/41_ACCOUNT_SYSTEM_RUNBOOK.md",
+        ".github/workflows/monorepo-health.yml"
+      ],
+      "acceptance": "已应用/未应用SQL映射、环境基线和阻断差异有证据",
+      "verification_ids": "T01",
+      "release_gate": "G0",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P02",
+      "title": "真机分享payload探针",
+      "estimate_person_days": 3,
+      "owner_role": "C",
+      "depends_on": [
+        "P01"
+      ],
+      "paths": [
+        "research/implementation-blueprint-2026-09-13/evidence/channel-probes"
+      ],
+      "acceptance": "记录目标OS/App版本与分享实际类型，不能用curl替代",
+      "verification_ids": "X01",
+      "release_gate": "GX",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P03",
+      "title": "微信自动完整获取探针",
+      "estimate_person_days": 3,
+      "owner_role": "C",
+      "depends_on": [
+        "P02"
+      ],
+      "paths": [
+        "apps/web/app/api/lib/knowledge/extract.js"
+      ],
+      "acceptance": "30正常+10边界样本、末尾和图片coverage、真实网络出口",
+      "verification_ids": "X02",
+      "release_gate": "GX",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P04",
+      "title": "小红书自动完整获取探针",
+      "estimate_person_days": 3,
+      "owner_role": "C",
+      "depends_on": [
+        "P02"
+      ],
+      "paths": [
+        "research/implementation-blueprint-2026-09-13/evidence/channel-probes"
+      ],
+      "acceptance": "全部图片及顺序、正文覆盖、限制场景，判定可行/未通过",
+      "verification_ids": "X03",
+      "release_gate": "GX",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P05",
+      "title": "小宇宙音频与转写探针",
+      "estimate_person_days": 3,
+      "owner_role": "C",
+      "depends_on": [
+        "P02"
+      ],
+      "paths": [
+        "research/implementation-blueprint-2026-09-13/evidence/channel-probes"
+      ],
+      "acceptance": "真实单集分享至音频+全时长转写，provider成本记录",
+      "verification_ids": "X04",
+      "release_gate": "GX",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P06",
+      "title": "GUI状态与设计系统冻结",
+      "estimate_person_days": 3,
+      "owner_role": "B",
+      "depends_on": [
+        "P01"
+      ],
+      "paths": [
+        "apps/web/components/knowledge/styles.js",
+        "research/implementation-blueprint-2026-09-13/gui-and-flows.md"
+      ],
+      "acceptance": "桌面/手机10条流程评审，queued/完成/本人分无混淆",
+      "verification_ids": "T11,T17,T32",
+      "release_gate": "G0",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P07",
+      "title": "收据与身份RPC契约fixture",
+      "estimate_person_days": 2,
+      "owner_role": "A",
+      "depends_on": [
+        "P01"
+      ],
+      "paths": [
+        "packages/domain",
+        "packages/sdk"
+      ],
+      "acceptance": "旧/新输入响应fixture及request_hash/epoch定义可执行",
+      "verification_ids": "T01,T03",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P08",
+      "title": "身份别名schema与回填工具",
+      "estimate_person_days": 4,
+      "owner_role": "A",
+      "depends_on": [
+        "P07"
+      ],
+      "paths": [
+        "supabase/migrations/<timestamp>_knowledge_identity.sql",
+        "apps/web/scripts/knowledge-identity-backfill.mjs"
+      ],
+      "acceptance": "增量schema、dry-run、游标回填、规范化版本冲突报告",
+      "verification_ids": "T04,T05,T06",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P09",
+      "title": "原子收据与兼容投影RPC",
+      "estimate_person_days": 4,
+      "owner_role": "A",
+      "depends_on": [
+        "P08"
+      ],
+      "paths": [
+        "supabase/migrations/<timestamp>_knowledge_capture.sql",
+        "apps/web/app/api/lib/knowledge/canonical-store.js"
+      ],
+      "acceptance": "事务失败全回滚，旧/新共用身份写入，saved_urls同库投影；短链pending_resolution暂不计首次，解析stable ID事务归一",
+      "verification_ids": "T02,T09,T10",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P10",
+      "title": "不可变正文revision与私有资产",
+      "estimate_person_days": 3,
+      "owner_role": "A",
+      "depends_on": [
+        "P09"
+      ],
+      "paths": [
+        "supabase/migrations/<timestamp>_knowledge_revision.sql",
+        "apps/web/app/api/lib/knowledge/content-revisions.js"
+      ],
+      "acceptance": "原始/清洗/派生版本关系、所有权复合约束",
+      "verification_ids": "T18,T24",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P11",
+      "title": "knowledge-save v2接入",
+      "estimate_person_days": 3,
+      "owner_role": "A",
+      "depends_on": [
+        "P09",
+        "P10"
+      ],
+      "paths": [
+        "apps/web/app/api/knowledge-save/route.js",
+        "apps/web/app/api/lib/services/knowledge-save.js"
+      ],
+      "acceptance": "durable仅事务成功，旧status兼容，supplied_body覆盖验证",
+      "verification_ids": "T01,T09,T11",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P12",
+      "title": "短任务队列领取与fencing RPC",
+      "estimate_person_days": 4,
+      "owner_role": "A",
+      "depends_on": [
+        "P09"
+      ],
+      "paths": [
+        "supabase/migrations/<timestamp>_knowledge_jobs.sql",
+        "apps/web/scripts/knowledge-worker.mjs"
+      ],
+      "acceptance": "旧租约拒绝，用户target绑定，故障可重放",
+      "verification_ids": "T24,T26",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P13",
+      "title": "物化占位与旧消费者兼容",
+      "estimate_person_days": 3,
+      "owner_role": "A",
+      "depends_on": [
+        "P11",
+        "P12"
+      ],
+      "paths": [
+        "apps/web/scripts/sync-queue.mjs",
+        "apps/web/app/api/lib/knowledge/supabase.js"
+      ],
+      "acceptance": "超时链接笔记与后续全文更新，不永远等待，不重复文件",
+      "verification_ids": "T11,T26,T33",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P14",
+      "title": "Skill冻结包与适用性适配器",
+      "estimate_person_days": 3,
+      "owner_role": "A",
+      "depends_on": [
+        "P10"
+      ],
+      "paths": [
+        "packages/domain",
+        "apps/web/app/api/lib/knowledge/article-scoring.js"
+      ],
+      "acceptance": "领域显式、原文hash+包hash；英文/图文/partial不套finance",
+      "verification_ids": "T19,T20",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P15",
+      "title": "正文提取任务和SSRF限制",
+      "estimate_person_days": 4,
+      "owner_role": "A",
+      "depends_on": [
+        "P12",
+        "P14"
+      ],
+      "paths": [
+        "apps/web/app/api/lib/knowledge/extract.js",
+        "apps/web/scripts/knowledge-worker.mjs"
+      ],
+      "acceptance": "提取/评分独立状态、限时重试、SSRF套件通过",
+      "verification_ids": "T18,T29,T30",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P16",
+      "title": "浏览器正文与event outbox升级",
+      "estimate_person_days": 4,
+      "owner_role": "B",
+      "depends_on": [
+        "P07",
+        "P11"
+      ],
+      "paths": [
+        "apps/clipper-chrome",
+        "apps/clipper-safari"
+      ],
+      "acceptance": "重试冻结payload，完整页面/选段区分，旧bundle仍可用",
+      "verification_ids": "T01,T05,T11",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P17",
+      "title": "热力图事件API",
+      "estimate_person_days": 2,
+      "owner_role": "A",
+      "depends_on": [
+        "P09"
+      ],
+      "paths": [
+        "apps/web/app/api/knowledge/activity/route.js",
+        "supabase/migrations/<timestamp>_knowledge_activity.sql"
+      ],
+      "acceptance": "首次事件唯一、冻结日期、无导入/发现计数",
+      "verification_ids": "T04,T07,T12,T13",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P18",
+      "title": "正文与处理状态查询API",
+      "estimate_person_days": 2,
+      "owner_role": "A",
+      "depends_on": [
+        "P10",
+        "P15"
+      ],
+      "paths": [
+        "apps/web/app/api/knowledge/items"
+      ],
+      "acceptance": "用户隔离、版本、reason_code、游标/ETag、过期恢复",
+      "verification_ids": "T18,T23",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P19",
+      "title": "本人值与阅读状态API",
+      "estimate_person_days": 3,
+      "owner_role": "A",
+      "depends_on": [
+        "P10"
+      ],
+      "paths": [
+        "apps/web/app/api/knowledge/items",
+        "supabase/migrations/<timestamp>_knowledge_feedback.sql"
+      ],
+      "acceptance": "phase/expected_version、0与null、完成/撤销独立",
+      "verification_ids": "T15,T17,T21",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P20",
+      "title": "规则策略与精读队列API",
+      "estimate_person_days": 3,
+      "owner_role": "A",
+      "depends_on": [
+        "P14",
+        "P19"
+      ],
+      "paths": [
+        "apps/web/app/api/knowledge/read-policy",
+        "apps/web/app/api/knowledge/reading-queue"
+      ],
+      "acceptance": "当前版本、规则80/本人75、指定优先和全部收藏分开",
+      "verification_ids": "T15,T16,T18",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P21",
+      "title": "ReadingPanel评分/完成交互",
+      "estimate_person_days": 4,
+      "owner_role": "B",
+      "depends_on": [
+        "P06",
+        "P18",
+        "P19"
+      ],
+      "paths": [
+        "apps/web/components/knowledge/ReadingPanel.jsx",
+        "apps/web/components/knowledge/PersonalValueEditor.jsx"
+      ],
+      "acceptance": "本机草稿、保存/冲突、完成撤销、30秒非完成",
+      "verification_ids": "T17,T21,T32",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P22",
+      "title": "资料库范围与今日热力图",
+      "estimate_person_days": 4,
+      "owner_role": "B",
+      "depends_on": [
+        "P17",
+        "P20",
+        "P21"
+      ],
+      "paths": [
+        "apps/web/components/knowledge",
+        "apps/web/app/knowledge"
+      ],
+      "acceptance": "范围URL和返回位置，热力图键盘/日期列表，空队列不降门槛",
+      "verification_ids": "T07,T15,T32",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P23",
+      "title": "发现候选与订阅schema/API",
+      "estimate_person_days": 3,
+      "owner_role": "A",
+      "depends_on": [
+        "P12"
+      ],
+      "paths": [
+        "supabase/migrations/<timestamp>_knowledge_discovery.sql",
+        "apps/web/app/api/knowledge/sources",
+        "apps/web/app/api/knowledge/discovery"
+      ],
+      "acceptance": "不写个人workspace，采用同事务，候选过期策略",
+      "verification_ids": "T07,T08",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P24",
+      "title": "RSS计划与来源状态UI",
+      "estimate_person_days": 3,
+      "owner_role": "B",
+      "depends_on": [
+        "P15",
+        "P23"
+      ],
+      "paths": [
+        "apps/web/scripts/knowledge-worker.mjs",
+        "apps/web/components/knowledge/SourceSettings.jsx"
+      ],
+      "acceptance": "full body/摘要区分、ETag、暂停、最近成功与预算",
+      "verification_ids": "T07,T27",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P25",
+      "title": "账户缓存隔离与epoch重放UI",
+      "estimate_person_days": 3,
+      "owner_role": "B",
+      "depends_on": [
+        "P11",
+        "P19"
+      ],
+      "paths": [
+        "apps/web/lib/local/outbox.js",
+        "apps/web/public/sw.js"
+      ],
+      "acceptance": "退出换账户不重放，epoch冲突冻结队列而非自动换epoch",
+      "verification_ids": "T22,T14",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P26",
+      "title": "软删除/恢复/彻底删除流程",
+      "estimate_person_days": 4,
+      "owner_role": "A",
+      "depends_on": [
+        "P09",
+        "P12",
+        "P25"
+      ],
+      "paths": [
+        "apps/web/app/api/knowledge/items",
+        "supabase/migrations/<timestamp>_knowledge_delete.sql"
+      ],
+      "acceptance": "删除中阻止旧worker、增epoch、资产清理和本地副本说明；中继也冻结epoch/源事件时间，所有legacy生产者升级门",
+      "verification_ids": "T13,T14",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P27",
+      "title": "来源处理授权与预算事务",
+      "estimate_person_days": 4,
+      "owner_role": "A",
+      "depends_on": [
+        "P12",
+        "P23"
+      ],
+      "paths": [
+        "supabase/migrations/<timestamp>_knowledge_budget.sql",
+        "apps/web/app/api/knowledge/processing-policy"
+      ],
+      "acceptance": "provider/来源授权、并发预留/结算一次、月界冻结",
+      "verification_ids": "T27,T28",
+      "release_gate": "G2",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P28",
+      "title": "长任务ASR operation与分段",
+      "estimate_person_days": 4,
+      "owner_role": "C",
+      "depends_on": [
+        "P05",
+        "P27"
+      ],
+      "paths": [
+        "apps/web/scripts/knowledge-media-worker.mjs",
+        "apps/web/app/api/lib/knowledge/transcription.js"
+      ],
+      "acceptance": "provider超时未知结果核对、片段幂等、全时长coverage",
+      "verification_ids": "X04,T26,T28",
+      "release_gate": "GX",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P29",
+      "title": "目标手机分享接收器正式接入",
+      "estimate_person_days": 5,
+      "owner_role": "C",
+      "depends_on": [
+        "P02",
+        "P11",
+        "P25"
+      ],
+      "paths": [
+        "apps/<target-mobile-share-client>"
+      ],
+      "acceptance": "按目标设备实现、一次分享收据、后台限制和签名分发验证；形态确定后重估原生签名/分发成本",
+      "verification_ids": "X01,T11",
+      "release_gate": "GX",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P30",
+      "title": "微信自动获取稳定化",
+      "estimate_person_days": 3,
+      "owner_role": "C",
+      "depends_on": [
+        "P03",
+        "P15",
+        "P29"
+      ],
+      "paths": [
+        "apps/web/app/api/lib/knowledge/extract.js"
+      ],
+      "acceptance": "通过渠道样本与7天自然分享，失败不虚假complete",
+      "verification_ids": "X02,X06",
+      "release_gate": "GX",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P31",
+      "title": "小红书图文获取与OCR",
+      "estimate_person_days": 5,
+      "owner_role": "C",
+      "depends_on": [
+        "P04",
+        "P27",
+        "P29"
+      ],
+      "paths": [
+        "apps/web/app/api/lib/knowledge/xiaohongshu.js",
+        "apps/web/scripts/knowledge-media-worker.mjs"
+      ],
+      "acceptance": "仅在能力门通过后实现，完整图序与逐图OCR",
+      "verification_ids": "X03,X06",
+      "release_gate": "GX",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P32",
+      "title": "图文精读视图",
+      "estimate_person_days": 3,
+      "owner_role": "B",
+      "depends_on": [
+        "P21",
+        "P31"
+      ],
+      "paths": [
+        "apps/web/components/knowledge/ImageTextReader.jsx"
+      ],
+      "acceptance": "原图/OCR/纠错层，失败可见，不宣称长文规则适用",
+      "verification_ids": "T19,T32",
+      "release_gate": "GX",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P33",
+      "title": "小宇宙单集自动接入",
+      "estimate_person_days": 3,
+      "owner_role": "C",
+      "depends_on": [
+        "P05",
+        "P28",
+        "P29"
+      ],
+      "paths": [
+        "apps/web/app/api/lib/knowledge/xiaoyuzhou.js"
+      ],
+      "acceptance": "分享自动取得完整音频转写，节目说明不得代替",
+      "verification_ids": "X04,X06",
+      "release_gate": "GX",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P34",
+      "title": "播客精读视图",
+      "estimate_person_days": 4,
+      "owner_role": "B",
+      "depends_on": [
+        "P21",
+        "P33"
+      ],
+      "paths": [
+        "apps/web/components/knowledge/PodcastReader.jsx"
+      ],
+      "acceptance": "时间戳seek、转写coverage、无音频/预算暂停独立",
+      "verification_ids": "T19,T32",
+      "release_gate": "GX",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P35",
+      "title": "设备capture token与普通用户知识权限",
+      "estimate_person_days": 5,
+      "owner_role": "A",
+      "depends_on": [
+        "P26",
+        "P27"
+      ],
+      "paths": [
+        "apps/web/app/api/lib/auth",
+        "apps/web/app/api/knowledge/devices",
+        "apps/web/app/api/knowledge-list/route.js"
+      ],
+      "acceptance": "签发/撤销、普通用户授权、legacy共享token只写owner",
+      "verification_ids": "T23,T24,T25",
+      "release_gate": "G2",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P36",
+      "title": "处理/设备/预算设置界面",
+      "estimate_person_days": 3,
+      "owner_role": "B",
+      "depends_on": [
+        "P27",
+        "P35"
+      ],
+      "paths": [
+        "apps/web/components/knowledge/ProcessingPanel.jsx",
+        "apps/web/app/knowledge/settings"
+      ],
+      "acceptance": "权限和预算变更可见，token明文仅首次，失败可恢复",
+      "verification_ids": "T27,T28,T32",
+      "release_gate": "G2",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P37",
+      "title": "关键E2E/真DB故障矩阵",
+      "estimate_person_days": 4,
+      "owner_role": "A",
+      "depends_on": [
+        "P26",
+        "P30",
+        "P32",
+        "P34",
+        "P35"
+      ],
+      "paths": [
+        "apps/web/__tests__/knowledge",
+        "apps/web/e2e"
+      ],
+      "acceptance": "执行矩阵实际记录，通用/渠道/账号门分别报告",
+      "verification_ids": "T01–T30,T32,T33,T35–T45（T31/T34在G3）",
+      "release_gate": "G2",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P38",
+      "title": "build/DB/E2E CI与发布清单",
+      "estimate_person_days": 3,
+      "owner_role": "A",
+      "depends_on": [
+        "P37"
+      ],
+      "paths": [
+        ".github/workflows/monorepo-health.yml",
+        "scripts/knowledge-release-record.mjs"
+      ],
+      "acceptance": "各测试票随实现逐步接CI，本票收口required checks与发布版本清单；测试环境不串生产",
+      "verification_ids": "T35",
+      "release_gate": "G2",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P39",
+      "title": "全视口/无障碍/真机QA",
+      "estimate_person_days": 3,
+      "owner_role": "B",
+      "depends_on": [
+        "P32",
+        "P34",
+        "P36"
+      ],
+      "paths": [
+        "apps/web/e2e",
+        "research/implementation-blueprint-2026-09-13/evidence/qa"
+      ],
+      "acceptance": "320/390/768/1024/1440、VoiceOver与7天分享分母",
+      "verification_ids": "T32,X06",
+      "release_gate": "G2",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P40",
+      "title": "staging迁移与恢复演练",
+      "estimate_person_days": 3,
+      "owner_role": "A",
+      "depends_on": [
+        "P38",
+        "P39"
+      ],
+      "paths": [
+        "ops",
+        "research/implementation-blueprint-2026-09-13/deployment-runbook.md"
+      ],
+      "acceptance": "真实恢复、收据对账、旧新worker/扩展版本回退",
+      "verification_ids": "T35",
+      "release_gate": "G2",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P41",
+      "title": "本人试用数据与黄金集复盘",
+      "estimate_person_days": 3,
+      "owner_role": "B",
+      "depends_on": [
+        "P22",
+        "P24"
+      ],
+      "paths": [
+        "research/implementation-blueprint-2026-09-13/evidence/evaluation"
+      ],
+      "acceptance": "真实反馈覆盖率/样本数，规则包测试不冒充质量准确",
+      "verification_ids": "T19,T20",
+      "release_gate": "G1",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    },
+    {
+      "id": "P42",
+      "title": "集成缺陷修复与发布缓冲",
+      "estimate_person_days": 8,
+      "owner_role": "A+B+C",
+      "depends_on": [
+        "P40",
+        "P41"
+      ],
+      "paths": [
+        "由失败证据确定"
+      ],
+      "acceptance": "关闭发布阻断缺陷；未使用缓冲不转成随意扩功能",
+      "verification_ids": "T01-T35",
+      "release_gate": "G2",
+      "status": "planned",
+      "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
+      "definition_of_done": [
+        "契约fixture先确认",
+        "针对性测试与结果证据",
+        "代码评审",
+        "staging验证与回滚说明"
+      ]
+    }
+  ]
+}
