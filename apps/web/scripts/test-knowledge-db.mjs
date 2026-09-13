@@ -49,6 +49,22 @@ try {
   assert.equal(sql(`SET ROLE authenticated; SET request.jwt.claim.sub='11111111-1111-4111-8111-111111111111'; SELECT count(*) FROM knowledge_content_revision;`), '1');
   fails(`SET ROLE authenticated; UPDATE knowledge_value_feedback SET value=100`, /permission denied/);
   fails(`SET ROLE anon; SELECT * FROM knowledge_content_revision`, /permission denied/);
+  sql(file('../../../supabase/migrations/20260913161000_knowledge_reader_commands.sql'));
+  const command = (event, action, payload, version=0, user='11111111-1111-4111-8111-111111111111') =>
+    `SELECT public.knowledge_reader_command('${user}','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','${event}','${action}','${JSON.stringify(payload).replaceAll("'", "''")}'::jsonb,${version});`;
+  const event='dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+  const result = JSON.parse(sql(command(event,'value',{phase:'after_read',value:50},1)));
+  assert.equal(result.value,50); assert.equal(result.row_version,2);
+  assert.deepEqual(JSON.parse(sql(command(event,'value',{phase:'after_read',value:50},1))),result);
+  fails(command(event,'value',{phase:'after_read',value:75},1), /IDEMPOTENCY_CONFLICT/);
+  fails(command('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','value',{phase:'after_read',value:75},1), /VERSION_CONFLICT/);
+  fails(command('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','value',{phase:'after_read',value:75},0,'22222222-2222-4222-8222-222222222222'), /NOT_FOUND/);
+  sql(command('ffffffff-ffff-4fff-8fff-ffffffffffff','reopen',{},1));
+  assert.equal(sql('SELECT count(*) FROM knowledge_reader_state WHERE completed_at IS NOT NULL'),'0');
+  sql(command('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee','complete',{},2));
+  assert.equal(sql('SELECT value FROM knowledge_value_feedback'),'50');
+  assert.equal(sql('SELECT count(*) FROM knowledge_reader_state WHERE completed_at IS NOT NULL'),'1');
+  fails(`SET ROLE authenticated; ${command(event,'value',{phase:'after_read',value:50},1)}`, /permission denied/);
   fails(file('../../../supabase/rollbacks/20260913160000_knowledge_foundation.sql'), /nonempty/);
   console.log(JSON.stringify({ passed: true, database: 'disposable-local', checks: ['migration replay','cross-user foreign keys','immutable body','revision ownership','zero value','value bounds','two-user RLS','direct writes denied','anonymous denied','nonempty rollback guarded'] }));
 } finally {
