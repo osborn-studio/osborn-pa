@@ -19,6 +19,14 @@ function candidate(rev = revision()) {
   return { item: { id: 'item-1', current_revision_id: rev.id, removed_at: null }, revision: rev,
     score: scoreArticleRevision(rev), accessible: true, reader: {}, values: [] };
 }
+describe('immutable original title binding',()=>{
+  it('scores the frozen title and rejects scores from a different original title',()=>{
+    const rev=revision({source_metadata:{content_kind:'original',article_format:'longform',original_title:'早报'}});
+    expect(scoreArticleRevision(rev,{title:'标题被界面改成研究报告'})).toMatchObject({score:0,fast_rejected:true});
+    const entry=candidate();entry.revision.source_metadata.original_title='早报';
+    expect(evaluateReadingCandidate(entry).bucket).toBe('excluded');
+  });
+});
 const rate = value => [{ phase: 'after_read', value }];
 afterEach(() => vi.unstubAllGlobals());
 
