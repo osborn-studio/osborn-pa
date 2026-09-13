@@ -8,6 +8,11 @@ const SHORT_HOSTS = new Set(['xhslink.com', 'www.xhslink.com', 'xhslink.cn', 't.
 const hash = value => createHash('sha256').update(value, 'utf8').digest('hex');
 const fail = (message, status = 400) => { throw Object.assign(new Error(message), { code: status === 413 ? 'CAPTURE_TOO_LARGE' : 'INVALID_CAPTURE', status }); };
 const oneOf = (value, choices, field) => { if (!choices.includes(value)) fail(`Invalid ${field}`); return value; };
+// PostgreSQL JSONB/text rejects NUL and unpaired UTF-16 surrogates. Reject
+// before hashing so UTF-8 replacement cannot silently change captured content.
+function validText(value) {
+  if (typeof value === 'string' && (value.includes('\0') || !value.isWellFormed())) fail('Invalid capture text');
+}
 function timezone(value) {
   try { return new Intl.DateTimeFormat('en', { timeZone: value }).resolvedOptions().timeZone; } catch { return null; }
 }
@@ -43,6 +48,7 @@ export function parseCapture(body, { now = new Date(), accountTimezone = 'UTC' }
   if (typeof body.content !== 'string' || !body.content.trim()) fail('Invalid content');
   if (body.channel != null && (typeof body.channel !== 'string' || body.channel.length > 64)) fail('Invalid channel');
   if (capture.capture_timezone != null && (typeof capture.capture_timezone !== 'string' || capture.capture_timezone.length > 100)) fail('Invalid capture_timezone');
+  for (const value of [body.content, body.channel, capture.capture_timezone]) validText(value);
   const originalTime = utcTimestamp(capture.captured_at);
   const intent = oneOf(capture.intent, ['manual', 'import', 'discovery_adoption'], 'intent');
   const processingMode = oneOf(capture.processing_mode ?? 'async', ['async', 'sync'], 'processing_mode');
@@ -50,6 +56,7 @@ export function parseCapture(body, { now = new Date(), accountTimezone = 'UTC' }
   if (capture.supplied_body != null) {
     const value = capture.supplied_body;
     if (typeof value !== 'object' || typeof value.text !== 'string' || !value.text.trim()) fail('Invalid supplied_body');
+    validText(value.text);
     supplied = { format: oneOf(value.format, ['markdown', 'text', 'html'], 'body format'), text: value.text,
       coverage: oneOf(value.coverage, ['full_page', 'selection', 'unknown'], 'coverage') };
   }

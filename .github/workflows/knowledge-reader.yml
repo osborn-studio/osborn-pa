@@ -49,6 +49,10 @@ jobs:
         run: node apps/web/scripts/test-knowledge-db.mjs
       - name: PostgreSQL score lease fencing
         run: node apps/web/scripts/test-knowledge-score-jobs-db.mjs
+      - name: PostgreSQL reading policy and queue
+        run: node apps/web/scripts/test-knowledge-policy-db.mjs
+      - name: PostgreSQL atomic capture and compatibility
+        run: node apps/web/scripts/test-knowledge-capture-db.mjs
       - name: Responsive reader and delayed network regressions
         run: node apps/web/scripts/test-knowledge-reader-ui.mjs
       - name: Production build with reader enabled

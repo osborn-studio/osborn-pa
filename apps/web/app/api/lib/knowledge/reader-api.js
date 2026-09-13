@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { resolveAuthorizedUser } from '../auth/resolve-user.js';
 import { getServiceSupabase } from './supabase.js';
 
-export const knowledgeReaderEnabled = () => process.env.KNOWLEDGE_READER_V2 === 'on';
+import { knowledgeReaderEnabled } from './reader-rollout.js';
+export { knowledgeReaderEnabled } from './reader-rollout.js';
 export const isUUID = value => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 export function readerResponse(data,status=200) {
   return Response.json(data,{status,headers:{'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
@@ -45,6 +46,7 @@ export function createReaderCommandHandler(kind,{enabled=knowledgeReaderEnabled,
     try {
       const identity=await resolveUser(request);
       if(!identity.userId) return readerError('UNAUTHORIZED',401);
+      if(!enabled(identity.userId)) return readerError('NOT_FOUND',404);
       if(identity.source==='session' && request.headers.get('origin')!==new URL(request.url).origin) return readerError('ORIGIN_REJECTED',403);
       if(!isUUID(itemId)) return readerError('NOT_FOUND',404);
       let body,command;

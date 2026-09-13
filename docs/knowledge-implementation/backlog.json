@@ -1,6 +1,6 @@
 {
   "version": "0.1",
-  "status": "proposed_not_started",
+  "status": "implementation_in_progress_not_released",
   "estimate_total_person_days": 145,
   "capacity_assumption": "每工程师每周5天，65%可用于这些任务；人日包含聚焦测试，独立票另计联调/恢复/产品验证。",
   "tasks": [
@@ -17,7 +17,7 @@
       "acceptance": "已应用/未应用SQL映射、环境基线和阻断差异有证据",
       "verification_ids": "T01",
       "release_gate": "G0",
-      "status": "planned",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -40,7 +40,7 @@
       "acceptance": "记录目标OS/App版本与分享实际类型，不能用curl替代",
       "verification_ids": "X01",
       "release_gate": "GX",
-      "status": "planned",
+      "status": "awaiting_target_device_and_live_probe",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -63,7 +63,7 @@
       "acceptance": "30正常+10边界样本、末尾和图片coverage、真实网络出口",
       "verification_ids": "X02",
       "release_gate": "GX",
-      "status": "planned",
+      "status": "awaiting_target_device_and_live_probe",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -86,7 +86,7 @@
       "acceptance": "全部图片及顺序、正文覆盖、限制场景，判定可行/未通过",
       "verification_ids": "X03",
       "release_gate": "GX",
-      "status": "planned",
+      "status": "awaiting_target_device_and_live_probe",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -109,7 +109,7 @@
       "acceptance": "真实单集分享至音频+全时长转写，provider成本记录",
       "verification_ids": "X04",
       "release_gate": "GX",
-      "status": "planned",
+      "status": "awaiting_target_device_and_live_probe",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -133,7 +133,7 @@
       "acceptance": "桌面/手机10条流程评审，queued/完成/本人分无混淆",
       "verification_ids": "T11,T17,T32",
       "release_gate": "G0",
-      "status": "planned",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -157,7 +157,7 @@
       "acceptance": "旧/新输入响应fixture及request_hash/epoch定义可执行",
       "verification_ids": "T01,T03",
       "release_gate": "G1",
-      "status": "planned",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -181,7 +181,7 @@
       "acceptance": "增量schema、dry-run、游标回填、规范化版本冲突报告",
       "verification_ids": "T04,T05,T06",
       "release_gate": "G1",
-      "status": "planned",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -205,7 +205,7 @@
       "acceptance": "事务失败全回滚，旧/新共用身份写入，saved_urls同库投影；短链pending_resolution暂不计首次，解析stable ID事务归一",
       "verification_ids": "T02,T09,T10",
       "release_gate": "G1",
-      "status": "planned",
+      "status": "osstack_in_progress",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -229,7 +229,7 @@
       "acceptance": "原始/清洗/派生版本关系、所有权复合约束",
       "verification_ids": "T18,T24",
       "release_gate": "G1",
-      "status": "planned",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -278,7 +278,7 @@
       "acceptance": "旧租约拒绝，用户target绑定，故障可重放",
       "verification_ids": "T24,T26",
       "release_gate": "G1",
-      "status": "planned",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -327,7 +327,7 @@
       "acceptance": "领域显式、原文hash+包hash；英文/图文/partial不套finance",
       "verification_ids": "T19,T20",
       "release_gate": "G1",
-      "status": "planned",
+      "status": "implemented_local_staging_pending",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -401,7 +401,7 @@
       "acceptance": "首次事件唯一、冻结日期、无导入/发现计数",
       "verification_ids": "T04,T07,T12,T13",
       "release_gate": "G1",
-      "status": "planned",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -425,7 +425,7 @@
       "acceptance": "用户隔离、版本、reason_code、游标/ETag、过期恢复",
       "verification_ids": "T18,T23",
       "release_gate": "G1",
-      "status": "planned",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -449,7 +449,7 @@
       "acceptance": "phase/expected_version、0与null、完成/撤销独立",
       "verification_ids": "T15,T17,T21",
       "release_gate": "G1",
-      "status": "planned",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -474,7 +474,7 @@
       "acceptance": "当前版本、规则80/本人75、指定优先和全部收藏分开",
       "verification_ids": "T15,T16,T18",
       "release_gate": "G1",
-      "status": "planned",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -500,7 +500,7 @@
       "acceptance": "本机草稿、保存/冲突、完成撤销、30秒非完成",
       "verification_ids": "T17,T21,T32",
       "release_gate": "G1",
-      "status": "planned",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -526,7 +526,7 @@
       "acceptance": "范围URL和返回位置，热力图键盘/日期列表，空队列不降门槛",
       "verification_ids": "T07,T15,T32",
       "release_gate": "G1",
-      "status": "planned",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -551,7 +551,7 @@
       "acceptance": "不写个人workspace，采用同事务，候选过期策略",
       "verification_ids": "T07,T08",
       "release_gate": "G1",
-      "status": "planned",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -929,7 +929,7 @@
       "acceptance": "各测试票随实现逐步接CI，本票收口required checks与发布版本清单；测试环境不串生产",
       "verification_ids": "T35",
       "release_gate": "G2",
-      "status": "planned",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -1037,5 +1037,6 @@
         "staging验证与回滚说明"
       ]
     }
-  ]
+  ],
+  "implementation_status_document": "IMPLEMENTATION-STATUS.md"
 }

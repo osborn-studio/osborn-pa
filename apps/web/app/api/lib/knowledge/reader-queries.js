@@ -1,7 +1,7 @@
 import { isCurrentValidScore, SCORING_IDENTITY } from './article-quality/index.js';
 import { isCalendarDate } from './calendar-date.js';
 // Normalize timezone while retaining the six-digit PostgreSQL ordering key.
-function cursorTime(value) {
+export function cursorTime(value) {
   const match=typeof value==='string' && value.match(/\.(\d{1,6})(?:Z|[+-]\d{2}:\d{2})$/);
   const instant=new Date(value);
   if (!Number.isFinite(instant.getTime())) throw new Error('INVALID_STORED_TIME');

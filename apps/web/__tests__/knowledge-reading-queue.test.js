@@ -141,7 +141,7 @@ describe('owner reading queue API', () => {
     const { queue: next, rpc } = setup([fixture(51).entry]);
     const page = await (await next(get(`?cursor=${result.next_cursor}`))).json();
     expect(page.has_more).toBe(false); expect(page.automatic).toHaveLength(1);
-    expect(rpc.mock.calls.find(([name]) => name === 'knowledge_read_candidates')[1]).toMatchObject({ p_after_id: id(50), p_after_time: rows[49].item.first_seen_at });
+    expect(rpc.mock.calls.find(([name]) => name === 'knowledge_read_candidates')[1]).toMatchObject({ p_after_id: id(50), p_after_time: '2026-09-13T12:00:00.123456Z' });
   });
   it('limit bounds included items across buckets, and cursor resumes after last scanned candidate', async () => {
     const rows = [fixture(1, 79).entry, fixture(2, 79, 75).entry, fixture(3).entry];
@@ -152,7 +152,7 @@ describe('owner reading queue API', () => {
   it('rejects stale, foreign, malformed, wrong-scope and old-policy cursors', async () => {
     const first = await (await setup(Array.from({ length: 51 }, (_, i) => fixture(i + 1).entry)).queue(get('?limit=1'))).json();
     const anchor = JSON.parse(Buffer.from(first.next_cursor, 'base64url'));
-    for (const patch of [{ user: other }, { scope: 'discovery' }, { version: 2 }, { policy_version: 2 }, { expires: 0 }, { id: 'bad' }, { time: '2026-02-30T00:00:00Z' }]) {
+    for (const patch of [{ identity_hash: 'previous-engine' }, { user: other }, { scope: 'discovery' }, { version: 2 }, { policy_version: 2 }, { expires: 0 }, { id: 'bad' }, { time: '2026-02-30T00:00:00Z' }]) {
       const cursor = Buffer.from(JSON.stringify({ ...anchor, ...patch })).toString('base64url');
       const response = await setup().queue(get(`?cursor=${cursor}`));
       expect(response.status).toBe(400); expect((await response.json()).error.code).toBe('CURSOR_EXPIRED');

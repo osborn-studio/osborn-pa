@@ -55,4 +55,18 @@ describe('versioned capture envelope', () => {
     a.capture.supplied_body.text = '中'.repeat(750000);
     expect(() => parseCapture(a, options)).toThrow(/large/i);
   });
+  it.each(['\u0000', '\ud800', '\udfff'])('rejects non-PostgreSQL text before persistence (%j)', invalid => {
+    for (const field of ['content', 'channel', 'timezone', 'body']) {
+      const a = input();
+      if (field === 'body') a.capture.supplied_body.text += invalid;
+      else if (field === 'timezone') a.capture.capture_timezone += invalid;
+      else a[field] += invalid;
+      expect(() => parseCapture(a, options)).toThrow(/Invalid.*text/i);
+    }
+  });
+  it('preserves supplementary Unicode without replacement', () => {
+    const a = input(); a.capture.supplied_body.text = '原文😀𠮷';
+    expect(parseCapture(a, options).supplied_body.text).toBe(a.capture.supplied_body.text);
+  });
+
 });
