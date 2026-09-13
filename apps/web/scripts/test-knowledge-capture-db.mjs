@@ -113,7 +113,19 @@ try {
   assert.equal(sql(`SELECT count(*) FROM knowledge_collection_event WHERE item_id=${quote(short.canonical.content_item_id)}`), '0');
 
   sql(`UPDATE content_item SET removed_at=now() WHERE user_id=${quote(users[0])} AND id=${quote(item)}`);
+  for (const origin of ['import', 'automatic', 'legacy_unknown']) {
+    const beforeRemoved = counts();
+    assert.deepEqual(capture(input(undefined, 'import', 'must not restore'), users[0], origin), { ok: false, status: 409, code: 'ITEM_REMOVED' });
+    assert.deepEqual(counts(), beforeRemoved);
+    assert.equal(sql(`SELECT removed_at IS NOT NULL FROM content_item WHERE id=${quote(item)}`), 't');
+  }
   const restored = capture(input()); assert.equal(restored.canonical.content_item_id, item); assert.equal(restored.capture.first_manual_collection, false);
+  assert.equal(sql(`SELECT removed_at IS NULL FROM content_item WHERE id=${quote(item)}`), 't');
+  sql(`UPDATE content_item SET removed_at=now() WHERE id=${quote(item)}`);
+  const restoredAdoption = capture(input(undefined, 'discovery_adoption'), users[0], 'discovery_adoption');
+  assert.equal(restoredAdoption.canonical.content_item_id, item);
+  assert.equal(restoredAdoption.canonical.canonical_id, first.canonical.canonical_id);
+  assert.equal(restoredAdoption.capture.first_manual_collection, false);
   assert.equal(sql(`SELECT removed_at IS NULL FROM content_item WHERE id=${quote(item)}`), 't');
   sql(`UPDATE articles_queue SET status='synced' WHERE user_id=${quote(users[0])} AND canonical_item_id=${quote(item)};
     UPDATE saved_urls SET content='Previously synced content' WHERE user_id=${quote(users[0])} AND id=${quote(first.canonical.id)}`);
@@ -138,6 +150,23 @@ try {
   capture(input(undefined, 'manual', raw + '\nnew revision'));
   assert.notEqual(sql(`SELECT current_revision_id FROM content_item WHERE id=${quote(item)}`), revision);
   assert.equal(sql(`SELECT body_text FROM knowledge_content_revision WHERE id=${quote(revision)}`), raw);
+  // A -> B -> A reuses the immutable raw revision; the capture still gets a new receipt.
+  const beforeABA = sql(`SELECT row_to_json(r) FROM knowledge_content_revision r WHERE id=${quote(revision)}`);
+  const replayA = capture(input(undefined, 'manual', raw));
+  assert.equal(replayA.canonical.revision_id, revision);
+  assert.equal(replayA.canonical.candidate_revision_id, revision);
+  assert.equal(sql(`SELECT count(*) FROM knowledge_content_revision WHERE item_id=${quote(item)}`), '2');
+  assert.equal(sql(`SELECT row_to_json(r) FROM knowledge_content_revision r WHERE id=${quote(revision)}`), beforeABA);
+  assert.equal(sql(`SELECT count(*) FROM knowledge_job WHERE item_id=${quote(item)} AND revision_id=${quote(revision)} AND kind='extract'`), '1');
+  // Representation and original provenance cannot be silently rewritten or promoted.
+  const htmlA = input(undefined, 'manual', raw); htmlA.capture.supplied_body.format = 'html';
+  const htmlResult = capture(htmlA); assert.notEqual(htmlResult.canonical.revision_id, revision);
+  const unknownA = input(undefined, 'manual', raw); unknownA.capture.supplied_body.coverage = 'unknown';
+  const unknownResult = capture(unknownA); assert.notEqual(unknownResult.canonical.revision_id, revision);
+  const otherChannel = input(undefined, 'manual', raw); otherChannel.channel = 'telegram';
+  assert.notEqual(capture(otherChannel).canonical.revision_id, revision);
+  assert.equal(capture(input(undefined, 'manual', raw)).canonical.revision_id, revision);
+  assert.equal(sql(`SELECT source_metadata->>'claimed_coverage' FROM knowledge_content_revision WHERE id=${quote(unknownResult.canonical.revision_id)}`), 'unknown');
   fails(`UPDATE knowledge_content_revision SET body_text='changed' WHERE id=${quote(revision)}`, /immutable/);
   assert.equal(sql(`SELECT count(*) FROM knowledge_collection_event WHERE item_id=${quote(item)}`), '1');
   assert.equal(sql("SELECT count(*) FROM knowledge_job WHERE kind='score'"), '0');
@@ -145,6 +174,123 @@ try {
   const textResult = capture(textInput); assert.equal(capture({ ...textInput, capture: { ...textInput.capture, client_event_uuid: randomUUID() } }).canonical.content_item_id, textResult.canonical.content_item_id);
   const textWhitespace = structuredClone(textInput); textWhitespace.content += ' '; textWhitespace.capture.client_event_uuid = randomUUID();
   assert.notEqual(capture(textWhitespace).canonical.content_item_id, textResult.canonical.content_item_id);
+
+  // A trusted extractor publishes a separate immutable complete revision.
+  const completeInput = input('https://example.com/verified', 'manual', 'verified original');
+  const completeCapture = capture(completeInput);
+  const completeItem = completeCapture.canonical.content_item_id;
+  const verified = randomUUID();
+  sql(`INSERT INTO knowledge_content_revision(id,user_id,item_id,body_text,body_hash,format,extraction_state,extractor_version,source_metadata)
+    SELECT ${quote(verified)},user_id,item_id,body_text,body_hash,format,'complete','trusted-extractor-v1',
+      '{"content_kind":"original","original_title":"Verified original"}'::jsonb
+    FROM knowledge_content_revision WHERE id=${quote(completeCapture.canonical.revision_id)};
+    UPDATE content_item SET current_revision_id=${quote(verified)} WHERE id=${quote(completeItem)};
+    UPDATE saved_urls SET content='Verified materialization' WHERE id=${quote(completeCapture.canonical.id)};
+    UPDATE articles_queue SET status='synced',content='Verified materialization',canonical_revision_id=${quote(verified)} WHERE canonical_item_id=${quote(completeItem)}`);
+  const verifiedSnapshot = sql(`SELECT row_to_json(r) FROM knowledge_content_revision r WHERE id=${quote(verified)}`);
+  const currentSnapshot = sql(`SELECT current_revision_id::text || ':' || content_hash || ':' || row_version FROM content_item WHERE id=${quote(completeItem)}`);
+  const projectionSnapshot = sql(`SELECT json_agg(row_to_json(q) ORDER BY id) FROM articles_queue q WHERE canonical_item_id=${quote(completeItem)}`);
+  const jobsBeforeDuplicate = sql(`SELECT count(*) FROM knowledge_job WHERE item_id=${quote(completeItem)}`);
+  for (const body of [undefined, 'verified original']) {
+    const duplicate = capture(input('https://example.com/verified', 'manual', body));
+    assert.equal(duplicate.processing.extraction_state, 'complete');
+    assert.equal(duplicate.processing.scoring, 'not_requested');
+    assert.equal(duplicate.canonical.revision_id, verified);
+    assert.equal(duplicate.canonical.candidate_revision_id, null);
+  }
+  assert.equal(sql(`SELECT count(*) FROM knowledge_job WHERE item_id=${quote(completeItem)}`), jobsBeforeDuplicate);
+  const candidates = [];
+  for (const coverage of ['selection', 'full_page']) {
+    const reclip = input('https://example.com/verified', 'manual', 'incoming ' + coverage);
+    reclip.capture.supplied_body.coverage = coverage;
+    const candidate = capture(reclip); candidates.push(candidate);
+    assert.equal(candidate.status, 'duplicate');
+    assert.equal(candidate.canonical.revision_id, verified);
+    assert.notEqual(candidate.canonical.candidate_revision_id, verified);
+    assert.equal(candidate.processing.extraction_state, 'complete');
+    assert.equal(candidate.processing.candidate_extraction_state, 'partial');
+    assert.equal(candidate.processing.scoring, 'not_requested');
+    assert.equal(candidate.materialization.pending_queue_id, completeCapture.materialization.pending_queue_id);
+    assert.equal(candidate.materialization.sync_status, 'already_exists');
+    assert.deepEqual(capture(reclip), candidate); // receipt describes current AND preserved candidate
+    const rawCandidate = JSON.parse(sql(`SELECT row_to_json(r) FROM knowledge_content_revision r WHERE id=${quote(candidate.canonical.candidate_revision_id)}`));
+    assert.equal(rawCandidate.body_text, reclip.capture.supplied_body.text);
+    assert.equal(rawCandidate.extraction_state, 'partial');
+    assert.equal(rawCandidate.extractor_version, 'capture-unverified-v1');
+    assert.equal(rawCandidate.source_metadata.claimed_coverage, coverage);
+    const job = JSON.parse(sql(`SELECT row_to_json(j) FROM knowledge_job j WHERE item_id=${quote(completeItem)} AND revision_id=${quote(rawCandidate.id)} AND kind='extract'`));
+    assert.equal(job.payload.candidate_revision_id, rawCandidate.id);
+    assert.equal(job.payload.revision_id, verified);
+    assert.equal(job.payload.receipt_id, candidate.capture.receipt_id);
+    assert.equal(job.payload.capture_epoch, 1);
+  }
+  const selectionAgain = input('https://example.com/verified', 'manual', 'incoming selection');
+  selectionAgain.capture.supplied_body.coverage = 'selection';
+  assert.equal(capture(selectionAgain).canonical.candidate_revision_id, candidates[0].canonical.candidate_revision_id);
+  assert.equal(sql(`SELECT count(*) FROM knowledge_content_revision WHERE item_id=${quote(completeItem)}`), '4');
+  const completeHtml = input('https://example.com/verified', 'manual', 'verified original');
+  completeHtml.capture.supplied_body.format = 'html';
+  const completeHtmlResult = capture(completeHtml);
+  assert.equal(completeHtmlResult.canonical.revision_id, verified);
+  assert.notEqual(completeHtmlResult.canonical.candidate_revision_id, verified);
+  assert.equal(sql(`SELECT format FROM knowledge_content_revision WHERE id=${quote(completeHtmlResult.canonical.candidate_revision_id)}`), 'html');
+  assert.equal(sql(`SELECT row_to_json(r) FROM knowledge_content_revision r WHERE id=${quote(verified)}`), verifiedSnapshot);
+  assert.equal(sql(`SELECT current_revision_id::text || ':' || content_hash || ':' || row_version FROM content_item WHERE id=${quote(completeItem)}`), currentSnapshot);
+  assert.equal(sql(`SELECT content FROM saved_urls WHERE id=${quote(completeCapture.canonical.id)}`), 'Verified materialization');
+  assert.equal(sql(`SELECT json_agg(row_to_json(q) ORDER BY id) FROM articles_queue q WHERE canonical_item_id=${quote(completeItem)}`), projectionSnapshot);
+  // A legacy verified item may have no capture queue; never create an unverified overwrite.
+  sql(`DELETE FROM articles_queue WHERE canonical_item_id=${quote(completeItem)}`);
+  const noQueue = capture(input('https://example.com/verified', 'manual', 'another candidate'));
+  assert.equal(noQueue.materialization.pending_queue_id, null);
+  assert.equal(noQueue.materialization.sync_status, 'already_exists');
+  assert.equal(sql(`SELECT count(*) FROM articles_queue WHERE canonical_item_id=${quote(completeItem)}`), '0');
+
+  const trustInput = input('https://example.com/trust-history', 'manual', 'current partial');
+  const trustCapture = capture(trustInput); const historical = randomUUID();
+  sql(`INSERT INTO knowledge_content_revision(id,user_id,item_id,body_text,body_hash,format,extraction_state,extractor_version,source_metadata)
+    VALUES (${quote(historical)},${quote(users[0])},${quote(trustCapture.canonical.content_item_id)},'historical body',
+      encode(sha256(convert_to('historical body','UTF8')),'hex'),'markdown','complete','trusted-extractor-v1','{"content_kind":"original"}')`);
+  const unverifiedHistory = capture(input('https://example.com/trust-history', 'manual', 'historical body'));
+  assert.notEqual(unverifiedHistory.canonical.candidate_revision_id, historical);
+  assert.equal(unverifiedHistory.processing.extraction_state, 'partial');
+  assert.equal(sql(`SELECT extraction_state FROM knowledge_content_revision WHERE id=${quote(historical)}`), 'complete');
+
+  // All actionable conflicts are structured, scoped, and precede capture writes.
+  const snapshot = () => sql(`SELECT json_build_object('item',(SELECT json_agg(i ORDER BY id) FROM content_item i),
+    'saved',(SELECT json_agg(s ORDER BY id) FROM saved_urls s),'queue',(SELECT json_agg(q ORDER BY id) FROM articles_queue q))`);
+  const conflict = (request, code) => {
+    const before = counts(); const rows = snapshot();
+    assert.deepEqual(capture(request), { ok: false, status: 409, code });
+    assert.deepEqual(counts(), before); assert.equal(snapshot(), rows);
+  };
+  sql(`INSERT INTO saved_urls(user_id,url) VALUES (${quote(users[0])},'https://example.com/orphan-projection')`);
+  conflict(input('https://example.com/orphan-projection'), 'LEGACY_PROJECTION_BACKFILL_REQUIRED');
+  const broken = capture(input('https://example.com/broken-projection'));
+  const brokenItem = broken.canonical.content_item_id;
+  for (const savedId of [null, randomUUID(), capture(input('https://example.com/foreign-projection'), users[1]).canonical.id]) {
+    sql(`UPDATE content_item SET saved_url_id=${savedId ? quote(savedId) : 'NULL'} WHERE id=${quote(brokenItem)}`);
+    conflict(input('https://example.com/broken-projection', 'manual', 'do not write'), 'LEGACY_PROJECTION_BACKFILL_REQUIRED');
+  }
+  sql(`UPDATE content_item SET saved_url_id=${quote(broken.canonical.id)},identity_state='conflict' WHERE id=${quote(brokenItem)}`);
+  conflict(input('https://example.com/broken-projection'), 'IDENTITY_REVIEW_REQUIRED');
+  // A different user's same URL is not a legacy conflict and must never be attached.
+  sql(`INSERT INTO saved_urls(user_id,url) VALUES (${quote(users[1])},'https://example.com/owned-projection')`);
+  const ownProjection = capture(input('https://example.com/owned-projection'));
+  assert.equal(sql(`SELECT user_id FROM saved_urls WHERE id=${quote(ownProjection.canonical.id)}`), users[0]);
+
+  // Both ownership FKs cascade: item erase and removal of a noncurrent revision.
+  const erase = capture(input('https://example.com/erase-queue', 'manual', 'erase raw'));
+  const eraseItem = erase.canonical.content_item_id;
+  const otherQueueCount = sql(`SELECT count(*) FROM articles_queue WHERE canonical_item_id<>${quote(eraseItem)}`);
+  sql(`DELETE FROM content_item WHERE user_id=${quote(users[0])} AND id=${quote(eraseItem)}`);
+  assert.equal(sql(`SELECT count(*) FROM articles_queue WHERE canonical_item_id=${quote(eraseItem)}`), '0');
+  assert.equal(sql(`SELECT count(*) FROM knowledge_content_revision WHERE item_id=${quote(eraseItem)}`), '0');
+  assert.equal(sql(`SELECT count(*) FROM articles_queue WHERE canonical_item_id<>${quote(eraseItem)}`), otherQueueCount);
+  const revisionErase = capture(input('https://example.com/erase-revision', 'manual', 'revision raw'));
+  sql(`UPDATE content_item SET current_revision_id=NULL WHERE id=${quote(revisionErase.canonical.content_item_id)};
+    DELETE FROM knowledge_job WHERE item_id=${quote(revisionErase.canonical.content_item_id)};
+    DELETE FROM knowledge_content_revision WHERE id=${quote(revisionErase.canonical.revision_id)}`);
+  assert.equal(sql(`SELECT count(*) FROM articles_queue WHERE canonical_item_id=${quote(revisionErase.canonical.content_item_id)}`), '0');
 
   // No alias may select an arbitrary legacy exact-URL candidate, even one candidate.
   sql(`INSERT INTO content_item(user_id,canonical_id,url_norm) VALUES (${quote(users[0])},gen_random_uuid(),'https://example.com/legacy'),(${quote(users[0])},gen_random_uuid(),'https://example.com/legacy')`);
@@ -200,12 +346,25 @@ try {
   sql(`UPDATE knowledge_capture_account SET capture_epoch=2 WHERE user_id=${quote(users[0])}`);
   assert.deepEqual(capture(requests[0]), { ok: false, status: 409, code: 'CAPTURE_EPOCH_CHANGED' });
   fails(file(rollback), /nonempty/);
-  // Queue metadata alone must also block rollback (even after receipts were separately erased).
+  // Each remaining capture artifact must independently keep rollback fail closed.
   sql('DELETE FROM knowledge_capture_receipt; UPDATE content_item SET canonical_path=null'); fails(file(rollback), /nonempty/);
+  sql('DELETE FROM articles_queue'); fails(file(rollback), /nonempty/); // immutable candidates/jobs survive
+  sql('DELETE FROM knowledge_job'); fails(file(rollback), /nonempty/); // candidates alone survive
+  sql(`UPDATE content_item SET current_revision_id=NULL; DELETE FROM knowledge_content_revision;
+    INSERT INTO knowledge_job(user_id,item_id,kind,dedupe_key,payload)
+      VALUES (${quote(users[0])},${quote(item)},'extract','rollback-job-only','{"receipt_id":"erased","capture_epoch":1}')`);
+  fails(file(rollback), /nonempty/); // extraction work also blocks rollback
+  sql(`DELETE FROM knowledge_job;
+    INSERT INTO articles_queue(user_id,title,content,folder,filename,canonical_item_id,canonical_row_version,available_after)
+      VALUES (${quote(users[0])},'queue only','placeholder','00-inbox','queue.md',${quote(item)},1,now())`);
+  fails(file(rollback), /nonempty/); // queue metadata alone
+
   console.log(JSON.stringify({ passed: true, target: 'disposable 127.0.0.1:55439 UTF8/template0', checks: [
     'schema preflight', 'empty rollback/reapply', '10 concurrent captures', '10 concurrent frozen replays',
     'payload conflict', 'per-user identity', 'no title dedup', 'trusted activity', 'short-link pending', 'restore',
-    'immutable UTF8 raw revisions', 'safe append-only compatibility projection', 'legacy identity fail closed',
+    'immutable UTF8 raw revisions', 'A/B/A reuse with representation/provenance/trust checks',
+    'complete current preserved with candidate extraction', 'no redundant complete extraction', 'safe append-only compatibility projection',
+    'legacy identity/projection conflicts before writes', 'identity review conflict', 'removed import refusal and manual/adoption restore', 'queue ownership cascade',
     'projection failure atomicity', 'account lock through projection', 'RPC ACL', 'JSON quotes', 'invalid input/hash/bounds', 'epoch before replay', 'nonempty rollback',
   ] }));
 } finally {

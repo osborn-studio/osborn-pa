@@ -35,12 +35,15 @@ alter table public.articles_queue add column if not exists canonical_row_version
 alter table public.articles_queue add column if not exists available_after timestamptz;
 create unique index if not exists uq_capture_queue_item_version
   on public.articles_queue(user_id,canonical_item_id,canonical_row_version) where canonical_item_id is not null;
+-- Reapply also upgrades the earlier foundation's NO ACTION ownership FKs.
+alter table public.articles_queue drop constraint if exists capture_queue_revision_fk,
+  drop constraint if exists capture_queue_item_fk;
+alter table public.articles_queue add constraint capture_queue_item_fk foreign key(user_id,canonical_item_id)
+  references public.content_item(user_id,id) on delete cascade;
+alter table public.articles_queue add constraint capture_queue_revision_fk foreign key(user_id,canonical_item_id,canonical_revision_id)
+  references public.knowledge_content_revision(user_id,item_id,id) on delete cascade;
 do $$ begin
-  if not exists(select 1 from pg_catalog.pg_constraint where conrelid='public.articles_queue'::regclass and conname='capture_queue_item_fk') then
-    alter table public.articles_queue add constraint capture_queue_item_fk foreign key(user_id,canonical_item_id)
-      references public.content_item(user_id,id);
-    alter table public.articles_queue add constraint capture_queue_revision_fk foreign key(user_id,canonical_item_id,canonical_revision_id)
-      references public.knowledge_content_revision(user_id,item_id,id);
+  if not exists(select 1 from pg_catalog.pg_constraint where conrelid='public.articles_queue'::regclass and conname='capture_queue_metadata_check') then
     alter table public.articles_queue add constraint capture_queue_metadata_check check (
       (canonical_item_id is null and canonical_revision_id is null and canonical_row_version is null and available_after is null)
       or (canonical_item_id is not null and canonical_row_version is not null and canonical_row_version>0 and available_after is not null));
@@ -61,7 +64,12 @@ declare
   queue_id uuid;
   queue_status text;
   revision_id uuid;
-  previous_hash text;
+  current_revision public.knowledge_content_revision%rowtype;
+  candidate_revision_id uuid;
+  candidate_metadata jsonb;
+  body_format text;
+  preserve_complete boolean := false;
+  extraction_state text := 'link_only';
   raw_body text;
   actual_body_hash text;
   actual_request_hash text;
@@ -209,12 +217,30 @@ begin
   select i.* into item from public.knowledge_identity_alias a join public.content_item i on i.user_id=a.user_id and i.id=a.item_id
     where a.user_id=p_user and a.kind=alias_kind and a.alias_hash=v_alias_hash and a.normalization_version=alias_version for update of i;
   duplicate_collection := found;
-  if not duplicate_collection then
+  -- Preflight both new and aliased identities BEFORE any post-lookup writes.
+  -- The account lock above still fences epoch and receipt replay. Never attach
+  -- an arbitrary legacy row, and never reveal which user's pointer was invalid.
+  source_url := coalesce(item.url_norm,c->>'url_norm','/knowledge/reader?item='||item.id::text);
+  saved_id := item.saved_url_id;
+  if saved_id is not null then
+    perform 1 from public.saved_urls where user_id=p_user and id=saved_id for key share;
+    if not found then
+      return jsonb_build_object('ok',false,'status',409,'code','LEGACY_PROJECTION_BACKFILL_REQUIRED');
+    end if;
+  elsif exists(select 1 from public.saved_urls where user_id=p_user
+      and (url=source_url or url=c->>'url_norm')) then
+    return jsonb_build_object('ok',false,'status',409,'code','LEGACY_PROJECTION_BACKFILL_REQUIRED');
+  end if;
+  if duplicate_collection then
+    if item.identity_state='conflict' then
+      return jsonb_build_object('ok',false,'status',409,'code','IDENTITY_REVIEW_REQUIRED');
+    end if;
+    if item.removed_at is not null and p_origin_kind not in ('manual','discovery_adoption') then
+      return jsonb_build_object('ok',false,'status',409,'code','ITEM_REMOVED');
+    end if;
+  else
     if c->>'type'='url' and exists(select 1 from public.content_item where user_id=p_user and url_norm=c->>'url_norm') then
       return jsonb_build_object('ok',false,'status',409,'code','LEGACY_IDENTITY_BACKFILL_REQUIRED');
-    end if;
-    if c->>'type'='url' and exists(select 1 from public.saved_urls where user_id=p_user and url=c->>'url_norm') then
-      return jsonb_build_object('ok',false,'status',409,'code','LEGACY_PROJECTION_BACKFILL_REQUIRED');
     end if;
     insert into public.content_item(user_id,canonical_id,title_norm,url_norm,channel,identity_signal,identity_version,identity_state)
       values(p_user,gen_random_uuid(),left(case when c->>'type'='url' then c->>'url_norm' else c->>'content' end,80),
@@ -222,20 +248,41 @@ begin
     insert into public.knowledge_identity_alias(user_id,item_id,kind,alias_hash,normalization_version)
       values(p_user,item.id,alias_kind,v_alias_hash,alias_version);
   end if;
-  if item.identity_state='conflict' then raise exception 'INVALID_CAPTURE: identity requires review' using errcode='22023'; end if;
   title := item.title_norm;
   item.canonical_path := coalesce(item.canonical_path,'00-inbox/'||item.canonical_id::text||'.md');
   source_url := coalesce(item.url_norm,'/knowledge/reader?item='||item.id::text);
   revision_id := item.current_revision_id;
   if revision_id is not null then
-    select body_hash into previous_hash from public.knowledge_content_revision where user_id=p_user and item_id=item.id and id=revision_id;
+    select * into current_revision from public.knowledge_content_revision where user_id=p_user and item_id=item.id and id=revision_id;
+    extraction_state := current_revision.extraction_state;
+    -- A client full_page claim cannot displace a trusted complete original.
+    -- Conservatively protect every complete revision, even with older metadata.
+    preserve_complete := extraction_state='complete';
   end if;
-  if raw_body is not null and actual_body_hash is distinct from previous_hash then
-    insert into public.knowledge_content_revision(user_id,item_id,body_text,body_hash,format,extraction_state,extractor_version,source_metadata)
-      values(p_user,item.id,raw_body,actual_body_hash,coalesce(c#>>'{supplied_body,format}','text'),'partial','capture-unverified-v1',
-        jsonb_build_object('claimed_coverage',coalesce(c#>>'{supplied_body,coverage}','unknown'),
-          'capture_method',c->>'channel','original_title',title,'content_kind','unverified')) returning id into revision_id;
-    body_changed := true;
+  body_format := coalesce(c#>>'{supplied_body,format}','text');
+  if raw_body is not null and not (preserve_complete
+      and current_revision.body_hash=actual_body_hash and current_revision.body_text=raw_body
+      and current_revision.format=body_format) then
+    candidate_metadata := jsonb_build_object('claimed_coverage',coalesce(c#>>'{supplied_body,coverage}','unknown'),
+      'capture_method',c->>'channel','original_title',title,'content_kind','unverified');
+    -- A -> B -> A reuses the original immutable candidate only when bytes,
+    -- representation, provenance AND trust state match. Never relabel a prior
+    -- unknown/selection capture or reuse trusted output as unverified input.
+    select r.id into candidate_revision_id from public.knowledge_content_revision r
+      where r.user_id=p_user and r.item_id=item.id and r.body_hash=actual_body_hash
+        and r.body_text=raw_body and r.format=body_format and r.extraction_state='partial'
+        and r.extractor_version='capture-unverified-v1' and r.source_metadata=candidate_metadata
+      order by r.created_at,r.id limit 1;
+    if candidate_revision_id is null then
+      insert into public.knowledge_content_revision(user_id,item_id,body_text,body_hash,format,extraction_state,extractor_version,source_metadata)
+        values(p_user,item.id,raw_body,actual_body_hash,body_format,'partial','capture-unverified-v1',candidate_metadata)
+        returning id into candidate_revision_id;
+    end if;
+    if not preserve_complete then
+      body_changed := candidate_revision_id is distinct from revision_id;
+      revision_id := candidate_revision_id;
+      extraction_state := 'partial';
+    end if;
   end if;
   update public.content_item set canonical_path=item.canonical_path,current_revision_id=revision_id,
     content_hash=case when body_changed then actual_body_hash else content_hash end,
@@ -254,11 +301,8 @@ begin
   end if;
 
   -- Real compatibility projection. Never rewrite an existing saved_urls body or
-  -- a synced queue row. A changed raw revision appends a new waiting version.
-  saved_id := item.saved_url_id;
-  if saved_id is not null and not exists(select 1 from public.saved_urls where user_id=p_user and id=saved_id) then
-    raise exception 'CAPTURE_PROJECTION_FAILED: saved row ownership/missing' using errcode='23503';
-  end if;
+  -- a synced queue row. Only a changed CURRENT raw revision appends a waiting
+  -- version; candidates behind a complete current revision never project.
   if saved_id is null then
     insert into public.saved_urls(user_id,url,title,obsidian_path,content,source_type,channel,tags)
       values(p_user,source_url,title,item.canonical_path,'Unverified capture; extraction pending.',c->>'type',c->>'channel','{}') returning id into saved_id;
@@ -270,7 +314,7 @@ begin
     E'>)\n\nUnverified capture. Full-page extraction has not been verified.\n';
   select id,status into queue_id,queue_status from public.articles_queue
     where user_id=p_user and canonical_item_id=item.id order by canonical_row_version desc limit 1;
-  if not duplicate_collection or body_changed or queue_id is null then
+  if not preserve_complete and (not duplicate_collection or body_changed or queue_id is null) then
     insert into public.articles_queue(user_id,title,content,folder,filename,source_url,status,tags,input_type,channel,
       canonical_item_id,canonical_revision_id,canonical_row_version,available_after)
       values(p_user,title,placeholder,'00-inbox',item.canonical_id::text||'.md',source_url,'waiting_for_body','{}',
@@ -280,24 +324,30 @@ begin
   if item.identity_state='pending_resolution' then
     insert into public.knowledge_job(user_id,item_id,kind,dedupe_key,payload)
       values(p_user,item.id,'resolve_identity','resolve_identity:'||item.id::text,
-        jsonb_build_object('receipt_id',receipt_id,'capture_epoch',account_epoch)) on conflict(user_id,dedupe_key) do nothing;
+        jsonb_build_object('receipt_id',receipt_id,'capture_epoch',account_epoch,
+          'revision_id',revision_id,'candidate_revision_id',candidate_revision_id)) on conflict(user_id,dedupe_key) do nothing;
   end if;
-  insert into public.knowledge_job(user_id,item_id,revision_id,kind,dedupe_key,payload)
-    values(p_user,item.id,revision_id,'extract','extract:'||item.id::text||':'||coalesce(revision_id::text,'link-only'),
-      jsonb_build_object('receipt_id',receipt_id,'capture_epoch',account_epoch)) on conflict(user_id,dedupe_key) do nothing;
+  if not preserve_complete or candidate_revision_id is not null then
+    insert into public.knowledge_job(user_id,item_id,revision_id,kind,dedupe_key,payload)
+      values(p_user,item.id,coalesce(candidate_revision_id,revision_id),'extract',
+        'extract:'||item.id::text||':'||coalesce(candidate_revision_id::text,revision_id::text,'link-only'),
+        jsonb_build_object('receipt_id',receipt_id,'capture_epoch',account_epoch,
+          'revision_id',revision_id,'candidate_revision_id',candidate_revision_id)) on conflict(user_id,dedupe_key) do nothing;
+  end if;
   -- No score job: a trusted extractor must first create a verified revision.
   v_result := jsonb_build_object('ok',true,'status',case when duplicate_collection then 'duplicate' else 'queued' end,
     'title',title,'folder','00-inbox','tags','[]'::jsonb,'obsidian_path',item.canonical_path,
     'canonical',jsonb_build_object('content_item_id',item.id,'canonical_id',item.canonical_id,'id',saved_id,
+      'revision_id',revision_id,'candidate_revision_id',candidate_revision_id,
       'source_url',source_url,'canonical_path',item.canonical_path,'obsidian_path',item.canonical_path,
       'deep_link_candidates',jsonb_build_object('web_reader','/knowledge/reader?item='||item.id::text,'source_url',item.url_norm,'obsidian_path',item.canonical_path)),
     'materialization',jsonb_build_object('status',case when duplicate_collection then 'duplicate' else 'queued' end,
-      'sync_status',case when queue_status='synced' then 'already_exists' else 'pending_sync' end,
+      'sync_status',case when queue_status='synced' or (preserve_complete and queue_id is null) then 'already_exists' else 'pending_sync' end,
       'queue_state',queue_status,'queue_id',queue_id,'pending_queue_id',queue_id),
     'capture',jsonb_build_object('receipt_id',receipt_id,'durable',true,'first_manual_collection',first_collection,
       'local_date',frozen_date,'timezone_source',c->>'timezone_source','time_corrected',c->'time_corrected'),
-    'processing',jsonb_build_object('identity_state',item.identity_state,'extraction_state',case when revision_id is null then 'link_only' else 'partial' end,
-      'scoring','not_requested'), 'reader_link','/knowledge/reader?item='||item.id::text);
+    'processing',jsonb_build_object('identity_state',item.identity_state,'extraction_state',extraction_state,
+      'candidate_extraction_state',case when candidate_revision_id is not null then 'partial' else null end,'scoring','not_requested'), 'reader_link','/knowledge/reader?item='||item.id::text);
   update public.knowledge_capture_receipt set result=v_result where user_id=p_user and id=receipt_id;
   return v_result;
 end $$;
