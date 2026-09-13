@@ -1,0 +1,206 @@
+import { execFile, execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
+import assert from 'node:assert/strict';
+import { parseCapture } from '../app/api/lib/knowledge/capture-contract.js';
+
+// Hard-wired disposable local target; libpq environment cannot redirect it.
+if ((process.env.PGHOST && process.env.PGHOST !== '127.0.0.1') ||
+    (process.env.PGPORT && process.env.PGPORT !== '55439') || process.argv.length > 2) {
+  throw new Error('LOCAL_ONLY: requires 127.0.0.1:55439 with no arguments');
+}
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('PG')));
+env.PGCONNECT_TIMEOUT = '3'; env.PGCLIENTENCODING = 'UTF8';
+const database = `pa_capture_test_${randomUUID().replaceAll('-', '')}`;
+const args = name => ['-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55439', '-d', name];
+const call = (name, input) => execFileSync('psql', args(name), { input, encoding: 'utf8', env, maxBuffer: 16 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] }).trim();
+const sql = input => call(database, input);
+const file = path => readFileSync(new URL(path, import.meta.url), 'utf8');
+const quote = value => `'${String(value).replaceAll("'", "''")}'`;
+const json = value => `${quote(JSON.stringify(value))}::jsonb`;
+const fails = (statement, pattern) => {
+  let failure; try { sql(statement); } catch (error) { failure = error; }
+  assert.ok(failure, 'Expected SQL failure'); assert.match(String(failure.stderr || failure.message), pattern);
+};
+const users = [randomUUID(), randomUUID()];
+const input = (url = 'https://example.com/concurrent', intent = 'manual', body) => ({
+  type: 'url', content: url, title: 'Same client title', channel: 'web', capture: {
+    contract_version: 2, capture_epoch: 1, client_event_uuid: randomUUID(), captured_at: '2026-09-13T01:00:00Z',
+    capture_timezone: 'America/Los_Angeles', intent,
+    ...(body === undefined ? {} : { supplied_body: { format: 'markdown', text: body, coverage: 'full_page' } }),
+  },
+});
+const normalized = value => parseCapture(value, { now: new Date('2026-09-13T02:00:00Z') });
+const command = (value, user = users[0], origin = 'manual') =>
+  `SET ROLE service_role; SELECT public.knowledge_capture(${quote(user)}::uuid,${json(value)},${quote(origin)});`;
+const capture = (value, user, origin) => JSON.parse(sql(command(normalized(value), user, origin)));
+const counts = () => JSON.parse(sql(`SELECT json_build_object(
+  'accounts',(SELECT count(*) FROM knowledge_capture_account), 'items',(SELECT count(*) FROM content_item),
+  'aliases',(SELECT count(*) FROM knowledge_identity_alias), 'revisions',(SELECT count(*) FROM knowledge_content_revision),
+  'receipts',(SELECT count(*) FROM knowledge_capture_receipt), 'events',(SELECT count(*) FROM knowledge_collection_event),
+  'jobs',(SELECT count(*) FROM knowledge_job), 'saved',(SELECT count(*) FROM saved_urls), 'queue',(SELECT count(*) FROM articles_queue))`));
+const migration = '../../../supabase/migrations/20260913165000_knowledge_capture.sql';
+const rollback = '../../../supabase/rollbacks/20260913165000_knowledge_capture.sql';
+let created = false;
+try {
+  call('postgres', `CREATE DATABASE ${database} TEMPLATE template0 ENCODING 'UTF8'`); created = true;
+  assert.equal(sql('SHOW server_encoding'), 'UTF8');
+  sql(`CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
+    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid $$;
+    DO $$ BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+    DO $$ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+    DO $$ BEGIN CREATE ROLE service_role BYPASSRLS; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+    GRANT USAGE ON SCHEMA public,auth TO anon,authenticated,service_role;
+    INSERT INTO auth.users VALUES (${quote(users[0])}),(${quote(users[1])});
+    CREATE TABLE saved_urls(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),url text NOT NULL UNIQUE,user_id uuid NOT NULL,
+      created_at timestamptz DEFAULT now(),obsidian_path text,title text,content text,source_type text,channel text,tags text[],
+      corpus_state text DEFAULT 'pending',action_state text DEFAULT 'pending',review_priority integer DEFAULT 50);
+    CREATE TABLE articles_queue(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),title text NOT NULL,content text NOT NULL,
+      folder text NOT NULL,filename text NOT NULL,user_id uuid NOT NULL,source_url text,status text DEFAULT 'pending',
+      tags text[],input_type text CHECK(input_type IN ('article','note_clip')),channel text,retry_count integer DEFAULT 0,
+      CONSTRAINT legacy_status CHECK(status IN ('pending','processing','synced','failed')));`);
+  sql(file('migrations/0020-knowledge-canonical-tables.sql'));
+  sql(file('../../../supabase/migrations/20260913160000_knowledge_foundation.sql'));
+  sql(file('../../../supabase/migrations/20260913163000_knowledge_activity.sql'));
+  // The real 0018 establishes per-user arbitration; P09 never guesses/drops global constraints.
+  fails(file(migration), /CAPTURE_SCHEMA_PREFLIGHT/);
+  sql(file('migrations/0018-saved-urls-user-unique.sql'));
+  fails(file(migration), /CAPTURE_SCHEMA_PREFLIGHT/);
+  sql('ALTER TABLE articles_queue DROP CONSTRAINT legacy_status');
+  sql(file(migration)); sql(file(migration));
+  sql(file(rollback)); sql(file(migration)); // empty structural rollback works
+
+  const requests = Array.from({ length: 10 }, () => input());
+  const concurrent = await Promise.all(requests.map(value => promisify(execFile)('psql', [...args(database), '-c', command(normalized(value))], { encoding: 'utf8', env })));
+  const results = concurrent.map(value => JSON.parse(value.stdout.trim()));
+  assert.equal(new Set(results.map(value => value.canonical.content_item_id)).size, 1);
+  assert.equal(results.filter(value => value.status === 'queued').length, 1);
+  assert.equal(results.filter(value => value.capture.first_manual_collection).length, 1);
+  assert.deepEqual(counts(), { accounts: 1, items: 1, aliases: 1, revisions: 0, receipts: 10, events: 1, jobs: 1, saved: 1, queue: 1 });
+  const first = results[0]; const item = first.canonical.content_item_id;
+  assert.deepEqual(capture(requests[0]), first);
+  const replays = await Promise.all(Array.from({ length: 10 }, () => promisify(execFile)('psql', [...args(database), '-c', command(normalized(requests[0]))], { encoding: 'utf8', env })));
+  for (const replay of replays) assert.deepEqual(JSON.parse(replay.stdout.trim()), first);
+  const changed = structuredClone(requests[0]); changed.content += '/changed';
+  assert.deepEqual(capture(changed), { ok: false, status: 409, code: 'IDEMPOTENCY_CONFLICT', receipt_id: first.capture.receipt_id });
+  assert.equal(sql(`SELECT current_revision_id IS NULL FROM content_item WHERE user_id=${quote(users[0])} AND id=${quote(item)}`), 't');
+  const creator = results.find(value => value.status === 'queued');
+  assert.equal(sql(`SELECT count(*) FROM articles_queue q JOIN knowledge_capture_receipt r ON r.user_id=q.user_id
+    AND r.id=${quote(creator.capture.receipt_id)} WHERE q.id=${quote(creator.materialization.pending_queue_id)}
+    AND q.status='waiting_for_body' AND q.available_after=r.created_at+interval '30 seconds'`), '1');
+  assert.equal(capture(requests[0], users[1]).status, 'queued');
+  assert.equal(capture(input('https://example.com/other-title')).status, 'queued');
+  assert.equal(sql('SELECT count(*) FROM content_item'), '3');
+
+  const imported = capture(input('https://example.com/import', 'import'), users[0], 'import');
+  assert.equal(imported.capture.first_manual_collection, false);
+  const adopted = capture(input('https://example.com/import', 'discovery_adoption'), users[0], 'discovery_adoption');
+  assert.equal(adopted.capture.first_manual_collection, true); assert.equal(adopted.status, 'duplicate');
+  for (const origin of ['automatic', 'legacy_unknown']) {
+    assert.equal(capture(input(`https://example.com/${origin}`, 'import'), users[0], origin).capture.first_manual_collection, false);
+  }
+  const short = capture(input('https://xhslink.com/a/abc'));
+  assert.equal(short.capture.first_manual_collection, null); assert.equal(short.processing.identity_state, 'pending_resolution');
+  assert.equal(sql(`SELECT count(*) FROM knowledge_job WHERE user_id=${quote(users[0])} AND item_id=${quote(short.canonical.content_item_id)} AND kind='resolve_identity'`), '1');
+  assert.equal(sql(`SELECT count(*) FROM knowledge_collection_event WHERE item_id=${quote(short.canonical.content_item_id)}`), '0');
+
+  sql(`UPDATE content_item SET removed_at=now() WHERE user_id=${quote(users[0])} AND id=${quote(item)}`);
+  const restored = capture(input()); assert.equal(restored.canonical.content_item_id, item); assert.equal(restored.capture.first_manual_collection, false);
+  assert.equal(sql(`SELECT removed_at IS NULL FROM content_item WHERE id=${quote(item)}`), 't');
+  sql(`UPDATE articles_queue SET status='synced' WHERE user_id=${quote(users[0])} AND canonical_item_id=${quote(item)};
+    UPDATE saved_urls SET content='Previously synced content' WHERE user_id=${quote(users[0])} AND id=${quote(first.canonical.id)}`);
+  const raw = `原文\n"quote": \\path '); DROP TABLE saved_urls; --\n---\ncanonical_id: evil`;
+  const bodyInput = input(undefined, 'manual', raw);
+  const bodyResult = capture(bodyInput); assert.equal(bodyResult.status, 'duplicate');
+  const revision = sql(`SELECT current_revision_id FROM content_item WHERE id=${quote(item)}`);
+  assert.equal(sql(`SELECT body_text FROM knowledge_content_revision WHERE id=${quote(revision)}`), raw);
+  assert.equal(sql(`SELECT extraction_state || ':' || extractor_version || ':' || (source_metadata->>'content_kind') FROM knowledge_content_revision WHERE id=${quote(revision)}`), 'partial:capture-unverified-v1:unverified');
+  assert.equal(sql(`SELECT source_metadata->>'claimed_coverage' FROM knowledge_content_revision WHERE id=${quote(revision)}`), 'full_page');
+  assert.equal(sql(`SELECT content FROM saved_urls WHERE id=${quote(first.canonical.id)}`), 'Previously synced content');
+  const projected = JSON.parse(sql(`SELECT json_build_object('content',content,'version',canonical_row_version,'revision',canonical_revision_id) FROM articles_queue WHERE id=${quote(bodyResult.materialization.pending_queue_id)}`));
+  assert.equal(projected.version, 2); assert.equal(projected.revision, revision);
+  assert.match(projected.content, /content_kind: "unverified"/);
+  for (const [field, value] of Object.entries({ id: first.canonical.id, canonical_id: first.canonical.canonical_id, source: first.canonical.source_url, canonical_path: first.canonical.canonical_path })) {
+    const line = projected.content.split('\n').find(line => line.startsWith(field + ': '));
+    assert.equal(JSON.parse(line.slice(field.length + 2)), value);
+  }
+  assert.ok(!projected.content.includes(raw));
+  const queueCount = sql(`SELECT count(*) FROM articles_queue WHERE canonical_item_id=${quote(item)}`);
+  capture(input(undefined, 'manual', raw)); assert.equal(sql(`SELECT count(*) FROM articles_queue WHERE canonical_item_id=${quote(item)}`), queueCount);
+  capture(input(undefined, 'manual', raw + '\nnew revision'));
+  assert.notEqual(sql(`SELECT current_revision_id FROM content_item WHERE id=${quote(item)}`), revision);
+  assert.equal(sql(`SELECT body_text FROM knowledge_content_revision WHERE id=${quote(revision)}`), raw);
+  fails(`UPDATE knowledge_content_revision SET body_text='changed' WHERE id=${quote(revision)}`, /immutable/);
+  assert.equal(sql(`SELECT count(*) FROM knowledge_collection_event WHERE item_id=${quote(item)}`), '1');
+  assert.equal(sql("SELECT count(*) FROM knowledge_job WHERE kind='score'"), '0');
+  const textInput = input(); textInput.type = 'text'; textInput.content = raw;
+  const textResult = capture(textInput); assert.equal(capture({ ...textInput, capture: { ...textInput.capture, client_event_uuid: randomUUID() } }).canonical.content_item_id, textResult.canonical.content_item_id);
+  const textWhitespace = structuredClone(textInput); textWhitespace.content += ' '; textWhitespace.capture.client_event_uuid = randomUUID();
+  assert.notEqual(capture(textWhitespace).canonical.content_item_id, textResult.canonical.content_item_id);
+
+  // No alias may select an arbitrary legacy exact-URL candidate, even one candidate.
+  sql(`INSERT INTO content_item(user_id,canonical_id,url_norm) VALUES (${quote(users[0])},gen_random_uuid(),'https://example.com/legacy'),(${quote(users[0])},gen_random_uuid(),'https://example.com/legacy')`);
+  const beforeLegacy = counts();
+  assert.equal(capture(input('https://example.com/legacy')).code, 'LEGACY_IDENTITY_BACKFILL_REQUIRED');
+  assert.deepEqual(counts(), beforeLegacy);
+  // Projection failure rolls back item, revision, alias, receipt, event, jobs and account creation.
+  sql(`CREATE FUNCTION fail_projection() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected projection failure'; END $$;
+    CREATE TRIGGER fail_projection BEFORE INSERT ON articles_queue FOR EACH ROW EXECUTE FUNCTION fail_projection();`);
+  sql(`DELETE FROM knowledge_capture_account WHERE user_id=${quote(users[1])}`);
+  const beforeFailure = counts(); fails(command(normalized(input('https://example.com/failure', 'manual', raw)), users[1]), /injected projection failure/);
+  assert.deepEqual(counts(), beforeFailure);
+  sql('DROP TRIGGER fail_projection ON articles_queue');
+
+  for (const role of ['anon', 'authenticated']) fails(`SET ROLE ${role}; SELECT public.knowledge_capture(${quote(users[0])},${json(normalized(input()))},'manual')`, /permission denied/);
+  assert.equal(sql("SELECT has_function_privilege('service_role','public.knowledge_capture(uuid,jsonb,text)','EXECUTE')"), 't');
+  assert.equal(sql("SELECT count(*) FROM pg_proc p, LATERAL aclexplode(p.proacl) a WHERE p.oid='public.knowledge_capture(uuid,jsonb,text)'::regprocedure AND a.grantee=0 AND a.privilege_type='EXECUTE'"), '0');
+  fails(command(normalized(input()), users[0], 'automatic'), /INVALID_CAPTURE/);
+  const rawSaved = sql(`SELECT json_agg(row_to_json(s) ORDER BY id) FROM saved_urls s`);
+  fails(`UPDATE articles_queue SET user_id=${quote(users[1])} WHERE canonical_item_id=${quote(item)}`, /foreign key/);
+  assert.equal(sql(`SELECT json_agg(row_to_json(s) ORDER BY id) FROM saved_urls s`), rawSaved);
+  for (const [key, value] of [['body_hash', '0'.repeat(64)], ['request_hash', '0'.repeat(64)], ['capture_epoch', -1],
+    ['client_event_uuid', 'not-uuid'], ['type', 'file'], ['channel', 'x'.repeat(65)], ['identity_state', 'conflict']]) {
+    const bad = normalized(bodyInput); bad.client_event_uuid = randomUUID(); bad[key] = value;
+    fails(command(bad), /INVALID_CAPTURE/);
+  }
+  const huge = normalized(bodyInput); huge.supplied_body.text = '中'.repeat(750000);
+  fails(command(huge), /CAPTURE_TOO_LARGE/);
+  // Observe capture sleeping inside its projection, then attempt erase's account
+  // update. Erase must wait for the durable receipt to commit, not overtake it.
+  sql(`INSERT INTO knowledge_capture_account(user_id) VALUES (${quote(users[1])}) ON CONFLICT DO NOTHING;
+    CREATE FUNCTION delay_projection() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      IF NEW.source_url='https://example.com/account-lock' THEN PERFORM pg_sleep(2); END IF; RETURN NEW; END $$;
+    CREATE TRIGGER delay_projection BEFORE INSERT ON articles_queue FOR EACH ROW EXECUTE FUNCTION delay_projection()`);
+  const lockedInput = input('https://example.com/account-lock');
+  const lockedCapture = promisify(execFile)('psql', [...args(database), '-c', command(normalized(lockedInput), users[1])], { encoding: 'utf8', env });
+  // Attach a rejection handler immediately while polling the independent backend.
+  const lockedOutcome = lockedCapture.then(value => ({ value }), error => ({ error }));
+  let observed = false;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    observed = sql("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND wait_event='PgSleep' AND query LIKE '%knowledge_capture%'") === '1';
+    if (observed) break;
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  assert.ok(observed, 'Capture did not reach the delayed projection');
+  const afterEraseLock = sql(`BEGIN; UPDATE knowledge_capture_account SET capture_epoch=2 WHERE user_id=${quote(users[1])};
+    SELECT count(*) FROM knowledge_capture_receipt WHERE user_id=${quote(users[1])} AND client_event_uuid=${quote(lockedInput.capture.client_event_uuid)}; COMMIT`);
+  assert.equal(afterEraseLock, '1');
+  const locked = await lockedOutcome; if (locked.error) throw locked.error;
+  assert.equal(JSON.parse(locked.value.stdout.trim()).ok, true);
+  assert.equal(capture(lockedInput, users[1]).code, 'CAPTURE_EPOCH_CHANGED');
+  sql('DROP TRIGGER delay_projection ON articles_queue');
+  sql(`UPDATE knowledge_capture_account SET capture_epoch=2 WHERE user_id=${quote(users[0])}`);
+  assert.deepEqual(capture(requests[0]), { ok: false, status: 409, code: 'CAPTURE_EPOCH_CHANGED' });
+  fails(file(rollback), /nonempty/);
+  // Queue metadata alone must also block rollback (even after receipts were separately erased).
+  sql('DELETE FROM knowledge_capture_receipt; UPDATE content_item SET canonical_path=null'); fails(file(rollback), /nonempty/);
+  console.log(JSON.stringify({ passed: true, target: 'disposable 127.0.0.1:55439 UTF8/template0', checks: [
+    'schema preflight', 'empty rollback/reapply', '10 concurrent captures', '10 concurrent frozen replays',
+    'payload conflict', 'per-user identity', 'no title dedup', 'trusted activity', 'short-link pending', 'restore',
+    'immutable UTF8 raw revisions', 'safe append-only compatibility projection', 'legacy identity fail closed',
+    'projection failure atomicity', 'account lock through projection', 'RPC ACL', 'JSON quotes', 'invalid input/hash/bounds', 'epoch before replay', 'nonempty rollback',
+  ] }));
+} finally {
+  if (created) call('postgres', `DROP DATABASE ${database} WITH (FORCE)`);
+}
