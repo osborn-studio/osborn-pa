@@ -13,7 +13,7 @@ if ((process.env.PGHOST && process.env.PGHOST !== '127.0.0.1') ||
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('PG')));
 env.PGCONNECT_TIMEOUT = '3'; env.PGCLIENTENCODING = 'UTF8';
 const database = `pa_capture_test_${randomUUID().replaceAll('-', '')}`;
-const args = name => ['-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55439', '-d', name];
+const args = name => ['-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55439', ...(process.env.PGUSER ? ['-U', process.env.PGUSER] : []), '-d', name];
 const call = (name, input) => execFileSync('psql', args(name), { input, encoding: 'utf8', env, maxBuffer: 16 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] }).trim();
 const sql = input => call(database, input);
 const file = path => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -86,6 +86,13 @@ try {
   assert.deepEqual(capture(changed), { ok: false, status: 409, code: 'IDEMPOTENCY_CONFLICT', receipt_id: first.capture.receipt_id });
   assert.equal(sql(`SELECT current_revision_id IS NULL FROM content_item WHERE user_id=${quote(users[0])} AND id=${quote(item)}`), 't');
   const creator = results.find(value => value.status === 'queued');
+  assert.equal(creator.materialization.status,'queued');
+  assert.equal(creator.materialization.sync_status,'pending_sync');
+  assert.equal(creator.materialization.queue_id,creator.materialization.pending_queue_id);
+  assert.equal(creator.canonical.deep_link_candidates.web_reader,creator.reader_link);
+  sql(`UPDATE knowledge_capture_account SET legacy_capture_enabled=false WHERE user_id=${quote(users[0])}`);
+  assert.equal(capture(input('https://example.com/disabled-legacy','import'),users[0],'legacy_unknown').code,'LEGACY_CAPTURE_DISABLED');
+  sql(`UPDATE knowledge_capture_account SET legacy_capture_enabled=true WHERE user_id=${quote(users[0])}`);
   assert.equal(sql(`SELECT count(*) FROM articles_queue q JOIN knowledge_capture_receipt r ON r.user_id=q.user_id
     AND r.id=${quote(creator.capture.receipt_id)} WHERE q.id=${quote(creator.materialization.pending_queue_id)}
     AND q.status='waiting_for_body' AND q.available_after=r.created_at+interval '30 seconds'`), '1');

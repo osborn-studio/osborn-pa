@@ -52,6 +52,7 @@ returns jsonb language plpgsql security definer set search_path='' as $$
 declare
   c jsonb := p_capture;
   account_epoch bigint;
+  legacy_enabled boolean;
   old_receipt public.knowledge_capture_receipt%rowtype;
   item public.content_item%rowtype;
   event_id uuid;
@@ -187,9 +188,12 @@ begin
   end if;
 
   insert into public.knowledge_capture_account(user_id,capture_epoch) values(p_user,1) on conflict(user_id) do nothing;
-  select capture_epoch into account_epoch from public.knowledge_capture_account where user_id=p_user for update;
+  select capture_epoch,legacy_capture_enabled into account_epoch,legacy_enabled from public.knowledge_capture_account where user_id=p_user for update;
   -- Held until COMMIT, including replay and every compatibility write. Erase
   -- must acquire this SAME row lock before deleting data/incrementing epoch.
+  if p_origin_kind='legacy_unknown' and not legacy_enabled then
+    return jsonb_build_object('ok',false,'status',409,'code','LEGACY_CAPTURE_DISABLED');
+  end if;
   if account_epoch<>(c->>'capture_epoch')::bigint then
     return jsonb_build_object('ok',false,'status',409,'code','CAPTURE_EPOCH_CHANGED');
   end if;
@@ -285,9 +289,11 @@ begin
   v_result := jsonb_build_object('ok',true,'status',case when duplicate_collection then 'duplicate' else 'queued' end,
     'title',title,'folder','00-inbox','tags','[]'::jsonb,'obsidian_path',item.canonical_path,
     'canonical',jsonb_build_object('content_item_id',item.id,'canonical_id',item.canonical_id,'id',saved_id,
-      'source_url',source_url,'canonical_path',item.canonical_path,'deep_link_candidates','[]'::jsonb),
-    'materialization',jsonb_build_object('status',case when queue_status='synced' then 'materialized' else 'pending_sync' end,
-      'sync_status',queue_status,'pending_queue_id',queue_id),
+      'source_url',source_url,'canonical_path',item.canonical_path,'obsidian_path',item.canonical_path,
+      'deep_link_candidates',jsonb_build_object('web_reader','/knowledge/reader?item='||item.id::text,'source_url',item.url_norm,'obsidian_path',item.canonical_path)),
+    'materialization',jsonb_build_object('status',case when duplicate_collection then 'duplicate' else 'queued' end,
+      'sync_status',case when queue_status='synced' then 'already_exists' else 'pending_sync' end,
+      'queue_state',queue_status,'queue_id',queue_id,'pending_queue_id',queue_id),
     'capture',jsonb_build_object('receipt_id',receipt_id,'durable',true,'first_manual_collection',first_collection,
       'local_date',frozen_date,'timezone_source',c->>'timezone_source','time_corrected',c->'time_corrected'),
     'processing',jsonb_build_object('identity_state',item.identity_state,'extraction_state',case when revision_id is null then 'link_only' else 'partial' end,
