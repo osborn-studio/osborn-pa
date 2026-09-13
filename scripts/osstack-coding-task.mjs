@@ -10,11 +10,11 @@ if(!taskFile||!evidenceDirectory) throw new Error('Usage: osstack-coding-task.mj
 const task=JSON.parse(readFileSync(resolve(taskFile),'utf8'));
 if(typeof task.prompt!=='string') throw new Error('Task prompt missing');
 const evidence=join(resolve(evidenceDirectory), new Date().toISOString().replaceAll(':','-')+'-'+process.pid);
-const allowedPaths = task.artifact_paths ?? [];
+const allowedPaths = task.context?.artifact_paths ?? [];
 for (const path of allowedPaths) {
   if (path.startsWith('/') || path.split('/').includes('..') || /(^|\/)\.env/.test(path)) throw new Error('Unsafe artifact path');
   const target = resolve(path);
-  const source = task.recovery_directory && join(task.recovery_directory, path);
+  const source = task.context?.recovery_directory && join(task.context?.recovery_directory, path);
   if (source && existsSync(source) && !existsSync(target)) { mkdirSync(dirname(target),{recursive:true}); copyFileSync(source,target); }
 }
 const feedbackPath=process.env.OSSTACK_ITERATION_FEEDBACK_FILE;
