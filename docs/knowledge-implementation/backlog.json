@@ -205,14 +205,15 @@
       "acceptance": "事务失败全回滚，旧/新共用身份写入，saved_urls同库投影；短链pending_resolution暂不计首次，解析stable ID事务归一",
       "verification_ids": "T02,T09,T10",
       "release_gate": "G1",
-      "status": "osstack_in_progress",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
         "针对性测试与结果证据",
         "代码评审",
         "staging验证与回滚说明"
-      ]
+      ],
+      "implementation_note": "Atomic persistence verified locally via osstack and combined PostgreSQL stack; legacy/new producer convergence, stable short-link merge and staging remain."
     },
     {
       "id": "P10",
@@ -551,7 +552,7 @@
       "acceptance": "不写个人workspace，采用同事务，候选过期策略",
       "verification_ids": "T07,T08",
       "release_gate": "G1",
-      "status": "partially_implemented_local",
+      "status": "planned",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
@@ -905,14 +906,15 @@
       "acceptance": "执行矩阵实际记录，通用/渠道/账号门分别报告",
       "verification_ids": "T01–T30,T32,T33,T35–T45（T31/T34在G3）",
       "release_gate": "G2",
-      "status": "planned",
+      "status": "partially_implemented_local",
       "start_rule": "依赖完成且涉及未知项有证据；4日以上票开始前拆成0.5～2日子票，每子票通常≤5文件。",
       "definition_of_done": [
         "契约fixture先确认",
         "针对性测试与结果证据",
         "代码评审",
         "staging验证与回滚说明"
-      ]
+      ],
+      "implementation_note": "Local DB/contract/component failure matrix exists; live channels, complete API+DB browser E2E and staging remain."
     },
     {
       "id": "P38",

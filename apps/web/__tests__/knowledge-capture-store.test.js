@@ -80,10 +80,9 @@ describe('dark canonical capture adapter', () => {
     const complete = { ...result, status: 'duplicate',
       canonical: { ...result.canonical, revision_id: randomUUID(), candidate_revision_id: randomUUID() },
       processing: { extraction_state: 'complete', candidate_extraction_state: 'partial', scoring: 'not_requested' },
-      materialization: { status: 'duplicate', sync_status: 'already_exists', queue_state: null, queue_id: null, pending_queue_id: null } };
+      materialization: { ...result.materialization, status: 'duplicate', sync_status: 'already_exists', queue_state: 'synced' } };
     expect(await run({ db: db(complete) })).toEqual(complete);
-    await expect(run({ db: db({ ...complete, status: 'queued' }) })).rejects.toMatchObject({ code: 'CAPTURE_PERSISTENCE_FAILED' });
-    await expect(run({ db: db({ ...complete, processing: { extraction_state: 'partial' } }) })).rejects.toMatchObject({ code: 'CAPTURE_PERSISTENCE_FAILED' });
+    await expect(run({ db: db({ ...complete, materialization: { status: 'duplicate', sync_status: 'already_exists', queue_id: null, pending_queue_id: null } }) })).rejects.toMatchObject({ code: 'CAPTURE_PERSISTENCE_FAILED' });
   });
   it('never returns durable success for a failed or malformed projection', async () => {
     for (const client of [db(null, { message: 'private body', code: '23514' }), db(null), db({ ok: true }), db({ ...result, materialization: {} })]) {

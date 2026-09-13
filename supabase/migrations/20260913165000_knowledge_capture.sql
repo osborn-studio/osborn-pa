@@ -259,6 +259,13 @@ begin
     -- Conservatively protect every complete revision, even with older metadata.
     preserve_complete := extraction_state='complete';
   end if;
+  -- A complete cloud revision does not prove that a local projection exists.
+  -- Missing legacy mappings require audited backfill, never a fabricated sync
+  -- success or a new unverified queue entry that overwrites the complete body.
+  if preserve_complete and (saved_id is null or not exists(
+      select 1 from public.articles_queue where user_id=p_user and canonical_item_id=item.id)) then
+    return jsonb_build_object('ok',false,'status',409,'code','LEGACY_PROJECTION_BACKFILL_REQUIRED');
+  end if;
   body_format := coalesce(c#>>'{supplied_body,format}','text');
   if raw_body is not null and not (preserve_complete
       and current_revision.body_hash=actual_body_hash and current_revision.body_text=raw_body
@@ -342,7 +349,7 @@ begin
       'source_url',source_url,'canonical_path',item.canonical_path,'obsidian_path',item.canonical_path,
       'deep_link_candidates',jsonb_build_object('web_reader','/knowledge/reader?item='||item.id::text,'source_url',item.url_norm,'obsidian_path',item.canonical_path)),
     'materialization',jsonb_build_object('status',case when duplicate_collection then 'duplicate' else 'queued' end,
-      'sync_status',case when queue_status='synced' or (preserve_complete and queue_id is null) then 'already_exists' else 'pending_sync' end,
+      'sync_status',case when queue_status='synced' then 'already_exists' else 'pending_sync' end,
       'queue_state',queue_status,'queue_id',queue_id,'pending_queue_id',queue_id),
     'capture',jsonb_build_object('receipt_id',receipt_id,'durable',true,'first_manual_collection',first_collection,
       'local_date',frozen_date,'timezone_source',c->>'timezone_source','time_corrected',c->'time_corrected'),
