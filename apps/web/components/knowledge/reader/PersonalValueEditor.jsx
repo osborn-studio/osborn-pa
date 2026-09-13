@@ -37,18 +37,21 @@ export default function PersonalValueEditor({
     };
     try {
       const data = await request(
-        `/api/knowledge/items/${record.item.id}/value`,
+        `/api/knowledge/items/${encodeURIComponent(record.item.id)}/value`,
         { method: "PUT", body: JSON.stringify(pending.current) },
       );
       pending.current = null;
       setConflict(false);
       setMessage("价值分已保存。");
-      onChange({
-        values: [
-          ...record.values.filter((value) => value.phase !== "after_read"),
-          data,
-        ],
-      });
+      if (
+        data?.phase !== "after_read" ||
+        !Number.isInteger(data.value) ||
+        data.value < 0 ||
+        data.value > 100 ||
+        !Number.isSafeInteger(data.row_version)
+      )
+        throw new Error("INVALID_FEEDBACK");
+      onChange(data);
     } catch (error) {
       setConflict(error.status === 409);
       setMessage(

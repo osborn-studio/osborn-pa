@@ -74,6 +74,15 @@ const reset = () => {
 };
 reset();
 const replay = new Map();
+let holdGet = false,
+  holdReading = false;
+const heldGets = [],
+  heldReadings = [];
+async function waitHeld(queue) {
+  for (let i = 0; i < 100 && !queue.length; i++)
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(queue.length, "expected held HTTP response");
+}
 const server = createServer(async (req, res) => {
   const send = (status, data) => {
     res.writeHead(status, { "Content-Type": "application/json" });
@@ -111,6 +120,12 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (req.method === "GET") {
+      if (holdGet) {
+        holdGet = false;
+        const snapshot = structuredClone(record);
+        heldGets.push(() => send(200, snapshot));
+        return;
+      }
       send(200, record);
       return;
     }
@@ -145,6 +160,11 @@ const server = createServer(async (req, res) => {
       record.reader = result;
     }
     replay.set(body.event_uuid, result);
+    if (match[2] === "reading" && holdReading) {
+      holdReading = false;
+      heldReadings.push(() => send(200, result));
+      return;
+    }
     if (failAfterSave) {
       failAfterSave = false;
       send(503, { error: { code: "TEMPORARILY_UNAVAILABLE" } });
@@ -260,6 +280,57 @@ try {
     date + "，首次收藏 1 篇",
   );
   checks.push("heatmap arrow-key navigation");
+  reset();
+  replay.clear();
+  await page.goto(address);
+  await page.getByRole("button", { name: /把好内容，读成自己的判断/ }).click();
+  holdReading = true;
+  await page.getByRole("button", { name: "我已读完", exact: true }).click();
+  await waitHeld(heldReadings);
+  await page.getByRole("button", { name: "← 返回全部收藏" }).click();
+  holdGet = true;
+  await page.getByRole("button", { name: /把好内容，读成自己的判断/ }).click();
+  await waitHeld(heldGets);
+  heldReadings.shift()();
+  await page.getByText("正在打开原文…", { exact: true }).waitFor();
+  heldGets.shift()();
+  await page
+    .getByRole("heading", { name: "把好内容，读成自己的判断" })
+    .waitFor();
+  assert.deepEqual(errors, []);
+  checks.push(
+    "late reading response cannot corrupt reopened item during loading",
+  );
+  reset();
+  replay.clear();
+  await page.goto(address);
+  await page.getByRole("button", { name: /把好内容，读成自己的判断/ }).click();
+  await page.getByLabel("我的价值分 · 0～100").fill("50");
+  conflictNext = true;
+  await page.getByRole("button", { name: "保存评分", exact: true }).click();
+  holdGet = true;
+  await page
+    .getByRole("button", { name: "读取最新状态，保留我的草稿" })
+    .click();
+  await waitHeld(heldGets);
+  await page.getByRole("button", { name: "我已读完", exact: true }).click();
+  await page.getByRole("button", { name: "撤销读完", exact: true }).waitFor();
+  heldGets.shift()();
+  await page
+    .getByText("暂时无法读取最新状态，请重试。", { exact: true })
+    .waitFor();
+  assert.equal(
+    await page.getByRole("button", { name: "撤销读完", exact: true }).count(),
+    1,
+  );
+  checks.push("older refresh cannot overwrite a completed reading mutation");
+  await page.goto(address + "?item=..%2Factivity");
+  await page.getByRole("heading", { name: "全部收藏", exact: true }).waitFor();
+  assert.equal(
+    await page.getByText("正在打开原文…", { exact: true }).count(),
+    0,
+  );
+  checks.push("invalid item URL does not become an API path");
   assert.deepEqual(errors, []);
   await writeFile(
     join(output, "validation.json"),
@@ -279,6 +350,7 @@ try {
     JSON.stringify({ passed: true, checks: checks.length, evidence: output }),
   );
 } finally {
+  for (const release of [...heldGets, ...heldReadings]) release();
   await browser.close();
   await new Promise((resolveClose) => server.close(resolveClose));
 }

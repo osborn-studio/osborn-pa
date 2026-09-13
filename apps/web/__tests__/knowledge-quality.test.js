@@ -15,6 +15,9 @@ function revision(overrides = {}) {
   return { id: 'rev-1', body_text: fullBody, extraction_state: 'complete', language: 'zh', domain: 'finance',
     format: 'markdown', source_metadata: { content_kind: 'original', article_format: 'longform' }, ...overrides };
 }
+function titledRevision(title,overrides={}) {
+  const rev=revision(overrides);return {...rev,source_metadata:{...rev.source_metadata,original_title:title}};
+}
 function candidate(rev = revision()) {
   return { item: { id: 'item-1', current_revision_id: rev.id, removed_at: null }, revision: rev,
     score: scoreArticleRevision(rev), accessible: true, reader: {}, values: [] };
@@ -70,7 +73,7 @@ describe('P14 frozen deterministic article quality adapter', () => {
     [79, 'A', body(5000, `${numbers(5)} ROI TAM 来源。${headings}`), '投资'],
     [80, 'S', body(5000, `${numbers(10)} ROI TAM Agent API FDA。来源。${headings}${lists}总结。`), '正文'],
   ])('keeps real score %i at level %s', (score, level, text, title) => {
-    expect(scoreArticleRevision(revision({ body_text: text }), { title })).toMatchObject({ score, level, max_score: 110 });
+    expect(scoreArticleRevision(titledRevision(title,{ body_text: text }))).toMatchObject({ score, level, max_score: 110 });
   });
 
   it.each([199, 200, 499, 500, 1999, 2000, 4999, 5000])('preserves length boundary %i', length => {
@@ -81,10 +84,17 @@ describe('P14 frozen deterministic article quality adapter', () => {
   it('preserves blacklist rejection and title-sensitive results', () => {
     const rev = revision();
     const regular = scoreArticleRevision(rev);
-    const rejected = scoreArticleRevision(rev, { title: '早报' });
+    const rejected = scoreArticleRevision(titledRevision('早报'));
     expect(rejected).toMatchObject({ scoring_state: 'complete', score: 0, level: 'C', fast_rejected: true, details: {} });
     expect(rejected.title_hash).not.toBe(regular.title_hash);
     expect(rejected.body_hash).toBe(regular.body_hash);
+  });
+  it('does not let caller titles bypass immutable-title identity or crash on malformed metadata',()=>{
+    const rev=revision();expect(scoreArticleRevision(rev,{title:'早报'}).title_hash).toBe(sha(''));
+    for(const original_title of [42,{},null]) {
+      const entry=candidate(titledRevision(original_title));
+      expect(()=>evaluateReadingCandidate(entry)).not.toThrow();
+    }
   });
 
   it.each(['finance', 'biopharma', 'technology', 'socio-political', 'linguistics', 'mindset'])('accepts explicit published domain %s', domain => {

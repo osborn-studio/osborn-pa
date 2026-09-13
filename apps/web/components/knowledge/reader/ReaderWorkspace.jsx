@@ -22,11 +22,19 @@ async function requestJson(url, options = {}) {
     });
   }
   if (!response.ok)
-    throw Object.assign(new Error(data.error?.code || "请求失败"), {
+    throw Object.assign(new Error(data?.error?.code || "请求失败"), {
       status: response.status,
     });
   return data;
 }
+const validId = (id) =>
+  typeof id === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+const validateRecord = (data, id) => {
+  if (!data || data.item?.id !== id || !Array.isArray(data.values))
+    throw new Error("INVALID_RECORD");
+  return data;
+};
 const safeSource = (url) => {
   try {
     return ["http:", "https:"].includes(new URL(url).protocol) ? url : null;
@@ -53,6 +61,16 @@ export default function ReaderWorkspace({ request = requestJson }) {
     windowScroll = useRef(0),
     listButtons = useRef({});
   const listGeneration = useRef(0);
+  const selectionGeneration = useRef(0);
+  const recordGeneration = useRef(0);
+  // A new visit to the same item is a separate request scope (A → B → A).
+  const previousSelection = useRef(selected);
+  if (previousSelection.current !== selected) {
+    previousSelection.current = selected;
+    selectionGeneration.current++;
+    recordGeneration.current++;
+  }
+  const viewGeneration = selectionGeneration.current;
   const activeItem = useRef(selected);
   activeItem.current = selected;
   const loadList = async (next = null) => {
@@ -65,6 +83,11 @@ export default function ReaderWorkspace({ request = requestJson }) {
           (next ? "&cursor=" + encodeURIComponent(next) : ""),
       );
       if (generation !== listGeneration.current) return;
+      if (
+        !Array.isArray(data?.items) ||
+        data.items.some((item) => !validId(item?.id))
+      )
+        throw new Error("INVALID_LIST");
       setItems((old) => (next ? [...old, ...data.items] : data.items));
       setCursor(data.next_cursor);
       setListState("ready");
@@ -84,7 +107,7 @@ export default function ReaderWorkspace({ request = requestJson }) {
   useEffect(() => {
     const readLocation = () => {
       const params = new URLSearchParams(window.location.search);
-      setSelected(params.get("item"));
+      setSelected(validId(params.get("item")) ? params.get("item") : null);
       setFilterDate(
         isCalendarDate(params.get("date")) ? params.get("date") : null,
       );
@@ -94,8 +117,20 @@ export default function ReaderWorkspace({ request = requestJson }) {
     return () => window.removeEventListener("popstate", readLocation);
   }, []);
   const refresh = async () => {
-    const data = await request(`/api/knowledge/items/${selected}`);
-    if (activeItem.current === selected) setRecord(data);
+    const generation = recordGeneration.current;
+    const data = validateRecord(
+      await request(`/api/knowledge/items/${encodeURIComponent(selected)}`),
+      selected,
+    );
+    if (
+      selectionGeneration.current !== viewGeneration ||
+      generation !== recordGeneration.current
+    )
+      throw new Error("STALE_REFRESH");
+    recordGeneration.current++;
+    readingRequest.current = null;
+    setReadingConflict(false);
+    setRecord(data);
     return data;
   };
   useEffect(() => {
@@ -110,9 +145,13 @@ export default function ReaderWorkspace({ request = requestJson }) {
     }
     const controller = new AbortController();
     setDetailState("loading");
-    request(`/api/knowledge/items/${selected}`, { signal: controller.signal })
+    request(`/api/knowledge/items/${encodeURIComponent(selected)}`, {
+      signal: controller.signal,
+    })
       .then((data) => {
         if (!controller.signal.aborted) {
+          validateRecord(data, selected);
+          recordGeneration.current++;
           setRecord(data);
           setDetailState("ready");
         }
@@ -131,8 +170,9 @@ export default function ReaderWorkspace({ request = requestJson }) {
   }, [selected, request]);
   useEffect(() => {
     if (record) title.current?.focus();
-  }, [record?.item.id]);
+  }, [record?.item?.id]);
   const select = (id) => {
+    if (id !== null && !validId(id)) return;
     if (id) {
       listScroll.current = list.current?.scrollTop ?? 0;
       windowScroll.current = window.scrollY;
@@ -167,18 +207,37 @@ export default function ReaderWorkspace({ request = requestJson }) {
       action: record.reader?.completed_at ? "reopen" : "complete",
     };
     try {
-      const reader = await request(`/api/knowledge/items/${selected}/reading`, {
-        method: "PUT",
-        body: JSON.stringify(readingRequest.current),
-      });
-      if (activeItem.current !== selected) return;
+      const reader = await request(
+        `/api/knowledge/items/${encodeURIComponent(selected)}/reading`,
+        {
+          method: "PUT",
+          body: JSON.stringify(readingRequest.current),
+        },
+      );
+      if (
+        activeItem.current !== selected ||
+        selectionGeneration.current !== viewGeneration
+      )
+        return;
       readingRequest.current = null;
-      setRecord((old) => ({ ...old, reader }));
+      if (!Number.isSafeInteger(reader?.row_version))
+        throw new Error("INVALID_READER");
+      recordGeneration.current++;
+      setRecord((old) =>
+        old?.item?.id === selected &&
+        (old.reader?.row_version ?? 0) <= reader.row_version
+          ? { ...old, reader }
+          : old,
+      );
       setActionState(
         reader.completed_at ? "已记录读完。价值分保持不变。" : "已撤销读完。",
       );
     } catch (error) {
-      if (activeItem.current !== selected) return;
+      if (
+        activeItem.current !== selected ||
+        selectionGeneration.current !== viewGeneration
+      )
+        return;
       setReadingConflict(error.status === 409);
       setActionState(
         error.status === 409
@@ -186,11 +245,15 @@ export default function ReaderWorkspace({ request = requestJson }) {
           : "保存未确认，请重试。",
       );
     } finally {
-      if (activeItem.current === selected) setActionBusy(false);
+      if (
+        activeItem.current === selected &&
+        selectionGeneration.current === viewGeneration
+      )
+        setActionBusy(false);
     }
   };
-  const source = safeSource(record?.item.url_norm);
-  const value = record?.values.find((entry) => entry.phase === "after_read");
+  const source = safeSource(record?.item?.url_norm);
+  const value = record?.values?.find((entry) => entry.phase === "after_read");
   const body = record?.revision?.body_text || record?.legacy_body?.text;
   return (
     <main className={styles.shell} data-reading={Boolean(selected)}>
@@ -367,13 +430,23 @@ export default function ReaderWorkspace({ request = requestJson }) {
                 key={record.item.id}
                 record={record}
                 request={request}
-                onChange={(patch) =>
+                onChange={(feedback) => {
+                  if (selectionGeneration.current !== viewGeneration) return;
+                  recordGeneration.current++;
                   setRecord((current) =>
-                    current?.item.id === record.item.id
-                      ? { ...current, ...patch }
+                    current?.item?.id === selected
+                      ? {
+                          ...current,
+                          values: [
+                            ...current.values.filter(
+                              (value) => value.phase !== feedback.phase,
+                            ),
+                            feedback,
+                          ],
+                        }
                       : current,
-                  )
-                }
+                  );
+                }}
                 onRefresh={refresh}
               />
               <section>
