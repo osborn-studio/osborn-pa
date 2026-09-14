@@ -2,12 +2,21 @@
 -- No enabled route/worker. Parent must unify legacy writers and upgrade the
 -- materializer before any flag rollout. No network/filesystem effects in SQL.
 begin;
+set local lock_timeout = '5s';
+set local statement_timeout = '30s';
+set local search_path = pg_catalog, public;
+-- Fence the audited status shape through this transaction, including reapply.
+lock table public.articles_queue in access exclusive mode;
 
--- The original legacy DDL is not versioned. 0018 confirms per-user arbitration;
--- ENGINEERING.md documents an older restrictive queue status CHECK. Do not drop
--- unknown production constraints or pretend that waiting_for_body is supported.
+-- 0018 confirms per-user arbitration. R14.01's 164500 prerequisite expands
+-- ONLY the audited production status CHECK; capture never drops a status guard.
+-- Unconstrained old synthetic/development fixtures require explicit opt-in.
 do $$
-declare status_att smallint;
+declare
+  status_att smallint;
+  guard record;
+  guard_count integer := 0;
+  guard_definition text;
 begin
   if not exists (select 1 from pg_catalog.pg_index x
       where x.indrelid='public.saved_urls'::regclass and x.indisunique and x.indisvalid
@@ -20,11 +29,37 @@ begin
           and a.attname='user_id' and a.attnum=any(x.indkey::smallint[]))) then
     raise exception 'CAPTURE_SCHEMA_PREFLIGHT: require audited 0018 per-user URL arbitration; inspect all global/expression unique indexes';
   end if;
-  select attnum into status_att from pg_catalog.pg_attribute where attrelid='public.articles_queue'::regclass
-    and attname='status' and atttypid='text'::regtype and not attisdropped;
-  if status_att is null or exists(select 1 from pg_catalog.pg_constraint
-      where conrelid='public.articles_queue'::regclass and contype='c' and status_att=any(conkey)) then
-    raise exception 'CAPTURE_SCHEMA_PREFLIGHT: articles_queue.status must be unconstrained text; audit waiting_for_body support first';
+  -- Ordinary, non-inherited table only: never cascade a guessed change to children.
+  if not exists (select 1 from pg_catalog.pg_class where oid='public.articles_queue'::regclass and relkind='r')
+      or exists (select 1 from pg_catalog.pg_inherits where inhrelid='public.articles_queue'::regclass
+        or inhparent='public.articles_queue'::regclass) then
+    raise exception 'CAPTURE_SCHEMA_PREFLIGHT: require standalone articles_queue table';
+  end if;
+  select attnum into status_att from pg_catalog.pg_attribute
+    where attrelid='public.articles_queue'::regclass and attname='status'
+      and atttypid='pg_catalog.text'::regtype and atttypmod=-1 and not attisdropped;
+  if status_att is null then
+    raise exception 'CAPTURE_SCHEMA_PREFLIGHT: articles_queue.status must be exact text (not varchar, enum or domain)';
+  end if;
+  -- Inspect ALL status CHECKs before any ALTER. Include whole-row dependencies
+  -- and a conflicting use of the audited name on another column/constraint type.
+  for guard in select c.* from pg_catalog.pg_constraint c
+    where c.conrelid='public.articles_queue'::regclass
+      and ((c.contype='c' and (status_att=any(c.conkey) or 0=any(c.conkey)))
+        or c.conname='articles_queue_status_check')
+  loop
+    guard_count := guard_count + 1;
+    guard_definition := pg_catalog.pg_get_constraintdef(guard.oid,false);
+    if guard_count>1 or guard.conname<>'articles_queue_status_check'
+        or guard.contype<>'c' or guard.conkey is distinct from array[status_att]::smallint[]
+        or not guard.convalidated or not guard.conislocal or guard.coninhcount<>0
+        or guard.connoinherit or guard.condeferrable or guard.condeferred
+        or guard_definition not in ('CHECK ((status = ANY (ARRAY[''pending''::text, ''processing''::text, ''synced''::text, ''failed''::text, ''waiting_for_body''::text])))') then
+      raise exception 'CAPTURE_SCHEMA_PREFLIGHT: unknown/different or additional status constraint; manual audit required';
+    end if;
+  end loop;
+  if guard_count=0 and pg_catalog.current_setting('osborn.capture_allow_unconstrained_status',true) is distinct from 'on' then
+    raise exception 'CAPTURE_SCHEMA_PREFLIGHT: unconstrained text is supported only for explicitly opted-in synthetic/development schemas (osborn.capture_allow_unconstrained_status=on)';
   end if;
 end $$;
 
