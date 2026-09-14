@@ -167,3 +167,16 @@ describe('portable v2 receipt contract', () => {
     expect(getter).not.toHaveBeenCalled();
   });
 });
+
+
+describe('PostgreSQL displacement boundary', () => {
+  it.each(['+15:59', '-15:59'])('accepts supported offset %s', offset => {
+    const input = command({ expectedUpdatedAt: '2026-09-14T00:00:00.123456' + offset });
+    expect(validateCompletionV2Command(input).expectedUpdatedAt).toBe(input.expectedUpdatedAt);
+  });
+  it.each(['+16:00', '-16:00', '+23:59', '-23:59'])('rejects unsupported offset %s before persistence/RPC', offset => {
+    invalid(command({ expectedUpdatedAt: '2026-09-14T00:00:00.123456' + offset }));
+    const data = receipt(); data.resolved_expected_updated_at = '2026-09-14T00:00:00.123456' + offset;
+    badReceipt(data);
+  });
+});
