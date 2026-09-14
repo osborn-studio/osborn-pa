@@ -16,6 +16,7 @@
 // browser default — this component intentionally does not strip it.
 
 import { I, S } from "./lib";
+import { useShellEnabled } from "./shell/ShellContext";
 
 // Non-color active indicator: an inset bottom underline via boxShadow. It is
 // visible regardless of hue perception, satisfies WCAG 1.4.1, and coexists
@@ -42,8 +43,10 @@ function isTodayHealthActive(currentPath) {
 }
 
 export function AppHeaderNav({ currentPath, onSearch, onSettings, settingsRef, settingsOpen }) {
+  const shellEnabled = useShellEnabled();
   return (
     <div className="app-header-nav" style={{ display: "flex", gap: 5, flex: "0 1 auto", minWidth: 0, maxWidth: "100%", overflowX: "auto", paddingBottom: 2 }}>
+      {!shellEnabled && <>
       <a href="/today" style={anchorStyle(currentPath, "/today")} title="今日简报" aria-label="今日简报" aria-current={currentPath === "/today" ? "page" : undefined} data-active={currentPath === "/today" ? "true" : "false"}><I.Clock /></a>
       <a href="/today/health" style={isTodayHealthActive(currentPath) ? { ...S.hBtn, textDecoration: "none", ...ACTIVE_STYLE } : { ...S.hBtn, textDecoration: "none" }} title="健康工作台" aria-label="健康工作台" aria-current={isTodayHealthActive(currentPath) ? "page" : undefined} data-active={isTodayHealthActive(currentPath) ? "true" : "false"}><I.Pulse /></a>
       <a href="/calendar" style={anchorStyle(currentPath, "/calendar")} title="日程" aria-label="日程" aria-current={currentPath === "/calendar" ? "page" : undefined} data-active={currentPath === "/calendar" ? "true" : "false"}><I.Cal /></a>
@@ -52,10 +55,13 @@ export function AppHeaderNav({ currentPath, onSearch, onSettings, settingsRef, s
       <a href="/workspace?view=priority" style={anchorStyle(currentPath, "/workspace?view=priority")} title="轻重缓急" aria-label="轻重缓急" aria-current={currentPath === "/workspace?view=priority" ? "page" : undefined} data-active={currentPath === "/workspace?view=priority" ? "true" : "false"}><I.Diamond /></a>
       <a href="/workspace?view=matrix" style={anchorStyle(currentPath, "/workspace?view=matrix")} title="要事矩阵" aria-label="要事矩阵" aria-current={currentPath === "/workspace?view=matrix" ? "page" : undefined} data-active={currentPath === "/workspace?view=matrix" ? "true" : "false"}><I.Gantt /></a>
       <a href="/workspace?view=diary" style={anchorStyle(currentPath, "/workspace?view=diary")} title="日记" aria-label="日记" aria-current={currentPath === "/workspace?view=diary" ? "page" : undefined} data-active={currentPath === "/workspace?view=diary" ? "true" : "false"}><I.Archive /></a>
+      </>}
       <button type="button" style={S.hBtn} onClick={onSearch} aria-label="搜索" title="搜索"><I.Search /></button>
+      {!shellEnabled && <>
       <a href="/knowledge" style={anchorStyle(currentPath, "/knowledge")} title="知识库" aria-label="知识库" aria-current={currentPath === "/knowledge" ? "page" : undefined} data-active={currentPath === "/knowledge" ? "true" : "false"}><I.Book /></a>
       <a href="/summary" style={anchorStyle(currentPath, "/summary")} title="每日摘要" aria-label="每日摘要" aria-current={currentPath === "/summary" ? "page" : undefined} data-active={currentPath === "/summary" ? "true" : "false"}><I.Summary /></a>
       <a href="/strategic-radar" style={anchorStyle(currentPath, "/strategic-radar")} title="战略雷达" aria-label="战略雷达" aria-current={currentPath === "/strategic-radar" ? "page" : undefined} data-active={currentPath === "/strategic-radar" ? "true" : "false"}><I.Radar /></a>
+      </>}
 <button ref={settingsRef} type="button" style={S.hBtn} onClick={onSettings} aria-haspopup="menu" aria-expanded={settingsOpen ? true : false} aria-label="设置" title="设置"><I.Gear /></button>
     </div>
   );
