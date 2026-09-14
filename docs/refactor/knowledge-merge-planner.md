@@ -215,3 +215,8 @@ business object and target remain. Goals/tasks/references are never deleted.
 Legacy `read_at` strings are history only, never read completion. There are zero
 collection-event/read-completion proposals, no fabricated heatmap history, and
 manual intent always remains unknown.
+
+
+## Host identity correction
+
+URL identity strings must be well-formed Unicode and contain no NUL before URL normalization, for both resolved and pending claims. Otherwise WHATWG URL can replace an unpaired surrogate with U+FFFD and incorrectly merge it with a different, valid URL. This matches the capture text boundary. Valid U+FFFD URLs remain accepted; arbitrary legacy raw JSON strings remain losslessly preserved and can be retained with unresolved identity. Parent reproduced the collision before the correction; six negative cases failed before the source change and two positive controls preserve the intended boundary. Fable source audit remains pending quota. No legacy adapter, DB apply or production migration is implemented.
