@@ -214,6 +214,35 @@ try {
     assert.deepEqual(run('goal',oldG,true,oldOptions),oldResult);
     assert.equal(snapshot(),preUpgrade); sql(migration);
   });
+  await check('rollback refuses retained request or result v2 markers independently', () => {
+    const beforeDefinitions = definitions();
+    for (const column of ['request','result']) {
+      noEffect(`BEGIN; UPDATE life_completion_commands SET ${column}=jsonb_set(${column},'{version}','2')
+        WHERE user_id=${quote(users[0])} AND event_uuid=${quote(oldOptions.uuid)};
+        ${rollback}`,/refus.*(?:v2|version.?2)/i);
+      assert.equal(definitions(),beforeDefinitions);
+      assert.equal(sql(`SELECT to_regprocedure(${quote(v2Signature)}) IS NOT NULL`),'t');
+    }
+  });
+  await check('rollback refuses orphan completion provenance even without retained v2 receipts', () => {
+    const beforeDefinitions = definitions();
+    assert.equal(sql("SELECT count(*) FROM life_completion_commands WHERE request->>'version'='2' OR result->>'version'='2'"),'0');
+    for (const source of ['goal','event']) {
+      const g = goal(); const e = event(); link(g,e);
+      const id = source === 'goal' ? g : e;
+      // A v1 parent source deletion cascades its receipt, leaving its linked
+      // target's UUID without provenance. Conservatively refuse, even for v1.
+      noEffect(`BEGIN; ${command(source,id,true,{ version:1 })} RESET ROLE;
+        DELETE FROM ${tableFor(source)} WHERE id=${quote(id)};
+        ${rollback}`,/refus.*provenance/i);
+      // A receipt belonging to another user cannot resolve that provenance.
+      const foreignId = source === 'goal' ? goal(users[1]) : event(users[1]);
+      noEffect(`BEGIN; UPDATE ${tableFor(source)} SET completion_event_uuid=${quote(oldReopen.event_uuid)}
+        WHERE id=${quote(foreignId)}; ${rollback}`,/refus.*provenance/i);
+      assert.equal(definitions(),beforeDefinitions);
+      assert.equal(sql(`SELECT to_regprocedure(${quote(v2Signature)}) IS NOT NULL`),'t');
+    }
+  });
   await check('v2 scaffold exposes exactly eight required arguments and trusted service-only signature', () => {
     assert.equal(sql(`SELECT count(*) FROM pg_proc WHERE pronamespace='public'::regnamespace
       AND proname='life_complete_command_v2'`),'1');
@@ -231,9 +260,8 @@ try {
       WHERE p.oid=${quote(v2Signature)}::regprocedure AND a.grantee=0 AND a.privilege_type='EXECUTE')`),'t');
   });
 
-  // INTENTIONAL FIRST RED: do not catch/accept the stub exception. Parent must
-  // observe literal R42_V2_NOT_IMPLEMENTED here after the checks above pass.
-  // All subsequent tests are real executable contracts, with no skip switches.
+  // The TEST-FIRST parent run reached R42_V2_NOT_IMPLEMENTED at this root.
+  // The implementation must now pass every behavioral case; no skip switches.
   await check('v2 timestamp root and goal complete -> reopen -> complete causal chain', () => {
     const g = goal(); const before = row('goal',g); const expected = token('goal',g); const uuid = randomUUID();
     const first = run('goal',g,true,{ uuid,expected });
@@ -585,9 +613,8 @@ try {
     }
   });
   await check('final internal core is discoverable by exact name/signature and denies all API direct calls', () => {
-    // Selected protocol-first signature is documented; protocol-last is also
-    // accepted. Find the actual function by pg_proc, never grant permissions to
-    // make this test pass and never treat an arbitrary nine-argument RPC as core.
+    // Require the selected protocol-first core, including invoker security and
+    // config. Never grant permissions to make an API direct call pass.
     const cores = JSON.parse(sql(`SELECT coalesce(jsonb_agg(jsonb_build_object('oid',p.oid,
       'signature',p.oid::regprocedure::text,'types',(SELECT jsonb_agg(format_type(t,NULL) ORDER BY n)
         FROM unnest(p.proargtypes) WITH ORDINALITY AS a(t,n)),
@@ -597,15 +624,23 @@ try {
     assert.equal(cores.length,1); const core = cores[0];
     const v2Types = ['uuid','text','uuid','boolean','uuid','timestamp with time zone','uuid','boolean'];
     const protocolFirst = JSON.stringify(core.types) === JSON.stringify(['integer',...v2Types]);
-    assert.ok(protocolFirst || JSON.stringify(core.types) === JSON.stringify([...v2Types,'integer']),core.signature);
+    assert.ok(protocolFirst,core.signature);
     assert.equal(core.trusted,true); assert.equal(core.defaults,0); assert.equal(core.returns_jsonb,true);
-    if (core.definer) {
-      assert.ok(core.config.includes('search_path=""')); assert.ok(core.config.includes('TimeZone=UTC'));
-    }
+    assert.equal(core.definer,false);
+    assert.ok(core.config.includes('search_path=""')); assert.ok(core.config.includes('TimeZone=UTC'));
     console.log(`core signature verified: ${core.signature}`);
     const g = goal();
     const values = [quote(users[0]),"'goal'",quote(g),'true',quote(randomUUID()),quote(token('goal',g)),'null','true'];
-    if (protocolFirst) values.unshift('2'); else values.push('2');
+    values.unshift('2');
+    // Trusted direct calls still validate in the core; wrappers cannot be the
+    // sole validation boundary. Each vector is the full nine-argument signature.
+    for (const patch of [{0:'null'},{0:'3'},{0:'1',7:quote(randomUUID())},
+      {1:'null'},{2:"'task'"},{3:'null'},{4:'null'},{5:'null'},{8:'null'},
+      {6:"'infinity'"},{6:'null'},{7:quote(randomUUID())},{6:'null',7:values[5]}]) {
+      const invalid = [...values];
+      for (const [index,value] of Object.entries(patch)) invalid[index] = value;
+      noEffect(`SELECT public.life_complete_command_core(${invalid.join(',')})`,/INVALID_COMMAND/);
+    }
     for (const role of ['anon','authenticated','service_role']) {
       assert.equal(sql(`SELECT has_function_privilege(${quote(role)},${core.oid},'EXECUTE')`),'f');
       noEffect(`SET ROLE ${role}; SELECT public.life_complete_command_core(${values.join(',')})`,/permission denied/);

@@ -1,6 +1,154 @@
--- R42 TEST-FIRST STUB rollback only. The stub cannot commit v2 receipts.
--- Implementation must replace this with an empty-v2-use guarded rollback that
--- refuses after v2 use and restores original v1 functions without erasing receipts.
+-- V1-only structural rollback of the additive v2 upgrade, not the v1 rollback.
+-- After new writes, application rollback normally keeps schema and disables callers.
+-- This guard proves only retained receipts/provenance, not all-ever-v2 usage after
+-- user deletion. Keep the ledger and every provenance column in either case.
 begin;
-drop function public.life_complete_command_v2(uuid,text,uuid,boolean,uuid,timestamptz,uuid,boolean);
+lock table public.goals,public.calendar_events,public.goal_event_links,public.life_completion_commands in access exclusive mode;
+do $$ begin
+  if exists(select 1 from public.life_completion_commands
+    where request->>'version'='2' or result->>'version'='2')
+  then raise exception 'refusing v2 rollback: retained version 2 receipts'; end if;
+  if exists(select 1 from public.goals g where g.completion_event_uuid is not null
+      and not exists(select 1 from public.life_completion_commands c
+        where c.user_id=g.user_id and c.event_uuid=g.completion_event_uuid))
+    or exists(select 1 from public.calendar_events e where e.completion_event_uuid is not null
+      and not exists(select 1 from public.life_completion_commands c
+        where c.user_id=e.user_id and c.event_uuid=e.completion_event_uuid))
+  then raise exception 'refusing v2 rollback: unresolved completion provenance'; end if;
+end $$;
+
+-- Verbatim original v1 function body/defaults/ACL and completion-only trigger.
+-- CREATE OR REPLACE preserves identities and existing trigger ordering.
+create or replace function public.life_complete_command(
+  p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid,
+  p_expected_updated_at timestamptz default null, p_apply_links boolean default true
+) returns jsonb language plpgsql security definer set search_path='' set timezone='UTC' as $$
+declare
+  v_request jsonb; v_hash text; v_prior public.life_completion_commands;
+  v_replay boolean; v_goals uuid[] := '{}'; v_events uuid[] := '{}';
+  v_link record; v_updated_at timestamptz; v_result jsonb;
+  v_goal_result jsonb; v_event_result jsonb;
+begin
+  if p_user is null or p_source is null or p_source not in ('goal','event')
+    or p_source_id is null or p_done is null or p_event_uuid is null or p_apply_links is null
+    or (p_expected_updated_at is not null and not pg_catalog.isfinite(p_expected_updated_at))
+  then raise exception 'INVALID_COMMAND' using errcode='22023'; end if;
+
+  -- Every completion command for a user takes this lock BEFORE any row lock.
+  -- Hash collisions only serialize unrelated users; they cannot mix their data.
+  perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('life_complete:'||p_user::text,0));
+  if p_source='goal' then
+    select updated_at into v_updated_at from public.goals where id=p_source_id and user_id=p_user;
+  else
+    select updated_at into v_updated_at from public.calendar_events where id=p_source_id and user_id=p_user;
+  end if;
+  if not found then raise exception 'NOT_FOUND' using errcode='P0002'; end if;
+
+  -- Typed parameters and epoch normalize UUID, boolean and timestamp semantics.
+  -- The precondition and link mode are part of the immutable request too.
+  v_request := jsonb_build_object('version',1,'user',p_user,'source',p_source,
+    'source_id',p_source_id,'done',p_done,'apply_links',p_apply_links,
+    'expected_updated_at',extract(epoch from p_expected_updated_at));
+  v_hash := encode(sha256(convert_to(v_request::text,'UTF8')),'hex');
+  select * into v_prior from public.life_completion_commands where user_id=p_user and event_uuid=p_event_uuid;
+  v_replay := found;
+  if v_replay then
+    if v_prior.request_hash<>v_hash or v_prior.request<>v_request then
+      raise exception 'IDEMPOTENCY_CONFLICT' using errcode='P0001';
+    end if;
+    -- Only inspect IDs on replay: do not rediscover links or return newer state.
+    -- Recheck historical targets as well, so an ownership change cannot expose
+    -- a former target via the saved response.
+    select coalesce(array_agg((x->>'id')::uuid),'{}') into v_goals from jsonb_array_elements(v_prior.result->'goals') x;
+    select coalesce(array_agg((x->>'id')::uuid),'{}') into v_events from jsonb_array_elements(v_prior.result->'events') x;
+  else
+    if p_source='goal' then v_goals:=array[p_source_id]; else v_events:=array[p_source_id]; end if;
+    if p_apply_links then
+      for v_link in
+        select l.* from public.goal_event_links l
+        where (p_source='goal' and l.goal_id=p_source_id) or (p_source='event' and l.event_id=p_source_id)
+        order by l.id for share
+      loop
+        -- Inspect every incident link, including disabled ones, but return only
+        -- a generic error. Never silently filter a corrupt enabled target out.
+        if v_link.user_id is distinct from p_user
+          or not exists(select 1 from public.goals where id=v_link.goal_id and user_id=p_user)
+          or not exists(select 1 from public.calendar_events where id=v_link.event_id and user_id=p_user)
+        then raise exception 'LINK_OWNERSHIP_CONFLICT' using errcode='P0001'; end if;
+        if coalesce(v_link.sync_completion, true) then
+          if p_source='goal' then v_events:=array_append(v_events,v_link.event_id);
+          else v_goals:=array_append(v_goals,v_link.goal_id); end if;
+        end if;
+      end loop;
+    end if;
+  end if;
+  select coalesce(array_agg(distinct id order by id),'{}') into v_goals from unnest(v_goals) id;
+  select coalesce(array_agg(distinct id order by id),'{}') into v_events from unnest(v_events) id;
+
+  -- All targets: goals first, then events, UUID order within each table. Filter
+  -- by owner when locking and recheck counts after locks; never return foreign data.
+  perform id from public.goals where user_id=p_user and id=any(v_goals) order by id for update;
+  perform id from public.calendar_events where user_id=p_user and id=any(v_events) order by id for update;
+  if p_source='goal' then
+    select updated_at into v_updated_at from public.goals where id=p_source_id and user_id=p_user;
+  else
+    select updated_at into v_updated_at from public.calendar_events where id=p_source_id and user_id=p_user;
+  end if;
+  if not found then raise exception 'NOT_FOUND' using errcode='P0002'; end if;
+  if (select count(*) from public.goals where user_id=p_user and id=any(v_goals))<>cardinality(v_goals)
+    or (select count(*) from public.calendar_events where user_id=p_user and id=any(v_events))<>cardinality(v_events)
+  then raise exception 'LINK_OWNERSHIP_CONFLICT' using errcode='P0001'; end if;
+  if v_replay then return v_prior.result; end if;
+  if p_expected_updated_at is not null and p_expected_updated_at<>v_updated_at then
+    raise exception 'VERSION_CONFLICT' using errcode='P0001';
+  end if;
+
+  update public.goals set
+    -- A still-visible non-done state is reliable even on done=true legacy rows.
+    -- A repeated complete must never save the compatibility status 'done'.
+    previous_work_status = case when status<>'done' then status else previous_work_status end,
+    reopened_from = case when not p_done and status='done' and previous_work_status is null
+      then 'legacy_done_unknown' else reopened_from end,
+    status = case when p_done then 'done' when status<>'done' then status
+      else coalesce(previous_work_status,'todo') end,
+    done_at = case when not p_done then null when done or status='done'
+      then coalesce(done_at,clock_timestamp()) else clock_timestamp() end,
+    done = p_done, completion_event_uuid = p_event_uuid
+  where user_id=p_user and id=any(v_goals);
+  update public.calendar_events set done=p_done, status=case when p_done then 'done' else 'scheduled' end,
+    completion_event_uuid=p_event_uuid
+  where user_id=p_user and id=any(v_events);
+
+  -- Explicit completion-only snapshots: no titles, schedules or foreign metadata.
+  select coalesce(jsonb_agg(jsonb_build_object('id',id,'done',done,'status',status,'done_at',done_at,
+    'previous_work_status',previous_work_status,'reopened_from',reopened_from,
+    'updated_at',updated_at,'completion_event_uuid',completion_event_uuid) order by id),'[]')
+    into v_goal_result from public.goals where user_id=p_user and id=any(v_goals);
+  select coalesce(jsonb_agg(jsonb_build_object('id',id,'done',done,'status',status,
+    'updated_at',updated_at,'completion_event_uuid',completion_event_uuid) order by id),'[]')
+    into v_event_result from public.calendar_events where user_id=p_user and id=any(v_events);
+  v_result := jsonb_build_object('version',1,'event_uuid',p_event_uuid,'source',p_source,'source_id',p_source_id,
+    'done',p_done,'apply_links',p_apply_links,'goals',v_goal_result,'events',v_event_result);
+  insert into public.life_completion_commands(user_id,event_uuid,source,source_id,request,request_hash,result)
+    values(p_user,p_event_uuid,p_source,p_source_id,v_request,v_hash,v_result);
+  return v_result;
+end $$;
+alter function public.life_complete_command(uuid,text,uuid,boolean,uuid,timestamptz,boolean) owner to current_user;
+revoke all on function public.life_complete_command(uuid,text,uuid,boolean,uuid,timestamptz,boolean)
+  from public,anon,authenticated,service_role;
+grant execute on function public.life_complete_command(uuid,text,uuid,boolean,uuid,timestamptz,boolean) to service_role;
+
+create or replace function public.life_completion_updated_at() returns trigger
+language plpgsql set search_path='' as $$
+begin
+  if new.completion_event_uuid is distinct from old.completion_event_uuid then
+    new.updated_at := greatest(pg_catalog.clock_timestamp(),old.updated_at + interval '1 microsecond');
+  end if;
+  return new;
+end $$;
+alter function public.life_completion_updated_at() owner to current_user;
+revoke all on function public.life_completion_updated_at() from public,anon,authenticated,service_role;
+
+drop function if exists public.life_complete_command_v2(uuid,text,uuid,boolean,uuid,timestamptz,uuid,boolean);
+drop function if exists public.life_complete_command_core(integer,uuid,text,uuid,boolean,uuid,timestamptz,uuid,boolean);
 commit;

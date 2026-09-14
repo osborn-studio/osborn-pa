@@ -1,17 +1,18 @@
-# R42 causal completion v2 — TEST-FIRST / STUB / NOT-READY
+# R42 causal completion v2 — implemented DB primitive; parent verification pending
 
-This change defines executable PostgreSQL regressions and an intentionally failing
-RPC stub. It does **not** implement causal completion, a shared core, a timestamp
-trigger change, an API change, or a production rollout. Do not deploy this migration
-as a working protocol. The original v1 migration is unchanged.
+The additive `20260914070000_life_completion_v2.sql` migration implements causal
+completion over the existing ledger. The original `20260914060000` migration and
+its rollback are unchanged. This work does not activate UI/API callers, run a
+production migration, or provide browser/production acceptance evidence.
 
-Per the parent osstack handoff, the actual v1 baseline and native proofs already
-passed. The older sandbox/verification statements in `completion-contract.md` are
-stale for that parent evidence. No v2 runtime assertion has passed in this coding
-worktree. The parent verifier will record actual PostgreSQL red evidence; a sandbox
-connection denial is infrastructure failure, never a behavioral red test.
+The separate TEST-FIRST prerequisite was verified by reading the parent's
+`research/refactor-execution-2026-09-13/evidence/R42-completion-v2-real-red.json`
+and adjacent `.log`: actual disposable PostgreSQL passed scaffold, preexisting-v1
+parity, v1-only rollback and wrapper ACL checks, then the first valid v2 root failed
+with `R42_V2_NOT_IMPLEMENTED` on Node 22.22.1. That is evidence for the former stub,
+not a passing result for this implementation.
 
-## Desired RPC contract
+## Implemented RPC contract
 
 ```sql
 public.life_complete_command_v2(
@@ -85,55 +86,97 @@ without its predecessor. A new command using the now-deleted predecessor returns
 `PREDECESSOR_UNKNOWN`. Missing replay sources remain `NOT_FOUND`; removed or reassigned
 historical targets remain `LINK_OWNERSHIP_CONFLICT`. This adds no deletion tombstones.
 
-## Implementation boundaries for the next stage
+## Core, privileges and timestamp behavior
 
-Use the single existing ledger, without redundant columns or another ledger. The
-implementation may refactor v1 through a shared internal core, while retaining v1's
-external signature/defaults, request bytes, hashes, and receipts. The selected core
-signature is:
+The migration uses the single existing ledger with `request.version` 1 or 2; it
+adds no columns, ledger, or predecessor foreign key. The v1 wrapper retains its
+original seven arguments and the two defaults (`NULL` timestamp, `true` links).
+Both wrappers invoke this exact internal signature with nine explicit arguments:
 
 ```sql
 public.life_complete_command_core(
   integer, uuid, text, uuid, boolean, uuid, timestamptz, uuid, boolean
 ) returns jsonb
--- protocol integer first, then the eight v2 arguments
+-- protocol integer first, then the eight v2 arguments; no defaults
 ```
 
-The regression also accepts the equivalent nine-argument signature with the protocol
-integer last. It discovers the exact `life_complete_command_core` entry in `pg_proc`,
-checks argument types, trusted ownership and absence of defaults, and prints the
-selected signature. PUBLIC, anon, authenticated, and service_role must not execute
-that core directly. The test does not grant core privileges or accept another
-arbitrary function name. Public wrappers remain service-role-only SECURITY DEFINER,
-owned by the trusted migration administrator, with empty search path and UTC.
+The core is `SECURITY INVOKER`, with empty search path and UTC, and validates the
+protocol and all inputs itself. EXECUTE is revoked from PUBLIC, anon, authenticated
+and service_role. Both public wrappers are `SECURITY DEFINER` with empty search path
+and UTC; only service_role has an application EXECUTE grant. All three functions
+are explicitly owned by the trusted migration administrator (`CURRENT_USER` when
+installing), never an API role. The privileged wrappers supply protocol 1 or 2.
+There are no alternate overloads. Reapply changes functions/ACLs, never records.
 
-The implementation stage must update shared timestamp handling so every goal/event
-metadata write advances `updated_at` monotonically, including two writes within one
-transaction and a transaction that started before an intervening completion. The
-original `now()` trigger must not roll tokens backward or reuse them. No such trigger
-change is made in this stage. Preserve all non-updated field values, including the
-existing completion UUID for metadata-only writes.
+The existing shared `life_completion_updated_at()` trigger function now assigns
+`greatest(clock_timestamp(), OLD.updated_at + interval '1 microsecond')` on **every**
+UPDATE. Its existing `zz_life_completion_updated_at` triggers retain their names
+and identities on both tables. They still run after the original `set_updated_at`
+BEFORE UPDATE triggers. Thus legacy metadata writers, two writes in one transaction,
+and a transaction started before an intervening completion all advance the token.
+The trigger changes only `NEW.updated_at`; metadata writers preserve completion
+UUIDs and every field they did not update. Completion-specific behavior is retained.
 
-`supabase/migrations/20260914070000_life_completion_v2.sql` currently creates only
-the eight-argument stub and its ownership/ACL configuration. Its body always raises
-`R42_V2_NOT_IMPLEMENTED`. Its same-name rollback currently drops only that function.
-This is safe for the stub, which cannot create a v2 receipt. In the implementation
-stage the rollback must lock against in-flight use, refuse after any v2 use without
-deleting receipts, and on empty-v2-use restore original v1 functions/timestamp
-behavior while preserving existing v1 receipts. The suite already tests these future
-requirements. Migration reapplication must never mutate rows or receipts.
+PostgreSQL identifies functions by input argument types; replacement retains owner
+and ACL unless explicitly changed. Defaults affect call resolution, so v2/core have
+none and the original v1 defaults remain. The implementation explicitly restores
+ownership and revokes default PUBLIC execution before granting wrapper access.
+See [PostgreSQL 17 CREATE FUNCTION](https://www.postgresql.org/docs/17/sql-createfunction.html).
+Same-kind triggers fire in name order, which grounds the retained `set_updated_at`
+then `zz_life_completion_updated_at` sequence.
+See [PostgreSQL 17 trigger behavior](https://www.postgresql.org/docs/17/trigger-definition.html).
+
+## Scoped rollback
+
+The additive v2 rollback never invokes the destructive v1 rollback. It takes ACCESS
+EXCLUSIVE locks on goals, calendar_events, goal_event_links and the existing ledger,
+then refuses if **either** request or result has version 2 in any retained receipt.
+It also refuses if any surviving goal/event has a non-null completion UUID without
+a ledger entry for that same user and UUID. This conservative provenance rule can
+refuse even v1-only writes after their receipt's source was deleted.
+
+When those guards pass, rollback restores the **verbatim original v1 function
+body, signature/defaults, trusted ownership and service_role-only grants**, and the
+original completion-only timestamp trigger function. It drops the v2 wrapper and
+core. Existing v1 hashes/results, ledger, provenance columns and triggers survive.
+No receipt or canonical row is deleted or rewritten. The v1-only regression checks
+exact original function definitions/ACLs/owners and unchanged records, then replay.
+
+This is a retained-receipt/unresolved-provenance guard, **not** detection of all-ever-v2
+usage after user deletion. If deletion removes both receipts and provenance, that
+history cannot be inferred. After new writes, application rollback normally retains
+the schema and disables callers; do not use destructive v1 rollback as an escape.
 
 The existing HTTP API remains v1; it accepts no predecessor and validates version-1
 receipts. API integration/version negotiation is subsequent work, not activated here.
 
 ## Executable regressions and evidence
 
-Run only in the parent environment with the disposable PostgreSQL service:
+The parent must run these three independent suites against its disposable
+PostgreSQL 17 service, **once under Node 22 and once under Node 24**, retaining each
+full log and exit status. Select the local administrator via `PGUSER` if needed;
+otherwise the harness uses the OS username. Do not supply application credentials.
 
 ```sh
-node apps/web/scripts/test-life-completion-v2-db.mjs
-PA_TEST_COMPLETION_V2=1 node apps/web/scripts/test-life-completion-db.mjs
+node --version
+PGHOST=127.0.0.1 PGPORT=55439 PA_TEST_COMPLETION_V2= node apps/web/scripts/test-life-completion-db.mjs
+PGHOST=127.0.0.1 PGPORT=55439 PA_TEST_COMPLETION_V2=1 node apps/web/scripts/test-life-completion-db.mjs
+PGHOST=127.0.0.1 PGPORT=55439 node apps/web/scripts/test-life-completion-v2-db.mjs
 ```
+
+The existing `knowledge-reader.yml` Node 22/24 matrix now runs all three suites with
+two additive steps after the old default-v1 step. All old stages, service settings
+and guards remain. `scripts/verify-knowledge-foundation.mjs` likewise adds upgraded-v1
+and v2 stages; only each v1 stage's test-mode variable is pinned so an inherited
+opt-in cannot silently replace default-v1 coverage. Its existing runtime guard,
+child interpreter pinning, environment, logs and failure handling remain.
+
+Before merge, the parent must also inspect the seven-path scope and untouched
+original v1 SQL, run its Fable source audit, and execute the existing full foundation
+gate under Node 22/24 (`node scripts/verify-knowledge-foundation.mjs`). The foundation
+gate includes unrelated existing browser/build stages; this DB change supplies no
+new browser or production proof. No successful parent implementation run or Fable
+verdict has yet been recorded here.
 
 Both harnesses use only `127.0.0.1:55439`, reject alternate host/port and command-line
 arguments, follow `PGUSER` or OS-username administrator selection, strip inherited
@@ -145,17 +188,32 @@ variable; no SQL or existing test source is rewritten in memory. All file paths
 resolve from `import.meta.url`. Finally it drops only its own created random DB.
 
 The old harness's sole opt-in is `PA_TEST_COMPLETION_V2=1`, which appends v2 after v1
-migration and prepends v2 before v1 rollback. Unset/empty keeps the original behavior;
+migration and prepends v2 before the empty structural v1 rollback. Unset/empty keeps the original behavior;
 other nonempty values fail before DB access. All original assertions and guards are
 preserved. This option is test-only; production code does not consume it. A pass of
-the old suite with the stub would establish v1 compatibility only, not v2 behavior.
+the upgraded old suite establishes v1 compatibility only, not v2 behavior.
 
-Execution order is deliberate: local scaffold, preexisting v1 receipt/hash parity
-across upgrade/replay/reapply, empty-v2 rollback with v1 receipts, and signature/ACL
-checks run first. The first v2 invocation is a valid timestamp-root completion and
-must fail with the literal `R42_V2_NOT_IMPLEMENTED`. The exception is not caught as an
-expected success; execution exits nonzero and cleanup runs. Subsequent cases have no
-skip flags and become reachable when the real implementation arrives.
+Execution order retains scaffold, preexisting v1 receipt/hash parity across
+upgrade/replay/reapply, v1-only rollback with receipts, and signature/ACL checks
+before the first v2 completion. Added rollback checks independently exercise a v2
+request marker and result marker, and orphaned/mismatched-user provenance with zero
+retained v2 receipts. Core checks now require protocol-first SECURITY INVOKER,
+empty search path/UTC, and validation even on trusted direct calls. All behavioral
+TEST-FIRST assertions remain; no harness assertions were relaxed or fixtures
+rewritten to hide a SQL failure. The parent-deletion fixture already uses
+`links:false` for the successor, so its own frozen receipt excludes the deleted row.
+Historical target deletion/transfer must still reject replay.
+
+Verifier attempt 1 exposed a harness error in the upgraded old suite's final
+rollback check: it expected the v1 `nonempty` error from concatenated v2/v1
+rollbacks. Its earlier historical-target test transfers an event to another user
+and deletes the source goal, leaving the event's completion UUID without same-user
+ledger provenance. The v2 guard therefore correctly refuses first with
+`refusing v2 rollback: unresolved completion provenance`. The corrected harness
+still executes the original v1 rollback and asserts `nonempty` in both modes.
+In upgraded mode it additionally proves the orphan exists, invokes the v2 rollback
+separately, asserts the exact provenance refusal, and verifies no rows or receipts
+changed after either rejection. No fixture is erased and no SQL guard is weakened.
 
 The remaining executable cases cover:
 
@@ -179,6 +237,26 @@ Concurrency uses explicit psql session barriers and PostgreSQL lock observation.
 There are no sleeps or elapsed-duration assertions. Timeout deadlines only bound
 failed barriers. Tests compare timestamps inside PostgreSQL at full precision.
 
-Local checks for this stage are Node syntax checks and `git diff --check` only.
-No database suite, network call, production migration, or deployment is run in this
-sandbox. Parent-run results and the real stub red evidence must be recorded separately.
+Implementation-worktree checks: Node syntax checks for both DB harnesses and the
+foundation runner, source comparison of the restored v1 body/trigger and unchanged
+v1 request/hash/result constructions, and `git diff --check` passed. All three DB
+suites were actually invoked, including under local Node 22.22.1. Each exited nonzero
+at the initial connection to `127.0.0.1:55439` with `Operation not permitted`, before
+creating a database or executing any DB assertion. This is an infrastructure block,
+**not a SQL pass or behavioral red result**. Node 24 runtime verification and the
+actual SQL/concurrency/rollback results remain for the parent and CI. No workaround
+changed connection guards or read credentials.
+
+After that verifier correction, the three DB suites were invoked again in this
+worktree; local TCP access was still denied before any assertions. The parent must
+rerun the full verifier command below with its actual local PostgreSQL access
+(under each supported Node runtime), then complete the foundation gate and Fable
+audit above. A successful syntax check is not SQL execution evidence.
+
+```sh
+node apps/web/scripts/test-life-completion-db.mjs &&
+PA_TEST_COMPLETION_V2=1 node apps/web/scripts/test-life-completion-db.mjs &&
+node apps/web/scripts/test-life-completion-v2-db.mjs &&
+node --check scripts/verify-knowledge-foundation.mjs &&
+git diff --check
+```
