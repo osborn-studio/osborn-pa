@@ -128,6 +128,20 @@ it('opens More, traps both Tab directions, closes on Escape/backdrop and returns
   await key(close, 'Escape'); expect(dialog.open).toBe(false); expect(document.activeElement).toBe(trigger);
   await click(trigger); await click(dialog); expect(dialog.open).toBe(false); expect(document.activeElement).toBe(trigger);
 });
+it.each(['close-first', 'resize-first'])('returns focus to visible main when More closes around mobile resize: %s', async order => {
+  await render(shell()); await act(async () => resize(390));
+  const trigger = host.querySelector('.pa-shell-mobile [aria-haspopup="dialog"]');
+  trigger.focus(); await click(trigger);
+  const close = host.querySelector('dialog button');
+  if (order === 'close-first') {
+    await key(close, 'Escape'); expect(document.activeElement).toBe(trigger);
+    await act(async () => resize(1440));
+  } else {
+    await act(async () => resize(1440)); await key(close, 'Escape');
+  }
+  expect(host.querySelector('dialog').open).toBe(false);
+  expect(document.activeElement).toBe(host.querySelector('.r05-shell-main'));
+});
 it('retains the same unsaved business input across More, route state updates and every breakpoint', async () => {
   let mounts = 0;
   function BusinessForm() { const [value, setValue] = useState(''); useEffect(() => { mounts++; }, []); return h('input', { value, onChange: e => setValue(e.target.value), 'aria-label': '业务草稿' }); }
