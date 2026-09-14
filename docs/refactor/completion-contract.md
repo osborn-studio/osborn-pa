@@ -1,9 +1,9 @@
-# R42.01 Life OS completion database contract
+# R42.01–R42.02 Life OS completion contract
 
-Implementation scope: an additive PostgreSQL primitive, its structural rollback,
-and a disposable PostgreSQL regression suite. Existing application APIs, services,
-DTO adapters, workers and UI do not call this RPC yet. This ticket does not complete
-R42 or authorize new board state writes.
+R42.01 adds the PostgreSQL primitive, structural rollback, and disposable database
+regression suite. R42.02 adds the dark-by-default `POST /api/life/completion` server
+boundary described below. Existing APIs, DTO adapters, workers and UI retain their
+legacy completion paths. These tickets do not complete R42 or wire new board writes.
 
 The approved plan §2.1, §5.2 and §11 governs this contract. Source inspection included
 `canonical-goals.js`, `canonical-schedule.js`, `completion-sync.js`, and migrations
@@ -29,7 +29,7 @@ Only `service_role` receives EXECUTE (the trusted PostgreSQL owner retains its
 administrative privileges). The function is owned by the trusted migration
 administrator (`CURRENT_USER`, normally `postgres` on Supabase), SECURITY DEFINER,
 with an empty search path and UTC output. Apply migrations as that administrator,
-never as an API role. Future server callers must derive `p_user`
+never as an API role. Server callers must derive `p_user`
 from authenticated identity, never from an untrusted payload. This RPC is not a
 browser authorization boundary by itself.
 
@@ -56,7 +56,7 @@ Arrays are deduplicated and ordered by UUID. They include the source and only th
 enabled direct targets, never transitive nodes. No titles, notes, horizons, dates or
 archive metadata are copied into the receipt.
 
-| Error | SQLSTATE | Future HTTP mapping |
+| Error | SQLSTATE | HTTP mapping |
 | --- | --- | --- |
 | `INVALID_COMMAND` | `22023` | 400 |
 | Invalid UUID/timestamp at PostgreSQL argument parsing | `22P02` / date-time input errors | 400 |
@@ -65,7 +65,7 @@ archive metadata are copied into the receipt.
 | `VERSION_CONFLICT` | `P0001` | 409 |
 | `LINK_OWNERSHIP_CONFLICT` | `P0001` | 409, generic message |
 
-These are proposed API mappings, not implemented routes. Unexpected database faults
+R42.02 implements these mappings with sanitized messages. Unexpected database faults
 abort the statement/transaction; no receipt or partial completion is committed.
 
 ## Completion and linking
@@ -234,3 +234,103 @@ Migration administrator must own canonical tables or be trusted BYPASSRLS/superu
 local staging applies as postgres. Existing repository migration transaction convention
 is retained; deployment must reconcile schema ledger before retrying a partially
 recorded migration, never treat a successful SQL file alone as a release.
+
+## R42.02 server boundary
+
+`POST /api/life/completion` is additive and independent of `LOCAL_FIRST_CANONICAL`.
+Every response carries `Cache-Control: no-store`. Identity comes exclusively from
+`resolveAuthorizedUser(request)`: verified Supabase session, or the existing private
+`INTEGRATION_TOKEN` mapping to `OWNER_USER_ID`. There is no owner fallback. Public
+`INBOX_TOKEN` and cron credentials cannot authorize this route. Cookie sessions are
+resolved through the existing server auth flow; this route does not introduce a
+new bearer-JWT authentication path.
+
+Server environment rollout (no `NEXT_PUBLIC_` switch):
+
+| `LIFE_COMPLETION_COMMANDS` | Activation |
+| --- | --- |
+| Unset, empty, `off`, or unknown | Disabled |
+| `owner` | Authenticated UUID equals valid `OWNER_USER_ID` |
+| `allowlist` | Authenticated UUID appears in comma-separated `LIFE_COMPLETION_COMMANDS_ALLOWLIST` |
+| `on` | Valid authenticated UUID, only with `NODE_ENV=development` or `test` |
+
+`on` is rejected in production and unknown environments, including for the owner.
+Owner/allowlist modes are permitted in production. Missing or invalid identities
+never enable any mode; malformed allowlist entries do not grant access. Authentication
+runs first: unauthenticated requests receive 401, authenticated disabled/excluded
+callers receive generic 404. The latter has the same error body as an absent or
+unowned source; no rollout configuration or foreign row identifiers are returned.
+
+The body must be an `application/json` object with exactly these allowed keys:
+
+- `source`: `goal` or `event`.
+- `sourceId`: UUID of the canonical source.
+- `done`: boolean.
+- `eventUuid`: required client-generated UUID, persisted for retries.
+- `expectedUpdatedAt`: optional/null, or a valid ISO timestamp with explicit `Z` or
+  `±HH:MM` offset and at most six fractional digits. Calendar dates must be valid;
+  infinity, timezone-free values and excess precision are rejected. The original
+  string is passed to PostgreSQL unchanged, never reserialized through `Date`.
+- `applyLinks`: optional boolean, default `true`.
+
+Unknown fields, including `userId`, are rejected. The shared `readBoundedJson`
+helper counts actual stream bytes and cancels above 16 KiB before JSON parsing;
+content-length cannot bypass the limit. Invalid JSON/schema returns 400 and an
+oversized body returns 413.
+
+For an isolated development server configured with `LIFE_COMPLETION_COMMANDS=owner`,
+`OWNER_USER_ID` matching its synthetic integration owner, and its existing service-role
+configuration, a request has this form (all UUIDs below are synthetic; source fixtures
+must exist in the isolated database):
+
+```sh
+curl -i http://localhost:3000/api/life/completion \
+  -H "Authorization: Bearer ${INTEGRATION_TOKEN}" \
+  -H 'Content-Type: application/json' \
+  --data '{"source":"goal","sourceId":"33333333-3333-4333-8333-333333333333","done":true,"eventUuid":"44444444-4444-4444-8444-444444444444","expectedUpdatedAt":null,"applyLinks":true}'
+```
+
+Use the exact source `updated_at` string for a guarded command. On a lost response,
+resubmit the original UUID **and all original parameters**. Do not generate a fresh
+UUID or replace the old precondition for a retry. A new semantic command needs a new
+UUID. The service makes one `life_complete_command` call through the existing
+`getServiceSupabase` singleton (locally named `getSupabaseClient`); it has no direct
+table writes, legacy completion calls, state rereads or automatic retry loop.
+
+A 200 body is the RPC receipt itself, with the completion-only shape documented
+above. The service validates its envelope, command identifiers, completion fields,
+timestamp strings and JSON serializability and rejects unexpected fields. It returns
+the original snapshot without adding replay metadata or refreshing current state.
+Linked-target ownership, including historical targets on replay, is enforced by the
+reviewed RPC, not inferred from the receipt (which intentionally has no `user_id`).
+
+Errors use `{ "error": { "code": "...", "message": "..." } }`. The five named RPC
+errors map to 400/404/409 as above. Known availability faults (including connection,
+serialization/deadlock, timeout, and missing RPC schema-cache errors) and unavailable
+service configuration map to 503 `TEMPORARILY_UNAVAILABLE`; unknown failures and
+invalid receipts map to 500 `INTERNAL_ERROR`. SQL details, hints, configuration values
+and raw exception messages are never returned. No error triggers a second write.
+
+R42.02 runtime verification:
+
+```sh
+npm test --workspace apps/web -- --run __tests__/life-completion.test.js
+```
+
+These tests invoke the actual route and service using Web `Request`/`Response` and
+injected auth/RPC mocks. Auth-specific cases also execute the existing resolver with
+an injected session provider. They cover identity and rollout, exact RPC arguments,
+stream limits, malformed commands, receipt validation, unchanged microseconds,
+stable retry UUIDs, original-snapshot forwarding, and sanitized failures. Mock receipt
+replay is evidence of boundary forwarding only, not database idempotency or transaction
+proof. Real HTTP against isolated Supabase and the actual reviewed RPC is a separate
+parent osstack verification and was not run for R42.02 in this worktree.
+
+Executed in this worktree: the completion suite plus existing multi-tenant auth,
+integration auth, service-client and completion-sync suites passed (125 tests across
+five suites). `node --check` passed for all four new JavaScript files. No full Next
+build or real HTTP/PostgreSQL verification is claimed by these checks.
+
+Client outbox/persistent retry identity, legacy API/UI/worker wiring, DTO integration,
+and coordinated rollout remain pending. This route alone does not make existing
+completion entrypoints atomic.
