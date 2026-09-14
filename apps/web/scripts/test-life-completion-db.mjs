@@ -4,6 +4,12 @@ import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
 
+// Test harness only: run every original assertion against the upgraded core.
+if (process.env.PA_TEST_COMPLETION_V2 && process.env.PA_TEST_COMPLETION_V2 !== '1') {
+  throw new Error('LOCAL_ONLY: PA_TEST_COMPLETION_V2 must be unset, empty, or exactly 1');
+}
+const testV2 = process.env.PA_TEST_COMPLETION_V2 === '1';
+
 // Shared DB-test convention: random template0 database on the disposable service.
 // No dotenv, DATABASE_URL, application credentials, service files or .psqlrc.
 if (process.argv.length > 2 ||
@@ -63,8 +69,11 @@ const link = (g, e, enabled = true, user = users[0], type = 'scheduled_for') => 
     VALUES (${quote(id)},${quote(user)},${quote(g)},${quote(e)},${enabled},${quote(type)})`);
   return id;
 };
-const migration = file('../../../supabase/migrations/20260914060000_life_completion_commands.sql');
-const rollback = file('../../../supabase/rollbacks/20260914060000_life_completion_commands.sql');
+const migration = file('../../../supabase/migrations/20260914060000_life_completion_commands.sql') +
+  (testV2 ? '\n' + file('../../../supabase/migrations/20260914070000_life_completion_v2.sql') : '');
+const v1Rollback = file('../../../supabase/rollbacks/20260914060000_life_completion_commands.sql');
+const v2Rollback = testV2 ? file('../../../supabase/rollbacks/20260914070000_life_completion_v2.sql') : '';
+const rollback = (testV2 ? v2Rollback + '\n' : '') + v1Rollback;
 let created = false;
 try {
   // Match the shared harnesses: PGUSER selects the local test administrator;
@@ -283,7 +292,19 @@ try {
   run('goal',concurrentGoal,false); assert.equal(row('goals',concurrentGoal).status,'blocked');
   checks.push('10 concurrent complete/reopen calls remain atomic across both source directions');
   check('nonempty rollback guarded, migration replay preserves receipts and provenance', () => {
-    const before = snapshot(); fails(rollback,/nonempty/); assert.equal(snapshot(),before);
+    const before = snapshot(); fails(v1Rollback,/nonempty/); assert.equal(snapshot(),before);
+    if (testV2) {
+      // The historical-target ownership/deletion test leaves an event with a
+      // completion UUID whose same-user receipt no longer exists. The additive
+      // rollback must refuse that unresolved provenance before any v1 rollback.
+      // Test each guard directly: the original /nonempty/ assertion still runs.
+      assert.equal(sql(`SELECT EXISTS(SELECT 1 FROM calendar_events e
+        WHERE e.completion_event_uuid IS NOT NULL AND NOT EXISTS(
+          SELECT 1 FROM life_completion_commands c
+          WHERE c.user_id=e.user_id AND c.event_uuid=e.completion_event_uuid))`),'t');
+      fails(v2Rollback,/refusing v2 rollback: unresolved completion provenance/);
+      assert.equal(snapshot(),before);
+    }
     sql(migration); assert.equal(snapshot(),before);
   });
   console.log(JSON.stringify({passed:true,server:sql('SELECT version()'),database:'disposable-local',checks}));
