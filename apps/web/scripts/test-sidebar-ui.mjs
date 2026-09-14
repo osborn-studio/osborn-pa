@@ -3,10 +3,12 @@
  * Uses installed esbuild + Playwright and real Chromium; no Next server or external data.
  * If nested sandbox blocks listen/Chromium, run this same command in the parent verifier.
  * Never substitutes jsdom or reports a blocked browser as a passing test.
+ * Native blur requires RESIZABLE_SHELL_HEADED=1.
  * Optional: PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, RESIZABLE_SHELL_ARTIFACT_DIR.
  */
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { mkdtemp, mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, basename } from 'node:path';
@@ -17,11 +19,9 @@ import { PREFERENCE_KEY } from '../components/shell/sidebar-layout.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixture = `import React, { useEffect, useState } from 'react';
-import { createRoot } from 'react-dom/client';
 import ResizableShell from '../components/shell/ResizableShell.jsx';
 
 // Standalone fixture only. No app providers, routes, auth, APIs, or business data.
-window.shellFixture = { mounts: 0, unmounts: 0 };
 
 function Content() {
   const [draft, setDraft] = useState('');
@@ -59,11 +59,43 @@ function Fixture() {
   </>;
 }
 
-createRoot(document.getElementById('root')).render(<Fixture />);
 `;
+const clientFixture = fixture + `
+import { createRoot, hydrateRoot } from 'react-dom/client';
+import { flushSync } from 'react-dom';
+window.shellFixture = { mounts: 0, unmounts: 0 };
+let root;
+const params = new URLSearchParams(location.search);
+window.startShell = () => {
+  const tree = params.has('strict') ? <React.StrictMode><Fixture /></React.StrictMode> : <Fixture />;
+  flushSync(() => {
+    if (params.has('ssr')) root = hydrateRoot(document.getElementById('root'), tree);
+    else { root = createRoot(document.getElementById('root')); root.render(tree); }
+  });
+};
+window.unmountShell = () => flushSync(() => root.unmount());
+if (!params.has('defer')) window.startShell();
+`;
+// Render the same actual component on the server; no hand-written approximation of its markup.
+const serverBundle = await build({
+  absWorkingDir: join(here, '..'),
+  stdin: { contents: fixture + `
+    import { renderToString } from 'react-dom/server';
+    export const markup = renderToString(<Fixture />);
+  `, resolveDir: here, sourcefile: 'sidebar-ssr.jsx', loader: 'jsx' },
+  bundle: true, write: false, outdir: '/virtual-shell-ssr',
+  jsx: 'automatic', platform: 'node', format: 'cjs', packages: 'external',
+});
+const serverModule = { exports: {} };
+new Function('require', 'module', 'exports', serverBundle.outputFiles.find(file => file.path.endsWith('.js')).text)(
+  createRequire(import.meta.url), serverModule, serverModule.exports,
+);
+const serverMarkup = serverModule.exports.markup;
+assert.ok(serverMarkup.includes('data-mode="unmeasured"'), 'SSR must explicitly report unknown width');
+assert.ok(serverMarkup.includes('Resizable shell fixture'), 'SSR must include readable business content');
 const bundle = await build({
   absWorkingDir: join(here, '..'),
-  stdin: { contents: fixture, resolveDir: here, sourcefile: 'sidebar-fixture.jsx', loader: 'jsx' },
+  stdin: { contents: clientFixture, resolveDir: here, sourcefile: 'sidebar-fixture.jsx', loader: 'jsx' },
   bundle: true, write: false, outdir: '/virtual-shell-build', entryNames: 'fixture',
   jsx: 'automatic', platform: 'browser', format: 'esm',
   define: { 'process.env.NODE_ENV': '"development"' },
@@ -80,8 +112,10 @@ body { background:#080c12; color:#e0e6ed; font-family:system-ui,sans-serif; }
 #shell-container { width:100%; max-width:100%; height:calc(100dvh - 44px); }
 </style></head><body><div id="root"></div><script type="module" src="/fixture.js"></script></body></html>`;
 const server = createServer((req, res) => {
-  if (req.url === '/') {
-    res.writeHead(200, { 'Content-Type': 'text/html' }); res.end(html);
+  const url = new URL(req.url, 'http://localhost');
+  if (url.pathname === '/') {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(url.searchParams.has('ssr') ? html.replace('<div id="root"></div>', `<div id="root">${serverMarkup}</div>`) : html);
   } else if (assets.has(req.url)) {
     res.writeHead(200, { 'Content-Type': req.url.endsWith('.css') ? 'text/css' : 'text/javascript' });
     res.end(assets.get(req.url));
@@ -131,13 +165,139 @@ try {
     };
     // Only this account-neutral preference is inspected by the fixture.
     window.readLayoutPreference = () => get.call(localStorage, key);
+    const request = window.requestAnimationFrame.bind(window);
+    const cancel = window.cancelAnimationFrame.bind(window);
+    window.frameFixture = { request, pending: new Set() };
+    window.requestAnimationFrame = callback => {
+      const id = request(time => { window.frameFixture.pending.delete(id); callback(time); });
+      window.frameFixture.pending.add(id);
+      return id;
+    };
+    window.cancelAnimationFrame = id => { window.frameFixture.pending.delete(id); cancel(id); };
   }, { key: PREFERENCE_KEY });
-  const page = await context.newPage();
-  page.on('pageerror', error => failures.push(error.message));
-  page.on('console', message => {
-    if (['error', 'warning'].includes(message.type())) failures.push(message.text());
+  context.on('page', page => {
+    page.on('pageerror', error => failures.push(error.message));
+    page.on('console', message => {
+      if (['error', 'warning'].includes(message.type())) failures.push(message.text());
+    });
   });
-  await page.goto(origin);
+  // Observe actual rendered geometry at client commit and frame boundaries, not just settled CSS.
+  for (const scenario of [
+    { width: 1440 }, { width: 864 }, { width: 864.5 },
+    { width: 1440, ssr: true }, { width: 1440, ssr: true, collapsed: true },
+    { width: 390, ssr: true }, { width: 701, ssr: true },
+    { width: 1024, ssr: true, rejectRead: true },
+  ]) {
+    const probe = await context.newPage();
+    await probe.goto(`${origin}/?defer&strict${scenario.ssr ? '&ssr' : ''}`);
+    await probe.waitForFunction(() => typeof window.startShell === 'function');
+    if (scenario.ssr) {
+      assert.equal(await probe.locator('.r05-shell').getAttribute('data-mode'), 'unmeasured');
+      for (const selector of ['.r05-shell-sidebar', '.r05-shell-separator', '.r05-shell-mobileNavigation']) {
+        assert.equal(await probe.locator(selector).evaluate(el => getComputedStyle(el).display), 'none');
+      }
+      assert.equal(await probe.getByRole('navigation').count(), 0);
+      assert.equal(await probe.getByRole('complementary').count(), 0);
+      assert.equal(await probe.getByRole('separator').count(), 0);
+      assert.equal(await probe.getByRole('heading', { name: 'Resizable shell fixture' }).isVisible(), true);
+      await probe.getByRole('textbox', { name: 'Local draft' }).focus();
+    }
+    const result = await probe.evaluate(async ({ scenario, key }) => {
+      localStorage.setItem(key, JSON.stringify({ collapsed: !!scenario.collapsed, expandedWidth: 232 }));
+      window.storageFixture.writes = [];
+      window.storageFixture.rejectRead = !!scenario.rejectRead;
+      // Apply before mounting as well as before hydration; the viewport remains 1440px.
+      const style = document.createElement('style');
+      style.textContent = '#shell-container { width: ' + scenario.width + 'px; }';
+      document.head.append(style);
+      const originalInput = document.querySelector('input');
+      const originalMain = document.querySelector('main');
+      const frames = [];
+      function snapshot() {
+        const shell = document.querySelector('.r05-shell');
+        const handle = document.querySelector('[role=separator]');
+        frames.push({
+          mode: shell.dataset.mode, ready: shell.dataset.transitionsReady,
+          width: document.querySelector('aside').getBoundingClientRect().width,
+          mainWidth: document.querySelector('main').getBoundingClientRect().width,
+          nav: getComputedStyle(document.querySelector('.r05-shell-mobileNavigation')).display !== 'none',
+          transition: getComputedStyle(shell).transitionDuration,
+          handleTransition: getComputedStyle(handle).transitionDuration,
+        });
+      }
+      window.startShell();
+      snapshot();
+      const mountedInput = document.querySelector('input');
+      const mountedMain = document.querySelector('main');
+      const mounts = { ...window.shellFixture };
+      // The native RAF bypasses instrumentation; pending tracks only component-owned work.
+      await new Promise((resolve, reject) => {
+        let readyFrames = 0;
+        function tick() {
+          snapshot();
+          if (frames.length > 120) { reject(new Error('Shell readiness did not complete within 120 frames')); return; }
+          if (frames.at(-1).ready === 'true' && ++readyFrames === 2) resolve();
+          else window.frameFixture.request(tick);
+        }
+        window.frameFixture.request(tick);
+      });
+      return {
+        frames, mounts, finalMounts: window.shellFixture,
+        sameInput: (originalInput || mountedInput) === document.querySelector('input'),
+        sameMain: (originalMain || mountedMain) === document.querySelector('main'),
+        focused: !originalInput || document.activeElement === originalInput,
+        writes: window.storageFixture.writes.length, pending: window.frameFixture.pending.size,
+      };
+    }, { scenario, key: PREFERENCE_KEY });
+    const expectedMode = scenario.width <= 700 ? 'mobile'
+      : scenario.width < 864 || scenario.collapsed ? 'icon' : 'expanded';
+    const expectedWidth = expectedMode === 'mobile' ? 0 : expectedMode === 'icon' ? 56
+      : Math.min(scenario.rejectRead ? 160 : 232, scenario.width - 720);
+    const measured = result.frames.filter(frame => frame.mode !== 'unmeasured');
+    assert.ok(measured.length >= 2);
+    if (!scenario.ssr) assert.equal(result.frames[0].mode, expectedMode, 'client commit measures synchronously');
+    assert.equal(measured[0].ready, 'false', 'first measured geometry must paint without transitions');
+    assert.equal(measured[0].transition, '0s');
+    assert.equal(measured[0].handleTransition, '0s');
+    for (const frame of result.frames) {
+      assert.equal(frame.nav, frame.mode === 'unmeasured' ? false : expectedMode === 'mobile');
+      if (frame.mode === 'unmeasured') continue;
+      assert.equal(frame.mode, expectedMode);
+      assert.ok(Math.abs(frame.width - expectedWidth) < 0.1, JSON.stringify({ scenario, frame }));
+      assert.ok(Math.abs(frame.mainWidth - (scenario.width - expectedWidth)) < 0.1);
+    }
+    assert.equal(measured.at(-1).transition, '0.18s', 'transitions resume after initial paint');
+    assert.equal(result.sameInput && result.sameMain && result.focused, true);
+    assert.deepEqual(result.finalMounts, result.mounts, 'readiness must not remount children, including StrictMode');
+    assert.equal(result.writes, 0); assert.equal(result.pending, 0);
+    await probe.close();
+  }
+  // StrictMode setup/cleanup must own and cancel both the first and second pending RAF.
+  for (const afterFirstFrame of [false, true]) {
+    const probe = await context.newPage();
+    await probe.goto(`${origin}/?defer&strict`);
+    await probe.waitForFunction(() => typeof window.startShell === 'function');
+    const pending = await probe.evaluate(async afterFirstFrame => {
+      window.startShell();
+      const afterMount = window.frameFixture.pending.size;
+      if (afterFirstFrame) await new Promise(resolve => window.frameFixture.request(resolve));
+      window.unmountShell();
+      const afterUnmount = window.frameFixture.pending.size;
+      await new Promise(resolve => window.frameFixture.request(() => window.frameFixture.request(resolve)));
+      return { afterMount, afterUnmount, afterPaint: window.frameFixture.pending.size };
+    }, afterFirstFrame);
+    assert.deepEqual(pending, { afterMount: 1, afterUnmount: 0, afterPaint: 0 });
+    await probe.close();
+  }
+  passed.push('SSR navigation hidden with readable stable children; synchronous container/storage readiness, first paint and StrictMode RAF cleanup');
+  const page = await context.newPage();
+  await page.goto(`${origin}/?defer`);
+  await page.waitForFunction(() => typeof window.startShell === 'function');
+  await page.evaluate(key => {
+    localStorage.removeItem(key);
+    history.replaceState(null, '', '/');
+    window.startShell();
+  }, PREFERENCE_KEY);
   const shell = page.locator('[data-mode]');
   const handle = page.getByRole('separator', { name: 'Sidebar width' });
   const input = page.getByRole('textbox', { name: 'Local draft' });
@@ -176,6 +336,7 @@ try {
   }
 
   await widthIs(160);
+  await page.waitForFunction(() => document.querySelector('.r05-shell').dataset.transitionsReady === 'true');
   await input.fill('unsaved content survives');
   await input.evaluate(el => { window.originalInput = el; });
   const baselineMounts = await page.evaluate(() => window.shellFixture.mounts);
@@ -253,6 +414,54 @@ try {
   await container(700); await widthIs(0); await container(1024); await widthIs(56);
   await page.getByRole('button', { name: 'Expand sidebar' }).click(); await widthIs(160);
   passed.push('Narrow container in 1440 viewport; keyboard, 8px handle, 44px toggle, clamped double-click reset');
+
+  // Reach each shell control with real keyboard Tab navigation, then make it unavailable.
+  for (const control of ['separator', 'toggle']) {
+    for (const target of [863, 700]) {
+      await container(1024); await widthIs(160);
+      await input.focus();
+      await page.keyboard.press('Shift+Tab');
+      if (control === 'toggle') await page.keyboard.press('Shift+Tab');
+      const focusedControl = control === 'separator' ? handle : page.locator('.r05-shell-toggle');
+      assert.equal(await focusedControl.evaluate(el => document.activeElement === el), true);
+      const scrollBefore = await page.locator('main').evaluate(el => {
+        el.scrollTop = 180; return { main: el.scrollTop, page: window.scrollY };
+      });
+      await container(target); await widthIs(target <= 700 ? 0 : 56);
+      assert.equal(await page.locator('main').evaluate(el => document.activeElement === el), true);
+      assert.deepEqual(await page.locator('main').evaluate(el => ({ main: el.scrollTop, page: window.scrollY })), scrollBefore);
+      await container(1024); await widthIs(160);
+      await input.focus();
+      await container(target); await widthIs(target <= 700 ? 0 : 56);
+      assert.equal(await input.evaluate(el => document.activeElement === el), true, 'business input keeps focus');
+      assert.equal(await page.evaluate(() => window.originalInput === document.querySelector('input')), true);
+    }
+  }
+  await container(1024); await widthIs(160);
+  await key('End', 240); await key('ArrowLeft', 232);
+  await container(864); await widthIs(144);
+  let noOpCount = await writeCount();
+  await key('ArrowRight', 144);
+  assert.equal(await writeCount(), noOpCount);
+  assert.deepEqual(JSON.parse(await stored()), { collapsed: false, expandedWidth: 232 });
+  await container(1024); await widthIs(232);
+  await container(864); await widthIs(144);
+  await key('End', 144);
+  assert.equal(await writeCount(), noOpCount + 1, 'End explicitly persists the temporary maximum');
+  await container(1024); await widthIs(144);
+  await key('Home', 56);
+  noOpCount = await writeCount();
+  await key('Home', 56); await key('ArrowLeft', 56);
+  assert.equal(await writeCount(), noOpCount);
+  await key('End', 240);
+  noOpCount = await writeCount();
+  await key('ArrowRight', 240); await key('End', 240);
+  assert.equal(await writeCount(), noOpCount);
+  await handle.dblclick(); await widthIs(160);
+  noOpCount = await writeCount();
+  await handle.dblclick(); await widthIs(160);
+  assert.equal(await writeCount(), noOpCount);
+  passed.push('Real keyboard focus moves to main without scrolling on hidden/disabled controls; business input stays focused; keyboard no-op persistence');
 
   let count = await writeCount();
   let point = await startDrag();

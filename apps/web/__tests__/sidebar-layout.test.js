@@ -63,6 +63,25 @@ describe('account-neutral preference parsing', () => {
 });
 
 describe('user resizing intent', () => {
+  it('returns the same preference for keyboard no-ops so callers do not persist', () => {
+    const collapsed = Object.freeze({ collapsed: true, expandedWidth: 232 });
+    expect(keyboardPreference('Home', 1024, collapsed)).toBe(collapsed);
+    expect(keyboardPreference('ArrowLeft', 1024, collapsed)).toBe(collapsed);
+    expect(keyboardPreference('Reset', 1024, DEFAULT_PREFERENCE)).toBe(DEFAULT_PREFERENCE);
+    const max = Object.freeze({ collapsed: false, expandedWidth: 240 });
+    expect(keyboardPreference('ArrowRight', 1024, max)).toBe(max);
+    expect(keyboardPreference('End', 1024, max)).toBe(max);
+  });
+
+  it('preserves a temporarily capped preference on Right but End explicitly persists the cap', () => {
+    const start = Object.freeze({ collapsed: false, expandedWidth: 232 });
+    for (const container of [864, 900, 952]) {
+      expect(keyboardPreference('ArrowRight', container, start)).toBe(start);
+      expect(layoutForWidth(1024, start).width).toBe(232);
+    }
+    expect(keyboardPreference('End', 864, start)).toEqual({ collapsed: false, expandedWidth: 144 });
+  });
+
   it('collapsing retains expanded preference, dragging expands within the container cap', () => {
     const start = { collapsed: false, expandedWidth: 224 };
     expect(dragPreference(50, 1024, start)).toEqual({ ...start, collapsed: true });

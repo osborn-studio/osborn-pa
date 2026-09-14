@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useLayoutEffect, useId, useRef, useState } from 'react';
 import {
   DEFAULT_PREFERENCE, PREFERENCE_KEY, parsePreference, layoutForWidth,
   dragPreference, keyboardPreference,
@@ -16,14 +16,20 @@ import './shell.css';
  */
 export default function ResizableShell({ sidebar, mobileNavigation, children }) {
   const rootRef = useRef(null);
+  const mainRef = useRef(null);
+  const toggleRef = useRef(null);
+  const separatorRef = useRef(null);
   const sidebarId = useId();
-  const [containerWidth, setContainerWidth] = useState(0);
-  const widthRef = useRef(0);
+  const [containerWidth, setContainerWidth] = useState(null);
+  const widthRef = useRef(null);
+  const [transitionsReady, setTransitionsReady] = useState(false);
   const [preference, setPreference] = useState(DEFAULT_PREFERENCE);
   const preferenceRef = useRef(DEFAULT_PREFERENCE);
   const dragRef = useRef(null);
   const [dragging, setDragging] = useState(false);
-  const layout = layoutForWidth(containerWidth, preference);
+  const measured = containerWidth !== null;
+  const layout = measured ? layoutForWidth(containerWidth, preference)
+    : { mode: 'unmeasured', width: 0, max: 56, resizable: false };
 
   function updatePreference(next, persist = false) {
     preferenceRef.current = next;
@@ -50,19 +56,34 @@ export default function ResizableShell({ sidebar, mobileNavigation, children }) 
     } catch { /* Capture may already have been revoked by the browser. */ }
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    let active = true;
     try { updatePreference(parsePreference(window.localStorage.getItem(PREFERENCE_KEY))); } catch {
       // Includes browsers throwing on access to the localStorage property itself.
     }
-    const observer = new ResizeObserver(entries => {
-      const width = entries[0].contentRect.width;
+    const measure = width => {
+      if (!active) return;
       if (width !== widthRef.current) {
+        // Move focus before React disables/hides the control (native blur can lose it).
+        const focused = document.activeElement;
+        if (!layoutForWidth(width, preferenceRef.current).resizable
+          && (focused === separatorRef.current || focused === toggleRef.current)) {
+          mainRef.current?.focus({ preventScroll: true });
+        }
         // Also cancel cap changes within desktop, so no stale drag geometry is committed.
         finishDrag(false);
         widthRef.current = width;
         setContainerWidth(width);
       }
-    });
+    };
+    // Synchronous content-box measurement, matching ResizeObserver, including fractions.
+    // Computed width avoids viewport assumptions and transformed bounding-box dimensions.
+    const style = getComputedStyle(rootRef.current);
+    const inset = style.boxSizing === 'border-box'
+      ? parseFloat(style.paddingLeft) + parseFloat(style.paddingRight)
+        + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth) : 0;
+    measure(Math.max(0, parseFloat(style.width) - inset));
+    const observer = new ResizeObserver(entries => measure(entries[0].contentRect.width));
     observer.observe(rootRef.current);
     const cancel = () => finishDrag(false);
     const escape = event => {
@@ -74,12 +95,27 @@ export default function ResizableShell({ sidebar, mobileNavigation, children }) 
     window.addEventListener('blur', cancel);
     window.addEventListener('keydown', escape);
     return () => {
+      active = false;
       observer.disconnect();
       window.removeEventListener('blur', cancel);
       window.removeEventListener('keydown', escape);
       finishDrag(false, false);
     };
   }, []);
+
+  useLayoutEffect(() => {
+    if (!measured) return;
+    let active = true;
+    // Two frames leave a paint opportunity with measured geometry and transitions off.
+    // Each effect setup owns its frame; StrictMode cleanup cancels either pending frame.
+    let frame = requestAnimationFrame(() => {
+      if (!active) return;
+      frame = requestAnimationFrame(() => {
+        if (active) setTransitionsReady(true);
+      });
+    });
+    return () => { active = false; cancelAnimationFrame(frame); };
+  }, [measured]);
 
   function command(key) {
     if (dragRef.current) return;
@@ -113,9 +149,10 @@ export default function ResizableShell({ sidebar, mobileNavigation, children }) 
 
   return (
     <div ref={rootRef} className="r05-shell" data-mode={layout.mode}
+      data-transitions-ready={transitionsReady}
       data-dragging={dragging} style={{ '--shell-sidebar-width': `${layout.width}px` }}>
-      <aside id={sidebarId} className="r05-shell-sidebar" hidden={layout.mode === 'mobile'}>
-        <button type="button" className="r05-shell-toggle"
+      <aside id={sidebarId} className="r05-shell-sidebar" hidden={!measured || layout.mode === 'mobile'}>
+        <button ref={toggleRef} type="button" className="r05-shell-toggle"
           aria-label={layout.mode === 'expanded' ? 'Collapse sidebar' : 'Expand sidebar'}
           aria-controls={sidebarId} aria-expanded={layout.mode === 'expanded'}
           disabled={!layout.resizable} onClick={() => command('Enter')}>
@@ -124,7 +161,7 @@ export default function ResizableShell({ sidebar, mobileNavigation, children }) 
         {typeof sidebar === 'function'
           ? sidebar({ collapsed: layout.mode !== 'expanded', width: layout.width }) : sidebar}
       </aside>
-      <div className="r05-shell-separator" hidden={layout.mode === 'mobile'}
+      <div ref={separatorRef} className="r05-shell-separator" hidden={!measured || layout.mode === 'mobile'}
         role="separator" aria-label="Sidebar width" aria-orientation="vertical"
         aria-controls={sidebarId} aria-valuemin={56} aria-valuemax={layout.max}
         aria-valuenow={layout.width} aria-valuetext={layout.mode === 'expanded'
@@ -150,7 +187,7 @@ export default function ResizableShell({ sidebar, mobileNavigation, children }) 
         onLostPointerCapture={event => {
           if (dragRef.current?.pointerId === event.pointerId) finishDrag(false);
         }} />
-      <main className="r05-shell-main">{children}</main>
+      <main ref={mainRef} className="r05-shell-main" tabIndex={-1}>{children}</main>
       <div className="r05-shell-mobileNavigation" hidden={layout.mode !== 'mobile'}>
         {mobileNavigation}
       </div>

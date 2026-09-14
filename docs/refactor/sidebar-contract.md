@@ -31,11 +31,27 @@ the same children position exist in every mode; there are no breakpoint branches
 or keys around children. Input state and focus survive layout changes. An explicit
 caller unmount/key change still has normal React semantics.
 
-`ResizeObserver` reads the root's content-box width, not the viewport. Before its
-first measurement, the shell uses mobile mode. Main overflow scrolls locally;
-there is no forced mobile minimum width. Bottom navigation occupies a separate
-grid row, includes safe-area padding, and cannot overlay main's last action.
-Caller-supplied fixed-position overlays remain the caller's responsibility.
+The server cannot know the actual container width or read browser `localStorage`.
+SSR and the initial hydration render therefore use explicit `data-mode="unmeasured"`:
+CSS and `hidden` hide all shell navigation, including the mobile bottom bar, while
+the same main and children remain readable at full available width. With delayed
+or absent hydration, navigation stays hidden. This does not promise a shift-free
+server paint: main's available width can change when hydration reveals navigation.
+No viewport guess or fictional server container measurement is used.
+
+On the client, `useLayoutEffect` reads storage and synchronously measures the
+root's content-box width before client paint. Computed CSS width (adjusted for
+border-box padding/borders) preserves fractional container sizes; `ResizeObserver`
+then tracks that same content box, not the viewport. Transitions remain disabled
+through the initial measured paint opportunity and enable after two animation
+frames. Effect-local cleanup cancels either pending frame and ignores stale
+observer callbacks, including StrictMode's setup/cleanup replay. Readiness changes
+do not replace or re-key main or children.
+
+Main overflow scrolls locally; there is no forced mobile minimum width. Bottom
+navigation occupies a separate grid row, includes safe-area padding, and cannot
+overlay main's last action. Caller-supplied fixed-position overlays remain the
+caller's responsibility.
 
 ## Width and preference policy
 
@@ -67,7 +83,15 @@ preference synchronization in this component.
   right from collapsed enters the 144px minimum (56…144 is an unavailable gap).
   Home collapses, End expands to the current maximum, Enter toggles while
   preserving the preferred expanded width. Double-click restores the 160px
-  preference, visually clamped by the current container.
+  preference, visually clamped by the current container. Keyboard no-ops retain
+  preference identity and do not write storage: repeated Home/Left while collapsed,
+  Right at the current maximum, End at an already-preferred maximum, and reset at
+  the default. In particular, Right at W=864 retains a preferred 232px even though
+  only 144px fits. End explicitly chooses and persists 144px in that same situation.
+- When a width change will disable or hide the focused separator or toggle, focus
+  moves to the existing main with `preventScroll: true` before disabling/hiding the
+  control. Main has `tabIndex=-1` for this fallback, without entering the Tab order.
+  Focus in a business input is left alone.
 - Dragging accepts only a primary pointer with button 0, tracks one pointer ID,
   and captures it so movement outside the handle continues. The unavailable
   56…144 gap snaps at its midpoint, 100px. Foreign pointers and right-clicks
@@ -82,7 +106,8 @@ preference synchronization in this component.
 - CSS uses JARVIS tokens: background `#080c12`, panel `#0d1420`, raised panel
   `#111a2b`, primary `#4ecdc4`, judgment `#e8a87c`, text `#e0e6ed`. Selectors are
   prefixed `r05-shell`; no global element rules are added. Layout/handle transitions
-  last 180ms, with no transition during dragging or under reduced motion.
+  last 180ms, with no transition before initial measured paint, during dragging,
+  or under reduced motion. The requested separator hit zone remains exactly 8px.
 
 ## Focused verification
 
@@ -90,24 +115,40 @@ From the repository root, the parent verifier runs:
 
 ```sh
 cd apps/web
-../../node_modules/.bin/vitest run __tests__/sidebar-layout.test.js && node scripts/test-sidebar-ui.mjs
+../../node_modules/.bin/vitest run __tests__/sidebar-layout.test.js
+RESIZABLE_SHELL_HEADED=1 node scripts/test-sidebar-ui.mjs
 ```
 
 Vitest covers width boundaries, fractional/invalid measurements, the desktop
 content budget, independent preferences, corrupt storage parsing, gap snapping
-and keyboard bounds. The browser script embeds its JSX fixture and bundles the
+and keyboard bounds/no-op identity (28 tests, preserving the original 26). The
+browser script embeds its JSX fixture and bundles the
 actual component/CSS using installed esbuild. It serves only in-memory fixture
 assets on `127.0.0.1` at an ephemeral port, launches installed Playwright Chromium
 and blocks all requests outside the fixture assets. No Next server or external
 services are involved. No jsdom fallback or skipped-browser success is provided.
 
-Browser assertions cover 320/390/700/701/768/863/864/1024/1440, narrow containers
+The original seven browser groups remain, with two additional readiness/focus
+and persistence groups. Readiness checks server-render the actual component,
+inspect deferred unhydrated markup, then hydrate the same tree. Client commit and
+animation-frame probes check stored/capped/collapsed geometry, fractional width,
+mobile/icon modes in a desktop viewport, storage rejection, and transition gating.
+StrictMode probes require cancellation on unmount both before the first frame and
+between the two frames. DOM identity and focused SSR input survive hydration.
+These probes inspect frame-boundary layout; they do not claim physical display
+scanout measurement. Keyboard focus tests use Shift+Tab to reach separator/toggle,
+then change container width and verify main focus, retained scroll, and preservation
+of an independently focused business input. Persistence checks count actual writes.
+
+Existing browser assertions cover 320/390/700/701/768/863/864/1024/1440, narrow containers
 inside a 1440px viewport, ARIA visibility/values, state/focus/DOM identity,
 overflow, keyboard/toggle/reset, real mouse dragging far beyond the handle,
 end-only persistence, remount/reload, cancellation, storage failures and reduced
 motion. Real capture is required. Escape uses real keyboard input; native lost
 capture releases actual capture; browser blur must be trusted when another page
-takes focus. Synthetic pointercancel/lostcapture/blur and foreign-pointer checks
+takes focus. This native blur assertion requires headed mode
+(`RESIZABLE_SHELL_HEADED=1`); it remains mandatory, and a headless run must not be
+reported as passing all groups. Synthetic pointercancel/lostcapture/blur and foreign-pointer checks
 are separately labeled and do not claim physical touch/OS coverage.
 
 Screenshots at 390/864/1440 go to a temporary directory, reported on success.
@@ -117,10 +158,17 @@ Limits: Chromium desktop automation only; safe-area CSS is checked with desktop
 inset=0, without a physical notched device. Native touch/pen and OS-generated
 pointercancel are not verified by synthetic event dispatch.
 
-Local execution in the isolated coding sandbox: Vitest passes; esbuild bundles
-successfully; the HTTP listener fails with `listen EPERM 127.0.0.1` before browser
-launch. Browser assertions therefore still require the parent verifier outside
-the nested sandbox. This is a blocked browser run, not a browser pass.
+Prior verification, before this fix: the parent osstack verifier reported
+Chromium 149 passing all seven existing groups in headed mode, including trusted
+native blur. That result belongs to the pre-fix revision.
+
+New builder verification (2026-09-13, this isolated worktree): all 28 Vitest tests
+pass. Both client and server esbuild bundles succeed, and actual server-rendered
+markup assertions pass. Running `RESIZABLE_SHELL_HEADED=1 node
+apps/web/scripts/test-sidebar-ui.mjs` then fails at the HTTP listener with
+`listen EPERM 127.0.0.1`, before browser launch. This is a builder sandbox limitation,
+not a browser regression or pass. The updated nine-group browser suite still
+requires the parent verifier's headed rerun; no new Chromium success is claimed.
 
 The implementation is confined to these six files:
 
