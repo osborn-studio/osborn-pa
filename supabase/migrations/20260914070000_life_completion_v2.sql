@@ -3,9 +3,85 @@
 -- No record rewrites, predecessor FK, application wiring or production rollout.
 begin;
 
+-- R42 reserves the two-int advisory namespace (1380012594, 2) for the global
+-- completion protocol. Two-int keys do not overlap the bigint per-user keys.
+-- Always acquire global protocol -> per-user -> links -> goals -> events.
+-- Migration/rollback take EXCLUSIVE before any DDL or table lock; calls take
+-- SHARED at core entry and retain it until their entire transaction finishes.
+select pg_catalog.pg_advisory_xact_lock(1380012594,2);
+
+-- Fail atomically before replacing any function; never repair absent v1 here.
+-- This checks the infrastructure this upgrade relies on, not full schema parity
+-- (for example it does not audit all historical constraints, policies or data).
+do $$
+declare
+  v_table text; v_required record;
+begin
+  foreach v_table in array array['goals','calendar_events','goal_event_links','life_completion_commands'] loop
+    if not exists(select 1 from pg_catalog.pg_class c
+      join pg_catalog.pg_namespace n on n.oid=c.relnamespace
+      where n.nspname='public' and c.relname=v_table and c.relkind='r')
+    then raise exception 'R42_V2_PREREQUISITE: required v1 table public.%',v_table; end if;
+  end loop;
+  -- Stabilize table/trigger definitions through commit, after the global lock.
+  lock table public.goals,public.calendar_events,public.goal_event_links,public.life_completion_commands
+    in access exclusive mode;
+
+  for v_required in select * from (values
+    ('public.life_complete_command(uuid,text,uuid,boolean,uuid,timestamptz,boolean)','jsonb'),
+    ('public.life_completion_updated_at()','trigger'),
+    ('public.set_updated_at_now()','trigger')
+  ) as required(signature,result_type) loop
+    if not exists(select 1 from pg_catalog.pg_proc p
+      where p.oid=pg_catalog.to_regprocedure(v_required.signature)
+        and p.prokind='f' and p.prorettype=pg_catalog.to_regtype(v_required.result_type)
+        and not p.proretset)
+    then raise exception 'R42_V2_PREREQUISITE: required v1 function % returning %',
+      v_required.signature,v_required.result_type; end if;
+  end loop;
+
+  for v_required in select * from (values
+    ('goals','previous_work_status','text'), ('goals','reopened_from','text'),
+    ('goals','completion_event_uuid','uuid'), ('calendar_events','completion_event_uuid','uuid'),
+    ('goals','updated_at','timestamptz'), ('calendar_events','updated_at','timestamptz'),
+    ('life_completion_commands','user_id','uuid'), ('life_completion_commands','event_uuid','uuid'),
+    ('life_completion_commands','request','jsonb'), ('life_completion_commands','request_hash','text'),
+    ('life_completion_commands','result','jsonb')
+  ) as required(table_name,column_name,column_type) loop
+    if not exists(select 1 from pg_catalog.pg_attribute a
+      where a.attrelid=pg_catalog.to_regclass('public.'||v_required.table_name)
+        and a.attname=v_required.column_name and a.attnum>0 and not a.attisdropped
+        and a.atttypid=pg_catalog.to_regtype(v_required.column_type))
+    then raise exception 'R42_V2_PREREQUISITE: required public.%.% type %',
+      v_required.table_name,v_required.column_name,v_required.column_type; end if;
+  end loop;
+  if not exists(select 1 from pg_catalog.pg_constraint c
+    where c.conrelid='public.life_completion_commands'::regclass and c.contype='p'
+      and c.convalidated and not c.condeferrable
+      and (select array_agg(a.attname::text order by k.ordinality)
+        from unnest(c.conkey) with ordinality k(attnum,ordinality)
+        join pg_catalog.pg_attribute a on a.attrelid=c.conrelid and a.attnum=k.attnum)
+        = array['user_id','event_uuid']::text[])
+  then raise exception 'R42_V2_PREREQUISITE: required ledger primary key (user_id,event_uuid)'; end if;
+
+  foreach v_table in array array['goals','calendar_events'] loop
+    if not exists(select 1 from pg_catalog.pg_trigger t
+      where t.tgrelid=pg_catalog.to_regclass('public.'||v_table)
+        and t.tgname='zz_life_completion_updated_at'
+        and t.tgenabled in ('O','A') and not t.tgisinternal
+        and t.tgfoid='public.life_completion_updated_at()'::regprocedure
+        and t.tgtype=19 -- BEFORE UPDATE FOR EACH ROW, no other events
+        and t.tgnargs=0 and t.tgattr=''::pg_catalog.int2vector and t.tgqual is null)
+    then raise exception 'R42_V2_PREREQUISITE: public.% requires enabled O/A, noninternal, unconditional BEFORE UPDATE ROW zz_life_completion_updated_at bound to life_completion_updated_at()',v_table;
+    end if;
+  end loop;
+end $$;
+
 -- Preserve existing trigger names/OIDs: set_updated_at runs first, then the
 -- existing zz_life_completion_updated_at BEFORE UPDATE trigger on both tables.
 -- Every update advances the version, including legacy metadata-only writers.
+-- 0009 set_updated_at_now() already unconditionally assigns now(): supplied
+-- past/future client timestamps remain ignored, not preserved by greatest().
 create or replace function public.life_completion_updated_at() returns trigger
 language plpgsql set search_path='' set timezone='UTC' as $$
 begin
@@ -27,6 +103,16 @@ declare
   v_predecessor_result jsonb; v_resolved_expected_updated_at timestamptz;
   v_completion_event_uuid uuid;
 begin
+  perform pg_catalog.pg_advisory_xact_lock_shared(1380012594,2);
+  -- A compiled v2 invocation can wait here while rollback drops its wrapper/core.
+  -- The lock alone cannot invalidate that compiled invocation. Run a new catalog
+  -- query AFTER waking, before per-user/row locks, receipt reads or any writes.
+  -- to_regprocedure resolves the current catalog identity (also after DROP).
+  if p_protocol=2 and not exists(select 1 from pg_catalog.pg_proc p
+    where p.oid=pg_catalog.to_regprocedure(
+      'public.life_complete_command_v2(uuid,text,uuid,boolean,uuid,timestamptz,uuid,boolean)'))
+  then raise exception 'TEMPORARILY_UNAVAILABLE' using errcode='55000'; end if;
+
   if p_protocol is null or p_protocol not in (1,2)
     or (p_protocol=1 and p_predecessor_uuid is not null)
     or (p_protocol=2 and ((p_expected_updated_at is null) = (p_predecessor_uuid is null)
@@ -36,7 +122,7 @@ begin
     or (p_expected_updated_at is not null and not pg_catalog.isfinite(p_expected_updated_at))
   then raise exception 'INVALID_COMMAND' using errcode='22023'; end if;
 
-  -- Every completion command for a user takes this lock BEFORE any row lock.
+  -- After the global protocol lock, take the user lock BEFORE any row lock.
   -- Hash collisions only serialize unrelated users; they cannot mix their data.
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('life_complete:'||p_user::text,0));
   if p_source='goal' then
