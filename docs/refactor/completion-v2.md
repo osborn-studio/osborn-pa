@@ -271,3 +271,10 @@ permitted`, before creating a database or executing an assertion. The child cann
 supply a PostgreSQL pass, real RED, or successful function-drop concurrency result.
 Parent execution on supported runtimes is required; no connection guards or
 assertions were weakened to bypass that boundary.
+
+
+## Transaction isolation of migration and rollback
+
+Both scripts explicitly SET TRANSACTION ISOLATION LEVEL READ COMMITTED immediately after BEGIN, before any query or protocol-lock wait. This ensures retained-receipt guards see a v2 commit that completes while rollback is waiting, regardless of the operator's default isolation. Execute each script as its own transaction. If embedded in an already-used REPEATABLE READ/SERIALIZABLE transaction, PostgreSQL rejects the SET before any migration mutation; an already-used READ COMMITTED harness transaction remains supported.
+
+Fable's stale rollback snapshot hypothesis was reproduced on actual PostgreSQL17.10 before this fix. Its separate predicted core catalog bypass was not reproduced: a queued REPEATABLE READ caller that had already read pg_proc still rejected with 55000 after rollback. That choreography is now retained in the event-source regression; the core was not expanded based on an unconfirmed hypothesis. Tests cover top-level scripts with all three operator defaults, nested higher-isolation refusal, and an active v2 writer against an RR-default rollback connection. Parent final tests and review evidence remain required.

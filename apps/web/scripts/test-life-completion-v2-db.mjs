@@ -320,6 +320,14 @@ try {
     });
   }
   await check('original v1 goals/events ignore past and future client updated_at and use server now()', () => clientTimestampWrites(false));
+  await check('nested higher-isolation migration is rejected before mutations', () => {
+    for (const isolation of ['repeatable read','serializable']) {
+      const beforeDefinitions = definitions();
+      noEffect(`BEGIN ISOLATION LEVEL ${isolation}; SELECT 1; ${migration}`,
+        /SET TRANSACTION ISOLATION LEVEL must be called before any query/);
+      assert.equal(definitions(),beforeDefinitions);
+    }
+  });
   const originalDefinitions = definitions(); const originalLedgerSchema = ledgerSchema(); const originalTables = tables();
   const preUpgrade = snapshot(); const oldReceipt = receipt(oldOptions.uuid);
   await check('preexisting v1 request hash and receipts are exact before and after upgrade/replay', () => {
@@ -337,11 +345,24 @@ try {
     sql(migration); assert.equal(snapshot(),preUpgrade);
   });
   await check('empty-v2-use rollback retains v1 receipts and restores original v1 functions', () => {
-    sql(rollback); assert.equal(snapshot(),preUpgrade);
-    assert.equal(sql(`SELECT to_regprocedure(${quote(v2Signature)}) IS NULL`),'t');
-    assert.equal(definitions(),originalDefinitions);
-    assert.deepEqual(run('goal',oldG,true,oldOptions),oldResult);
-    assert.equal(snapshot(),preUpgrade); sql(migration);
+    for (const isolation of ['read committed','repeatable read','serializable']) {
+      sql(`SET default_transaction_isolation='${isolation}'; ${rollback}`);
+      assert.equal(snapshot(),preUpgrade);
+      assert.equal(sql(`SELECT to_regprocedure(${quote(v2Signature)}) IS NULL`),'t');
+      assert.equal(definitions(),originalDefinitions);
+      assert.deepEqual(run('goal',oldG,true,oldOptions),oldResult);
+      assert.equal(snapshot(),preUpgrade);
+      sql(`SET default_transaction_isolation='${isolation}'; ${migration}`);
+      assert.equal(snapshot(),preUpgrade);
+    }
+  });
+  await check('nested higher-isolation rollback is rejected before mutations', () => {
+    for (const isolation of ['repeatable read','serializable']) {
+      const beforeDefinitions = definitions();
+      noEffect(`BEGIN ISOLATION LEVEL ${isolation}; SELECT 1; ${rollback}`,
+        /SET TRANSACTION ISOLATION LEVEL must be called before any query/);
+      assert.equal(definitions(),beforeDefinitions);
+    }
   });
   await check('ALWAYS-enabled v1 completion triggers also satisfy the upgrade prerequisite', () => {
     const before = snapshot();
@@ -358,6 +379,7 @@ try {
       const holder = session(); const caller = session(); let outcome;
       try {
         const pid = Number(await caller.send('SELECT pg_backend_pid();')); assert.ok(pid>0);
+        if (source === 'event') await caller.send('BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) FROM pg_catalog.pg_proc;');
         await holder.send(`BEGIN; SELECT pg_advisory_xact_lock(${protocolKey});`);
         outcome = caller.send(`\\set VERBOSITY verbose\n${command(source,id,true,{uuid,expected})}`)
           .then(value => ({value}),error => ({error}));
@@ -441,6 +463,7 @@ try {
         ${command('goal',g,true,{uuid,expected:token('goal',g)})}`));
       assert.equal(result.event_uuid,uuid);
       await waitForProtocolLock(observer,activePid,'ShareLock',true);
+      await undo.send("SET default_transaction_isolation='repeatable read';");
       outcome = undo.send(rollback).then(value => ({value}),error => ({error}));
       await waitForProtocolLock(observer,undoPid,'ExclusiveLock',false);
       assert.equal(await observer.send(`SELECT NOT EXISTS(SELECT 1 FROM pg_locks
