@@ -33,14 +33,74 @@ action=function(){if(appState.actionTab!=='workspace')return v2Action();return `
 // Persist only display preferences. Goal fixtures deliberately reset on reload.
 let railPref={width:160,collapsed:false};try{const p=JSON.parse(localStorage.getItem('osborn-pa-preview-layout-v3'));if(p&&Number.isFinite(p.width))railPref={width:Math.max(144,Math.min(240,p.width)),collapsed:p.collapsed===true}}catch{}
 function railMax(view=window.innerWidth){return Math.max(144,Math.min(240,view-720))}
-function railApply(){const available=window.innerWidth,automatic=available<864;const width=railPref.collapsed||automatic?56:Math.min(railPref.width,railMax());document.documentElement.style.setProperty('--rail-width',width+'px');document.body.classList.toggle('rail-collapsed',width===56);document.body.classList.toggle('rail-automatic',automatic);const grip=$('#railGrip');if(grip){grip.setAttribute('aria-valuenow',String(width));grip.setAttribute('aria-valuemin','56');grip.setAttribute('aria-valuemax',String(railMax()))}const toggle=$('#railToggle');if(toggle){toggle.textContent=width===56?'⇥':'⇤ 收起导航';toggle.setAttribute('aria-label',width===56?'展开导航':'收起导航');toggle.setAttribute('aria-expanded',String(width!==56));toggle.title=automatic?'窗口较窄，已自动收起；放大窗口恢复偏好':toggle.getAttribute('aria-label')}}
+function railApply(){const available=window.innerWidth,automatic=available<864;const width=railPref.collapsed||automatic?56:Math.min(railPref.width,railMax());document.documentElement.style.setProperty('--rail-width',width+'px');document.body.classList.toggle('rail-collapsed',width===56);document.body.classList.toggle('rail-automatic',automatic);const grip=$('#railGrip');if(grip){grip.setAttribute('aria-valuenow',String(width));grip.setAttribute('aria-valuemin','56');grip.setAttribute('aria-valuemax',String(railMax()))}const toggle=$('#railToggle');if(toggle){toggle.textContent=width===56?'⇥':'⇤ '+width+'px · 收起';toggle.setAttribute('aria-label',width===56?'展开导航':'收起导航');toggle.setAttribute('aria-expanded',String(width!==56));toggle.title=automatic?'窗口较窄，已自动收起；放大窗口恢复偏好':toggle.getAttribute('aria-label')}}
 function railSave(){try{localStorage.setItem('osborn-pa-preview-layout-v3',JSON.stringify(railPref))}catch{}railApply()}
 function railSet(width){railPref.width=Math.max(144,Math.min(railMax(),width));railPref.collapsed=false;railSave()}
 function railToggle(){railPref.collapsed=!railPref.collapsed;railSave()}
 function railReset(){railPref={width:160,collapsed:false};railSave()}
-function railKey(e){if(e.key==='Home'){e.preventDefault();railPref.collapsed=true;railSave()}else if(e.key==='End'){e.preventDefault();railSet(railMax())}else if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();railSet(railPref.width+(e.key==='ArrowRight'?8:-8))}else if(e.key==='Enter'){e.preventDefault();railReset()}}
+function railKey(e){if(e.key==='Home'){e.preventDefault();railPref.collapsed=true;railSave()}else if(e.key==='End'){e.preventDefault();railSet(railMax())}else if(['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();railSet(railPref.width+(e.key==='ArrowRight'?8:-8))}else if(e.key==='Enter'){e.preventDefault();railToggle()}}
+// Document listeners preserve a drag even if native pointer capture is unavailable.
+let railDragCleanup = null;
+function bindRailGrip(grip, rail) {
+  if (railDragCleanup) railDragCleanup(true);
+  grip.onpointerdown = event => {
+    if (event.button !== 0 || event.isPrimary === false || window.innerWidth < 864) return;
+    if (railDragCleanup) railDragCleanup(true);
+    event.preventDefault();
+    grip.focus({preventScroll: true});
+    const previous = {...railPref};
+    const pointerId = event.pointerId;
+    const originX = event.clientX;
+    const startWidth = rail.getBoundingClientRect().width ||
+      Number.parseFloat(document.documentElement.style.getPropertyValue('--rail-width'));
+    let ended = false;
+    const matches = e => e.pointerId === pointerId;
+    const move = e => {
+      if (!matches(e)) return;
+      e.preventDefault();
+      railPref.width = Math.max(144, Math.min(railMax(), startWidth + e.clientX - originX));
+      railPref.collapsed = false;
+      railApply();
+    };
+    const finish = cancelled => {
+      if (ended) return;
+      ended = true;
+      document.removeEventListener('pointermove', move);
+      document.removeEventListener('pointerup', up);
+      document.removeEventListener('pointercancel', cancel);
+      document.removeEventListener('keydown', key, true);
+      window.removeEventListener('blur', blur);
+      grip.removeEventListener('lostpointercapture', cancel);
+      railDragCleanup = null;
+      document.body.classList.remove('rail-dragging');
+      if (cancelled) railPref = previous;
+      railSave();
+      try { if (grip.hasPointerCapture?.(pointerId)) grip.releasePointerCapture(pointerId); } catch {}
+    };
+    const up = e => { if (matches(e)) finish(false); };
+    const cancel = e => { if (matches(e)) finish(true); };
+    const blur = () => finish(true);
+    const key = e => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(true);
+      }
+    };
+    railDragCleanup = finish;
+    document.addEventListener('pointermove', move, {passive: false});
+    document.addEventListener('pointerup', up);
+    document.addEventListener('pointercancel', cancel);
+    document.addEventListener('keydown', key, true);
+    window.addEventListener('blur', blur);
+    grip.addEventListener('lostpointercapture', cancel);
+    document.body.classList.add('rail-dragging');
+    try { grip.setPointerCapture?.(pointerId); } catch { /* Document listeners stay active. */ }
+  };
+}
+
 const v2Nav=navRender;
-navRender=function(){v2Nav();const rail=$('.rail');rail.querySelectorAll('#railnav button,.bottom button').forEach((b,i)=>{const label=b.textContent.trim();b.title=label;b.setAttribute('aria-label',label);b.innerHTML=`<span class="nav-glyph" aria-hidden="true">${['◷','◫','▤','✧','⊞','◉','↻','♡','◷','⚙','↗'][i]||'·'}</span><span class="nav-label">${esc(label.replace(/^[◷◫▤✧⊞◷⚙↗]\s*/,''))}</span>`});if(!$('#railToggle'))rail.insertAdjacentHTML('afterbegin','<button id="railToggle" onclick="railToggle()"></button>');if(!$('#railGrip'))rail.insertAdjacentHTML('beforeend','<div id="railGrip" role="separator" tabindex="0" aria-label="调整侧栏宽度，左右键调宽，Home收起，Enter复位" aria-orientation="vertical" ondblclick="railReset()" onkeydown="railKey(event)"></div>');const grip=$('#railGrip');grip.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();const origin=e.clientX,start=rail.getBoundingClientRect().width;grip.setPointerCapture?.(e.pointerId);document.body.classList.add('rail-dragging');grip.onpointermove=m=>railSet(start+m.clientX-origin);const end=()=>{grip.onpointermove=null;document.body.classList.remove('rail-dragging')};grip.onpointerup=end;grip.onpointercancel=end;grip.onlostpointercapture=end};railApply()};
+navRender=function(){v2Nav();const rail=$('.rail');rail.querySelectorAll('#railnav button,.bottom button').forEach((b,i)=>{const label=b.textContent.trim();b.title=label;b.setAttribute('aria-label',label);b.innerHTML=`<span class="nav-glyph" aria-hidden="true">${['◷','◫','▤','✧','⊞','◉','↻','♡','◷','⚙','↗'][i]||'·'}</span><span class="nav-label">${esc(label.replace(/^[◷◫▤✧⊞◷⚙↗]\s*/,''))}</span>`});if(!$('#railToggle'))rail.insertAdjacentHTML('afterbegin','<button id="railToggle" onclick="railToggle()"></button>');if(!$('#railGrip'))rail.insertAdjacentHTML('beforeend','<div id="railGrip" role="separator" tabindex="0" aria-label="调整侧栏宽度，左右键调宽，Home收起，Enter折叠或展开，双击复位" aria-orientation="vertical" ondblclick="railReset()" onkeydown="railKey(event)"></div>');const grip=$('#railGrip');bindRailGrip(grip,rail);railApply()};
 window.addEventListener('resize',railApply);
 if(!location.hash){state.page='action';appState.actionTab='goals'}render();
 // Preserve the old "move to calendar and archive source" operation as an explicit choice.
