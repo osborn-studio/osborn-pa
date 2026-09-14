@@ -313,3 +313,10 @@ audit before deciding on rollout. This work adds no production evidence.
 ## PostgreSQL offset compatibility
 
 The portable request and receipt validator accepts numeric offsets only through ±15:59, matching PostgreSQL timestamp input and the existing v1 boundary. Offsets ±16:00 through ±23:59 are rejected before queue persistence or RPC. Exact fractional timestamps remain unchanged. Actual local PostgreSQL rejects +16:00 with a time-zone-displacement error; four portable regression cases were observed failing before the correction, with ±15:59 positive controls.
+
+
+## Parent execution evidence — 2026-09-14
+
+API runtime source `50c11f76270fc98c948d5e8998e0c185e0d8bb18`: actual osstack312 focused tests passed, and parent Node22.22.1 full Web verification passed159 files/2,647 tests. Real Chromium login, GoTrue cookies, Next HTTP and local PostgreSQL passed11 groups with20 command requests and synthetic data. The verifier checks raw UTC RFC3339 JSON timestamps, equivalent +08:00 instant replay, changed precondition mode/value or applyLinks conflicts, linked cross-source chains, frozen retries, concurrent duplicate HTTP calls, metadata conflicts, auth/rollout/body limits, and v1 compatibility. These are real integration checks; the unit suites above remain explicitly mocked.
+
+Fable5.1 found no incorrect logic in the source and conditioned readiness on native timestamp/fingerprint integration proof. The parent subsequently verified those conditions against actual RPC/HTTP. The shared auth resolver catches getUser failures and returns no identity; there is no typed401 exception contract to propagate. Cross-realm direct objects remain unsupported; no changes were made to legacy goal vocabulary. This is a parent evidence-based closure of the integration conditions, **not a claim that Fable ran tests or issued a later PASS**. See [sanitized evidence](evidence/completion-v2-api.json). The production completion flag remains off; queue/UI/legacy writer activation is still separate work.
