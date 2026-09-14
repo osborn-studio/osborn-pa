@@ -72,3 +72,7 @@
   .pa-shell-page > div:has(> .humaner-header), .pa-shell-controls > button,
   .pa-shell-controls > div:not([role='dialog']) { transition: none !important; }
 }
+
+/* Keep the legacy body typography. The shell's navigation metrics must not
+   change business content; 1rem respects the user's root font preference. */
+.pa-shell-page { font-size: 1rem; line-height: normal; color: var(--text); overflow-wrap: normal; }
