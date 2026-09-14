@@ -378,12 +378,13 @@ describe('principal-bound durable completion commands', () => {
     expect((await b.read(EVENT)).status).toBe('acknowledged'); await b.replayNext();
     expect(JSON.parse(fetcher.mock.calls[2][1].body).eventUuid).toBe(NEXT);
   });
-  it('does not acknowledge an expired response even without a new claimant', async () => {
+  it('acknowledges an unclaimed expired response under its unchanged fence', async () => {
     let now = 1000; vi.spyOn(Date, 'now').mockImplementation(() => now);
     fetcher.mockImplementationOnce(async () => { now = 1101; return ok(); });
     const q = queue({ leaseMs: 100 }); await q.enqueue(command());
-    expect(await q.replayNext()).toEqual({ state: 'superseded' }); expect((await q.read(EVENT)).receipt).toBeNull();
     expect((await q.replayNext()).state).toBe('acknowledged');
+    expect((await q.read(EVENT)).receipt).toEqual(receipt());
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
   it('rejects storage failure instead of claiming queued success', async () => {
     const q = queue(), open = vi.spyOn(Dexie.prototype, 'open').mockRejectedValue(new Error('quota denied'));
@@ -652,4 +653,28 @@ describe('explicit storage persistence lifecycle (navigator doubles only)', () =
     await persisted.promise; await q.close(); expect(await replay).toEqual({ state: 'closed' }); await requests;
     expect(fetcher).not.toHaveBeenCalled();
   }, 1000);
+});
+
+
+describe('lease-expiry convergence', () => {
+  it('converges after slow successful auth and POST without a successor claim', async () => {
+    let now = 1000; vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const auth = vi.fn(async () => { now += 9000; return identity; });
+    fetcher.mockImplementation(async (_url, init) => { now += 9000; return ok(JSON.parse(init.body)); });
+    const q = queue({ getAuthenticatedUser: auth }); await q.enqueue(command());
+    expect((await q.replayNext()).state).toBe('acknowledged');
+    expect((await q.read(EVENT)).receipt).toEqual(receipt());
+    expect(auth).toHaveBeenCalledTimes(4); expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(now).toBe(46000);
+  });
+  it('returns an idle head without a redundant second server auth', async () => {
+    const auth = vi.fn().mockResolvedValueOnce(identity).mockRejectedValue(new Error('unnecessary auth'));
+    const q = queue({ getAuthenticatedUser: auth });
+    expect(await q.replayNext()).toEqual({ state: 'idle' });
+    expect(auth).toHaveBeenCalledTimes(1); expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('preserves a non-object local adapter failure without a secondary TypeError', async () => {
+    const q = queue({ getActivePrincipal: () => { throw null; } });
+    await expect(q.replayNext()).rejects.toBeNull();
+  });
 });

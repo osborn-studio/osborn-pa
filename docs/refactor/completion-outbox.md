@@ -189,7 +189,7 @@ and event UUID. An in-flight lease whose remaining duration exceeds `leaseMs` is
 suspicious after clock rollback and can also be reclaimed under a NEW fence. Tabs
 should use the same lease configuration; differing durations can cause early reclaim.
 Receipt/error updates verify both owner and fencing token and require
-an unexpired lease. An old request cannot overwrite a successor's acknowledgment,
+the unchanged owner and fencing token in the same readwrite transaction. Expiry only permits a peer to reclaim; it does not revoke an unreclaimed owner. Slow successful auth/HTTP can therefore settle after the deadline without looping forever. An old request cannot overwrite a successor's acknowledgment,
 block its queue, or deliver its stale receipt. Closing one instance cannot release
 a different instance's claim.
 
@@ -217,7 +217,7 @@ An omitted timeout is `min(15000, floor(leaseMs / 2))`, so a shorter custom leas
 a valid default (minimum usable lease: 2ms). After pre-dispatch auth, request timeout
 is further clamped to `min(requestTimeoutMs, leaseUntil - Date.now() - 1)`; an exhausted
 lease returns `superseded` without POST. Timer scheduling and clock jumps can still
-expire a lease; token/deadline checks fence both success and error writes.
+expire a lease; transactional owner/fence checks protect both success and error writes; an elapsed deadline alone cannot suppress an otherwise owned result.
 
 Every fresh auth wait is independently bounded by `requestTimeoutMs`, outside DB
 transactions. A timeout returns `paused/AUTH_UNAVAILABLE` with durable pending intent.
@@ -243,7 +243,7 @@ are persisted or forwarded. Redirects cannot forward the command to another URL.
 | `blocked` | Includes unchanged head `command` and `reason`; no later command may overtake |
 | `paused` | Only `reason` (auth/offline/HTTP 401); pending immutable intent, no principal data; restore verified matching identity before retry |
 | `busy` | Another replay/lease is active; no request made |
-| `superseded` | Lease lost/expired; no receipt exposed; another explicit replay can recover |
+| `superseded` | Claim taken over, or pre-dispatch lease budget exhausted; no receipt exposed; another explicit replay can recover |
 | `idle` | No unresolved commands (acknowledged/dismissed history may remain) |
 | `closed` | Instance closed; no receipt exposed |
 
@@ -359,3 +359,9 @@ successful response followed by same-ID retry. Safari/iOS persistence requires l
 real-device checks. This evidence does not claim browser eviction survival, real-server
 idempotency, or R42 cutover readiness. Linked-entity causality and the server-backed
 predecessor/version design remain separate blockers.
+
+## Final Fable convergence correction
+
+A lease deadline is a takeover threshold, not a second publication authority. Both staged and terminal writes verify owner+fence inside their IndexedDB transactions. A peer reclaim increments the fence and still suppresses any old success/error; if no peer reclaims, slow successful auth and HTTP can acknowledge even after the nominal deadline. The regression advances the logical clock by9seconds per auth/POST and converges in one request. Idle/busy/blocked heads do not repeat server auth after selection. A non-object adapter rejection is preserved instead of producing a secondary TypeError.
+
+`close()` prevents delivery synchronously, but its cleanup promise can reject on storage failure; callers must catch/report that durability failure. Do not silently describe failed cleanup as successful. HTTP403/404 dismissal is always an explicit user action, never automatic rollout fallback; the actual current flag-off API returns404. Future UI must distinguish rollout availability before offering destructive intent resolution.
