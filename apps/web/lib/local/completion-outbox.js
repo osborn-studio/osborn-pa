@@ -289,8 +289,8 @@ export function createCompletionOutbox(options) {
       assertPrincipal(); // synchronous delivery barrier after storage/cleanup
       return result;
     } catch (error) {
-      if (closed || error.code === 'CLOSED') return { state: 'closed' };
-      if (['AUTH_REQUIRED', 'AUTH_UNAVAILABLE', 'PRINCIPAL_MISMATCH', 'OFFLINE'].includes(error.code)) {
+      if (closed || error?.code === 'CLOSED') return { state: 'closed' };
+      if (['AUTH_REQUIRED', 'AUTH_UNAVAILABLE', 'PRINCIPAL_MISMATCH', 'OFFLINE'].includes(error?.code)) {
         return { state: 'paused', reason: error.code };
       }
       throw error;
@@ -315,8 +315,8 @@ export function createCompletionOutbox(options) {
         return { claim: next };
       });
       claim = selected.claim;
-      await assertVerifiedPrincipal(); // after claiming, immediately before the request
       if (!claim) return selected;
+      await assertVerifiedPrincipal(); // after claiming, immediately before the request
       // Auth can consume most of the lease. Leave at least 1ms before its deadline.
       const timeoutMs = Math.min(requestTimeoutMs, claim.leaseUntil - Date.now() - 1);
       if (timeoutMs < 1) return { state: 'superseded' };
@@ -326,11 +326,13 @@ export function createCompletionOutbox(options) {
       if (result.state === 'acknowledged' && !validReceipt(result.receipt, command)) {
         result = { state: 'blocked', reason: 'INVALID_RECEIPT', serverCode: null };
       }
-      // Persist the response under the live claim, still unconfirmed and hidden
+      // Expiry permits a peer to reclaim; only owner+fence loss revokes publishing.
+      // Both checks and writes are transactional, so a late unreclaimed claim can settle.
+      // Persist the response under the owned claim, still unconfirmed and hidden
       // from readers. Post-commit auth must finish before the head can advance.
       const staged = await db.transaction('rw', db.commands, async () => {
         const current = await checked(() => db.commands.get(claim.seq));
-        if (!owns(current, claim) || current.leaseUntil <= Date.now()) return false;
+        if (!owns(current, claim)) return false;
         await checked(() => db.commands.update(claim.seq, { lastError: result.reason ?? null, serverCode: result.serverCode,
           receipt: result.state === 'acknowledged' ? JSON.stringify(result.receipt) : null }));
         return true;
@@ -339,7 +341,7 @@ export function createCompletionOutbox(options) {
       if (!staged) return { state: 'superseded' };
       const applied = await checked(() => db.transaction('rw', db.commands, async () => {
         const current = await checked(() => db.commands.get(claim.seq));
-        if (!owns(current, claim) || current.leaseUntil <= Date.now()) return false;
+        if (!owns(current, claim)) return false;
         await checked(() => db.commands.update(claim.seq, {
           status: ['retryable', 'paused'].includes(result.state) ? 'pending' : result.state,
           owner: null, leaseUntil: 0,
