@@ -468,3 +468,10 @@ from these intents before enabling the UI, so they cannot bypass causal precondi
 or race the canonical version. Native causal-chain verification, rollout availability,
 old-bundle exclusion, and that UI/generic-writer reconciliation are release gates,
 not functionality delivered here.
+
+
+## Causal transport execution evidence — 2026-09-14
+
+Runtime `ac19e7e8e7c2fdb7b42a1dbcf909f0b1e5335ac1` passed actual osstack514 focused tests; original146 v1 cases are unchanged and56 v2 cases were added. Parent Node22.22.1 full Web suite passed160 files/2,703 tests. Native Chromium with local GoTrue, Next and PostgreSQL passed9 v2 groups/10 command POSTs and10 v1 compatibility groups/12 POSTs. The v2 scenarios cover three truly offline chained intents, a lost real successful response, reload, two tabs, mixed protocol rows, stale local ACK plus newer remote predecessor, real UUID conflict and recursive local dismissal, forward-cycle rejection, unknown remote predecessor, and account switching. The v1 native suite also retains real9second auth/response delays that exceed the original lease without duplicating a committed operation. See [sanitized exact-source evidence](evidence/causal-outbox.json).
+
+Fable5.1 completed the design consultation. Its **source-code audit remains pending** because the available session quota is exhausted until11am America/Los_Angeles. Native and unit tests do not replace that requested audit. This module remains unimported by business UI. Legacy generic-writer migration, optimistic UI reconciliation, physical-device validation and production activation remain separate gates. No production migration or new deployment was performed for this increment.
