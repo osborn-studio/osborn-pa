@@ -34,6 +34,7 @@ const ERRORS = {
 };
 export class LifeCompletionError extends Error {
   constructor(code) {
+    code = Object.hasOwn(ERRORS, code) ? code : 'INTERNAL_ERROR';
     const [status, message] = ERRORS[code];
     super(message);
     this.code = code;
@@ -54,6 +55,10 @@ export function validateCompletionCommand(body) {
 }
 
 function rpcError(error) {
+  // postgrest-js resolves fetch/abort failures as code-less error objects.
+  if (!error?.code && /^(?:TypeError|FetchError|AbortError):/.test(error?.message || '')) {
+    return new LifeCompletionError('TEMPORARILY_UNAVAILABLE');
+  }
   const sqlState = { INVALID_COMMAND: '22023', NOT_FOUND: 'P0002', IDEMPOTENCY_CONFLICT: 'P0001',
     VERSION_CONFLICT: 'P0001', LINK_OWNERSHIP_CONFLICT: 'P0001' };
   if (Object.hasOwn(sqlState, error?.message) && sqlState[error.message] === error.code) {

@@ -312,3 +312,17 @@ describe('actual POST and service with injected auth and RPC (not HTTP/PostgreSQ
     expect(mocks.rpc.mock.calls[0][1].p_user).toBe(OWNER);
   });
 });
+
+
+describe('Supabase resolved transport failures', () => {
+  it.each(['TypeError: fetch failed', 'FetchError: request failed', 'AbortError: operation aborted'])('maps %s to 503 without retry', async message => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: '', message, details: '', hint: '' } });
+    await expectError(request(),503,'TEMPORARILY_UNAVAILABLE');
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+  });
+  it('does not classify an arbitrary code-less server failure as transport', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: '', message: 'unexpected internal failure' } });
+    await expectError(request(),500,'INTERNAL_ERROR');
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+  });
+});
