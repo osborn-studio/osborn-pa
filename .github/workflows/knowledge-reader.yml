@@ -45,7 +45,7 @@ jobs:
       - name: Install local test clients
         run: |
           sudo apt-get update
-          sudo apt-get install -y postgresql-client
+          sudo apt-get install -y postgresql-client xvfb
           npx playwright install --with-deps chromium
       - name: Web unit and contract tests
         run: npm test --workspace human-calendar
@@ -63,6 +63,11 @@ jobs:
         run: node apps/web/scripts/test-legacy-gui-ui.mjs
       - name: Responsive reader and delayed network regressions
         run: node apps/web/scripts/test-knowledge-reader-ui.mjs
+      - name: Resizable sidebar real headed Chromium
+        env:
+          RESIZABLE_SHELL_HEADED: "1"
+          RESIZABLE_SHELL_ARTIFACT_DIR: artifacts/knowledge-reader/sidebar
+        run: xvfb-run -a node apps/web/scripts/test-sidebar-ui.mjs
       - name: Production build with reader enabled
         env:
           KNOWLEDGE_READER_V2: "owner"
