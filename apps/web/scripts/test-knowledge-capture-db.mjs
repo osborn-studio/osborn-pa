@@ -13,6 +13,7 @@ if ((process.env.PGHOST && process.env.PGHOST !== '127.0.0.1') ||
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('PG')));
 env.PGCONNECT_TIMEOUT = '3'; env.PGCLIENTENCODING = 'UTF8';
 const database = `pa_capture_test_${randomUUID().replaceAll('-', '')}`;
+env.PGPASSFILE = `/private/tmp/${database}.no-pgpass`; // Absent disposable path; never consult private ~/.pgpass.
 const args = name => ['-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55439', ...(process.env.PGUSER ? ['-U', process.env.PGUSER] : []), '-d', name];
 const call = (name, input) => execFileSync('psql', args(name), { input, encoding: 'utf8', env, maxBuffer: 16 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] }).trim();
 const sql = input => call(database, input);
@@ -42,6 +43,28 @@ const counts = () => JSON.parse(sql(`SELECT json_build_object(
   'jobs',(SELECT count(*) FROM knowledge_job), 'saved',(SELECT count(*) FROM saved_urls), 'queue',(SELECT count(*) FROM articles_queue))`));
 const migration = '../../../supabase/migrations/20260913165000_knowledge_capture.sql';
 const rollback = '../../../supabase/rollbacks/20260913165000_knowledge_capture.sql';
+const statusMigration = '../../../supabase/migrations/20260913164500_knowledge_queue_status.sql';
+const statusRollback = '../../../supabase/rollbacks/20260913164500_knowledge_queue_status.sql';
+// Exact schema-only production evidence supplied by the parent; no live schema/env reads.
+const legacyStatusCheck = "CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'synced'::text, 'failed'::text])))";
+const expandedStatusCheck = "CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'synced'::text, 'failed'::text, 'waiting_for_body'::text])))";
+const developmentOptIn = "SET osborn.capture_allow_unconstrained_status = 'on';\n";
+const statusDefinition = () => sql(`SELECT pg_get_constraintdef(oid,false) FROM pg_constraint
+  WHERE conrelid='articles_queue'::regclass AND conname='articles_queue_status_check'`);
+const queueRows = () => sql('SELECT coalesce(jsonb_agg(to_jsonb(q) ORDER BY id),\'[]\'::jsonb) FROM articles_queue q');
+const schemaSnapshot = () => sql(`SELECT jsonb_build_object(
+  'columns',(SELECT jsonb_agg(to_jsonb(a) ORDER BY attrelid,attnum) FROM pg_attribute a
+    WHERE attrelid IN ('articles_queue'::regclass,'content_item'::regclass)),
+  'constraints',(SELECT jsonb_agg(to_jsonb(c) ORDER BY oid) FROM pg_constraint c WHERE conrelid='articles_queue'::regclass),
+  'owner_acl',(SELECT jsonb_build_array(relowner,relacl,relrowsecurity,relforcerowsecurity) FROM pg_class WHERE oid='articles_queue'::regclass),
+  'policies',(SELECT jsonb_agg(to_jsonb(p) ORDER BY oid) FROM pg_policy p WHERE polrelid='articles_queue'::regclass),
+  'rpc',to_regprocedure('public.knowledge_capture(uuid,jsonb,text)')::text,
+  'rows',(SELECT jsonb_agg(to_jsonb(q) ORDER BY id) FROM articles_queue q))`);
+const refusesWithoutMutation = (path, pattern, prefix = '') => {
+  const before = schemaSnapshot();
+  fails(prefix + file(path), pattern);
+  assert.equal(schemaSnapshot(), before, `${path} refusal must leave schema, ownership and rows intact`);
+};
 let created = false;
 try {
   call('postgres', `CREATE DATABASE ${database} TEMPLATE template0 ENCODING 'UTF8'`); created = true;
@@ -59,7 +82,7 @@ try {
     CREATE TABLE articles_queue(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),title text NOT NULL,content text NOT NULL,
       folder text NOT NULL,filename text NOT NULL,user_id uuid NOT NULL,source_url text,status text DEFAULT 'pending',
       tags text[],input_type text CHECK(input_type IN ('article','note_clip')),channel text,retry_count integer DEFAULT 0,
-      CONSTRAINT legacy_status CHECK(status IN ('pending','processing','synced','failed')));`);
+      CONSTRAINT articles_queue_status_check ${legacyStatusCheck});`);
   sql(file('migrations/0020-knowledge-canonical-tables.sql'));
   sql(file('../../../supabase/migrations/20260913160000_knowledge_foundation.sql'));
   // Exercise the combined foundation stack, not just capture in isolation.
@@ -71,12 +94,101 @@ try {
     '20260913164000_knowledge_read_policy.sql',
   ]) sql(file('../../../supabase/migrations/' + migrationFile));
   // The real 0018 establishes per-user arbitration; P09 never guesses/drops global constraints.
-  fails(file(migration), /CAPTURE_SCHEMA_PREFLIGHT/);
+  refusesWithoutMutation(migration, /CAPTURE_SCHEMA_PREFLIGHT/);
   sql(file('migrations/0018-saved-urls-user-unique.sql'));
-  fails(file(migration), /CAPTURE_SCHEMA_PREFLIGHT/);
-  sql('ALTER TABLE articles_queue DROP CONSTRAINT legacy_status');
+  const fixtureIds = Array.from({ length: 5 }, () => randomUUID());
+  for (const [i, state] of ['pending','processing','synced','failed',null].entries()) {
+    sql(`INSERT INTO articles_queue(id,user_id,title,content,folder,filename,status,input_type)
+      VALUES (${quote(fixtureIds[i])},${quote(users[i % 2])},'legacy','body','inbox','legacy-${i}.md',
+        ${state === null ? 'NULL' : quote(state)},'article')`);
+  }
+  assert.equal(statusDefinition(), legacyStatusCheck);
+  refusesWithoutMutation(migration, /CAPTURE_SCHEMA_PREFLIGHT/); // audited four-state form is still too old
+  refusesWithoutMutation(migration, /CAPTURE_SCHEMA_PREFLIGHT/, developmentOptIn);
+  const legacyRows = queueRows();
+  const unrelatedCheck = sql("SELECT oid::text || ':' || pg_get_constraintdef(oid,false) FROM pg_constraint WHERE conrelid='articles_queue'::regclass AND conname='articles_queue_input_type_check'");
+  // Differing name/shape/validation, an additional status CHECK, or non-text type
+  // must refuse before dropping even the known safeguard. Opt-in never bypasses these.
+  const unsupportedChecks = [
+    `ADD CONSTRAINT renamed_status ${legacyStatusCheck}`,
+    "ADD CONSTRAINT articles_queue_status_check CHECK(status IN ('pending','processing','synced','failed','surprise'))",
+    "ADD CONSTRAINT articles_queue_status_check CHECK(status IN ('failed','pending','processing','synced'))",
+    "ADD CONSTRAINT articles_queue_status_check CHECK(status <> 'waiting_for_body' AND retry_count >= 0)",
+    `ADD CONSTRAINT articles_queue_status_check ${legacyStatusCheck} NOT VALID`,
+    `ADD CONSTRAINT articles_queue_status_check ${legacyStatusCheck} NO INHERIT`,
+    `ADD CONSTRAINT articles_queue_status_check ${legacyStatusCheck}, ADD CONSTRAINT extra_status CHECK(status <> 'waiting_for_body')`,
+    `ADD CONSTRAINT articles_queue_status_check ${expandedStatusCheck}, ADD CONSTRAINT extra_status CHECK(status <> 'waiting_for_body')`,
+    "ADD CONSTRAINT articles_queue_status_check CHECK(retry_count >= 0)",
+  ];
+  for (const definition of unsupportedChecks) {
+    sql(`ALTER TABLE articles_queue DROP CONSTRAINT articles_queue_status_check, ${definition}`);
+    for (const [path, error] of [[statusMigration,/QUEUE_STATUS_PREFLIGHT/], [statusRollback,/QUEUE_STATUS_ROLLBACK/], [migration,/CAPTURE_SCHEMA_PREFLIGHT/]]) {
+      refusesWithoutMutation(path, error, developmentOptIn);
+    }
+    sql(`ALTER TABLE articles_queue DROP CONSTRAINT IF EXISTS renamed_status,
+      DROP CONSTRAINT IF EXISTS articles_queue_status_check, DROP CONSTRAINT IF EXISTS extra_status,
+      ADD CONSTRAINT articles_queue_status_check ${legacyStatusCheck}`);
+  }
+  sql('ALTER TABLE articles_queue ALTER COLUMN status TYPE varchar');
+  for (const [path,error] of [[statusMigration,/QUEUE_STATUS_PREFLIGHT/], [statusRollback,/QUEUE_STATUS_ROLLBACK/], [migration,/CAPTURE_SCHEMA_PREFLIGHT/]]) {
+    refusesWithoutMutation(path,error,developmentOptIn);
+  }
+  sql('ALTER TABLE articles_queue ALTER COLUMN status TYPE text');
+  assert.equal(statusDefinition(), legacyStatusCheck);
+  // The old synthetic unconstrained schema is supported ONLY with explicit opt-in.
+  sql('ALTER TABLE articles_queue DROP CONSTRAINT articles_queue_status_check');
+  refusesWithoutMutation(statusMigration,/QUEUE_STATUS_PREFLIGHT/);
+  refusesWithoutMutation(statusRollback,/QUEUE_STATUS_ROLLBACK/);
+  refusesWithoutMutation(migration,/CAPTURE_SCHEMA_PREFLIGHT/);
+  const unconstrained = schemaSnapshot();
+  sql(developmentOptIn + file(statusMigration)); sql(developmentOptIn + file(statusRollback));
+  assert.equal(schemaSnapshot(), unconstrained);
+  sql(developmentOptIn + file(migration)); sql(developmentOptIn + file(migration));
+  sql(file(rollback));
+  sql(`ALTER TABLE articles_queue ADD CONSTRAINT articles_queue_status_check ${legacyStatusCheck}`);
+
+  sql(file(statusMigration));
+  assert.equal(statusDefinition(), expandedStatusCheck);
+  const expanded = schemaSnapshot();
+  sql(file(statusMigration)); assert.equal(schemaSnapshot(), expanded); // exact reapply is a no-op
+  assert.equal(queueRows(), legacyRows);
+  sql(file(statusRollback)); sql(file(statusRollback));
+  assert.equal(statusDefinition(), legacyStatusCheck);
+  assert.equal(queueRows(), legacyRows); // NULL, ownership, legacy contents preserved
+  // Also preserve an existing NOT NULL column across both directions.
+  sql(`DELETE FROM articles_queue WHERE id=${quote(fixtureIds[4])}; ALTER TABLE articles_queue ALTER COLUMN status SET NOT NULL`);
+  sql(file(statusMigration)); sql(file(statusRollback));
+  assert.equal(sql("SELECT attnotnull FROM pg_attribute WHERE attrelid='articles_queue'::regclass AND attname='status'"), 't');
+  sql('ALTER TABLE articles_queue ALTER COLUMN status DROP NOT NULL');
+  sql(file(statusMigration));
   sql(file(migration)); sql(file(migration));
   sql(file(rollback)); sql(file(migration)); // empty structural rollback works
+  assert.equal(statusDefinition(), expandedStatusCheck); // capture rollback does not own the status guard
+  const waitingId = randomUUID();
+  sql(`INSERT INTO articles_queue(id,user_id,title,content,folder,filename,status)
+    VALUES (${quote(waitingId)},${quote(users[0])},'waiting','body','inbox','waiting.md','waiting_for_body')`);
+  const allStates = ['pending','processing','synced','failed','waiting_for_body'];
+  assert.deepEqual(JSON.parse(sql('SELECT json_agg(status ORDER BY status) FROM articles_queue')), [...allStates].sort());
+  for (const state of allStates) {
+    sql(`UPDATE articles_queue SET status=${quote(state)} WHERE id=${quote(waitingId)}`);
+  }
+  fails(`UPDATE articles_queue SET status='future_unknown' WHERE id=${quote(waitingId)}`, /articles_queue_status_check/);
+  refusesWithoutMutation(statusRollback,/waiting_for_body/);
+  // Both actual repository consumers use .eq('status','pending'). Execute that
+  // predicate against the real fixture, without importing their env/vault code.
+  for (const consumer of ['sync-queue.mjs','../app/api/lib/knowledge/supabase.js']) {
+    assert.match(file(consumer), /\.eq\("status", "pending"\)/);
+    assert.deepEqual(JSON.parse(sql("SELECT json_agg(id ORDER BY id) FROM articles_queue WHERE status='pending'")), [fixtureIds[0]]);
+  }
+  sql(`DELETE FROM articles_queue WHERE id=${quote(waitingId)}`); // disposable test fixture only
+  const beforeStatusRollback = queueRows();
+  sql(file(statusRollback));
+  assert.equal(statusDefinition(), legacyStatusCheck);
+  assert.equal(queueRows(), beforeStatusRollback);
+  fails("UPDATE articles_queue SET status='waiting_for_body'", /articles_queue_status_check/);
+  assert.equal(sql("SELECT oid::text || ':' || pg_get_constraintdef(oid,false) FROM pg_constraint WHERE conrelid='articles_queue'::regclass AND conname='articles_queue_input_type_check'"), unrelatedCheck);
+  sql(file(statusMigration)); sql(file(migration));
+  sql(`DELETE FROM articles_queue WHERE id IN (${fixtureIds.map(quote).join(',')})`);
 
   const requests = Array.from({ length: 10 }, () => input());
   const concurrent = await Promise.all(requests.map(value => promisify(execFile)('psql', [...args(database), '-c', command(normalized(value))], { encoding: 'utf8', env })));
@@ -272,8 +384,27 @@ try {
   // A failed or unknown queue status must not be advertised as pending sync.
   const failedCapture=capture(input('https://example.com/failed-projection'));
   for (const [state,expected] of [['failed','failed'],['future_unknown','blocked'],['pending','pending_sync'],['processing','pending_sync'],['waiting_for_body','pending_sync'],['synced','already_exists']]) {
-    sql(`UPDATE articles_queue SET status=${quote(state)} WHERE id=${quote(failedCapture.materialization.queue_id)}`);
-    const duplicate=capture(input('https://example.com/failed-projection'));
+    const request = input('https://example.com/failed-projection');
+    let duplicate;
+    if (state === 'future_unknown') {
+      // Explicit isolated schema-corruption probe, never a supported production
+      // state. Restore the row AND validated five-state guard before COMMIT;
+      // any error disconnects/rolls back the entire probe, including the DDL.
+      duplicate = JSON.parse(sql(`BEGIN; LOCK TABLE articles_queue IN ACCESS EXCLUSIVE MODE;
+        ALTER TABLE articles_queue DROP CONSTRAINT articles_queue_status_check;
+        UPDATE articles_queue SET status='future_unknown' WHERE id=${quote(failedCapture.materialization.queue_id)};
+        ${command(normalized(request))}
+        RESET ROLE;
+        UPDATE articles_queue SET status='failed' WHERE id=${quote(failedCapture.materialization.queue_id)};
+        ALTER TABLE articles_queue ADD CONSTRAINT articles_queue_status_check ${expandedStatusCheck}; COMMIT;`));
+      assert.equal(statusDefinition(), expandedStatusCheck);
+      assert.equal(sql("SELECT count(*) FROM articles_queue WHERE status='future_unknown'"), '0');
+      fails(`UPDATE articles_queue SET status='future_unknown' WHERE id=${quote(failedCapture.materialization.queue_id)}`, /articles_queue_status_check/);
+      assert.deepEqual(capture(request), duplicate); // frozen blocked receipt survives restored schema
+    } else {
+      sql(`UPDATE articles_queue SET status=${quote(state)} WHERE id=${quote(failedCapture.materialization.queue_id)}`);
+      duplicate=capture(request);
+    }
     assert.equal(duplicate.materialization.sync_status,expected);
     assert.equal(duplicate.materialization.queue_state,state);
     assert.equal(duplicate.materialization.queue_id,failedCapture.materialization.queue_id);
@@ -394,7 +525,12 @@ try {
   fails(file(rollback), /nonempty/); // queue metadata alone
 
   console.log(JSON.stringify({ passed: true, target: 'disposable 127.0.0.1:55439 UTF8/template0', checks: [
-    'schema preflight', 'empty rollback/reapply', '10 concurrent captures', '10 concurrent frozen replays',
+    'audited four-state preflight refusal', 'unknown/additional status CHECK atomic refusal',
+    'explicit unconstrained development opt-in', 'five-state migration/capture idempotency',
+    'legacy rows/ownership/NULL and NOT NULL preservation', 'strict five-state values',
+    'status rollback waiting-row refusal and safe four-state restore', 'pending-only consumers exclude waiting',
+    'isolated future_unknown corruption probe with restored guard',
+    'empty rollback/reapply', '10 concurrent captures', '10 concurrent frozen replays',
     'payload conflict', 'per-user identity', 'no title dedup', 'trusted activity', 'short-link pending', 'restore',
     'immutable UTF8 raw revisions', 'A/B/A reuse with representation/provenance/trust checks',
     'complete current preserved with candidate extraction', 'no redundant complete extraction', 'safe append-only compatibility projection',
