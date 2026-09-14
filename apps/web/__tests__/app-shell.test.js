@@ -14,9 +14,14 @@ vi.mock('next/navigation', () => ({
 vi.mock('next/link', () => ({ default: ({ children, ...props }) => React.createElement('a', props, children) }));
 vi.mock('next-intl', () => ({ useTranslations: () => key => key }));
 vi.mock('../components/lib', () => ({ S: { hBtn: {} }, I: new Proxy({}, { get: () => () => null }) }));
-const auth = vi.hoisted(() => ({ callback: null, unsubscribe: vi.fn() }));
+const auth = vi.hoisted(() => ({ callback: null, unsubscribe: vi.fn(), unavailable: false, subscribe: null }));
 vi.mock('../lib/supabase/client', () => ({ getBrowserSupabase: () => ({ auth: {
-  onAuthStateChange: callback => { auth.callback = callback; return { data: { subscription: { unsubscribe: auth.unsubscribe } } }; },
+  onAuthStateChange: callback => {
+    if (auth.unavailable) throw new Error('auth unavailable');
+    auth.callback = callback;
+    if (auth.subscribe) return auth.subscribe(callback);
+    return { data: { subscription: { unsubscribe: auth.unsubscribe } } };
+  },
 } }) }));
 import AppShell from '../components/shell/AppShell.jsx';
 import { ShellProvider } from '../components/shell/ShellContext.jsx';
@@ -28,12 +33,32 @@ let root, host, resize;
 const render = async node => act(async () => root.render(node));
 const click = async node => act(async () => node.click());
 const key = async (node, value, shiftKey = false) => act(async () => node.dispatchEvent(new KeyboardEvent('keydown', { key: value, shiftKey, bubbles: true, cancelable: true })));
-const shell = (props = {}, child = h('input', { 'aria-label': '草稿', defaultValue: '' })) => h(AppShell, { enabled: true, ...props }, child);
+const shell = (props = {}, child = h('input', { 'aria-label': '草稿', defaultValue: '' })) => h(AppShell, { enabled: true, serverIdentity: OWNER, ...props }, child);
+const sessionFor = id => ({ user: { id } });
+const emitAuth = async (event, session) => act(async () => {
+  // auth-js awaits subscribers, including during recovery/initialization. Never
+  // return a promise that waits for another SDK auth call from this callback.
+  expect(auth.callback(event, session)).toBeUndefined();
+});
+function mockReload() {
+  const reload = vi.fn(() => {
+    // Assert at navigation time, not just after React's act() has flushed.
+    expect(host.querySelector('input')).toBeNull();
+    expect(host.querySelector('[role="status"]')).not.toBeNull();
+  });
+  const browser = window;
+  vi.stubGlobal('window', new Proxy(browser, { get(target, property) {
+    if (property === 'location') return { reload };
+    const value = Reflect.get(target, property);
+    return typeof value === 'function' ? value.bind(target) : value;
+  } }));
+  return reload;
+}
 
 beforeEach(() => {
   globalThis.React = React;
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-  navigation.path = '/workspace'; navigation.query = ''; auth.callback = null;
+  navigation.path = '/workspace'; navigation.query = ''; auth.callback = null; auth.unavailable = false; auth.subscribe = null;
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: vi.fn(), clear: vi.fn() });
   vi.stubGlobal('ResizeObserver', class { constructor(callback) { resize = width => callback([{ contentRect: { width } }]); } observe() {} disconnect() {} });
   vi.stubGlobal('requestAnimationFrame', () => 1);
@@ -43,7 +68,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); this.dispatchEvent(new Event('close')); };
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
 });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
 it('fails closed and preserves legacy navigation outside an enabled context', async () => {
   const legacy = h(React.Fragment, null, h(AppHeaderNav, { currentPath: '/workspace' }), h(BottomNav));
@@ -165,15 +190,16 @@ it('does not resolve identity when the server shell flag is unconfigured', async
   expect(findShell(await RootLayout({ children: '业务内容' }))).toBeUndefined();
   expect(getServerSupabase).not.toHaveBeenCalled();
 });
-it('evaluates each server identity independently and sends only the approved boolean and React slots', async () => {
+it('sends only the approved boolean, opaque server identity and React slots', async () => {
   vi.stubEnv('PA_SHELL_V3', 'owner'); vi.stubEnv('OWNER_USER_ID', OWNER);
   for (const [id, enabled] of [[OWNER, true], [OTHER, false], [undefined, false], [OWNER, true]]) {
     serverAuth.getUser.mockResolvedValue({ data: { user: id ? { id, user_metadata: { private: 'must not serialize' } } : null }, error: null });
     const shellNode = findShell(await RootLayout({ children: '业务内容' }));
     expect(Boolean(shellNode)).toBe(enabled);
     if (enabled) {
-      expect(Object.keys(shellNode.props).sort()).toEqual(['children', 'controls', 'enabled']);
+      expect(Object.keys(shellNode.props).sort()).toEqual(['children', 'controls', 'enabled', 'serverIdentity']);
       expect(shellNode.props.enabled).toBe(true);
+      expect(shellNode.props.serverIdentity).toBe(id);
     }
   }
   expect(serverAuth.getUser).toHaveBeenCalledTimes(4);
@@ -193,9 +219,11 @@ it('fails closed for Supabase errors, missing data and exceptions', async () => 
   expect(findShell(await RootLayout({ children: '业务内容' }))).toBeUndefined();
 });
 it('revalidates token refresh without deriving enablement on the client and cleans up the listener', async () => {
+  vi.useFakeTimers();
   await render(shell());
   await act(async () => auth.callback('INITIAL_SESSION', { user: { id: OWNER } }));
   await act(async () => auth.callback('TOKEN_REFRESHED', { user: { id: OWNER } }));
+  await act(async () => vi.runOnlyPendingTimers());
   expect(navigation.refresh).toHaveBeenCalledOnce();
   await render(shell({ enabled: false })); expect(auth.unsubscribe).toHaveBeenCalledOnce();
 });
@@ -210,17 +238,156 @@ it('closes More when the URL changes, preserving the business child position', a
 });
 it.each(['SIGNED_OUT', 'account-change'])('discards the business tree before reloading after %s', async event => {
   await render(shell());
-  const reload = vi.fn();
-  const browser = window;
-  vi.stubGlobal('window', new Proxy(browser, { get(target, property) {
-    if (property === 'location') return { reload };
-    const value = Reflect.get(target, property);
-    return typeof value === 'function' ? value.bind(target) : value;
-  } }));
+  const reload = mockReload();
   await act(async () => auth.callback('INITIAL_SESSION', { user: { id: OWNER } }));
   await act(async () => auth.callback(event === 'SIGNED_OUT' ? event : 'SIGNED_IN', event === 'SIGNED_OUT' ? null : { user: { id: OTHER } }));
   expect(reload).toHaveBeenCalledOnce(); expect(host.querySelector('input')).toBeNull();
   expect(host.querySelector('[role="status"]').textContent).toContain('重新验证');
+});
+
+it('preserves the business tree for recovery SIGNED_IN(owner) before INITIAL_SESSION(owner)', async () => {
+  const reload = mockReload();
+  // Repeat fresh documents: a per-effect "reload once" guard alone cannot fix this bug.
+  for (let documentIndex = 0; documentIndex < 3; documentIndex++) {
+    await render(shell({ key: documentIndex }));
+    const input = host.querySelector('input'); input.value = '未保存草稿';
+    await emitAuth('SIGNED_IN', sessionFor(OWNER));
+    await emitAuth('INITIAL_SESSION', sessionFor(OWNER));
+    for (let i = 0; i < 5; i++) await emitAuth('SIGNED_IN', sessionFor(OWNER));
+    expect(host.querySelector('input')).toBe(input);
+    expect(input.value).toBe('未保存草稿');
+  }
+  expect(reload).not.toHaveBeenCalled(); expect(navigation.refresh).not.toHaveBeenCalled();
+});
+
+it.each(['pending', 'complete'])('handles the installed auth-js SDK with initialization %s at subscription', async initialization => {
+  // Real SDK + isolated memory storage, no network/GoTrue/browser claim. Gate the
+  // storage read so onAuthStateChange registers while initializePromise is pending.
+  const { GoTrueClient } = await import('@supabase/auth-js');
+  let release, initialDelivered;
+  const storageReady = new Promise(resolve => { release = resolve; });
+  const initial = new Promise(resolve => { initialDelivered = resolve; });
+  const storageKey = `app-shell-regression-${initialization}`;
+  const stored = JSON.stringify({ ...sessionFor(OWNER), access_token: 'test-only', refresh_token: 'test-only', expires_at: Math.floor(Date.now() / 1000) + 3600 });
+  const fetch = vi.fn(() => { throw new Error('unexpected auth network request'); });
+  const client = new GoTrueClient({
+    url: 'http://127.0.0.1:1', storageKey, autoRefreshToken: false, detectSessionInUrl: false, fetch,
+    storage: { getItem: async key => { await storageReady; return key === storageKey ? stored : null; }, setItem() {}, removeItem() {} },
+  });
+  const events = [], returns = [];
+  auth.subscribe = callback => client.onAuthStateChange((event, session) => {
+    events.push(event); returns.push(callback(event, session));
+    if (event === 'INITIAL_SESSION') initialDelivered();
+  });
+  const reload = mockReload();
+  try {
+    if (initialization === 'complete') { release(); await client.initialize(); }
+    await render(shell()); const input = host.querySelector('input');
+    await act(async () => { release(); await initial; });
+    expect(events).toEqual(initialization === 'pending' ? ['SIGNED_IN', 'INITIAL_SESSION'] : ['INITIAL_SESSION']);
+    expect(returns.every(value => value === undefined)).toBe(true);
+    expect(host.querySelector('input')).toBe(input);
+    expect(reload).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    release(); await render(null); await client.dispose(); auth.subscribe = null;
+  }
+});
+
+it.each(['SIGNED_IN', 'INITIAL_SESSION', 'TOKEN_REFRESHED'])('detects a startup account switch on %s before any owner initial event', async event => {
+  const reload = mockReload(); await render(shell());
+  await emitAuth(event, sessionFor(OTHER));
+  expect(reload).toHaveBeenCalledOnce(); expect(host.querySelector('input')).toBeNull();
+  await emitAuth('INITIAL_SESSION', sessionFor(OTHER));
+  await emitAuth('SIGNED_IN', sessionFor(OTHER));
+  await emitAuth('SIGNED_OUT', null);
+  expect(reload).toHaveBeenCalledOnce(); expect(navigation.refresh).not.toHaveBeenCalled();
+});
+
+it('handles startup SIGNED_OUT once and never remounts business after late events', async () => {
+  const reload = mockReload(); await render(h(React.StrictMode, null, shell()));
+  await emitAuth('SIGNED_OUT', null);
+  await emitAuth('SIGNED_OUT', null);
+  await emitAuth('INITIAL_SESSION', sessionFor(OWNER));
+  expect(reload).toHaveBeenCalledOnce(); expect(host.querySelector('input')).toBeNull();
+});
+
+it.each(['TOKEN_REFRESHED', 'USER_UPDATED'])('defers startup %s revalidation outside the SDK callback', async event => {
+  vi.useFakeTimers(); const reload = mockReload(); await render(shell());
+  const input = host.querySelector('input');
+  await emitAuth(event, sessionFor(OWNER));
+  expect(navigation.refresh).not.toHaveBeenCalled();
+  await emitAuth('INITIAL_SESSION', sessionFor(OWNER));
+  await act(async () => vi.runOnlyPendingTimers());
+  expect(navigation.refresh).toHaveBeenCalledOnce(); expect(reload).not.toHaveBeenCalled();
+  expect(host.querySelector('input')).toBe(input);
+});
+
+it.each([null, undefined, {}, { user: {} }, sessionFor(''), sessionFor(42), sessionFor('not-a-uuid')])(
+  'clears business without automatic reload retries for missing/malformed initial session %j', async session => {
+    const reload = mockReload();
+    for (let documentIndex = 0; documentIndex < 3; documentIndex++) {
+      await render(shell({ key: documentIndex }));
+      await emitAuth('INITIAL_SESSION', session);
+      await emitAuth('INITIAL_SESSION', session);
+      await emitAuth('SIGNED_IN', sessionFor(OWNER));
+      expect(host.querySelector('input')).toBeNull();
+      expect(host.querySelector('[role="status"]').textContent).toContain('刷新页面');
+    }
+    expect(reload).not.toHaveBeenCalled(); expect(navigation.refresh).not.toHaveBeenCalled();
+  },
+);
+
+it('does not depend on INITIAL_SESSION arriving to recognize same identity or a switch', async () => {
+  const reload = mockReload(); await render(shell()); const input = host.querySelector('input');
+  await emitAuth('SIGNED_IN', sessionFor(OWNER));
+  await emitAuth('SIGNED_IN', sessionFor(OWNER));
+  expect(host.querySelector('input')).toBe(input); expect(reload).not.toHaveBeenCalled();
+  await emitAuth('SIGNED_IN', sessionFor(OTHER)); expect(reload).toHaveBeenCalledOnce();
+});
+
+it.each(['SIGNED_IN', 'SIGNED_OUT'])('still handles a real %s after an inconclusive initial session', async event => {
+  const reload = mockReload(); await render(shell());
+  await emitAuth('INITIAL_SESSION', null);
+  expect(reload).not.toHaveBeenCalled(); expect(host.querySelector('input')).toBeNull();
+  await emitAuth(event, event === 'SIGNED_OUT' ? null : sessionFor(OTHER));
+  await emitAuth(event, event === 'SIGNED_OUT' ? null : sessionFor(OTHER));
+  expect(reload).toHaveBeenCalledOnce();
+});
+
+it('ignores stale callbacks and cancels queued revalidation after server disablement', async () => {
+  vi.useFakeTimers(); const reload = mockReload(); await render(shell());
+  const staleCallback = auth.callback;
+  await emitAuth('TOKEN_REFRESHED', sessionFor(OWNER));
+  await render(shell({ enabled: false }));
+  await act(async () => { staleCallback('SIGNED_OUT', null); vi.runOnlyPendingTimers(); });
+  expect(host.querySelector('input')).not.toBeNull(); expect(host.querySelector('.r05-shell')).toBeNull();
+  expect(reload).not.toHaveBeenCalled(); expect(navigation.refresh).not.toHaveBeenCalled();
+});
+
+it('cancels queued token revalidation when an account switch clears business effects', async () => {
+  vi.useFakeTimers(); const cleanup = vi.fn();
+  function Business() { useEffect(() => cleanup, []); return h('input'); }
+  const reload = mockReload();
+  await render(shell({}, h(Business)));
+  await emitAuth('TOKEN_REFRESHED', sessionFor(OWNER));
+  await emitAuth('SIGNED_IN', sessionFor(OTHER));
+  await act(async () => vi.runOnlyPendingTimers());
+  expect(cleanup).toHaveBeenCalledOnce(); expect(reload).toHaveBeenCalledOnce();
+  expect(cleanup.mock.invocationCallOrder[0]).toBeLessThan(reload.mock.invocationCallOrder[0]);
+  expect(navigation.refresh).not.toHaveBeenCalled();
+});
+
+it.each([undefined, 'not-a-uuid'])('fails closed without automatic reload when the server comparison identity is %s', async serverIdentity => {
+  const reload = mockReload(); await render(shell({ serverIdentity }));
+  expect(auth.callback).toBeNull(); expect(host.querySelector('input')).toBeNull();
+  expect(reload).not.toHaveBeenCalled();
+});
+
+it('cannot enable a server-disabled shell with an identity and fails closed if listener setup throws', async () => {
+  const reload = mockReload(); await render(shell({ enabled: false }));
+  expect(auth.callback).toBeNull(); expect(host.querySelector('.r05-shell')).toBeNull();
+  auth.unavailable = true; await render(shell());
+  expect(host.querySelector('.r05-shell')).toBeNull(); expect(reload).not.toHaveBeenCalled();
 });
 it('returns focus to main if the More trigger became hidden during resize', async () => {
   await render(shell()); await act(async () => resize(320));
