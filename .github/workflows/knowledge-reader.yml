@@ -59,6 +59,12 @@ jobs:
         run: node apps/web/scripts/test-knowledge-capture-db.mjs
       - name: PostgreSQL life completion commands
         run: node apps/web/scripts/test-life-completion-db.mjs
+      - name: PostgreSQL life completion v1 after v2 upgrade
+        env:
+          PA_TEST_COMPLETION_V2: "1"
+        run: node apps/web/scripts/test-life-completion-db.mjs
+      - name: PostgreSQL causal completion v2
+        run: node apps/web/scripts/test-life-completion-v2-db.mjs
       - name: Legacy GUI component regressions (jsdom)
         run: node apps/web/scripts/test-legacy-gui-ui.mjs
       - name: Responsive reader and delayed network regressions
