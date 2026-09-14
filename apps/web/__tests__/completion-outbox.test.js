@@ -50,8 +50,8 @@ describe('principal-bound durable completion commands', () => {
   });
   it('regression: HTTP 401 pauses pending intent and never lets the tail overtake', async () => {
     fetcher.mockResolvedValueOnce({ ok: false, status: 401 });
-    const q = queue(); await q.enqueue(command()); await q.enqueue(command({ eventUuid: NEXT }));
-    expect(await q.replayNext()).toEqual({ state: 'paused', reason: 'HTTP_401' });
+    const q = queue(); await q.enqueue(command()); await q.enqueue(command({ expectedUpdatedAt: null, eventUuid: NEXT }));
+    expect(await q.replayNext()).toEqual({ state: 'paused', reason: 'HTTP_401', serverCode: null });
     expect(await q.read(EVENT)).toMatchObject({ status: 'pending', command: command(), receipt: null });
     expect(fetcher).toHaveBeenCalledTimes(1);
     await q.replayNext();
@@ -62,10 +62,10 @@ describe('principal-bound durable completion commands', () => {
     const q = queue(); const original = await q.enqueue(command());
     expect((await q.replayNext()).state).toBe('blocked');
     const fresh = command({ eventUuid: NEXT, expectedUpdatedAt: '2026-09-14T02:00:00.654321+00:00' });
-    await q.enqueue(fresh);
     expect((await q.replayNext()).state).toBe('blocked');
     await expect(q.dismissBlocked(NEXT)).rejects.toMatchObject({ code: 'NOT_BLOCKED_HEAD' });
     const tombstone = await q.dismissBlocked(EVENT);
+    await q.enqueue(fresh);
     expect(tombstone).toMatchObject({ seq: original.seq, status: 'dismissed', command: command(),
       lastError: 'HTTP_409', receipt: null, dismissedAt: expect.any(Number) });
     expect(await q.dismissBlocked(EVENT)).toEqual(tombstone);
@@ -115,7 +115,7 @@ describe('principal-bound durable completion commands', () => {
       if (outcome === 'invalid-response') return undefined;
       return { ok: false, status: outcome };
     });
-    const q = queue(); await q.enqueue(command()); await q.enqueue(command({ eventUuid: NEXT }));
+    const q = queue(); await q.enqueue(command()); await q.enqueue(command({ expectedUpdatedAt: null, eventUuid: NEXT }));
     await q.replayNext(); const before = await q.read(EVENT);
     await expect(q.dismissBlocked(EVENT)).rejects.toHaveProperty('code');
     expect(await q.read(EVENT)).toEqual(before);
@@ -157,7 +157,7 @@ describe('principal-bound durable completion commands', () => {
     const q = queue({ requestTimeoutMs: 200, getAuthenticatedUser: async () => {
       if (++calls === 4) { started.resolve(); return auth.promise; } return { id: A };
     } });
-    await q.enqueue(command()); await q.enqueue(command({ eventUuid: NEXT }));
+    await q.enqueue(command()); await q.enqueue(command({ expectedUpdatedAt: null, eventUuid: NEXT }));
     const replay = q.replayNext(); await started.promise;
     // Until post-commit verification completes, no peer may skip to the tail.
     const peer = queue(); expect(await peer.replayNext()).toEqual({ state: 'busy' });
@@ -218,6 +218,9 @@ describe('principal-bound durable completion commands', () => {
   });
   it('imports and constructs safely in SSR without storage/network work', () => {
     const script = `globalThis.fetch = () => { throw Error('network'); };
+      Object.defineProperty(globalThis, 'navigator', { value: { storage: {
+        persist() { throw Error('unexpected prompt'); }, persisted() { throw Error('unexpected storage query'); }
+      } } });
       const {createCompletionOutbox} = await import('./lib/local/completion-outbox.js');
       const q = createCompletionOutbox({principalId:'${A}',getActivePrincipal:()=>null,getAuthenticatedUser:async()=>null}); await q.close();`;
     expect(() => execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: process.cwd() })).not.toThrow();
@@ -234,7 +237,7 @@ describe('principal-bound durable completion commands', () => {
   });
   it('persists before network, survives reopen, and never merges complete/reopen', async () => {
     const q = queue(), input = command(); const first = await q.enqueue(input); input.done = false;
-    await q.enqueue(command({ eventUuid: NEXT, done: false }));
+    await q.enqueue(command({ expectedUpdatedAt: null, eventUuid: NEXT, done: false }));
     expect(fetcher).not.toHaveBeenCalled(); await q.close();
     const reopened = queue();
     expect((await reopened.list()).map(r => r.command.done)).toEqual([true, false]);
@@ -248,11 +251,11 @@ describe('principal-bound durable completion commands', () => {
     await reopened.replayNext();
     expect(fetcher.mock.calls.map(([, init]) => JSON.parse(init.body).eventUuid)).toEqual([EVENT, NEXT]);
   });
-  it('normalizes UUID case/defaults, generates ID once, and retains acknowledged dedupe', async () => {
+  it('normalizes UUID case and link default and retains acknowledged dedupe', async () => {
     const q = queue({ principalId: A.toUpperCase() });
-    const minimal = { source: 'event', sourceId: SOURCE, done: false }; const saved = await q.enqueue(minimal);
+    const minimal = { source: 'event', sourceId: SOURCE, done: false, eventUuid: EVENT, expectedUpdatedAt: null }; const saved = await q.enqueue(minimal);
     expect(saved.command).toMatchObject({ ...minimal, expectedUpdatedAt: null, applyLinks: true });
-    expect(saved.command.eventUuid).toMatch(/^[\da-f-]{36}$/); await q.replayNext();
+    expect(saved.command.eventUuid).toBe(EVENT); await q.replayNext();
     const duplicate = await q.enqueue({ ...saved.command, eventUuid: saved.command.eventUuid.toUpperCase() });
     expect(duplicate.seq).toBe(saved.seq); expect(duplicate.status).toBe('acknowledged');
     expect(await q.list()).toHaveLength(1); expect(await q.replayNext()).toEqual({ state: 'idle' });
@@ -322,7 +325,7 @@ describe('principal-bound durable completion commands', () => {
     fetcher.mockImplementationOnce(async () => {
       if (failure === 'network') throw new TypeError('lost response with secret details'); return { ok: false, status: failure };
     });
-    const q = queue(); await q.enqueue(command()); await q.enqueue(command({ eventUuid: NEXT, done: false }));
+    const q = queue(); await q.enqueue(command()); await q.enqueue(command({ expectedUpdatedAt: null, eventUuid: NEXT, done: false }));
     expect((await q.replayNext()).state).toBe('retryable'); expect(fetcher).toHaveBeenCalledTimes(1);
     expect((await q.read(EVENT)).command).toEqual(command()); await q.close(); await queue().replayNext();
     expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[0][1].body);
@@ -335,7 +338,7 @@ describe('principal-bound durable completion commands', () => {
   });
   it.each([400, 403, 404, 409, 413, 422])('blocks HTTP %s until explicit same-command retry', async status => {
     fetcher.mockResolvedValueOnce({ ok: false, status });
-    const q = queue(); await q.enqueue(command()); await q.enqueue(command({ eventUuid: NEXT, done: false }));
+    const q = queue(); await q.enqueue(command()); await q.enqueue(command({ expectedUpdatedAt: null, eventUuid: NEXT, done: false }));
     expect(await q.replayNext()).toMatchObject({ state: 'blocked', reason: `HTTP_${status}` }); await q.close();
     const reopened = queue(); expect((await reopened.replayNext()).state).toBe('blocked'); expect(fetcher).toHaveBeenCalledTimes(1);
     await expect(reopened.retryBlocked(NEXT)).rejects.toMatchObject({ code: 'NOT_BLOCKED_HEAD' });
@@ -367,7 +370,7 @@ describe('principal-bound durable completion commands', () => {
     const waiting = deferred(), started = deferred();
     fetcher.mockImplementationOnce(() => { started.resolve(); return waiting.promise; });
     const a = queue({ leaseMs: 100 }), b = queue({ leaseMs: 100 });
-    await a.enqueue(command()); await a.enqueue(command({ eventUuid: NEXT, done: false }));
+    await a.enqueue(command()); await a.enqueue(command({ expectedUpdatedAt: null, eventUuid: NEXT, done: false }));
     const old = a.replayNext(); await started.promise; expect(await b.replayNext()).toEqual({ state: 'busy' }); now = 1101;
     expect((await b.replayNext()).state).toBe('acknowledged');
     expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[0][1].body);
@@ -463,9 +466,190 @@ describe('principal-bound durable completion commands', () => {
   });
 
   it('paginates durable order and rejects invalid page bounds', async () => {
-    const q = queue(), first = await q.enqueue(command()); await q.enqueue(command({ eventUuid: NEXT }));
+    const q = queue(), first = await q.enqueue(command()); await q.enqueue(command({ expectedUpdatedAt: null, eventUuid: NEXT }));
     expect((await q.list({ limit: 1 }))[0].seq).toBe(first.seq);
     expect((await q.list({ afterSeq: first.seq, limit: 1 }))[0].command.eventUuid).toBe(NEXT);
     await expect(q.list({ limit: 0 })).rejects.toThrow();
   });
+});
+
+describe('bounded R42 hardening regressions', () => {
+  it.each(['eventUuid', 'expectedUpdatedAt'])('requires caller property %s before storage work', async field => {
+    const q = queue(), input = command(); delete input[field]; const open = vi.spyOn(Dexie.prototype, 'open');
+    await expect(q.enqueue(input)).rejects.toHaveProperty('code', 'INVALID_COMMAND');
+    expect(open).not.toHaveBeenCalled(); expect(fetcher).not.toHaveBeenCalled();
+  });
+  it.each(['pending', 'in_flight', 'blocked'])('rejects new CAS behind %s but dedupes first and allows explicit null', async state => {
+    const q = queue(), peer = queue(), waiting = deferred(), started = deferred();
+    await q.enqueue(command()); let replay;
+    if (state === 'blocked') { fetcher.mockResolvedValueOnce({ ok: false, status: 409 }); await q.replayNext(); }
+    if (state === 'in_flight') {
+      fetcher.mockImplementationOnce(() => { started.resolve(); return waiting.promise; });
+      replay = q.replayNext(); await started.promise;
+    }
+    const before = await peer.read(EVENT); expect(await peer.enqueue(command())).toEqual(before);
+    await expect(peer.enqueue(command({ done: false }))).rejects.toHaveProperty('code', 'IDEMPOTENCY_CONFLICT');
+    await expect(peer.enqueue(command({ eventUuid: NEXT }))).rejects.toHaveProperty('code', 'DEPENDENT_PRECONDITION');
+    expect(await peer.list()).toEqual([before]);
+    const explicit = command({ eventUuid: NEXT, done: false, expectedUpdatedAt: null });
+    expect((await peer.enqueue(explicit)).command).toEqual(explicit); expect(await peer.read(EVENT)).toEqual(before);
+    if (replay) { waiting.resolve(ok()); await replay; }
+  });
+  it.each(['acknowledged', 'dismissed'])('allows fresh CAS after %s and dedupes old ID before dependency policy', async terminal => {
+    const q = queue(); await q.enqueue(command());
+    if (terminal === 'dismissed') fetcher.mockResolvedValueOnce({ ok: false, status: 409 });
+    await q.replayNext(); if (terminal === 'dismissed') await q.dismissBlocked(EVENT);
+    const fresh = command({ eventUuid: NEXT }); await q.enqueue(fresh);
+    expect((await q.enqueue(command())).status).toBe(terminal); expect((await q.read(NEXT)).command).toEqual(fresh);
+  });
+  it.each([{ sourceId: NEXT }, { source: 'event' }])('allows another source/entity %j', async patch => {
+    const q = queue(); await q.enqueue(command());
+    expect((await q.enqueue(command({ ...patch, eventUuid: NEXT }))).status).toBe('pending');
+  });
+  it('atomically admits only one competing new CAS across instances', async () => {
+    const q = queue(), peer = queue();
+    const results = await Promise.allSettled([q.enqueue(command()), peer.enqueue(command({ eventUuid: NEXT }))]);
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.find(r => r.status === 'rejected').reason.code).toBe('DEPENDENT_PRECONDITION');
+    expect(await q.list()).toHaveLength(1);
+  });
+  it.each(['TypeError', 'AbortError', 'SyntaxError', 'shape'])('classifies successful body failure %s and retries same UUID', async defect => {
+    fetcher.mockResolvedValueOnce({ ok: true, status: 200, json: async () => {
+      if (defect === 'shape') return {};
+      if (defect === 'AbortError') throw new DOMException('private details', 'AbortError');
+      if (defect === 'TypeError') throw new TypeError('private network details');
+      throw new SyntaxError('private malformed JSON');
+    } });
+    const q = queue(); await q.enqueue(command()); const transport = ['TypeError', 'AbortError'].includes(defect);
+    expect(await q.replayNext()).toMatchObject({ state: transport ? 'retryable' : 'blocked',
+      reason: transport ? 'NETWORK_ERROR' : 'INVALID_RECEIPT', serverCode: null });
+    expect(await q.read(EVENT)).toMatchObject({ status: transport ? 'pending' : 'blocked', receipt: null, serverCode: null });
+    if (!transport) await q.retryBlocked(EVENT);
+    expect((await q.replayNext()).state).toBe('acknowledged');
+    expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[0][1].body);
+  });
+  it.each([
+    ['VERSION_CONFLICT', 409], ['IDEMPOTENCY_CONFLICT', 409], ['LINK_OWNERSHIP_CONFLICT', 409],
+    ['INVALID_COMMAND', 400], ['BODY_TOO_LARGE', 413], ['NOT_FOUND', 404], ['UNAUTHORIZED', 401],
+    ['INTERNAL_ERROR', 500], ['TEMPORARILY_UNAVAILABLE', 503],
+  ])('retains only structured %s for HTTP %s on every status surface', async (serverCode, status) => {
+    fetcher.mockResolvedValueOnce({ ok: false, status, json: async () => ({
+      error: { code: serverCode, message: 'private text', details: { secret: 'private text' } }, secret: 'private text',
+    }) });
+    const q = queue(); await q.enqueue(command()); const result = await q.replayNext();
+    expect(result).toMatchObject({ reason: `HTTP_${status}`, serverCode });
+    if (status === 401) expect(result).toEqual({ state: 'paused', reason: 'HTTP_401', serverCode });
+    await q.close(); const reopened = queue();
+    expect(await reopened.read(EVENT)).toMatchObject({ lastError: `HTTP_${status}`, serverCode, receipt: null });
+    expect((await reopened.list())[0].serverCode).toBe(serverCode); expect((await reopened.status()).head.serverCode).toBe(serverCode);
+    const db = new Dexie(`osborn_pa_completion_outbox_v1:${A}`); db.version(1).stores({ commands: '++seq, &eventUuid, status' });
+    try { expect(JSON.stringify(await db.commands.toArray())).not.toContain('private text'); } finally { db.close(); }
+    if (result.state === 'blocked') {
+      expect((await reopened.replayNext()).serverCode).toBe(serverCode);
+      expect((await reopened.retryBlocked(EVENT)).serverCode).toBeNull();
+    }
+    expect(await reopened.replayNext()).toMatchObject({ state: 'acknowledged', serverCode: null });
+    expect(await reopened.read(EVENT)).toMatchObject({ lastError: null, serverCode: null });
+  });
+  it.each([undefined, null, 409, {}, 'version_conflict', 'SECRET', 'VERSION_CONFLICT'.repeat(100)])
+  ('rejects invalid server code %j', async code => {
+    fetcher.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({ error: { code } }) });
+    const q = queue(); await q.enqueue(command());
+    expect(await q.replayNext()).toMatchObject({ state: 'blocked', reason: 'HTTP_409', serverCode: null });
+    expect((await q.read(EVENT)).serverCode).toBeNull(); expect((await q.dismissBlocked(EVENT)).status).toBe('dismissed');
+  });
+  it.each(['missing', 'syntax', 'network', 'receipt', 'hung'])('preserves definite HTTP rejection with %s error body', async defect => {
+    const response = { ok: false, status: 409 };
+    if (defect !== 'missing') response.json = async () => {
+      if (defect === 'syntax') throw new SyntaxError('secret');
+      if (defect === 'network') throw new TypeError('secret');
+      if (defect === 'hung') return new Promise(() => {});
+      return receipt();
+    };
+    fetcher.mockResolvedValueOnce(response); const q = queue({ requestTimeoutMs: 15 }); await q.enqueue(command());
+    expect(await q.replayNext()).toMatchObject({ state: 'blocked', reason: 'HTTP_409', serverCode: null });
+    expect(await q.read(EVENT)).toMatchObject({ status: 'blocked', receipt: null, lastError: 'HTTP_409', serverCode: null });
+    if (defect === 'hung') expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
+  }, 1000);
+  it.each([200, 401])('bounds a hung HTTP %s body and ignores it after same-ID recovery', async status => {
+    const body = deferred();
+    fetcher.mockResolvedValueOnce({ ok: status === 200, status, json: () => body.promise });
+    const q = queue({ requestTimeoutMs: 15 }); await q.enqueue(command());
+    expect(await q.replayNext()).toMatchObject({ state: status === 200 ? 'retryable' : 'paused',
+      reason: status === 200 ? 'NETWORK_ERROR' : 'HTTP_401', serverCode: null });
+    expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
+    expect(await q.read(EVENT)).toMatchObject({ status: 'pending', receipt: null, serverCode: null });
+    expect((await q.replayNext()).state).toBe('acknowledged'); const saved = await q.read(EVENT);
+    body.resolve(status === 200 ? receipt() : { error: { code: 'UNAUTHORIZED' } });
+    await Promise.resolve(); expect(await q.read(EVENT)).toEqual(saved);
+    expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[0][1].body);
+  }, 1000);
+  it('clears stale server code when retry is claimed and on a new network result', async () => {
+    fetcher.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({ error: { code: 'TEMPORARILY_UNAVAILABLE' } }) });
+    const q = queue(); await q.enqueue(command()); await q.replayNext(); const waiting = deferred(), started = deferred();
+    fetcher.mockImplementationOnce(() => { started.resolve(); return waiting.promise; });
+    const retry = q.replayNext(); await started.promise;
+    expect(await q.read(EVENT)).toMatchObject({ status: 'in_flight', lastError: null, serverCode: null });
+    waiting.resolve({ ok: true, status: 200, json: async () => { throw new TypeError('lost'); } });
+    expect(await retry).toMatchObject({ state: 'retryable', serverCode: null }); expect((await q.read(EVENT)).serverCode).toBeNull();
+  });
+  it.each([200, 409])('reclaims clock-rollback lease and fences late HTTP %s', async lateStatus => {
+    let now = 1000; vi.spyOn(Date, 'now').mockImplementation(() => now); const waiting = deferred(), started = deferred();
+    fetcher.mockImplementationOnce(() => { started.resolve(); return waiting.promise; });
+    const q = queue({ leaseMs: 100 }), peer = queue({ leaseMs: 100 }); await q.enqueue(command());
+    const replay = q.replayNext(); await started.promise; expect(await peer.replayNext()).toEqual({ state: 'busy' });
+    now = 999; // remaining=101 > configured lease; no sleeping.
+    expect((await peer.replayNext()).state).toBe('acknowledged');
+    waiting.resolve(lateStatus === 200 ? ok() : { ok: false, status: 409 });
+    expect(await replay).toEqual({ state: 'superseded' });
+    expect(await peer.read(EVENT)).toMatchObject({ status: 'acknowledged', attempts: 2, lastError: null });
+    expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[0][1].body);
+  });
+});
+
+describe('explicit storage persistence lifecycle (navigator doubles only)', () => {
+  it('calls storage only explicitly, never at factory/open/enqueue', async () => {
+    const storage = { persisted: vi.fn(async () => false), persist: vi.fn(async () => true) };
+    vi.stubGlobal('navigator', { storage }); const q = queue(); await q.enqueue(command());
+    expect(storage.persist).not.toHaveBeenCalled(); expect(storage.persisted).not.toHaveBeenCalled();
+    expect(await q.persistenceStatus()).toBe('best-effort'); expect(storage.persist).not.toHaveBeenCalled();
+    expect(await q.requestPersistence()).toBe('persistent');
+    storage.persisted.mockResolvedValue(true); expect(await q.persistenceStatus()).toBe('persistent'); expect(fetcher).not.toHaveBeenCalled();
+  });
+  it.each(['requestPersistence', 'persistenceStatus'])('handles unsupported/denied/throw in %s truthfully', async method => {
+    const auth = vi.fn(), open = vi.spyOn(Dexie.prototype, 'open');
+    const q = queue({ getAuthenticatedUser: auth }), name = method === 'requestPersistence' ? 'persist' : 'persisted';
+    for (const storage of [undefined, {}, { [name]: true }]) {
+      vi.stubGlobal('navigator', { storage }); expect(await q[method]()).toBe('unsupported');
+    }
+    for (const [value, expected] of [[false, 'best-effort'], [true, 'persistent'], [undefined, 'unknown'], ['true', 'unknown']]) {
+      vi.stubGlobal('navigator', { storage: { [name]: async () => value } }); expect(await q[method]()).toBe(expected);
+    }
+    vi.stubGlobal('navigator', { storage: { [name]: async () => { throw new Error('private details'); } } });
+    expect(await q[method]()).toBe('unknown');
+    expect(open).not.toHaveBeenCalled(); expect(auth).not.toHaveBeenCalled();
+  });
+  it.each(['requestPersistence', 'persistenceStatus'])('fences %s before and after await', async method => {
+    const waiting = deferred(), started = deferred(), api = vi.fn(() => { started.resolve(); return waiting.promise; });
+    vi.stubGlobal('navigator', { storage: { persist: api, persisted: api } }); const q = queue();
+    identity = { id: B }; await expect(q[method]()).rejects.toHaveProperty('code', 'PRINCIPAL_MISMATCH');
+    identity = null; await expect(q[method]()).rejects.toHaveProperty('code', 'AUTH_REQUIRED'); expect(api).not.toHaveBeenCalled();
+    identity = { id: A }; const result = q[method](); await started.promise; identity = { id: B }; waiting.resolve(true);
+    await expect(result).rejects.toHaveProperty('code', 'PRINCIPAL_MISMATCH');
+  });
+  it.each(['requestPersistence', 'persistenceStatus'])('bounds hung %s and ignores late grant', async method => {
+    const waiting = deferred(); vi.stubGlobal('navigator', { storage: { persist: () => waiting.promise, persisted: () => waiting.promise } });
+    const q = queue({ requestTimeoutMs: 15 }); expect(await q[method]()).toBe('unknown'); waiting.resolve(true);
+    vi.stubGlobal('navigator', { storage: { persisted: async () => false } }); expect(await q.persistenceStatus()).toBe('best-effort');
+  }, 1000);
+  it('close cancels concurrent persistence and replay waits without resolving adapters', async () => {
+    const never = new Promise(() => {}), started = deferred(), persisted = deferred();
+    vi.stubGlobal('navigator', { storage: { persist: () => { persisted.resolve(); return never; }, persisted: () => never } });
+    const q = queue({ getAuthenticatedUser: () => { started.resolve(); return never; } });
+    await q.enqueue(command()); const replay = q.replayNext(); await started.promise;
+    const request = q.requestPersistence(), status = q.persistenceStatus();
+    const requests = Promise.all([expect(request).rejects.toHaveProperty('code', 'CLOSED'), expect(status).rejects.toHaveProperty('code', 'CLOSED')]);
+    await persisted.promise; await q.close(); expect(await replay).toEqual({ state: 'closed' }); await requests;
+    expect(fetcher).not.toHaveBeenCalled();
+  }, 1000);
 });

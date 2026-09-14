@@ -29,14 +29,14 @@ function timestamp(value) {
 function normalize(input) {
   if (!onlyKeys(input, ['source', 'sourceId', 'done', 'eventUuid', 'expectedUpdatedAt', 'applyLinks'])
     || !['goal', 'event'].includes(input.source) || !isUUID(input.sourceId) || typeof input.done !== 'boolean'
-    || ('eventUuid' in input && !isUUID(input.eventUuid))
+    || !isUUID(input.eventUuid) || !Object.hasOwn(input, 'expectedUpdatedAt')
     || ('applyLinks' in input && typeof input.applyLinks !== 'boolean')
     || ('expectedUpdatedAt' in input && input.expectedUpdatedAt !== null && !timestamp(input.expectedUpdatedAt))) {
     throw failure('INVALID_COMMAND');
   }
   return { source: input.source, sourceId: input.sourceId.toLowerCase(), done: input.done,
-    eventUuid: input.eventUuid?.toLowerCase() ?? globalThis.crypto.randomUUID(),
-    expectedUpdatedAt: input.expectedUpdatedAt ?? null, applyLinks: input.applyLinks ?? true };
+    eventUuid: input.eventUuid.toLowerCase(),
+    expectedUpdatedAt: input.expectedUpdatedAt, applyLinks: input.applyLinks ?? true };
 }
 
 function validReceipt(data, command) {
@@ -56,9 +56,12 @@ function validReceipt(data, command) {
 }
 
 const view = row => row ? ({ seq: row.seq, command: JSON.parse(row.body), status: row.status,
-  attempts: row.attempts, lastError: row.lastError, dismissedAt: row.dismissedAt ?? null,
+  attempts: row.attempts, lastError: row.lastError, serverCode: serverCode(row.serverCode), dismissedAt: row.dismissedAt ?? null,
   receipt: row.status === 'acknowledged' && row.receipt ? JSON.parse(row.receipt) : null }) : null;
 const dismissible = new Set([400, 403, 404, 409, 413, 422].map(status => `HTTP_${status}`));
+const serverCodes = new Set(['VERSION_CONFLICT', 'IDEMPOTENCY_CONFLICT', 'LINK_OWNERSHIP_CONFLICT',
+  'INVALID_COMMAND', 'BODY_TOO_LARGE', 'NOT_FOUND', 'UNAUTHORIZED', 'INTERNAL_ERROR', 'TEMPORARILY_UNAVAILABLE']);
+const serverCode = value => typeof value === 'string' && serverCodes.has(value) ? value : null;
 
 /**
  * Permanently bind to a server-approved principal. getActivePrincipal synchronously
@@ -80,7 +83,8 @@ export function createCompletionOutbox(options) {
   }
   const principalId = options.principalId.toLowerCase();
   // No IndexedDB construction, open, network, or timer until an explicit operation.
-  let db, owner, closed = false, running = false, controller, closing;
+  let db, owner, closed = false, running = false, closing;
+  const controllers = new Set();
   const assertOpen = () => { if (closed) throw failure('CLOSED'); };
   function assertPrincipal() {
     assertOpen();
@@ -135,8 +139,17 @@ export function createCompletionOutbox(options) {
         if (existing.body !== body) throw failure('IDEMPOTENCY_CONFLICT');
         return view(existing);
       }
+      // Only guards same-source CAS. Linked-entity causality needs a server design.
+      if (command.expectedUpdatedAt !== null) {
+        const predecessor = await checked(() => db.commands.filter(row => {
+          if (['acknowledged', 'dismissed'].includes(row.status)) return false;
+          const prior = JSON.parse(row.body);
+          return prior.source === command.source && sameUUID(prior.sourceId, command.sourceId);
+        }).first());
+        if (predecessor) throw failure('DEPENDENT_PRECONDITION');
+      }
       const row = { eventUuid: command.eventUuid, body, status: 'pending', attempts: 0,
-        lastError: null, receipt: null, owner: null, leaseUntil: 0, fence: 0 };
+        lastError: null, serverCode: null, receipt: null, owner: null, leaseUntil: 0, fence: 0 };
       row.seq = await checked(() => db.commands.add(row));
       return view(row);
     }));
@@ -167,8 +180,9 @@ export function createCompletionOutbox(options) {
     return guarded(db => db.transaction('rw', db.commands, async () => {
       const row = await checked(() => head(db.commands));
       if (row?.status !== 'blocked' || !sameUUID(row.eventUuid, eventUuid)) throw failure('NOT_BLOCKED_HEAD');
-      await checked(() => db.commands.update(row.seq, { status: 'pending', lastError: null }));
-      return view({ ...row, status: 'pending', lastError: null });
+      const patch = { status: 'pending', lastError: null, serverCode: null };
+      await checked(() => db.commands.update(row.seq, patch));
+      return view({ ...row, ...patch });
     }));
   }
 
@@ -200,7 +214,7 @@ export function createCompletionOutbox(options) {
   async function bounded(work, timeoutMs) {
     assertOpen();
     const current = new AbortController();
-    controller = current;
+    controllers.add(current);
     const signal = current.signal;
     let timer, onAbort;
     try {
@@ -215,11 +229,30 @@ export function createCompletionOutbox(options) {
     } finally {
       clearTimeout(timer);
       signal.removeEventListener('abort', onAbort);
-      if (controller === current) controller = undefined;
+      controllers.delete(current);
     }
   }
 
+  async function storagePersistence(method) {
+    assertPrincipal();
+    try {
+      const storage = globalThis.navigator?.storage;
+      if (typeof storage?.[method] !== 'function') return 'unsupported';
+      const granted = await checked(() => bounded(() => {
+        assertPrincipal();
+        return storage[method]();
+      }, requestTimeoutMs));
+      return granted === true ? 'persistent' : granted === false ? 'best-effort' : 'unknown';
+    } catch {
+      assertPrincipal();
+      return 'unknown';
+    }
+  }
+  const requestPersistence = () => storagePersistence('persist');
+  const persistenceStatus = () => storagePersistence('persisted');
+
   async function request(body, timeoutMs) {
+    let rejection;
     try {
       return await bounded(async signal => {
         const response = await fetcher('/api/life/completion', {
@@ -228,14 +261,23 @@ export function createCompletionOutbox(options) {
         });
         if (!response?.ok || response.status < 200 || response.status >= 300) {
           const status = response?.status;
-          if (status === 401) return { state: 'paused', reason: 'HTTP_401' };
-          return { state: status >= 500 || status === 408 || status === 429 ? 'retryable' : 'blocked',
-            reason: Number.isInteger(status) ? `HTTP_${status}` : 'INVALID_RESPONSE' };
+          rejection = { state: status === 401 ? 'paused'
+            : status >= 500 || status === 408 || status === 429 ? 'retryable' : 'blocked',
+            reason: Number.isInteger(status) ? `HTTP_${status}` : 'INVALID_RESPONSE', serverCode: null };
+          // Retain the known HTTP outcome even if parsing fails or the deadline wins.
+          try {
+            const data = await response.json();
+            return { ...rejection, serverCode: serverCode(data?.error?.code) };
+          } catch { return rejection; }
         }
-        try { return { state: 'acknowledged', receipt: await response.json() }; }
-        catch { return { state: 'blocked', reason: 'INVALID_RECEIPT' }; }
+        try { return { state: 'acknowledged', receipt: await response.json(), serverCode: null }; }
+        catch (error) {
+          const network = error instanceof TypeError || ['TypeError', 'AbortError'].includes(error?.name);
+          return { state: network ? 'retryable' : 'blocked',
+            reason: network ? 'NETWORK_ERROR' : 'INVALID_RECEIPT', serverCode: null };
+        }
       }, timeoutMs);
-    } catch { return { state: 'retryable', reason: 'NETWORK_ERROR' }; }
+    } catch { return rejection ?? { state: 'retryable', reason: 'NETWORK_ERROR', serverCode: null }; }
   }
 
   async function replayNext() {
@@ -263,10 +305,12 @@ export function createCompletionOutbox(options) {
       const selected = await db.transaction('rw', db.commands, async () => {
         const row = await checked(() => head(db.commands));
         if (!row) return { state: 'idle' };
-        if (row.status === 'blocked') return { state: 'blocked', reason: row.lastError, command: JSON.parse(row.body) };
-        if (row.status === 'in_flight' && row.leaseUntil > Date.now()) return { state: 'busy' };
+        if (row.status === 'blocked') return { state: 'blocked', reason: row.lastError,
+          serverCode: serverCode(row.serverCode), command: JSON.parse(row.body) };
+        const remaining = row.leaseUntil - Date.now();
+        if (row.status === 'in_flight' && remaining > 0 && remaining <= leaseMs) return { state: 'busy' };
         const next = { ...row, status: 'in_flight', owner, fence: row.fence + 1,
-          receipt: null, leaseUntil: Date.now() + leaseMs, attempts: row.attempts + 1 };
+          receipt: null, lastError: null, serverCode: null, leaseUntil: Date.now() + leaseMs, attempts: row.attempts + 1 };
         await checked(() => db.commands.put(next));
         return { claim: next };
       });
@@ -280,14 +324,14 @@ export function createCompletionOutbox(options) {
       await assertVerifiedPrincipal(); // suppress any response belonging to the prior login
       const command = JSON.parse(claim.body);
       if (result.state === 'acknowledged' && !validReceipt(result.receipt, command)) {
-        result = { state: 'blocked', reason: 'INVALID_RECEIPT' };
+        result = { state: 'blocked', reason: 'INVALID_RECEIPT', serverCode: null };
       }
       // Persist the response under the live claim, still unconfirmed and hidden
       // from readers. Post-commit auth must finish before the head can advance.
       const staged = await db.transaction('rw', db.commands, async () => {
         const current = await checked(() => db.commands.get(claim.seq));
         if (!owns(current, claim) || current.leaseUntil <= Date.now()) return false;
-        await checked(() => db.commands.update(claim.seq, { lastError: result.reason ?? null,
+        await checked(() => db.commands.update(claim.seq, { lastError: result.reason ?? null, serverCode: result.serverCode,
           receipt: result.state === 'acknowledged' ? JSON.stringify(result.receipt) : null }));
         return true;
       });
@@ -311,7 +355,7 @@ export function createCompletionOutbox(options) {
   function close() {
     if (closing) return closing;
     closed = true; // synchronous delivery barrier, even if the caller doesn't await
-    controller?.abort();
+    for (const controller of controllers) controller.abort();
     closing = (async () => {
       if (!db) return;
       if (!db.isOpen()) { db.close(); return; }
@@ -326,5 +370,6 @@ export function createCompletionOutbox(options) {
     return closing;
   }
 
-  return Object.freeze({ principalId, enqueue, read, list, status, replayNext, retryBlocked, dismissBlocked, close });
+  return Object.freeze({ principalId, enqueue, read, list, status, replayNext, retryBlocked, dismissBlocked,
+    requestPersistence, persistenceStatus, close });
 }

@@ -11,8 +11,9 @@ The original candidate documented these design inputs: repository `AGENTS.md`, t
 `app/api/life/completion/route.js`, existing `lib/local/outbox.js` and `db.js`, and
 `completion-api.md`, `completion-contract.md`, and `routes-and-rollout.md` here.
 This correction follows the parent R42 command-outbox audit and test-driven-development
-workflow. Browser-safe validation mirrors the reviewed service; the browser module
-imports only Dexie, never the service-role server module.
+workflow. Browser-safe validation follows the reviewed service, with a stricter
+explicit-precondition requirement at enqueue. The browser module imports only Dexie,
+never the service-role server module. This queue is unreleased and has no production consumers.
 
 ## Construction and identity
 
@@ -74,7 +75,7 @@ isolation: same-origin scripts can access IndexedDB, which is not encrypted here
 
 All methods except the factory return promises. The returned API object is frozen.
 Records are detached snapshots:
-`{seq, command, status, attempts, lastError, dismissedAt, receipt}`.
+`{seq, command, status, attempts, lastError, serverCode, dismissedAt, receipt}`.
 `dismissedAt` is epoch milliseconds for a tombstone and null otherwise.
 `receipt` is null until acknowledged. `principalId` is readable and immutable.
 
@@ -87,14 +88,18 @@ Records are detached snapshots:
 | `replayNext()` | Attempts at most one durable head command; see states below |
 | `retryBlocked(eventUuid)` | Explicitly returns only the blocked head to pending, retaining its exact command and attempt count |
 | `dismissBlocked(eventUuid)` | Explicitly dismisses only a definitively rejected blocked head; retains a timestamped tombstone and exact command; repeated dismissal returns that tombstone |
-| `close()` | Immediately prevents delivery, ends this instance's auth/request wait, releases its own claims with fencing, then closes its connection; idempotent |
+| `requestPersistence()` | Explicit future user-gesture call to optional `navigator.storage.persist()`; returns the storage status string described below |
+| `persistenceStatus()` | Queries optional `navigator.storage.persisted()` without requesting a grant; returns the storage status string described below |
+| `close()` | Immediately prevents delivery, ends this instance's auth/request/storage waits, releases its own claims with fencing, then closes its connection; idempotent |
 
 Command fields match POST `/api/life/completion`: `source` is `goal` or `event`,
 `sourceId` is a UUID, `done` is boolean, `eventUuid` is a UUID, `expectedUpdatedAt`
 is null or a valid ISO timestamp, and `applyLinks` is boolean. Unknown keys,
 non-plain objects, accessor fields, and malformed values reject with
-`INVALID_COMMAND`. Explicit undefined values are malformed. Only omitted fields
-receive defaults: generated `eventUuid`, null precondition, and `applyLinks: true`.
+`INVALID_COMMAND`. Caller-supplied valid `eventUuid` and an own `expectedUpdatedAt`
+property are REQUIRED; null must be an explicit choice. Missing or undefined values
+reject before opening storage. Only omitted `applyLinks` defaults to true. The queue
+never generates a command UUID or silently discards a supplied CAS precondition.
 UUIDs normalize to lowercase; timestamps retain their exact spelling, timezone,
 and up to six fractional digits. Calendar components are validated without Date
 conversion. Different spellings of the same timestamp remain distinct local payloads.
@@ -104,16 +109,66 @@ A unique event UUID index plus an IndexedDB transaction makes identical normaliz
 reenqueue idempotent across instances, including acknowledged and dismissed commands.
 Reusing an ID with a different body throws `IDEMPOTENCY_CONFLICT` without modifying the record.
 Completion and reopening are different intents and require different IDs; there is
-no shallow merge. Omitting the ID generates it once for that enqueue, not per retry.
-Callers requiring safe retries of the enqueue operation itself should supply an ID
-and retain the original input. Storage errors propagate, never become queued success.
+no shallow merge. Callers must generate the ID before invoking asynchronous enqueue
+and retain that ID and original input for retries of enqueue itself. Storage errors
+propagate, never become queued success.
 An operation denied after its commit may still have persisted: read/reenqueue by the
 same ID after identity is verified again, rather than inventing another command.
+
+For a NEW command with non-null `expectedUpdatedAt`, enqueue rejects with
+`DEPENDENT_PRECONDITION` if ANY command with the same `source` and `sourceId` remains
+unacknowledged and non-dismissed (pending, in flight, or blocked). The scan and insert
+share the existing read/write transaction, including across tabs. Same UUID/body
+lookup happens FIRST: identical retries return the existing record regardless of
+predecessors; different bodies still reject `IDEMPOTENCY_CONFLICT`. Acknowledged or
+dismissed records and other source/entity pairs do not prevent admission. Explicit
+null permits enqueue behind a predecessor and is stored/sent unchanged; this opts
+out of source version checking and is never chosen automatically by the queue.
+
+This is a same-source admission guard, **not a causal queue**. It does not predict
+post-predecessor versions, refresh or rebase commands, or solve linked-entity causal
+dependencies. For example, a goal command can update a linked event even though their
+source/entity pairs differ. Full R42 UI cutover remains BLOCKED on a separate
+server-backed predecessor/version design and reconciliation UX. FIFO alone does not
+solve that problem. Tests using explicit-null tails exercise FIFO with a deliberate
+opt-out; they are not a policy recommendation for future UI intents.
+
+Read-only inspection of the actual route/service confirmed that `eventUuid` is
+already required and error JSON is `{error: {code, message}}`. The server still allows
+omitting `expectedUpdatedAt` for other callers; this unreleased outbox intentionally
+requires an explicit choice and always sends it. No server schema/API change is needed.
 
 Other API errors have `.code`: `INVALID_OPTIONS`, `INVALID_ID`, `INVALID_PAGE`,
 `NOT_BLOCKED_HEAD`, `NOT_DISMISSIBLE`, `CLOSED`, `AUTH_REQUIRED`, `AUTH_UNAVAILABLE`,
 `PRINCIPAL_MISMATCH`, `OFFLINE`. Raw Dexie/storage failures propagate as errors.
-Auth exception details and server error bodies are neither returned nor persisted.
+Auth exception details and server free text/details are neither returned nor persisted;
+only the allowlisted `serverCode` is retained from error bodies.
+
+## Storage persistence limits
+
+IndexedDB is **best-effort by default**. Import, factory construction, and database
+open never call `persist()` or `persisted()` and never trigger a persistence prompt.
+A future UI may call `requestPersistence()` deliberately from a user gesture; there
+is no UI wiring here. Both methods check the active principal before/after awaits,
+use `requestTimeoutMs` as a bound, and require no fresh server auth, network, or DB
+open. Close cancels all this instance's outstanding waits, including concurrent
+storage/auth/request waits. The browser storage operation itself cannot be cancelled;
+late results are ignored, and no result is cached as a grant.
+
+| Returned string | Meaning |
+| --- | --- |
+| `persistent` | That explicit browser API call returned boolean true |
+| `best-effort` | It returned boolean false (including a denied persistence request) |
+| `unsupported` | The requested optional storage method is absent or not callable |
+| `unknown` | The API threw, timed out, or returned a non-boolean result |
+
+Identity/close failures still reject with their normal lifecycle error codes, rather
+than returning a storage status. `persistenceStatus()` reports only what `persisted()`
+says now; it does not infer a grant from a prior successful request. A persistence
+grant is an origin-level browser policy signal, not per-principal isolation or a
+backup. IndexedDB never guarantees survival of eviction, device loss, or user-cleared
+site data. Safari/iOS behavior requires later real-device validation. Navigator doubles
+in these tests are API/lifecycle checks, not browser persistence or durability proof.
 
 ## Replay, leases, and blocked commands
 
@@ -126,10 +181,14 @@ unavailable IndexedDB rejects rather than pretending to save.
 
 A read/write transaction chooses the earliest sequence excluding acknowledged and
 dismissed history and claims it with an instance UUID, incremented durable fencing token, and lease deadline.
-Active claims return `busy`; a blocked head prevents every later command from
+Normal live claims (remaining duration > 0 and <= this instance's configured `leaseMs`)
+return `busy`; a blocked head prevents every later command from
 running, even for other sources. Concurrent calls on one instance also return
 `busy`. Expired leases can be reclaimed by another tab using the SAME stored body
-and event UUID. Receipt/error updates verify both owner and fencing token and require
+and event UUID. An in-flight lease whose remaining duration exceeds `leaseMs` is
+suspicious after clock rollback and can also be reclaimed under a NEW fence. Tabs
+should use the same lease configuration; differing durations can cause early reclaim.
+Receipt/error updates verify both owner and fencing token and require
 an unexpired lease. An old request cannot overwrite a successor's acknowledgment,
 block its queue, or deliver its stale receipt. Closing one instance cannot release
 a different instance's claim.
@@ -147,9 +206,11 @@ permits recovery on a later explicit replay call.
 
 Requests are at-least-once after expiry or ambiguous failure. Exactly-once effects
 depend on the reviewed server RPC's principal/event UUID idempotency ledger. Local
-wall-clock leases can expire early on clock jumps or late on suspension/clock
-rollback; fencing still prevents stale queue mutation. No lease renewal timer is
-needed. Defaults are `leaseMs: 30000` and `requestTimeoutMs: 15000`. Both must
+wall-clock leases can expire early on forward jumps or suspension. The suspicious
+remaining-duration check bounds rollback recovery on the next replay attempt, but
+small rollbacks within the configured duration can still delay recovery. Fencing
+prevents stale queue mutation; server UUID idempotency remains the effects authority.
+No lease renewal timer is needed. Defaults are `leaseMs: 30000` and `requestTimeoutMs: 15000`. Both must
 be positive integer milliseconds up to 2147483647, with request timeout STRICTLY
 shorter than the lease. Explicit invalid combinations reject with `INVALID_OPTIONS`.
 An omitted timeout is `min(15000, floor(leaseMs / 2))`, so a shorter custom lease has
@@ -166,7 +227,8 @@ request or another queue's work. Late auth results are ignored. A separate bound
 request wait covers fetch AND JSON reading and aborts its own fetch signal on timeout
 or close. Late responses cannot deliver receipts even if the fetcher ignores abort.
 Each wait cleans up its timer/listener on success, failure, timeout, or close. Tests
-control `Date.now()` for deterministic lease expiry and use short actual timeout waits.
+control `Date.now()` for deterministic lease expiry/rollback without sleeps and use
+short actual timeout waits for hung adapters.
 
 The optional `fetcher` defaults to global fetch. Transport is fixed to same-origin
 `/api/life/completion`, POST, JSON, `credentials: 'same-origin'`, and
@@ -188,12 +250,36 @@ are persisted or forwarded. Redirects cannot forward the command to another URL.
 HTTP 401 after verified identity is an auth race: it returns `paused/HTTP_401`,
 leaves the command pending, and stops that replay without a second POST.
 400/403/404 (including disabled rollout), 409, 413, 422 and other non-retryable
-HTTP failures block with `HTTP_<status>`. Invalid/mismatched 2xx JSON blocks with
-`INVALID_RECEIPT`. Successful receipts require version 1, matching event/source/ID/
-done/link mode, goals/events arrays, valid completion-only rows with matching event
+HTTP failures block with `HTTP_<status>`. A TypeError/network failure or AbortError
+while reading a successful body returns retryable `NETWORK_ERROR`, leaving the same
+UUID/body pending because the server may already have committed. SyntaxError/malformed
+JSON and invalid/mismatched 2xx receipt shapes block with `INVALID_RECEIPT`. Successful
+receipts require version 1, matching event/source/ID/done/link mode, goals/events arrays, valid completion-only rows with matching event
 UUID and done value, and source membership. Unexpected metadata is rejected. Receipt
 and optimistic-lock timestamps preserve microseconds; no legacy entity caches are
 updated. Receipt shape cannot prove ownership; the authenticated server/RPC does.
+
+For HTTP errors, parsing the optional JSON body shares the EXISTING fetch deadline;
+there is no second timeout allowance. Only `error.code` matching one of these exact,
+bounded strings survives as `serverCode`: `VERSION_CONFLICT`, `IDEMPOTENCY_CONFLICT`,
+`LINK_OWNERSHIP_CONFLICT`, `INVALID_COMMAND`, `BODY_TOO_LARGE`, `NOT_FOUND`,
+`UNAUTHORIZED`, `INTERNAL_ERROR`, `TEMPORARILY_UNAVAILABLE`. Missing, invalid, or
+unknown codes become null. Messages, details, and other error fields are never stored
+or returned. `lastError`/replay `reason` remain `HTTP_<status>` and alone govern the
+existing dismissal policy; `serverCode` does not change retry or dismissal behavior.
+
+All HTTP response outcomes and repeated blocked-head results expose `serverCode`,
+as do stored/read/list records and `status().head`. Successful receipts and local
+network/invalid-receipt results expose null. Idle/busy/superseded/closed and local auth
+pauses have no server response code. Explicit blocked retry and each new claim clear
+the previous code/error; every new response replaces them. Dismissal retains both.
+Older stored rows without the field read as null; no IndexedDB schema bump is needed.
+
+Error-body parse failure, timeout, or even receipt-shaped error JSON retains the known
+HTTP rejection with null code; it cannot acknowledge a command or turn a 409 into a
+network-only result. HTTP 401 remains pending/paused even if its body cannot be read.
+Close or an identity change still suppresses response delivery through the existing
+principal fences. Late error bodies cannot overwrite a newer result.
 
 A blocked head prevents all later work until an explicit operation resolves it:
 
@@ -218,11 +304,12 @@ old head, fetch canonical state, and create a NEW intent with a NEW UUID and fre
 
 ```js
 await outbox.dismissBlocked(conflictedEventUuid); // retains the old command
-await outbox.enqueue({
+const replacementIntent = {
   source: 'goal', sourceId: refreshedGoal.id, done: desiredDone,
   eventUuid: crypto.randomUUID(), expectedUpdatedAt: refreshedGoal.updated_at,
   applyLinks: true,
-});
+};
+await outbox.enqueue(replacementIntent); // retain this exact input for enqueue retries
 ```
 
 Any already-queued tail keeps its original sequence and payload; dismissal does not
@@ -234,42 +321,41 @@ revision does not change SQL, API, or legacy-outbox behavior.
 
 ## Executed evidence (2026-09-14 UTC)
 
-From `apps/web`:
+This bounded hardening pass used the current candidate, with only the module, its
+focused test file, and this document changed. Before implementation, the expanded
+outbox suite actually ran: **43 failed, 98 passed (141 total)**. Observed failures
+included missing UUID/precondition being accepted, simultaneous CAS commands both
+being admitted, pending/in-flight/blocked predecessors failing to reject new CAS,
+TypeError/AbortError body failures blocking, missing structured codes and persistence
+methods, stale retry errors, and rollback leases returning busy. These were actual
+behavioral/API failures, not an inferred red phase. Existing FIFO fixtures now choose
+null explicitly; fresh-version replacement is enqueued after explicit dismissal.
+
+After implementation, the focused run passed **141/141 tests**. Two additional
+hung-body deadline/late-result boundary tests brought the final focused coverage to
+**143 tests**, using actual Dexie
+with fake-indexeddb and controllable auth/fetch/navigator doubles. The regression
+matrix covers all allowlisted codes and rejects invalid ones, reads stored rows to
+check free-text exclusion, tests reopen/status surfaces, and checks same-body retries,
+atomic admission, late success/error fencing, and concurrent close cancellation.
+
+Final targeted run from `apps/web` (**5 files, 263 tests passed**, Vitest v4.1.10):
 
 ```sh
-../../node_modules/.bin/vitest run __tests__/completion-outbox.test.js
-../../node_modules/.bin/vitest run
+../../node_modules/.bin/vitest run __tests__/completion-outbox.test.js \
+  __tests__/life-completion-command.test.js __tests__/completion-sync.test.js \
+  __tests__/outbox.test.js __tests__/outbox-heartbeat.test.js
 ```
 
-TDD evidence for this correction of the reviewed `40b138a` candidate:
+`git diff --check` passed. Only the exact three allowed paths changed. The full web
+suite was not rerun in this pass; prior candidate full-suite counts are not validation
+of this revision.
 
-- Before module changes, offline enqueue rejected with `OFFLINE`, HTTP 401 returned
-  `blocked`, dismissal was absent, and invalid timeout/lease combinations were accepted.
-  The strengthened close regression timed out at 200ms when the auth promise was
-  deliberately NOT resolved. These were observed behavioral failures.
-- Adapter-contract expansion initially rejected the new required option. After the
-  first implementation, 87 focused tests passed. Three additional post-commit auth
-  regressions failed because a peer overtook the head while verification was pending.
-  Staging under the live claim fixed those failures.
-- Final focused suite: **95 tests passed** using actual Dexie and fake-indexeddb.
-  Existing meaningful coverage was retained; HTTP 401 and local auth tests were updated
-  to assert the corrected contract.
-- Full web suite: **157 files, 2375 tests passed** (2280 other tests plus 95 outbox
-  tests), Node v26.5.0 / Vitest v4.1.10.
-
-Coverage includes durable offline enqueue/reopen with zero server-auth calls from
-local operations; null/wrong active snapshots; mismatched fresh server identity;
-immutable dedupe after dismissal; 409 → explicit tombstone → fresh UUID/version;
-non-dismissible ambiguous outcomes; 401 pause; hung-auth timeout/close without resolving
-the promise; late auth/receipt suppression; peer ownership; post-commit no-overtaking;
-request timeout clamping; exact timestamp spelling; malformed receipts; stale success
-AND error fencing; real IndexedDB operation failures; and timer cleanup. Auth/fetch
-adapters are synthetic. No production credentials are used.
-
-Native browser acceptance remains **unverified in this child**. The known Chromium
-sandbox block was not retried or bypassed. Fake IndexedDB is not native IndexedDB
-acceptance. The parent must run actual Chromium/native multi-tab IndexedDB and real
-local GoTrue/Next/PostgreSQL with synthetic accounts, including a discarded successful
-response followed by same-ID retry. No browser acceptance, real-server acceptance,
-deployment, flag activation, or UI integration is claimed here. Full UI/outbox/canonical
-cutover, reconciliation UX, and Fable final review remain pending.
+Native browser and actual local Supabase/PostgreSQL verification are NOT performed
+in this pass. No agents, network calls, browser launch, SQL execution, UI wiring,
+migrations, deploy, or dependency changes were made. The parent runs native multi-tab
+IndexedDB and actual local server/database acceptance separately, including a discarded
+successful response followed by same-ID retry. Safari/iOS persistence requires later
+real-device checks. This evidence does not claim browser eviction survival, real-server
+idempotency, or R42 cutover readiness. Linked-entity causality and the server-backed
+predecessor/version design remain separate blockers.
