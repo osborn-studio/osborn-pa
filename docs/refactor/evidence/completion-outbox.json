@@ -1,0 +1,47 @@
+{
+  "source_sha": "66a3c21762002e9b8bb4aeff5e6f7a8a4056dd98",
+  "scope": "dormant v1 completion outbox prerequisite; no UI import, production activation or completeR42 claim",
+  "osstack_task": "task_da640581",
+  "focused": {
+    "files": 4,
+    "tests": 264,
+    "passed": true
+  },
+  "full_web": {
+    "node": "22.22.1",
+    "files": 157,
+    "tests": 2426,
+    "passed": true
+  },
+  "native": {
+    "browser": "Chromium",
+    "backend": "local GoTrue+Next16.3.4+PostgreSQL with synthetic users",
+    "passed": true,
+    "checks": [
+      "real GoTrue-approved identity; native offline enqueue/reopen/read with no auth or POST; replay pauses offline",
+      "real PostgreSQL applied before lost response; immutable retry returns frozen receipt with no second goal change",
+      "native IndexedDB receipt survives full browser document reload",
+      "separate reopen intent preserves exact PostgreSQL version token and actual goal restoration",
+      "two real tabs share transactional claim and produce one completion request",
+      "actual RPC/API/client receipt compatibility for goal/event sources, linked completion/reopen, and applyLinks=false",
+      "actual PostgreSQL stale source returns structured409; explicit dismissal retains immutable dedupe tombstone without changing source",
+      "native transaction rejects a second strict same-source pending intent while preserving idempotent retry; acknowledged successor work advances after explicit conflict dismissal",
+      "real browser9s injected auth/response delays exceed30s lease after claim, yet unchanged fence acknowledges one actual PostgreSQL operation without retry loop",
+      "actual account switch pauses old-principal replay and denies old queue read"
+    ],
+    "completion_posts": 12,
+    "fault_injection": "one successful response discarded and real9s delays per auth/response; no fake clock in native delay test"
+  },
+  "fable": {
+    "model": "claude-fable-5-1",
+    "verdict": "PASS",
+    "review": "**结论：PASS**（针对先前 CONDITIONAL 的 P1，以及 P2 澄清项）。工具已禁用，本裁定仅基于所提供的 diff、完整模块、原生测试报告与说明；SHA 与测试执行结果未能独立复核。\n\n**P1 关闭理由**\n\n- **过期不再自动撤销**：`staged` 与 `applied` 两个读写事务仅校验 `owns(current, claim)`，即 `status === 'in_flight'` 且 owner 与 fence 均未变。租约到期只是同伴接管的门槛。无同伴接管时，慢速成功的 auth/POST 可在名义截止后落地，不再无限循环。\n- **同伴接管仍受保护**：接管方在 selection 事务中写入 `fence + 1` 与新 owner。旧实例随后的 staged/applied 因 fence 不匹配返回 false，走 `superseded`，旧成功/错误均被压制。接管方失败后 `release` 再次递增 fence 并置 pending，旧实例同样因 `status !== 'in_flight'` 失败。这条路径与之前一致。\n- **预派发预算仍有界**：`timeoutMs = min(requestTimeoutMs, leaseUntil - now - 1)`，不足 1ms 时直接 `superseded`，`finally` 中 `release` 归还 pending。\n- **隐藏暂存收据被正确丢弃**：staged 后若 `assertVerifiedPrincipal` 抛出（如身份切换），`release` 清空 receipt 并递增 fence；`view` 仅在 acknowledged 时暴露 receipt。身份与关闭屏障未变。\n- **时钟回退**：写路径不再依赖 `Date.now()`，反而比先前更稳健；selection 中 `remaining <= leaseMs` 的可疑租约判定仍在。\n- **回归测试数值自洽**：auth 4 次（入口、claim 后、请求后、staged 后），fetch 1 次，逻辑时钟 1000→46000，租约在 40000 到期后仍以未变 fence 确认。原生 Chromium 用例以真实 9s 延迟和真实 PostgreSQL 单次操作覆盖了同一情形。\n\n**附带修正确认**\n\n- 无 claim 路径（idle/busy/blocked）不再重复服务端 auth，`if (!claim) return selected;` 已前移；依赖第二次 auth 的既有测试仍经 claim 路径，不受影响。\n- `error?.code` 可选链后，`throw null` 原样透出，无二次 TypeError；进入 paused 分支时 error 必非空，`error.code` 安全。\n- 文档中\"同一读写事务内校验 owner 与 fence，过期仅允许接管\"的描述与代码一致；`superseded` 状态表定义已相应更新。\n\n**P2 澄清接受**\n\n- flag-off 返回 404、dismiss 为显式用户动作、receipt v1 冻结且 v2 另立协议/验证器、`close()` 清理失败由调用方捕获上报：均与模块行为及文档一致，无需改动。\n- node_modules 误纳入已纠正，三个变更文件与 diff 相符。\n\n**非阻断残留（记录，不扩展）**\n\n- 同伴接管期间旧实例 POST 可能仍在途，重复请求的正确性依赖服务端按 eventUuid 的幂等冻结收据，原生测试已覆盖。\n- 单次 replay 在 claim 后最长可占用约 3×requestTimeoutMs 超出租约，此为接受的可接管窗口，非活性缺陷。\n- v2 关联实体因果性仍是独立任务，不影响本 v1 前置范围。"
+  },
+  "limits": [
+    "No production owner GUI proof",
+    "No physical iOS/Safari persistence proof",
+    "No v2 causal queue or old-queue migration",
+    "No storage eviction guarantee",
+    "No production writes/deployment in this prerequisite"
+  ]
+}

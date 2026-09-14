@@ -188,13 +188,12 @@ running, even for other sources. Concurrent calls on one instance also return
 and event UUID. An in-flight lease whose remaining duration exceeds `leaseMs` is
 suspicious after clock rollback and can also be reclaimed under a NEW fence. Tabs
 should use the same lease configuration; differing durations can cause early reclaim.
-Receipt/error updates verify both owner and fencing token and require
-the unchanged owner and fencing token in the same readwrite transaction. Expiry only permits a peer to reclaim; it does not revoke an unreclaimed owner. Slow successful auth/HTTP can therefore settle after the deadline without looping forever. An old request cannot overwrite a successor's acknowledgment,
+Receipt/error updates require the unchanged owner and fencing token in the same readwrite transaction. Expiry only permits a peer to reclaim; it does not revoke an unreclaimed owner. Slow successful auth/HTTP can therefore settle after the deadline without looping forever. An old request cannot overwrite a successor's acknowledgment,
 block its queue, or deliver its stale receipt. Closing one instance cannot release
 a different instance's claim.
 
 Response persistence has two phases: commit the validated receipt/error under the
-still-live `in_flight` claim, then verify both identities again outside the transaction.
+still-owned `in_flight` claim, then verify both identities again outside the transaction.
 Only after this post-commit verification does a second fenced transaction publish the
 terminal status (or pending retry/pause) and release the lease. Synchronous principal
 checks surround that final transaction and delivery. Public reads hide staged receipts;
@@ -321,44 +320,44 @@ revision does not change SQL, API, or legacy-outbox behavior.
 
 ## Executed evidence (2026-09-14 UTC)
 
-This bounded hardening pass used the current candidate, with only the module, its
-focused test file, and this document changed. Before implementation, the expanded
-outbox suite actually ran: **43 failed, 98 passed (141 total)**. Observed failures
-included missing UUID/precondition being accepted, simultaneous CAS commands both
-being admitted, pending/in-flight/blocked predecessors failing to reject new CAS,
-TypeError/AbortError body failures blocking, missing structured codes and persistence
-methods, stale retry errors, and rollback leases returning busy. These were actual
-behavioral/API failures, not an inferred red phase. Existing FIFO fixtures now choose
-null explicitly; fresh-version replacement is enqueued after explicit dismissal.
+Latest reviewed implementation: `66a3c21762002e9b8bb4aeff5e6f7a8a4056dd98`.
+The machine-readable [verification record](evidence/completion-outbox.json) binds
+these results to that exact source, with the Fable closure and native scenarios.
+Later documentation changes do not change the tested module or tests.
 
-After implementation, the focused run passed **141/141 tests**. Two additional
-hung-body deadline/late-result boundary tests brought the final focused coverage to
-**143 tests**, using actual Dexie
-with fake-indexeddb and controllable auth/fetch/navigator doubles. The regression
-matrix covers all allowlisted codes and rejects invalid ones, reads stored rows to
-check free-text exclusion, tests reopen/status surfaces, and checks same-body retries,
-atomic admission, late success/error fencing, and concurrent close cancellation.
+- Actual osstack final correction `task_da640581`: 264 tests / 4 related suites passed.
+- Parent full Web suite on Node22.22.1: 2,426 tests / 157 files passed.
+- Queue-specific unit suite: 146 cases using Dexie/fake-indexeddb and controlled
+  auth/fetch doubles. These are not browser or PostgreSQL proofs.
+- Parent native Chromium + real local GoTrue/Next16.3.4/PostgreSQL: 10 groups passed.
+  They cover true offline persistence without auth/network, frozen same-ID replay
+  after a deliberately discarded successful response, native reload, exact timestamp
+  reopen, two-tab claims, linked goal/event receipts, actual409/dismissal, dependency
+  admission, slow auth/response convergence, and actual account switching.
+- The slow native scenario adds real9second waits to each auth/response. It exceeds
+  the30second lease after claim but acknowledges one actual operation without a loop.
+- Actual Fable5.1 closure: PASS for this dormant module's bounded scope.
 
-Final targeted run from `apps/web` (**5 files, 263 tests passed**, Vitest v4.1.10):
+Test-first evidence: the preceding hardening stage observed43 failures before its
+implementation; the final lease correction observed4 focused behavioral failures
+before changing the module. An earlier executor attempt lacked dependencies and
+ran no behavioral tests. Another verified attempt failed integration because a
+root dependency symlink was unintentionally tracked. Neither attempt was accepted;
+the successful task contains only the intended3source/document paths. Parent full
+unit verification used an identical-lock installed dependency tree through ignored
+package links, and native verification used a separately bundled fixture.
+
+From `apps/web`, run the focused verifier:
 
 ```sh
-../../node_modules/.bin/vitest run __tests__/completion-outbox.test.js \
-  __tests__/life-completion-command.test.js __tests__/completion-sync.test.js \
-  __tests__/outbox.test.js __tests__/outbox-heartbeat.test.js
+../../node_modules/.bin/vitest run __tests__/completion-outbox.test.js   __tests__/life-completion-command.test.js __tests__/outbox.test.js   __tests__/outbox-heartbeat.test.js
 ```
 
-`git diff --check` passed. Only the exact three allowed paths changed. The full web
-suite was not rerun in this pass; prior candidate full-suite counts are not validation
-of this revision.
-
-Native browser and actual local Supabase/PostgreSQL verification are NOT performed
-in this pass. No agents, network calls, browser launch, SQL execution, UI wiring,
-migrations, deploy, or dependency changes were made. The parent runs native multi-tab
-IndexedDB and actual local server/database acceptance separately, including a discarded
-successful response followed by same-ID retry. Safari/iOS persistence requires later
-real-device checks. This evidence does not claim browser eviction survival, real-server
-idempotency, or R42 cutover readiness. Linked-entity causality and the server-backed
-predecessor/version design remain separate blockers.
+No production data was used or modified. No UI/legacy-queue cutover is implemented.
+Physical Safari/iOS persistence, eviction behavior and full causal chains remain
+separate gates. The v2 protocol is being developed independently; this v1 queue is
+not proof of v2 readiness. Repository CI runs the full web suite; the native local
+integration fixture additionally requires the isolated synthetic Supabase environment.
 
 ## Final Fable convergence correction
 
