@@ -396,3 +396,15 @@ it('returns focus to main if the More trigger became hidden during resize', asyn
   await key(host.querySelector('dialog button'), 'Escape');
   expect(document.activeElement).toBe(host.querySelector('.r05-shell-main'));
 });
+
+
+it('allows the login page after an inconclusive client session', async () => {
+  await render(shell());
+  await act(async () => auth.callback('INITIAL_SESSION', null));
+  expect(host.querySelector('[role="status"]')).not.toBeNull();
+  navigation.path = '/login';
+  await render(shell({}, h('input', { 'aria-label': '登录表单' })));
+  expect(host.querySelector('[aria-label="登录表单"]')).not.toBeNull();
+  expect(host.querySelector('.pa-app-shell')).toBeNull();
+  expect(host.querySelector('[role="status"]')).toBeNull();
+});
