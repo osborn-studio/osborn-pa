@@ -1,0 +1,93 @@
+{
+  "sourceSha": "0ced0a28627a81047b82cfc6b61768c4b79f1f52",
+  "status": "implemented_tested_final_fable_closure_unavailable",
+  "productionApplied": false,
+  "osstackTasks": [
+    "task_ae7b0382",
+    "task_987698dc",
+    "task_43afc21c"
+  ],
+  "node24": {
+    "passed": true,
+    "node": "v24.21.0",
+    "sourceSha": "0ced0a28627a81047b82cfc6b61768c4b79f1f52",
+    "results": [
+      {
+        "stage": "v1",
+        "exitCode": 0,
+        "passed": true,
+        "checkGroups": 18,
+        "log": "R42-v2-final-node24-v1.log"
+      },
+      {
+        "stage": "v1-upgraded",
+        "exitCode": 0,
+        "passed": true,
+        "checkGroups": 18,
+        "log": "R42-v2-final-node24-v1-upgraded.log"
+      },
+      {
+        "stage": "v2",
+        "exitCode": 0,
+        "passed": true,
+        "checkGroups": 94,
+        "log": "R42-v2-final-node24-v2.log"
+      }
+    ]
+  },
+  "node22": {
+    "passed": true,
+    "groups": [
+      18,
+      18,
+      94
+    ],
+    "source": "parent actual osstack verify of task_43afc21c"
+  },
+  "regressionRed": {
+    "missingTrigger": true,
+    "nestedIsolation": true,
+    "rollbackStaleSnapshotReproduced": true,
+    "coreCatalogBypassReproduced": false
+  },
+  "localRestoredSchema": {
+    "scope": "actual restored public schema and synthetic records; strict local54422, no production",
+    "sourceSha": "0ced0a28627a81047b82cfc6b61768c4b79f1f52",
+    "retainedV2Receipts": true,
+    "steps": [
+      {
+        "step": "apply",
+        "rollbackRefused": false,
+        "sha256": "128869a829569a0b4e78908fe0fcbbea37566927b3f4ba5ecc7b8a7d9a0b8f4d",
+        "allRecordsHashUnchanged": true,
+        "existingV1FrozenReceiptIdentical": true
+      },
+      {
+        "step": "used-v2 structural rollback refused",
+        "rollbackRefused": true,
+        "sha256": "9396965f047dafb11a525b7a70c11fa752cd624c0afbd8a2444130a20cb644e2",
+        "allRecordsHashUnchanged": true,
+        "existingV1FrozenReceiptIdentical": true
+      },
+      {
+        "step": "reapply",
+        "rollbackRefused": false,
+        "sha256": "128869a829569a0b4e78908fe0fcbbea37566927b3f4ba5ecc7b8a7d9a0b8f4d",
+        "allRecordsHashUnchanged": true,
+        "existingV1FrozenReceiptIdentical": true
+      }
+    ],
+    "passed": true
+  },
+  "review": {
+    "model": "claude-fable-5-1",
+    "lastCompletedSource": "a2d6a0e86209526eabfd8145495b1e50394bc062",
+    "verdict": "CONDITIONAL",
+    "finding": "P2 operator transaction isolation snapshot",
+    "resolution": "0ced0a2 pins READ COMMITTED; real red/green and Node22/24 pass",
+    "finalClosure": "unavailable_session_limit",
+    "reportedReset": "11am America/Los_Angeles",
+    "notIndependentTestExecution": true
+  },
+  "boundary": "No production migration or UI/API writer activation; final Fable closure not claimed."
+}
