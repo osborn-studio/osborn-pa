@@ -34,7 +34,7 @@ const run=(bin,args,{input,log}={})=>new Promise((resolveRun,reject)=>{
 let code=await run('npm',['ci','--no-audit','--no-fund'],{log:'install.log'});
 if(code!==0) process.exit(code);
 code=await run('codex',['-a','never','exec','--json','--sandbox','workspace-write','--skip-git-repo-check','-C',process.cwd(),'-'],
-  {input:task.prompt+(feedback?'\nPrevious verifier feedback:\n'+feedback:'')+'\n\nThis is an isolated osstack coding worktree. Dependencies are installed. Implement the scoped files; the parent osstack process handles commits if git metadata is outside the writable sandbox. Do not spawn more agents. Run actual tests, not a plan-only response.\n',log:'builder.jsonl'});
+  {input:task.prompt+(feedback?'\nPrevious verifier feedback:\n'+feedback:'')+'\n\nThis is an isolated osstack coding worktree. Dependencies are installed. Implement the scoped files; the parent osstack process handles commits if git metadata is outside the writable sandbox. Do not spawn more agents. Run actual tests, not a plan-only response.\n'+(allowedPaths.length?'\nEXACT ALLOWED ARTIFACT PATHS:\n'+allowedPaths.join('\n')+'\n':''),log:'builder.jsonl'});
 // osstack cleans failed worktrees too; keep only the explicitly scoped source artifacts.
 for (const path of allowedPaths) if (existsSync(resolve(path))) {
   const target=join(evidence,'artifacts',path); mkdirSync(dirname(target),{recursive:true}); copyFileSync(resolve(path),target);

@@ -2,10 +2,10 @@ name: Knowledge Reader Validation
 
 on:
   pull_request:
-    paths: ["apps/web/**", "supabase/**", "package*.json", ".github/workflows/knowledge-reader.yml"]
+    paths: ["apps/web/**", "supabase/**", "scripts/**", "package*.json", ".github/workflows/knowledge-reader.yml"]
   push:
     branches: [main]
-    paths: ["apps/web/**", "supabase/**", "package*.json", ".github/workflows/knowledge-reader.yml"]
+    paths: ["apps/web/**", "supabase/**", "scripts/**", "package*.json", ".github/workflows/knowledge-reader.yml"]
   workflow_dispatch:
 
 permissions:
@@ -15,6 +15,10 @@ jobs:
   database-and-browser:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
     services:
       postgres:
         image: postgres:17
@@ -35,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
       - name: Install local test clients
@@ -53,6 +57,10 @@ jobs:
         run: node apps/web/scripts/test-knowledge-policy-db.mjs
       - name: PostgreSQL atomic capture and compatibility
         run: node apps/web/scripts/test-knowledge-capture-db.mjs
+      - name: PostgreSQL life completion commands
+        run: node apps/web/scripts/test-life-completion-db.mjs
+      - name: Legacy GUI component regressions (jsdom)
+        run: node apps/web/scripts/test-legacy-gui-ui.mjs
       - name: Responsive reader and delayed network regressions
         run: node apps/web/scripts/test-knowledge-reader-ui.mjs
       - name: Production build with reader enabled
@@ -62,7 +70,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: knowledge-reader-browser-evidence
+          name: knowledge-reader-browser-evidence-node-${{ matrix.node }}
           path: artifacts/knowledge-reader/
           if-no-files-found: ignore
           retention-days: 14
