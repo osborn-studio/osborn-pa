@@ -7,6 +7,7 @@
 
 import { usePathname } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { useShellEnabled } from './shell/ShellContext';
 
 const TABS = [
   { key: 'today', href: '/today', icon: '☀️' },
@@ -22,6 +23,9 @@ const HIDDEN_PREFIXES = ['/login', '/register', '/auth'];
 export default function BottomNav() {
   const pathname = usePathname() || '/';
   const t = useTranslations('nav');
+  const shellEnabled = useShellEnabled();
+
+  if (shellEnabled) return null;
 
   if (HIDDEN_PREFIXES.some((p) => pathname.startsWith(p))) return null;
 
