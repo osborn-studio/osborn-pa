@@ -24,6 +24,8 @@ const commands=[
   ['life-completion','node',['apps/web/scripts/test-life-completion-db.mjs']],
   ['legacy-gui','node',['apps/web/scripts/test-legacy-gui-ui.mjs']],
   ['browser','node',['apps/web/scripts/test-knowledge-reader-ui.mjs']],
+  ['sidebar',process.platform === 'linux' ? 'xvfb-run' : 'node',process.platform === 'linux'
+    ? ['-a',process.execPath,'apps/web/scripts/test-sidebar-ui.mjs'] : ['apps/web/scripts/test-sidebar-ui.mjs']],
   ['build','npm',['run','build','--workspace','human-calendar']],
 ];
 const report={scope:'local foundation; not production or real-device acceptance',started_at:new Date().toISOString(),
@@ -47,7 +49,7 @@ async function runCommand(name,bin,args){
   let code=1;
   let signal;
   try{
-    child=spawn(bin === 'node' ? process.execPath : bin,args,{cwd:root,env:{...process.env,PATH:childPath,KNOWLEDGE_READER_V2:'owner',KNOWLEDGE_UI_EVIDENCE:join(directory,'browser')},stdio:['ignore','pipe','pipe']});
+    child=spawn(bin === 'node' ? process.execPath : bin,args,{cwd:root,env:{...process.env,PATH:childPath,KNOWLEDGE_READER_V2:'owner',RESIZABLE_SHELL_HEADED:'1',RESIZABLE_SHELL_ARTIFACT_DIR:join(directory,'browser/sidebar'),KNOWLEDGE_UI_EVIDENCE:join(directory,'browser')},stdio:['ignore','pipe','pipe']});
     active=child;
     child.on('error',fail);
     child.stdout.on('error',fail);child.stderr.on('error',fail);
