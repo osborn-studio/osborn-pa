@@ -70,7 +70,7 @@ export default function AppShell({ enabled = false, serverIdentity, capabilities
   // recovery can emit SIGNED_IN/TOKEN_REFRESHED before INITIAL_SESSION, and a
   // different account may already be present when the SDK starts. Only invalidate.
   useEffect(() => {
-    if (!approved) return;
+    if (!approved) { setInvalidated(false); reloadStarted.current = false; return; }
     const identity = opaqueIdentity(serverIdentity);
     if (!identity) { setInvalidated('unavailable'); return; }
     let subscription;
