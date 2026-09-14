@@ -220,3 +220,10 @@ manual intent always remains unknown.
 ## Host identity correction
 
 URL identity strings must be well-formed Unicode and contain no NUL before URL normalization, for both resolved and pending claims. Otherwise WHATWG URL can replace an unpaired surrogate with U+FFFD and incorrectly merge it with a different, valid URL. This matches the capture text boundary. Valid U+FFFD URLs remain accepted; arbitrary legacy raw JSON strings remain losslessly preserved and can be retained with unresolved identity. Parent reproduced the collision before the correction; six negative cases failed before the source change and two positive controls preserve the intended boundary. Fable source audit remains pending quota. No legacy adapter, DB apply or production migration is implemented.
+
+
+## Executed source evidence — 2026-09-14
+
+Final source `e8433e47300c46c67d7943a614731b9799fe061b` contains51 planner cases. Both actual osstack iterations (implementation and host URL correction) succeeded. Parent Node22.22.1 full Web suite passed158 files/2,477 tests. The original missing-module test failure was scaffolding; the later six malformed URL failures are meaningful regression RED evidence. The independent collision probe now passes. See [exact-source evidence](evidence/knowledge-merge-planner.json).
+
+Fable5.1 source audit is pending its reported session-quota reset; no PASS is claimed. This pure module does not prove real database or migration behavior. Current saved_urls has no reliable modification watermark; its legacy archive action also writes read_at, and translation can overwrite content. Future adapters must preserve that uncertainty. Foundation aliases lack workspace in their primary key, and foundation revisions also admit transcript/image_text: do not coerce those contracts or assume this planner can directly apply its groups. A verified adapter, watermark strategy, resume/apply implementation and separate full/delta reconciliation are still required.

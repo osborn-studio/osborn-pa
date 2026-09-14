@@ -1,0 +1,30 @@
+{
+  "sourceSha": "e8433e47300c46c67d7943a614731b9799fe061b",
+  "scope": "pure normalized-snapshot dry-run planner; not legacy adapter or executable database migration",
+  "osstackTasks": [
+    "task_8f867ad0",
+    "task_90031eb7"
+  ],
+  "newPlannerTests": 51,
+  "fullWeb": {
+    "passed": true,
+    "node": "22.22.1",
+    "files": 158,
+    "tests": 2477
+  },
+  "urlIdentityProbe": {
+    "sourceHash": "659b27229e24db42f5f52c9d5ba14ed9cb60a9666f371345f3f0dbd6061049d2",
+    "passed": true
+  },
+  "red": "Host reproduced malformed Unicode URL collision; six added cases failed before correction. Initial missing-module failure was scaffolding, not a behavioral correctness proof.",
+  "fableReview": "pending session quota reset; no PASS",
+  "retention": "Raw records, origin-scoped annotations/revisions/progress/caches/feedback/references retained with deterministic reconciliation; uncertain identity/current/progress values remain conflicts.",
+  "boundaries": [
+    "No production or other database/network writes",
+    "No actual saved_urls adapter or complete source inventory",
+    "No verified W0/change log, checkpoints, resume or apply",
+    "No fabricated manual collection or reading-complete events",
+    "Foundation workspace alias PK and transcript/image_text formats require explicit future adapter/schema decisions",
+    "No claim of R41/R44 completion"
+  ]
+}
