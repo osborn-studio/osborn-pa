@@ -48,7 +48,7 @@ function arrayValues(value) {
   return values;
 }
 
-// Finite RFC3339 calendar token, optional 1..6 digit fraction. Date handles only
+// PostgreSQL-compatible RFC3339 token: offset <16h, optional 1..6 digit fraction. Date handles only
 // whole seconds; BigInt preserves the exact fraction and numeric timezone offset.
 // setUTCFullYear avoids Date.UTC's special treatment of years 00..99.
 function epochMicroseconds(value) {
@@ -60,7 +60,7 @@ function epochMicroseconds(value) {
   const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
   const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
   if (year < 1 || month < 1 || month > 12 || day < 1 || day > days[month - 1]
-    || Number(h) > 23 || Number(min) > 59 || Number(sec) > 59 || Number(oh) > 23 || Number(om) > 59) return null;
+    || Number(h) > 23 || Number(min) > 59 || Number(sec) > 59 || Number(oh) > 15 || Number(om) > 59) return null;
   const whole = new Date(0);
   whole.setUTCFullYear(year, month - 1, day);
   whole.setUTCHours(Number(h), Number(min), Number(sec), 0);

@@ -309,3 +309,7 @@ Runtime evidence is outside the worktree at
 No local API is started and no SQL is applied here. The parent must integrate the
 hardened SQL, run the actual local API and database scenarios, and request Fable
 audit before deciding on rollout. This work adds no production evidence.
+
+## PostgreSQL offset compatibility
+
+The portable request and receipt validator accepts numeric offsets only through ±15:59, matching PostgreSQL timestamp input and the existing v1 boundary. Offsets ±16:00 through ±23:59 are rejected before queue persistence or RPC. Exact fractional timestamps remain unchanged. Actual local PostgreSQL rejects +16:00 with a time-zone-displacement error; four portable regression cases were observed failing before the correction, with ±15:59 positive controls.
