@@ -127,6 +127,53 @@ const ledgerSchema = () => sql(`SELECT jsonb_agg(jsonb_build_object('name',attna
   WHERE attrelid='public.life_completion_commands'::regclass AND attnum>0 AND NOT attisdropped`);
 const tables = () => sql(`SELECT jsonb_agg(relname ORDER BY relname) FROM pg_class
   WHERE relnamespace='public'::regnamespace AND relkind IN ('r','p')`);
+const prerequisiteSchema = () => sql(`SELECT jsonb_build_object(
+  'columns',(SELECT jsonb_agg(to_jsonb(a) ORDER BY attrelid,attnum) FROM pg_attribute a
+    WHERE attrelid IN ('goals'::regclass,'calendar_events'::regclass,
+      'goal_event_links'::regclass,'life_completion_commands'::regclass)),
+  'constraints',(SELECT jsonb_agg(to_jsonb(c) ORDER BY oid) FROM pg_constraint c
+    WHERE connamespace='public'::regnamespace),
+  'triggers',(SELECT jsonb_agg(to_jsonb(t) ORDER BY oid) FROM pg_trigger t
+    WHERE tgrelid IN ('goals'::regclass,'calendar_events'::regclass)))`);
+
+// Reserved two-int key; pg_locks.objsubid=2 distinguishes it from bigint user keys.
+const protocolKey = '1380012594,2';
+const protocolLock = (pid, mode, granted) => `SELECT EXISTS(SELECT 1 FROM pg_locks
+  WHERE pid=${pid} AND locktype='advisory' AND classid=1380012594 AND objid=2
+    AND objsubid=2 AND mode=${quote(mode)} AND granted=${granted});`;
+const waitForProtocolLock = async (observer, pid, mode, granted) => {
+  const deadline = Date.now() + 8000;
+  while (Date.now() < deadline) {
+    if (await observer.send(protocolLock(pid,mode,granted)) === 't') return;
+  }
+  assert.fail(`backend ${pid} did not reach ${mode} granted=${granted} protocol barrier`);
+};
+
+const clientTimestampWrites = upgraded => {
+  for (const source of ['goal','event']) {
+    const id = source === 'goal' ? goal() : event(); const table = tableFor(source);
+    const before = row(source,id);
+    // Both supplied timestamps are ignored. In v1, metadata writes equal now();
+    // in v2 they also advance strictly within this single transaction.
+    const results = sql(`BEGIN;
+      UPDATE ${table} SET updated_at='1900-01-01 00:00:00+00' WHERE id=${quote(id)}
+        RETURNING jsonb_build_object('row',to_jsonb(${table}),'server_owned',
+          ${upgraded ? 'updated_at>=now() AND updated_at<=clock_timestamp()' : 'updated_at=now()'});
+      UPDATE ${table} SET updated_at='9999-01-01 00:00:00+00' WHERE id=${quote(id)}
+        RETURNING jsonb_build_object('row',to_jsonb(${table}),'server_owned',
+          ${upgraded ? 'updated_at>=now() AND updated_at<=clock_timestamp()' : 'updated_at=now()'});
+      COMMIT;`).split('\n').map(value => JSON.parse(value));
+    assert.equal(results.length,2);
+    for (const result of results) {
+      assert.equal(result.server_owned,true,`${source}: client timestamp escaped server ownership`);
+      assert.deepEqual(result.row,{ ...before,updated_at:result.row.updated_at });
+    }
+    if (upgraded) {
+      advanced(before.updated_at,results[0].row.updated_at);
+      advanced(results[0].row.updated_at,results[1].row.updated_at);
+    } else timestampEqual(results[0].row.updated_at,results[1].row.updated_at);
+  }
+};
 
 // A live psql session supplies explicit barriers; no sleeps or wall-clock races.
 // Each send resolves only after psql has executed its preceding SQL statements.
@@ -191,6 +238,88 @@ try {
   const oldOptions = { version:1, uuid:randomUUID(), expected:token('goal',oldG) };
   const oldResult = run('goal',oldG,true,oldOptions);
   const oldReopen = run('event',oldE,false,{ version:1 });
+  // Run every corruption BEFORE the first v2 upgrade. The pre-fix migration
+  // must fail this first missing-trigger assertion, not accidentally pass later.
+  for (const table of ['goals','calendar_events']) {
+    const trigger = 'zz_life_completion_updated_at';
+    const corruptions = [
+      ['missing',`DROP TRIGGER ${trigger} ON ${table};`],
+      ['disabled',`ALTER TABLE ${table} DISABLE TRIGGER ${trigger};`],
+      ['replica-only',`ALTER TABLE ${table} ENABLE REPLICA TRIGGER ${trigger};`],
+      ['misbound',`DROP TRIGGER ${trigger} ON ${table}; CREATE TRIGGER ${trigger}
+        BEFORE UPDATE ON ${table} FOR EACH ROW EXECUTE FUNCTION set_updated_at_now();`],
+      ['after-row',`DROP TRIGGER ${trigger} ON ${table}; CREATE TRIGGER ${trigger}
+        AFTER UPDATE ON ${table} FOR EACH ROW EXECUTE FUNCTION life_completion_updated_at();`],
+      ['before-statement',`DROP TRIGGER ${trigger} ON ${table}; CREATE TRIGGER ${trigger}
+        BEFORE UPDATE ON ${table} FOR EACH STATEMENT EXECUTE FUNCTION life_completion_updated_at();`],
+      ['insert-or-update',`DROP TRIGGER ${trigger} ON ${table}; CREATE TRIGGER ${trigger}
+        BEFORE INSERT OR UPDATE ON ${table} FOR EACH ROW EXECUTE FUNCTION life_completion_updated_at();`],
+      ['internal',`UPDATE pg_catalog.pg_trigger SET tgisinternal=true
+        WHERE tgrelid=${quote(table)}::regclass AND tgname=${quote(trigger)};`],
+      ['column-limited',`DROP TRIGGER ${trigger} ON ${table}; CREATE TRIGGER ${trigger}
+        BEFORE UPDATE OF done ON ${table} FOR EACH ROW EXECUTE FUNCTION life_completion_updated_at();`],
+      ['conditional',`DROP TRIGGER ${trigger} ON ${table}; CREATE TRIGGER ${trigger}
+        BEFORE UPDATE ON ${table} FOR EACH ROW WHEN (NEW.done IS DISTINCT FROM OLD.done)
+        EXECUTE FUNCTION life_completion_updated_at();`],
+      ['unexpected-arguments',`DROP TRIGGER ${trigger} ON ${table}; CREATE TRIGGER ${trigger}
+        BEFORE UPDATE ON ${table} FOR EACH ROW EXECUTE FUNCTION life_completion_updated_at('unexpected');`],
+    ];
+    for (const [name,corruption] of corruptions) {
+      await check(`prerequisite rejects ${table} ${name} completion trigger atomically`, () => {
+        const beforeDefinitions = definitions(); const beforeSchema = prerequisiteSchema();
+        noEffect(`BEGIN; UPDATE goals SET notes='must roll back' WHERE id=${quote(oldG)};
+          ${corruption} ${migration}`,/R42_V2_PREREQUISITE/);
+        assert.equal(definitions(),beforeDefinitions); assert.equal(prerequisiteSchema(),beforeSchema);
+        assert.equal(sql(`SELECT to_regprocedure(${quote(v2Signature)}) IS NULL
+          AND to_regprocedure('public.life_complete_command_core(integer,uuid,text,uuid,boolean,uuid,timestamptz,uuid,boolean)') IS NULL`),'t');
+      });
+    }
+  }
+  const corruptPrerequisites = [
+    ...['goals','calendar_events','goal_event_links','life_completion_commands'].map(table =>
+      [`missing ${table}`,`ALTER TABLE ${table} RENAME TO r42_missing_table;`]),
+    ...[v1Signature,'public.life_completion_updated_at()',
+      'public.set_updated_at_now()'].flatMap(signature => [
+      [`missing ${signature}`,`ALTER FUNCTION ${signature} RENAME TO r42_missing_function;`],
+      [`wrong return type ${signature}`,`DROP FUNCTION ${signature} CASCADE;
+        CREATE FUNCTION ${signature} RETURNS text LANGUAGE sql AS $$ SELECT 'wrong'::text $$;`],
+    ]),
+    ...[['goals','previous_work_status'],['goals','reopened_from'],
+      ['goals','completion_event_uuid'],['calendar_events','completion_event_uuid'],
+      ['goals','updated_at'],['calendar_events','updated_at']].flatMap(([table,column]) => [
+      [`missing ${table}.${column}`,`ALTER TABLE ${table} RENAME COLUMN ${column} TO r42_missing_column;`],
+      [`mistyped ${table}.${column}`,`ALTER TABLE ${table} ALTER COLUMN ${column} DROP DEFAULT;
+        ALTER TABLE ${table} ALTER COLUMN ${column} TYPE ${column === 'previous_work_status' || column === 'reopened_from' ? 'varchar' : 'text'} USING ${column}::text;`],
+    ]),
+    ...['user_id','event_uuid','request','request_hash','result'].flatMap(column => [
+      [`missing ledger.${column}`,`ALTER TABLE life_completion_commands RENAME COLUMN ${column} TO r42_missing_column;`],
+      // DROP/ADD avoids FK conversion errors masking the prerequisite assertion;
+      // the whole fixture and its dependent constraints must return on rollback.
+      [`mistyped ledger.${column}`,`ALTER TABLE life_completion_commands DROP COLUMN ${column} CASCADE;
+        ALTER TABLE life_completion_commands ADD COLUMN ${column} ${column === 'request_hash' ? 'varchar' : 'text'};`],
+    ]),
+    ['missing ledger PK','ALTER TABLE life_completion_commands DROP CONSTRAINT life_completion_commands_pkey;'],
+    ['wrong ledger PK',`ALTER TABLE life_completion_commands DROP CONSTRAINT life_completion_commands_pkey;
+      ALTER TABLE life_completion_commands ADD PRIMARY KEY (event_uuid);`],
+    ['reversed ledger PK',`ALTER TABLE life_completion_commands DROP CONSTRAINT life_completion_commands_pkey;
+      ALTER TABLE life_completion_commands ADD PRIMARY KEY (event_uuid,user_id);`],
+    ['deferrable ledger PK',`ALTER TABLE life_completion_commands DROP CONSTRAINT life_completion_commands_pkey;
+      ALTER TABLE life_completion_commands ADD PRIMARY KEY (user_id,event_uuid) DEFERRABLE;`],
+    ['absent v1',`DROP FUNCTION ${v1Signature}; DROP FUNCTION life_completion_updated_at() CASCADE;
+      DROP TABLE life_completion_commands; ALTER TABLE goals DROP COLUMN previous_work_status,
+        DROP COLUMN reopened_from,DROP COLUMN completion_event_uuid;
+      ALTER TABLE calendar_events DROP COLUMN completion_event_uuid;`],
+  ];
+  for (const [name,corruption] of corruptPrerequisites) {
+    await check(`prerequisite rejects ${name} atomically`, () => {
+      const beforeDefinitions = definitions(); const beforeSchema = prerequisiteSchema();
+      noEffect(`BEGIN; UPDATE goals SET notes='must roll back' WHERE id=${quote(oldG)};
+        ${corruption} ${migration}`,/R42_V2_PREREQUISITE/);
+      assert.equal(definitions(),beforeDefinitions); assert.equal(prerequisiteSchema(),beforeSchema);
+      assert.equal(sql(`SELECT to_regprocedure(${quote(v2Signature)}) IS NULL`),'t');
+    });
+  }
+  await check('original v1 goals/events ignore past and future client updated_at and use server now()', () => clientTimestampWrites(false));
   const originalDefinitions = definitions(); const originalLedgerSchema = ledgerSchema(); const originalTables = tables();
   const preUpgrade = snapshot(); const oldReceipt = receipt(oldOptions.uuid);
   await check('preexisting v1 request hash and receipts are exact before and after upgrade/replay', () => {
@@ -213,6 +342,46 @@ try {
     assert.equal(definitions(),originalDefinitions);
     assert.deepEqual(run('goal',oldG,true,oldOptions),oldResult);
     assert.equal(snapshot(),preUpgrade); sql(migration);
+  });
+  await check('ALWAYS-enabled v1 completion triggers also satisfy the upgrade prerequisite', () => {
+    const before = snapshot();
+    sql(`BEGIN; ALTER TABLE goals ENABLE ALWAYS TRIGGER zz_life_completion_updated_at;
+      ALTER TABLE calendar_events ENABLE ALWAYS TRIGGER zz_life_completion_updated_at; ${migration}`);
+    assert.equal(snapshot(),before);
+    sql(`ALTER TABLE goals ENABLE TRIGGER zz_life_completion_updated_at;
+      ALTER TABLE calendar_events ENABLE TRIGGER zz_life_completion_updated_at;`);
+  });
+  await check('compiled v2 call queued behind rollback fails 55000 with zero writes; v1 remains usable', async () => {
+    for (const source of ['goal','event']) {
+      const g = goal(); const e = event(); link(g,e); const id = source === 'goal' ? g : e;
+      const uuid = randomUUID(); const expected = token(source,id); const before = snapshot();
+      const holder = session(); const caller = session(); let outcome;
+      try {
+        const pid = Number(await caller.send('SELECT pg_backend_pid();')); assert.ok(pid>0);
+        await holder.send(`BEGIN; SELECT pg_advisory_xact_lock(${protocolKey});`);
+        outcome = caller.send(`\\set VERBOSITY verbose\n${command(source,id,true,{uuid,expected})}`)
+          .then(value => ({value}),error => ({error}));
+        await waitForProtocolLock(holder,pid,'ShareLock',false);
+        assert.equal(await holder.send(`SELECT NOT EXISTS(SELECT 1 FROM pg_locks WHERE pid=${pid}
+          AND ((locktype='advisory' AND objsubid=1) OR (locktype='relation' AND relation IN
+            ('goals'::regclass,'calendar_events'::regclass,'goal_event_links'::regclass,'life_completion_commands'::regclass))));`),'t');
+        // Execute the actual rollback in the lock-holding transaction. Its COMMIT
+        // releases the barrier only after DROP FUNCTION and v1 restoration finish.
+        await holder.send(rollback);
+        const result = await outcome;
+        assert.ok(result.error,'compiled v2 call must reject after structural rollback');
+        assert.match(String(result.error),/55000: TEMPORARILY_UNAVAILABLE/);
+        assert.equal(snapshot(),before);
+        assert.equal(definitions(),originalDefinitions);
+        assert.equal(sql(`SELECT to_regprocedure(${quote(v2Signature)}) IS NULL`),'t');
+        const v1 = run(source,id,true,{version:1,uuid,expected});
+        assert.equal(v1.version,1); assert.equal(receipt(uuid).request.version,1);
+        sql(migration);
+      } finally {
+        await holder.send('ROLLBACK;').catch(() => {}); holder.close(); caller.close();
+        if (outcome) await outcome;
+      }
+    }
   });
   await check('rollback refuses retained request or result v2 markers independently', () => {
     const beforeDefinitions = definitions();
@@ -259,6 +428,47 @@ try {
       LATERAL aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a
       WHERE p.oid=${quote(v2Signature)}::regprocedure AND a.grantee=0 AND a.privilege_type='EXECUTE')`),'t');
   });
+
+  await check('active v2 transaction blocks rollback globally, then retained-v2 guard refuses', async () => {
+    const g = goal(); const e = event(); link(g,e); const uuid = randomUUID();
+    const active = session(); const undo = session(); const observer = session(); let outcome;
+    const beforeDefinitions = definitions();
+    try {
+      const activePid = Number(await active.send('SELECT pg_backend_pid();'));
+      const undoPid = Number(await undo.send('SELECT pg_backend_pid();'));
+      assert.ok(activePid>0 && undoPid>0);
+      const result = JSON.parse(await active.send(`BEGIN;
+        ${command('goal',g,true,{uuid,expected:token('goal',g)})}`));
+      assert.equal(result.event_uuid,uuid);
+      await waitForProtocolLock(observer,activePid,'ShareLock',true);
+      outcome = undo.send(rollback).then(value => ({value}),error => ({error}));
+      await waitForProtocolLock(observer,undoPid,'ExclusiveLock',false);
+      assert.equal(await observer.send(`SELECT NOT EXISTS(SELECT 1 FROM pg_locks
+        WHERE pid=${undoPid} AND locktype='relation' AND mode='AccessExclusiveLock');`),'t');
+      const committedSnapshot = await active.send(`RESET ROLE; SELECT jsonb_build_object(
+        'goals',(SELECT jsonb_agg(to_jsonb(g) ORDER BY id) FROM goals g),
+        'events',(SELECT jsonb_agg(to_jsonb(e) ORDER BY id) FROM calendar_events e),
+        'links',(SELECT jsonb_agg(to_jsonb(l) ORDER BY id) FROM goal_event_links l),
+        'ledger',(SELECT jsonb_agg(to_jsonb(c) ORDER BY user_id,event_uuid) FROM life_completion_commands c));`);
+      await active.send('COMMIT;');
+      const rejected = await outcome;
+      assert.ok(rejected.error,'rollback must refuse the just-committed v2 receipt');
+      assert.match(String(rejected.error),/refusing v2 rollback: retained version 2 receipts/);
+      assert.equal(snapshot(),committedSnapshot,'refused rollback changed committed rows or receipts');
+      assert.equal(definitions(),beforeDefinitions);
+      assert.equal(sql(`SELECT to_regprocedure(${quote(v2Signature)}) IS NOT NULL`),'t');
+      assert.deepEqual(receipt(uuid).result,result);
+      assert.equal(row('goal',g).completion_event_uuid,uuid);
+      assert.equal(row('event',e).completion_event_uuid,uuid);
+      const beforeReplay = snapshot();
+      assert.deepEqual(run('goal',g,true,{uuid,expected:result.resolved_expected_updated_at}),result);
+      assert.equal(snapshot(),beforeReplay);
+    } finally {
+      await active.send('ROLLBACK;').catch(() => {}); active.close(); undo.close(); observer.close();
+      if (outcome) await outcome;
+    }
+  });
+  await check('upgraded v2 goals/events ignore past and future client updated_at and advance monotonically', () => clientTimestampWrites(true));
 
   // The TEST-FIRST parent run reached R42_V2_NOT_IMPLEMENTED at this root.
   // The implementation must now pass every behavioral case; no skip switches.
@@ -438,7 +648,7 @@ try {
       noEffect(command(source,id,true,{ predecessor:successor.event_uuid }),/NOT_FOUND/);
     }
   });
-  await check('replay preserves v1 source and historical target ownership checks', () => {
+  await check('v2 replay retains the inherited v1 source and historical target ownership rules', () => {
     for (const source of ['goal','event']) {
       for (const change of ['transfer','delete']) {
         const g = goal(); const e = event(); link(g,e);

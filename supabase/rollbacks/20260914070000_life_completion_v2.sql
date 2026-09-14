@@ -3,6 +3,10 @@
 -- This guard proves only retained receipts/provenance, not all-ever-v2 usage after
 -- user deletion. Keep the ledger and every provenance column in either case.
 begin;
+-- Same reserved two-int namespace as v2 core/migration, disjoint from bigint
+-- per-user locks. Drain active commands BEFORE DDL or canonical table locks.
+-- Compiled queued v2 calls must recheck the catalog after this lock is released.
+select pg_catalog.pg_advisory_xact_lock(1380012594,2);
 lock table public.goals,public.calendar_events,public.goal_event_links,public.life_completion_commands in access exclusive mode;
 do $$ begin
   if exists(select 1 from public.life_completion_commands
