@@ -6,6 +6,7 @@ import { JSDOM, VirtualConsole } from "jsdom";
 
 // Run from any cwd. Real React components/handlers in jsdom; synthetic parent,
 // HTTP, clock, viewport, dialogs and drag events. No browser/layout/E2E claim.
+process.env.TZ = 'Asia/Shanghai';
 const webRoot = fileURLToPath(new URL("../", import.meta.url));
 const hiddenKey = "tidecal:goal-board-hidden-columns-v1";
 const horizons = [
@@ -166,6 +167,7 @@ for (const done of [false, true]) {
       const event = new window.Event(type, { bubbles: true, cancelable: true });
       Object.defineProperty(event, "dataTransfer", { value: dataTransfer });
       node.dispatchEvent(event);
+      if (type === "dragover") assert.equal(event.defaultPrevented, true, "Dragover must allow a native drop");
     });
     // Separate act calls let React commit dragId before the drop handler runs.
     await dispatch(card, "dragstart");
