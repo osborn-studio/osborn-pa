@@ -1,0 +1,30 @@
+{
+  "sourceSha": "3af848e62ff2e13317d2c9777745766b2bb1bde6",
+  "osstackTask": "task_32d00968",
+  "newTests": 46,
+  "fullWeb": {
+    "passed": true,
+    "node": "22.22.1",
+    "files": 158,
+    "tests": 2472
+  },
+  "nativeService": {
+    "passed": true,
+    "sourceSha": "3af848e62ff2e13317d2c9777745766b2bb1bde6",
+    "checks": [
+      "actual rollover returns current PostgreSQL timestamp and next guarded board move succeeds",
+      "real concurrent manual move between SELECT and PATCH is preserved and fresh row returned after CAS miss",
+      "real concurrent completion is preserved without applying stale automatic horizon move",
+      "real concurrent deletion omits vanished row rather than inventing a moved goal",
+      "legacy wide read returns foreign row unchanged and never rolls it under owner scope",
+      "real concurrent metadata edit returns fresh still-eligible state without retrying automatic rollover",
+      "real ownership transfer between snapshot and write prevents rollover and omits no-longer-owned row",
+      "injected transport failure on later write rejects list while preserving an earlier real committed rollover"
+    ],
+    "scope": "actual Supabase REST/PostgreSQL and candidate canonical service; real local fixture mutations injected at fetch boundary; no response mocks, browser/Next-route claim or production writes"
+  },
+  "databaseScope": "Restored local public structure and synthetic users; local DB additionally has dormant completion v2 migration0ced0a2. This test invokes only existing goals REST endpoints and canonical service, not v2 commands.",
+  "red": "Parent reproduced stale returned timestamp against main dbcc489 via actual REST/PostgreSQL before fix; builder46 finalcases include original19 meaningful RED failures.",
+  "fableReview": "pending session quota reset; not PASS",
+  "deployment": "not merged or deployed; no production fixture writes"
+}

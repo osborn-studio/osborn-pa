@@ -84,10 +84,8 @@ claim the production timestamp trigger edits titles or notes.
 - `node packages/domain/domain.test.mjs`: **passed** (`domain package ok`).
 - Final targeted run: `npm test -- --cache=false canonical scope goal` from
   `apps/web`: **165 passed across 19 files**, including all 46 new rollover tests.
-- Real parent integration proof: **pending**. Parent osstack must verify against
-  its actual PostgreSQL/Supabase setup: microsecond CAS, real trigger-returned
-  versions, a subsequent guarded drag, concurrent move/completion/metadata,
-  deletion/ownership loss, and independent commits on later failure.
+- Real parent Supabase REST/PostgreSQL and canonical service: **8 groups passed** at runtime `3af848e62ff2e13317d2c9777745766b2bb1bde6`. Includes actual trigger-returned timestamps, successful next guarded drag, real concurrent manual move/completion/metadata/deletion/ownership transfer, unchanged foreign wide-read rows, and a later injected transport failure after an earlier real committed rollover. No response mocks; the fault is explicitly injected before the later POST. This is service/REST/database integration, not browser or Next-route GUI proof.
+- Parent full Web Node22.22.1: **158 files / 2,472 tests passed**. Main baseline's stale timestamp was first reproduced through the same real database verifier. See [exact-source evidence](evidence/goal-rollover-cas.json), including local schema boundaries.
 - Fable review: **pending quota; not PASS**. No Fable approval is claimed.
 
 Scope is limited to the service, new test, and this document. No schema, UI,
