@@ -127,7 +127,7 @@ begin
           or not exists(select 1 from public.goals where id=v_link.goal_id and user_id=p_user)
           or not exists(select 1 from public.calendar_events where id=v_link.event_id and user_id=p_user)
         then raise exception 'LINK_OWNERSHIP_CONFLICT' using errcode='P0001'; end if;
-        if v_link.sync_completion then
+        if coalesce(v_link.sync_completion, true) then
           if p_source='goal' then v_events:=array_append(v_events,v_link.event_id);
           else v_goals:=array_append(v_goals,v_link.goal_id); end if;
         end if;
