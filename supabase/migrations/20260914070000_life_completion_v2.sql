@@ -2,6 +2,11 @@
 -- Run as the trusted migration administrator, never an application/API role.
 -- No record rewrites, predecessor FK, application wiring or production rollout.
 begin;
+-- Guard queries must see commits made while the protocol lock was awaited.
+-- Pin before the first query even if the operator defaults to RR/SERIALIZABLE.
+-- An already-used higher-isolation outer transaction rejects this SET atomically;
+-- do not silently continue inside its stale snapshot (BEGIN alone is ignored).
+set transaction isolation level read committed;
 
 -- R42 reserves the two-int advisory namespace (1380012594, 2) for the global
 -- completion protocol. Two-int keys do not overlap the bigint per-user keys.

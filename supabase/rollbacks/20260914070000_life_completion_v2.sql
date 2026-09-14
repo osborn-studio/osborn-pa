@@ -3,6 +3,11 @@
 -- This guard proves only retained receipts/provenance, not all-ever-v2 usage after
 -- user deletion. Keep the ledger and every provenance column in either case.
 begin;
+-- Guard queries must see commits made while the protocol lock was awaited.
+-- Pin before the first query even if the operator defaults to RR/SERIALIZABLE.
+-- An already-used higher-isolation outer transaction rejects this SET atomically;
+-- do not silently continue inside its stale snapshot (BEGIN alone is ignored).
+set transaction isolation level read committed;
 -- Same reserved two-int namespace as v2 core/migration, disjoint from bigint
 -- per-user locks. Drain active commands BEFORE DDL or canonical table locks.
 -- Compiled queued v2 calls must recheck the catalog after this lock is released.
