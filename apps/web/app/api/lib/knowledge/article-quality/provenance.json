@@ -1,0 +1,16 @@
+{
+  "skill_id": "content.article-quality-analyzer",
+  "skill_version": "2.0.0-osborn.1",
+  "source_path": "/Volumes/AIMATE_WORK/Developer/CodeX/osborn-skill-catalog/skills/content/article-quality-analyzer",
+  "source_repository_commit": "8ae2d4d2b56ad03ceca7de4c2ab3d86672346066",
+  "source_subtree_clean": true,
+  "hash_algorithm": "sha256",
+  "files": {
+    "scripts/engine.mjs": "bd3efa3c0b47ff7bce4004d3cd43002d739d85492368f362afe6fcb9d8a64c13",
+    "assets/rating-config.json": "19407c7e19a1476addbeeebc6fe21a3fa0a2a8ac021689d3f0f30ba53bcdd700",
+    "LICENSE.txt": "09aa384cc9b99ed4cf74df43d2fef127fa75208e841b71b94feb1f0a7084cc32",
+    "skill.json": "ff34ca2d79b0249e76f31229cb3cd2c37500466579d1e7fb325f5ae7cc6b70a1",
+    "release/provenance.md": "ba97eaa2a19a1bc4b97f0a510ada66d389b2df773e1ea3c257b193420717c1d7",
+    "references/profile-derivation.md": "8c7dbece3615c00a8e0c9d15475d699142ea779c3517f977a58ec6ea99f1bd1f"
+  }
+}
