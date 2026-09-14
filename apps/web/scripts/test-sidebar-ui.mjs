@@ -321,6 +321,13 @@ try {
   async function key(value, expected) {
     await handle.focus(); await page.keyboard.press(value); await widthIs(expected);
   }
+  async function settlePageFocus() {
+    await page.bringToFront();
+    await page.waitForFunction(() => document.hasFocus());
+    // Native focus delivery may follow CDP completion. Drain frame-boundary
+    // events before starting a new gesture; an earlier blur must not cancel it.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  }
   async function startDrag() {
     const box = await handle.boundingBox();
     assert.ok(box); assert.equal(box.width, 8);
@@ -501,7 +508,7 @@ try {
   // emulation for this check, then require a trusted blur as a second page takes focus.
   const cdp = await context.newCDPSession(page);
   await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false });
-  await page.bringToFront();
+  await settlePageFocus();
   await page.evaluate(() => { window.trustedBlur = false;
     window.addEventListener('blur', event => { window.trustedBlur ||= event.isTrusted; }); });
   point = await startDrag();
@@ -515,6 +522,7 @@ try {
   await other.close(); await page.bringToFront();
   await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await cdp.detach();
+  await settlePageFocus();
   assert.equal(await stored(), beforeCancel); assert.equal(await writeCount(), count);
   passed.push('True pointer drag cancellation: Escape, native lost capture, browser focus/blur (trusted event)');
 
