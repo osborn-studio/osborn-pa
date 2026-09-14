@@ -1,8 +1,9 @@
-# Bounded R42 prerequisite: completion-command outbox
+# Bounded R42 prerequisite: completion-command outbox with causal v2 transport
 
-This increment adds only `apps/web/lib/local/completion-outbox.js`, its dedicated
-behavioral tests, and this document. It is not the full R42 package. No current page
-imports it. Legacy `outbox.js`, `db.js`, caches, flags, server routes, and deployment
+This increment extends only `apps/web/lib/local/completion-outbox.js`, adds
+`apps/web/__tests__/completion-outbox-v2.test.js`, and updates this document.
+The existing 146-case `completion-outbox.test.js` suite remains unchanged. This is
+a bounded R42 prerequisite. No current page imports it. Legacy `outbox.js`, `db.js`, caches, flags, server routes, and deployment
 remain unchanged; no legacy row is migrated or deleted. This is a prerequisite only,
 pending full UI/outbox/canonical cutover and Fable final review.
 
@@ -12,14 +13,17 @@ The original candidate documented these design inputs: repository `AGENTS.md`, t
 `completion-api.md`, `completion-contract.md`, and `routes-and-rollout.md` here.
 This correction follows the parent R42 command-outbox audit and test-driven-development
 workflow. Browser-safe validation follows the reviewed service, with a stricter
-explicit-precondition requirement at enqueue. The browser module imports only Dexie,
-never the service-role server module. This queue is unreleased and has no production consumers.
+explicit-precondition requirement at enqueue. The browser module imports Dexie and the pure shared
+`lib/life/completion-v2-contract.js`, never the service-role server module.
+V1 validation remains unchanged; v2 request and receipt validation use the shared
+contract directly, without a browser mirror. This queue is unreleased and has no production consumers.
 
 ## Construction and identity
 
 ```js
 const outbox = createCompletionOutbox({
   principalId: approvedServerUser.id,
+  protocolVersion: 2, // Optional: 1 (default) or 2; selects ENQUEUE only.
   // Synchronous provider snapshot of the ACTIVE UI's last server-approved UUID.
   getActivePrincipal: () => authProvider.activeApprovedPrincipalId,
   getAuthenticatedUser: async () => {
@@ -75,7 +79,7 @@ isolation: same-origin scripts can access IndexedDB, which is not encrypted here
 
 All methods except the factory return promises. The returned API object is frozen.
 Records are detached snapshots:
-`{seq, command, status, attempts, lastError, serverCode, dismissedAt, receipt}`.
+`{seq, protocolVersion, command, status, attempts, lastError, serverCode, dismissedAt, receipt}`.
 `dismissedAt` is epoch milliseconds for a tombstone and null otherwise.
 `receipt` is null until acknowledged. `principalId` is readable and immutable.
 
@@ -86,13 +90,13 @@ Records are detached snapshots:
 | `list({afterSeq = 0, limit = 50} = {})` | Ascending sequence page, limit 1–100; includes acknowledged and dismissed history |
 | `status()` | Counts `pending`, `in_flight`, `blocked`, `acknowledged`, `dismissed`, and earliest unresolved `head` record or null |
 | `replayNext()` | Attempts at most one durable head command; see states below |
-| `retryBlocked(eventUuid)` | Explicitly returns only the blocked head to pending, retaining its exact command and attempt count |
-| `dismissBlocked(eventUuid)` | Explicitly dismisses only a definitively rejected blocked head; retains a timestamped tombstone and exact command; repeated dismissal returns that tombstone |
+| `retryBlocked(eventUuid)` | Rechecks local claim guards; returns the blocked head to pending only if they pass, retaining its exact command and attempt count |
+| `dismissBlocked(eventUuid)` | Explicitly dismisses a definitively rejected or never-attempted predecessor-dismissed blocked head; retains a timestamped tombstone and exact command; repeated dismissal returns that tombstone |
 | `requestPersistence()` | Explicit future user-gesture call to optional `navigator.storage.persist()`; returns the storage status string described below |
 | `persistenceStatus()` | Queries optional `navigator.storage.persisted()` without requesting a grant; returns the storage status string described below |
 | `close()` | Immediately prevents delivery, ends this instance's auth/request/storage waits, releases its own claims with fencing, then closes its connection; idempotent |
 
-Command fields match POST `/api/life/completion`: `source` is `goal` or `event`,
+V1 command fields match POST `/api/life/completion`: `source` is `goal` or `event`,
 `sourceId` is a UUID, `done` is boolean, `eventUuid` is a UUID, `expectedUpdatedAt`
 is null or a valid ISO timestamp, and `applyLinks` is boolean. Unknown keys,
 non-plain objects, accessor fields, and malformed values reject with
@@ -107,7 +111,7 @@ conversion. Different spellings of the same timestamp remain distinct local payl
 The module snapshots inputs before any await and persists one canonical JSON body.
 A unique event UUID index plus an IndexedDB transaction makes identical normalized
 reenqueue idempotent across instances, including acknowledged and dismissed commands.
-Reusing an ID with a different body throws `IDEMPOTENCY_CONFLICT` without modifying the record.
+Both stored protocol and body must match. Reusing an ID with a different protocol or body throws `IDEMPOTENCY_CONFLICT` without modifying the record.
 Completion and reopening are different intents and require different IDs; there is
 no shallow merge. Callers must generate the ID before invoking asynchronous enqueue
 and retain that ID and original input for retries of enqueue itself. Storage errors
@@ -115,26 +119,64 @@ propagate, never become queued success.
 An operation denied after its commit may still have persisted: read/reenqueue by the
 same ID after identity is verified again, rather than inventing another command.
 
-For a NEW command with non-null `expectedUpdatedAt`, enqueue rejects with
-`DEPENDENT_PRECONDITION` if ANY command with the same `source` and `sourceId` remains
-unacknowledged and non-dismissed (pending, in flight, or blocked). The scan and insert
-share the existing read/write transaction, including across tabs. Same UUID/body
-lookup happens FIRST: identical retries return the existing record regardless of
-predecessors; different bodies still reject `IDEMPOTENCY_CONFLICT`. Acknowledged or
-dismissed records and other source/entity pairs do not prevent admission. Explicit
-null permits enqueue behind a predecessor and is stored/sent unchanged; this opts
-out of source version checking and is never chosen automatically by the queue.
+## Protocol and causal admission
 
-This is a same-source admission guard, **not a causal queue**. It does not predict
-post-predecessor versions, refresh or rebase commands, or solve linked-entity causal
-dependencies. For example, a goal command can update a linked event even though their
-source/entity pairs differ. Full R42 UI cutover remains BLOCKED on a separate
-server-backed predecessor/version design and reconciliation UX. FIFO alone does not
-solve that problem. Tests using explicit-null tails exercise FIFO with a deliberate
-opt-out; they are not a policy recommendation for future UI intents.
+The optional factory `protocolVersion` accepts exactly numeric 1 or 2 and defaults
+to 1 only when omitted. It selects normalization and the protocol of NEW enqueue
+operations. Each new row stores an unindexed `protocolVersion` beside its immutable
+JSON body. The existing database name, version, table and indexes are unchanged.
+Only a missing stored field means legacy v1. Explicit null, undefined, strings, and
+unknown versions remain invalid; they never fall back to v1. Views expose the stored
+value (or 1 for a missing legacy field). An unsupported head blocks before a new
+claim/POST with `UNSUPPORTED_PROTOCOL`, null `serverCode`, and no safe dismissal.
+
+Replay selects BOTH the route and receipt validator from the persisted row:
+v1 uses `/api/life/completion`, v2 uses `/api/life/completion/v2`. A default-v1 factory
+can replay stored v2, and a v2 factory can replay legacy v1. Changing the factory
+never rewrites a body, UUID, precondition, or existing row protocol.
+
+V2 uses `validateCompletionV2Command` from the pure shared contract. Both
+`expectedUpdatedAt` and `predecessorUuid` must be own keys, with exactly one non-null:
+a direct timestamp command has a null predecessor; a causal command has a null
+timestamp and a predecessor UUID. The timestamp spelling and microseconds remain
+unchanged. See [the portable protocol](completion-v2-api.md) for the exact shape.
+
+All admission checks and insertion run in the SAME existing IndexedDB read/write
+transaction, including competing tabs, in this order:
+
+1. Same UUID plus same stored protocol and exact normalized JSON returns the
+   existing row, including acknowledged history and dismissed tombstones. Any
+   mismatch throws `IDEMPOTENCY_CONFLICT` before dependency checks.
+2. A NEW UUID referenced as predecessor by ANY existing nonterminal v2 command
+   rejects with `FORWARD_DEPENDENCY`. This prevents an unknown remote UUID later
+   being introduced locally as a forward edge or cycle: A(pred B missing), then
+   B(pred A), including cross-source commands. There is no DAG scheduler.
+3. Find the latest nonterminal same `source` kind AND `sourceId` by sequence.
+   Nonterminal means pending, in flight, or blocked. Any such row prevents a direct
+   non-null timestamp command, retaining the old v1 CAS guard. V1 explicit-null CAS
+   also rejects when ANY nonterminal same-source v2 exists. V2 predecessor form
+   must reference the latest nonterminal same-source row when one exists.
+4. A known local predecessor must have an earlier sequence and must not be
+   dismissed. An acknowledged predecessor's stored receipt must validate against
+   its OWN protocol and immutable body, and contain the requested target ID in
+   the correct goals/events array. A pending/in-flight/blocked predecessor must
+   share the source kind/ID or have `applyLinks: true`. This establishes only
+   plausibility; it invents no offline link graph. Failures use
+   `DEPENDENT_PRECONDITION` (or `FORWARD_DEPENDENCY` for sequence order).
+
+An unknown local predecessor is allowed as a remote/server UUID; the server checks
+ownership and versions. **Do not compare it against the latest acknowledged local
+row**: another device may have acknowledged newer state. These explicit decisions
+supersede the inaccurate local-ACK comparison and dependency assumptions in the
+parent-consulted Fable5.1 design. No new Fable run is claimed by this increment.
+
+V1 null CAS behind only v1 intents retains its existing explicit opt-out behavior;
+it is never selected automatically. Global FIFO remains mandatory across protocols
+and sources. The queue does not refresh/rebase preconditions, rewrite links, reorder
+work, or skip a blocked head.
 
 Read-only inspection of the actual route/service confirmed that `eventUuid` is
-already required and error JSON is `{error: {code, message}}`. The server still allows
+already required and error JSON is `{error: {code, message}}`. The v1 server still allows
 omitting `expectedUpdatedAt` for other callers; this unreleased outbox intentionally
 requires an explicit choice and always sends it. No server schema/API change is needed.
 
@@ -230,7 +272,7 @@ control `Date.now()` for deterministic lease expiry/rollback without sleeps and 
 short actual timeout waits for hung adapters.
 
 The optional `fetcher` defaults to global fetch. Transport is fixed to same-origin
-`/api/life/completion`, POST, JSON, `credentials: 'same-origin'`, and
+the persisted protocol's `/api/life/completion` or `/api/life/completion/v2`, POST, JSON, `credentials: 'same-origin'`, and
 `redirect: 'error'`. There are no URL/header/token/cookie options. Only browser-managed
 same-origin credentials accompany the request; no bearer tokens or explicit cookies
 are persisted or forwarded. Redirects cannot forward the command to another URL.
@@ -253,15 +295,20 @@ HTTP failures block with `HTTP_<status>`. A TypeError/network failure or AbortEr
 while reading a successful body returns retryable `NETWORK_ERROR`, leaving the same
 UUID/body pending because the server may already have committed. SyntaxError/malformed
 JSON and invalid/mismatched 2xx receipt shapes block with `INVALID_RECEIPT`. Successful
-receipts require version 1, matching event/source/ID/done/link mode, goals/events arrays, valid completion-only rows with matching event
+v1 receipts require version 1, matching event/source/ID/done/link mode, goals/events arrays, valid completion-only rows with matching event
 UUID and done value, and source membership. Unexpected metadata is rejected. Receipt
 and optimistic-lock timestamps preserve microseconds; no legacy entity caches are
 updated. Receipt shape cannot prove ownership; the authenticated server/RPC does.
+V2 uses `validateCompletionV2Receipt` from the pure shared contract: version 2,
+matching predecessor, valid resolved timestamp equal at microsecond precision to a
+direct precondition, and a source version strictly later than the resolved token.
+Any shared validation exception becomes blocked `INVALID_RECEIPT`, with null server
+code and no safe dismissal. Returned/stored receipt snapshots are never rewritten.
 
 For HTTP errors, parsing the optional JSON body shares the EXISTING fetch deadline;
 there is no second timeout allowance. Only `error.code` matching one of these exact,
 bounded strings survives as `serverCode`: `VERSION_CONFLICT`, `IDEMPOTENCY_CONFLICT`,
-`LINK_OWNERSHIP_CONFLICT`, `INVALID_COMMAND`, `BODY_TOO_LARGE`, `NOT_FOUND`,
+`LINK_OWNERSHIP_CONFLICT`, `PREDECESSOR_UNKNOWN`, `PREDECESSOR_MISMATCH`, `INVALID_COMMAND`, `BODY_TOO_LARGE`, `NOT_FOUND`,
 `UNAUTHORIZED`, `INTERNAL_ERROR`, `TEMPORARILY_UNAVAILABLE`. Missing, invalid, or
 unknown codes become null. Messages, details, and other error fields are never stored
 or returned. `lastError`/replay `reason` remain `HTTP_<status>` and alone govern the
@@ -270,7 +317,7 @@ existing dismissal policy; `serverCode` does not change retry or dismissal behav
 All HTTP response outcomes and repeated blocked-head results expose `serverCode`,
 as do stored/read/list records and `status().head`. Successful receipts and local
 network/invalid-receipt results expose null. Idle/busy/superseded/closed and local auth
-pauses have no server response code. Explicit blocked retry and each new claim clear
+pauses have no server response code. A blocked retry that passes local guards and each new claim clear
 the previous code/error; every new response replaces them. Dismissal retains both.
 Older stored rows without the field read as null; no IndexedDB schema bump is needed.
 
@@ -282,20 +329,36 @@ principal fences. Late error bodies cannot overwrite a newer result.
 
 A blocked head prevents all later work until an explicit operation resolves it:
 
-- `retryBlocked(eventUuid)` only requeues that exact blocked head. It cannot edit the
+- `retryBlocked(eventUuid)` only requeues that exact blocked head if the local guards pass. It cannot edit the
   precondition, body, or UUID, and does not itself dispatch. Same-ID replay is needed
   after an ambiguous result; repeated blind retry is not reconciliation.
-- `dismissBlocked(eventUuid)` accepts ONLY a blocked head whose `lastError` is one of
-  `HTTP_400`, `HTTP_403`, `HTTP_404`, `HTTP_409`, `HTTP_413`, or `HTTP_422`: the reviewed
-  API's definitive no-effect rejections. It sets `status: dismissed` and `dismissedAt`,
+- `dismissBlocked(eventUuid)` retains the existing HTTP policy for a supported-protocol blocked head whose `lastError` is one of
+  `HTTP_400`, `HTTP_403`, `HTTP_404`, `HTTP_409`, `HTTP_413`, or `HTTP_422`. It sets `status: dismissed` and `dismissedAt`,
   retains the error, sequence, attempts, exact body/UUID, and all history, and allows
   later work to proceed. It never deletes user data or automatically dismisses.
   Calling it again for that tombstone is idempotent. Identical-payload enqueue still
   returns the tombstone; changed payload with the same UUID still conflicts.
 - Network/timeout/408/429/5xx pending commands cannot be dismissed this way. Neither
-  `INVALID_RECEIPT` nor unknown-response/other blocked errors are dismissible. These
+  `INVALID_RECEIPT` nor unknown-response errors are dismissible. These
   may have been applied: retry the identical command ID or use a future reviewed
   server-reconciliation flow. Dismissal is not a general-purpose “assume no effect”.
+
+Before a v2 head is newly claimed or POSTed, the claim transaction checks whether
+its known local predecessor is now dismissed. A live peer lease remains protected.
+An available head with zero attempts becomes blocked `PREDECESSOR_DISMISSED`, with
+null `serverCode`, unchanged body/UUID, and no POST or attempt increment. Explicit
+`dismissBlocked` may tombstone that never-attempted intent. Its next descendant then
+blocks recursively when it reaches the head; there is no automatic dismissal.
+`retryBlocked` rechecks the same guard and leaves this intent blocked.
+
+If the descendant already has any attempts, this local guard instead blocks it as
+`DEPENDENCY_UNCERTAIN`, which is NOT dismissible. Even a claim that never actually
+reached fetch counts as ambiguous. An expired claim blocked this way loses its
+owner under a new fence, so a late response cannot publish. No dependency is rewired.
+This guard also applies after a predecessor's 409 `IDEMPOTENCY_CONFLICT`: that UUID
+could already exist on the server, but a locally dismissed predecessor must never
+cause an unsent descendant to POST. Dismissal is not proof that the predecessor UUID
+is absent remotely. Enqueue referencing a known tombstone rejects outright.
 
 For a definitive 409 version conflict, the future caller can explicitly dismiss the
 old head, fetch canonical state, and create a NEW intent with a NEW UUID and fresh
@@ -306,6 +369,7 @@ await outbox.dismissBlocked(conflictedEventUuid); // retains the old command
 const replacementIntent = {
   source: 'goal', sourceId: refreshedGoal.id, done: desiredDone,
   eventUuid: crypto.randomUUID(), expectedUpdatedAt: refreshedGoal.updated_at,
+  predecessorUuid: null, // v2 direct form; omit this key for a v1 factory
   applyLinks: true,
 };
 await outbox.enqueue(replacementIntent); // retain this exact input for enqueue retries
@@ -318,12 +382,12 @@ conflict workflow is included. The existing SQL already checks immutable duplica
 receipts BEFORE version checks and returns the frozen receipt on same-ID replay; this
 revision does not change SQL, API, or legacy-outbox behavior.
 
-## Executed evidence (2026-09-14 UTC)
+## Historical v1 evidence (2026-09-14 UTC)
 
-Latest reviewed implementation: `66a3c21762002e9b8bb4aeff5e6f7a8a4056dd98`.
+Previously reviewed v1 implementation: `66a3c21762002e9b8bb4aeff5e6f7a8a4056dd98`.
 The machine-readable [verification record](evidence/completion-outbox.json) binds
 these results to that exact source, with the Fable closure and native scenarios.
-Later documentation changes do not change the tested module or tests.
+Those results apply to that earlier module, not to the causal v2 changes below.
 
 - Actual osstack final correction `task_da640581`: 264 tests / 4 related suites passed.
 - Parent full Web suite on Node22.22.1: 2,426 tests / 157 files passed.
@@ -354,9 +418,8 @@ From `apps/web`, run the focused verifier:
 ```
 
 No production data was used or modified. No UI/legacy-queue cutover is implemented.
-Physical Safari/iOS persistence, eviction behavior and full causal chains remain
-separate gates. The v2 protocol is being developed independently; this v1 queue is
-not proof of v2 readiness. Repository CI runs the full web suite; the native local
+Physical Safari/iOS persistence, eviction behavior and native causal chains remain
+separate gates. Historical v1 evidence is not proof of v2 readiness. Repository CI runs the full web suite; the native local
 integration fixture additionally requires the isolated synthetic Supabase environment.
 
 ## Final Fable convergence correction
@@ -364,3 +427,44 @@ integration fixture additionally requires the isolated synthetic Supabase enviro
 A lease deadline is a takeover threshold, not a second publication authority. Both staged and terminal writes verify owner+fence inside their IndexedDB transactions. A peer reclaim increments the fence and still suppresses any old success/error; if no peer reclaims, slow successful auth and HTTP can acknowledge even after the nominal deadline. The regression advances the logical clock by9seconds per auth/POST and converges in one request. Idle/busy/blocked heads do not repeat server auth after selection. A non-object adapter rejection is preserved instead of producing a secondary TypeError.
 
 `close()` prevents delivery synchronously, but its cleanup promise can reject on storage failure; callers must catch/report that durability failure. Do not silently describe failed cleanup as successful. HTTP403/404 dismissal is always an explicit user action, never automatic rollout fallback; the actual current flag-off API returns404. Future UI must distinguish rollout availability before offering destructive intent resolution.
+
+
+## Causal v2 verification and cutover gates
+
+This isolated coding increment ran Vitest with Dexie/fake-indexeddb and controlled
+HTTP/auth doubles. The test-first run had 40 new failures while all 146 original
+cases passed. After implementation, all 56 new v2 cases and all 146 unchanged v1
+cases passed; the full focused run passed 541 tests across seven outbox/contract/service
+suites. `git diff --check` also passed. These are behavioral checks, **not native IndexedDB, real HTTP/RPC,
+PostgreSQL, or browser durability proof**. No mock is presented as a real RPC.
+The parent actual osstack process owns commits and the separate native Chromium +
+local API verification; this worktree ran no nested osstack or spawned agents.
+
+The new cases cover mixed-protocol FIFO and opposite-default replay, missing legacy
+versus invalid protocol metadata, exact offline chains/lost-response retries,
+transactional sibling/cycle admission, v1 and cross-source predecessors, stale local
+ACK/remote chains, receipt microseconds, dismissal recursion, ambiguous attempted
+heads, live/expired fencing, account changes, and slow acknowledgment. The original
+identity, timeout, close, lease and account suite is preserved without edits.
+
+Run the outbox and adjacent contract/service regressions from `apps/web`:
+
+```sh
+../../node_modules/.bin/vitest run __tests__/completion-outbox.test.js __tests__/completion-outbox-v2.test.js __tests__/completion-v2-contract.test.js __tests__/life-completion-command.test.js __tests__/life-completion-command-v2.test.js __tests__/outbox.test.js __tests__/outbox-heartbeat.test.js
+```
+
+The UI cutover remains explicitly pending. The first actual UI consumer MUST
+understand both protocols and persisted routing. An old v1-only bundle must NEVER
+read or drain new v2 rows; retaining the same database is not backwards-compatible
+with that old consumer. The parent must provide the bundle/tab lifecycle gate before
+v2 enqueue is reachable. No UI, flags, database migration, API, or deployment changes
+are part of this increment.
+
+An acknowledged frozen receipt must NEVER override a later pending UI intent.
+Future projection/reconciliation must retain the latest local intent while handling
+historical acknowledgments; this module does not project UI or update local goal or
+event rows. Generic legacy completion writers/outboxes must be cut over or excluded
+from these intents before enabling the UI, so they cannot bypass causal preconditions
+or race the canonical version. Native causal-chain verification, rollout availability,
+old-bundle exclusion, and that UI/generic-writer reconciliation are release gates,
+not functionality delivered here.
