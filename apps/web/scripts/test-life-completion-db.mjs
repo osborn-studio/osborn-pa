@@ -4,6 +4,12 @@ import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
 
+// Test harness only: run every original assertion against the upgraded core.
+if (process.env.PA_TEST_COMPLETION_V2 && process.env.PA_TEST_COMPLETION_V2 !== '1') {
+  throw new Error('LOCAL_ONLY: PA_TEST_COMPLETION_V2 must be unset, empty, or exactly 1');
+}
+const testV2 = process.env.PA_TEST_COMPLETION_V2 === '1';
+
 // Shared DB-test convention: random template0 database on the disposable service.
 // No dotenv, DATABASE_URL, application credentials, service files or .psqlrc.
 if (process.argv.length > 2 ||
@@ -63,8 +69,10 @@ const link = (g, e, enabled = true, user = users[0], type = 'scheduled_for') => 
     VALUES (${quote(id)},${quote(user)},${quote(g)},${quote(e)},${enabled},${quote(type)})`);
   return id;
 };
-const migration = file('../../../supabase/migrations/20260914060000_life_completion_commands.sql');
-const rollback = file('../../../supabase/rollbacks/20260914060000_life_completion_commands.sql');
+const migration = file('../../../supabase/migrations/20260914060000_life_completion_commands.sql') +
+  (testV2 ? '\n' + file('../../../supabase/migrations/20260914070000_life_completion_v2.sql') : '');
+const rollback = (testV2 ? file('../../../supabase/rollbacks/20260914070000_life_completion_v2.sql') + '\n' : '') +
+  file('../../../supabase/rollbacks/20260914060000_life_completion_commands.sql');
 let created = false;
 try {
   // Match the shared harnesses: PGUSER selects the local test administrator;
