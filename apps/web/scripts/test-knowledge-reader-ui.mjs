@@ -28,6 +28,13 @@ await build({
   outfile: join(temp, "app.js"),
   define: { "process.env.NODE_ENV": '"production"' },
 });
+// Keep synthetic records and the browser on the same explicit calendar clock.
+// The UTC instant intentionally falls on different dates in LA and Shanghai.
+const fixtureNow = new Date("2026-09-14T05:30:00Z");
+const timezoneId = process.env.KNOWLEDGE_UI_TIMEZONE || "America/Los_Angeles";
+const fixtureDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: timezoneId, year: "numeric", month: "2-digit", day: "2-digit",
+}).format(fixtureNow);
 const first = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
   second = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const makeRecord = (id, title) => ({
@@ -185,7 +192,7 @@ const server = createServer(async (req, res) => {
   }
   if (url.pathname === "/api/knowledge/activity") {
     send(200, {
-      days: [{ local_date: new Date().toISOString().slice(0, 10), count: 1 }],
+      days: [{ local_date: fixtureDate, count: 1 }],
     });
     return;
   }
@@ -283,7 +290,8 @@ const browser = await chromium.launch({ headless: true });
 const errors = [];
 const checks = [];
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ timezoneId });
+  await page.clock.setFixedTime(fixtureNow);
   page.on("pageerror", (error) => errors.push(error.message));
   for (const width of [320, 390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -381,7 +389,8 @@ try {
   assert.equal(await page.getByLabel("我的价值分 · 0～100").inputValue(), "");
   checks.push("another item starts unrated");
   await page.getByRole("button", { name: "← 返回列表" }).click();
-  const date = new Date().toISOString().slice(0, 10);
+  const date = fixtureDate;
+  assert.equal(await page.evaluate(() => new Intl.DateTimeFormat("en-CA", {year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())), fixtureDate);
   await page.getByLabel("按日期查看", { exact: false }).selectOption(date);
   await page.getByRole("heading", { name: date + " 的收藏" }).waitFor();
   assert.ok(page.url().includes("date=" + date));
@@ -571,6 +580,9 @@ try {
         passed: true,
         scope:
           "browser component integration with synthetic HTTP fixtures; not production E2E",
+        timezone: timezoneId,
+        fixed_time: fixtureNow.toISOString(),
+        fixture_date: fixtureDate,
         checks,
         pageErrors: errors,
       },
