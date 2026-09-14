@@ -133,3 +133,13 @@ Before this fix, the complete Node 24.21.0 gate passed all nine steps at
 2026-09-14T06-32-18.946Z with PATH explicitly aligned (including actual completion
 PostgreSQL tests); that result does not attest a later revision. Re-run the final
 merged revision before release. No remote CI/deployment success is claimed.
+
+
+Sidebar browser gate: local runner and both CI matrix jobs now run
+apps/web/scripts/test-sidebar-ui.mjs in headed Chromium, retaining the trusted
+native browser blur requirement. Linux uses xvfb-run -a; install xvfb and the
+Playwright Chromium dependencies before the local gate. macOS uses the existing
+window server. No headless relaxation or synthetic replacement of native blur.
+Screenshots are stored below the existing browser artifact directory in sidebar/.
+The complete runner now has ten steps. The nine sidebar groups cover component
+geometry/interaction only; actual AppShell pages and physical devices are separate.
