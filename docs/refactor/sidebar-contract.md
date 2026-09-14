@@ -167,8 +167,7 @@ pass. Both client and server esbuild bundles succeed, and actual server-rendered
 markup assertions pass. Running `RESIZABLE_SHELL_HEADED=1 node
 apps/web/scripts/test-sidebar-ui.mjs` then fails at the HTTP listener with
 `listen EPERM 127.0.0.1`, before browser launch. This is a builder sandbox limitation,
-not a browser regression or pass. The updated nine-group browser suite still
-requires the parent verifier's headed rerun; no new Chromium success is claimed.
+not a browser regression or pass. This limitation applied to the coding child; the parent verification below supersedes the pending browser status.
 
 The implementation is confined to these six files:
 
@@ -178,3 +177,15 @@ The implementation is confined to these six files:
 4. `apps/web/__tests__/sidebar-layout.test.js`
 5. `apps/web/scripts/test-sidebar-ui.mjs`
 6. `docs/refactor/sidebar-contract.md`
+
+
+Parent verifier closeout — 2026-09-14 06:28 UTC (2026-09-13 local):
+The osstack parent verifier, outside the coding child sandbox, passed all 28
+pure Vitest checks and all nine headed Chromium 149.0.7827.55 browser groups
+on code revision 95ad8eef28a8ad4ce8d3c945612eb9f3b4293366. This includes first
+paint/SSR readiness, StrictMode cleanup, real pointer capture and trusted browser
+blur. Evidence: research/refactor-execution-2026-09-13/evidence/R05-paint-browser.log
+and R05-paint-LOOP-STATE.json in the original Osborn-PA research workspace.
+The Fable 5.1 closure review found no blocking code defect and required this
+evidence correction. Physical touch/notched-device and integrated application
+acceptance remain separate gates. This closeout changes documentation only.
