@@ -43,8 +43,8 @@ const counts = () => JSON.parse(sql(`SELECT json_build_object(
   'jobs',(SELECT count(*) FROM knowledge_job), 'saved',(SELECT count(*) FROM saved_urls), 'queue',(SELECT count(*) FROM articles_queue))`));
 const migration = '../../../supabase/migrations/20260913165000_knowledge_capture.sql';
 const rollback = '../../../supabase/rollbacks/20260913165000_knowledge_capture.sql';
-const statusMigration = '../../../supabase/migrations/20260913164500_articles_queue_status.sql';
-const statusRollback = '../../../supabase/rollbacks/20260913164500_articles_queue_status.sql';
+const statusMigration = '../../../supabase/migrations/20260913164500_knowledge_queue_status.sql';
+const statusRollback = '../../../supabase/rollbacks/20260913164500_knowledge_queue_status.sql';
 // Exact schema-only production evidence supplied by the parent; no live schema/env reads.
 const legacyStatusCheck = "CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'synced'::text, 'failed'::text])))";
 const expandedStatusCheck = "CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'synced'::text, 'failed'::text, 'waiting_for_body'::text])))";
