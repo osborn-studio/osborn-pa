@@ -1,6 +1,7 @@
 # R05.02 — 现有业务页面接入已评审外壳
 
-本候选仅修改任务指定的 8 个文件。依据原始方案
+初始接入候选仅修改当时任务指定的 8 个文件；本次 reload 回归修复仅修改
+`AppShell.jsx`、`app/layout.js`、`app-shell.test.js` 和本文档。依据原始方案
 `research/refactor-plan-2026-09-13/OSBORN-PA-重构技术产品开发测试验证方案.md`
 第 3 节、`docs/refactor/routes-and-rollout.md`、`docs/refactor/sidebar-contract.md`
 和实际页面源码实现。复用基线的 `ResizableShell`、`NAVIGATION_GROUPS`、
@@ -15,13 +16,17 @@ RootLayout 仅在服务端 `PA_SHELL_V3` 非空时创建服务端 Supabase 客�
 重新求值；无模块级缓存、`getSession()`、owner 身份兜底或客户端授权计算。
 本次默认构建显示产品页面全部为动态服务端渲染。
 
-RootLayout 向 AppShell 传递 `enabled` 布尔值，以及原来的页面和工具 React
-插槽；不传环境对象、身份、用户元数据、会话或密钥。可选 `capabilities` 接口
+RootLayout 向 AppShell 传递 `enabled` 布尔值、原来的页面和工具 React
+插槽，以及本次明确授权的窄字段 `serverIdentity`：成功 `getUser()` 且
+`paShellEnabled` 为 true 时的用户 UUID。不传环境对象、用户元数据、会话或密钥。
+UUID 不是凭据，仅作为旧服务端决定的身份比较基准；它不参与客户端授权或 rollout
+求值，不能把 false 变成 true。可选 `capabilities` 接口
 只接受已在服务器明确求值的能力布尔值。本次 RootLayout 不传该接口，知识读器
 V2 入口始终被过滤；没有修改其独立页面/API 开关。
 
-已启用客户端监听现有 Supabase 认证事件。退出、账号变化和没有有效初始会话时，
-先移除旧业务子树，再整页重新验证；令牌刷新、用户更新及页面重新可见时请求
+已启用客户端监听现有 Supabase 认证事件。退出和账号变化时，
+先提交移除旧业务子树的渲染，再整页重新验证一次；缺失或格式错误的身份则移除
+业务子树并提示手动刷新，不自动重载。令牌刷新、用户更新及页面重新可见时请求
 服务端刷新。浏览器恢复缓存页面时也整页重新验证。监听只负责使旧决定失效，
 不会根据客户端身份授予 shell。监听初始化失败时回退旧布局，避免重载循环。
 未启用的 RootLayout 不挂载 AppShell，也不增加浏览器认证监听。
@@ -60,7 +65,66 @@ redirect、query/hash 或业务默认值。匹配使用 `usePathname` 和 `useSe
   操作不与工具重叠。新增导航和工具控件至少 44px；新增样式使用现有 shell tokens，
   遵循 reduced-motion。
 
-## 已执行验证（2026-09-13）
+## 启动重载回归修复（2026-09-13 至 09-14）
+
+父流程提供的实际证据：Next 3049 + 本地 GoTrue 登录、目标操作成功后，完整打开
+`/workspace` 连续重载超过 100 次。九视野、拖动草稿保留、原生 More 焦点检查此前
+已通过。这里引用父流程结果，不将其记作本编码子任务的浏览器执行结果。
+
+根因是 AppShell 把尚未收到 `INITIAL_SESSION` 时的 `SIGNED_IN` 当成身份变化：
+effect 内 `identity` 每个新 document 都重新成为 undefined，`!identity` 分支每次
+触发 reload。每个 document 内加“一次”限制仍不能消除跨 document 循环。
+另一个问题是旧代码先 `setInvalidated(true)`，紧接着调用 reload；React 尚未提交
+子树移除，原测试在 `act()` 之后才检查 DOM，无法证明导航前已清理业务。
+
+本次直接读取安装的 `@supabase/auth-js` 2.110.7 源码确认顺序：
+`_recoverAndRefresh()` 能通知 `SIGNED_IN`（刷新分支能通知 `TOKEN_REFRESHED`）；
+`onAuthStateChange()` 先注册订阅，再等待 `initializePromise`，然后调用
+`_emitInitialSession()`。该版本把初始化链的通知暂存，待 initializePromise
+解决后依次派发；这不保证 `INITIAL_SESSION` 是首个订阅事件。若订阅时 SDK 已
+完成初始化，则可能只收到 `INITIAL_SESSION`。不能把这两种启动路径混为一谈。
+
+现在所有有效身份事件都与服务端 UUID 比较，不把首个客户端事件当作基准：
+
+- `SIGNED_IN(owner) → INITIAL_SESSION(owner)`、重复同账号登录事件均不导航、不
+  重建业务；INITIAL 事件始终不来时，同账号事件也不会触发循环。
+- 服务端 owner、客户端启动时已经是 other：即使首个事件是 `INITIAL_SESSION`
+  或 `TOKEN_REFRESHED`，也清除业务后 reload 一次，不隐瞒启动期间的账号切换。
+- 正常 owner → other 和 `SIGNED_OUT` 使用同样的清理路径。回调同步返回，停止
+  后忽略后续事件；reload 放在状态提交后的 effect，ref 防止 effect 重放导航。
+- 无 session、无 user、空/非字符串/非 UUID id 不构成有效的账号切换证据：清除
+  业务、显示“登录状态无法确认，请刷新页面重试。”，没有自动重载、重试计时器或
+  客户端授权兜底。无法确认状态不因后续同账号事件恢复旧业务；后续明确的其他
+  账号或退出事件仍清理并 reload 一次，不因先前缺失 initial 而隐藏真实切换。
+- 同账号 token/user 更新保持服务端 refresh，但通过可取消的零延时任务离开 SDK
+  回调链；不在回调内调用或等待 `getSession()` / `getUser()` 等认证 Promise。
+  失效或订阅清理时取消任务，旧回调不再触发导航。未配置、false、服务端认证失败
+  仍走原 legacy 分支；监听初始化异常仍回退 legacy，不循环重载。
+
+实际执行回归：先只增加测试运行旧实现，45 项中 19 项失败、26 项通过；失败包含
+启动误 reload、导航调用时旧 input 仍在 DOM、初始 other 被当基准、无效 session
+反复 reload。修复后再补充 SDK 实例和清理顺序验证，执行：
+
+```sh
+npm test --workspace human-calendar -- --run __tests__/app-shell.test.js __tests__/shell-routes.test.js __tests__/sidebar-layout.test.js __tests__/header-nav-cleanup.test.js
+```
+
+结果：4 个文件、210 项通过，其中 AppShell 文件 52 项。两项使用真实安装的
+GoTrueClient、隔离内存 storage 和受控读取 Promise，分别在初始化未完成/已完成
+时订阅，实际收到 `[SIGNED_IN, INITIAL_SESSION]` / `[INITIAL_SESSION]`；网络
+替身断言零请求。其余组件回归明确驱动事件顺序，涵盖多次新 document、启动 token
+事件、账号切换、退出、malformed/missing initial、StrictMode、清理过期回调、取消
+refresh 任务及 RootLayout 精确 props 白名单。导航替身在 reload 调用时检查旧
+业务 DOM 已移除，并验证业务 effect cleanup 早于 reload。
+
+本次 `npm run build --workspace human-calendar` 默认 Turbopack 构建通过编译、
+TypeScript 检查、80 个静态产物生成和页面优化，产品页面为动态服务端路由。
+
+这些是 SDK/组件/服务端函数单元测试，不是本地 GoTrue 或真实浏览器 E2E。本次没有
+启动浏览器、没有部署；修复后的 Next 3049 + 本地 GoTrue 完整登录与页面重载复验
+由父流程执行。业务服务、缓存、rollout 策略和原交互实现均未修改。
+
+## 初始接入已执行验证（2026-09-13，历史记录）
 
 从仓库根目录执行：
 

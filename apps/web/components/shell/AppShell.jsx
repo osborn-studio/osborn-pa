@@ -12,6 +12,10 @@ import './app-shell.css';
 const AUTH_PATHS = ['/auth', '/login', '/register', '/reset'];
 const pa = SHELL_CAPABILITIES.find(capability => capability.id === 'pa');
 const navigationLabel = item => item.id === 'portal' ? '文档门户' : item.label;
+// Validate only the UUID shape for comparison; this never evaluates rollout or auth.
+const opaqueIdentity = value => typeof value === 'string'
+  && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+  ? value.toLowerCase() : null;
 
 function NavigationLink({ item, active, onClick, selected, label = navigationLabel(item) }) {
   return <Link href={item.href} aria-label={label === navigationLabel(item) ? label : `${label}：${navigationLabel(item)}`} title={navigationLabel(item)}
@@ -43,7 +47,7 @@ function MoreDialog({ dialogRef, onClose, groups, active }) {
   </dialog>;
 }
 
-export default function AppShell({ enabled = false, capabilities, children, controls }) {
+export default function AppShell({ enabled = false, serverIdentity, capabilities, children, controls }) {
   const pathname = usePathname() || '/';
   const search = useSearchParams();
   const router = useRouter();
@@ -51,6 +55,7 @@ export default function AppShell({ enabled = false, capabilities, children, cont
   const outsideShell = AUTH_PATHS.some(path => pathname === path || pathname.startsWith(`${path}/`));
   const approved = enabled === true && !outsideShell;
   const [invalidated, setInvalidated] = useState(false);
+  const reloadStarted = useRef(false);
   const [listenerUnavailable, setListenerUnavailable] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const dialogRef = useRef(null);
@@ -61,37 +66,67 @@ export default function AppShell({ enabled = false, capabilities, children, cont
     items: group.items.filter(item => !item.requiresCapability || capabilities?.[item.requiresCapability] === true),
   }));
 
-  // Identity is used only to invalidate a stale server decision, never to grant one.
-  // A full document refresh also discards the previous account's business state.
+  // Compare against the identity approved by RootLayout, never the first SDK event:
+  // recovery can emit SIGNED_IN/TOKEN_REFRESHED before INITIAL_SESSION, and a
+  // different account may already be present when the SDK starts. Only invalidate.
   useEffect(() => {
     if (!approved) return;
+    const identity = opaqueIdentity(serverIdentity);
+    if (!identity) { setInvalidated('unavailable'); return; }
     let subscription;
-    let identity;
-    const invalidate = () => { setInvalidated(true); window.location.reload(); };
+    let stopped = false;
+    let inconclusive = false;
+    let refreshTimer;
+    const invalidate = (reason = 'reload') => {
+      if (stopped) return;
+      if (reason === 'reload') stopped = true;
+      else inconclusive = true;
+      clearTimeout(refreshTimer);
+      setInvalidated(reason);
+    };
+    // Leave the SDK's awaited callback/initialization chain before revalidation.
+    const refresh = () => {
+      if (stopped || inconclusive) return;
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => { if (!stopped) router.refresh(); }, 0);
+    };
     try {
       ({ data: { subscription } } = getBrowserSupabase().auth.onAuthStateChange((event, session) => {
-        const nextIdentity = session?.user?.id;
-        if (event === 'INITIAL_SESSION') {
-          identity = nextIdentity;
-          if (!identity) invalidate();
-        } else if (event === 'SIGNED_OUT' || (event === 'SIGNED_IN' && !identity)
-          || (identity && nextIdentity !== identity)) {
+        if (stopped) return;
+        const nextIdentity = opaqueIdentity(session?.user?.id);
+        if (event === 'SIGNED_OUT') {
+          invalidate();
+        } else if (!nextIdentity) {
+          // An inconclusive SDK session is not proof of an account switch.
+          // Clear stale business UI, but do not retry on every fresh document.
+          invalidate('unavailable');
+        } else if (nextIdentity !== identity) {
           invalidate();
         } else if (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
-          router.refresh();
+          refresh();
         }
       }));
     } catch { setListenerUnavailable(true); }
-    const revalidate = () => { if (document.visibilityState === 'visible') router.refresh(); };
+    const revalidate = () => { if (document.visibilityState === 'visible') refresh(); };
     const restore = event => { if (event.persisted) invalidate(); };
     window.addEventListener('pageshow', restore);
     document.addEventListener('visibilitychange', revalidate);
     return () => {
+      stopped = true;
+      clearTimeout(refreshTimer);
       subscription?.unsubscribe();
       window.removeEventListener('pageshow', restore);
       document.removeEventListener('visibilitychange', revalidate);
     };
-  }, [approved, router]);
+  }, [approved, serverIdentity, router]);
+
+  // The status render has committed and removed business children before reload.
+  // A ref also guards effect replay; late/repeated auth events cannot navigate twice.
+  useEffect(() => {
+    if (invalidated !== 'reload' || reloadStarted.current) return;
+    reloadStarted.current = true;
+    window.location.reload();
+  }, [invalidated]);
 
   useEffect(() => { setMoreOpen(false); }, [pathname, query, approved]);
   useEffect(() => {
@@ -108,8 +143,9 @@ export default function AppShell({ enabled = false, capabilities, children, cont
     }
   }, [moreOpen]);
 
+  if (invalidated) return <p role="status">{invalidated === 'reload'
+    ? '正在重新验证登录状态…' : '登录状态无法确认，请刷新页面重试。'}</p>;
   if (!approved || listenerUnavailable) return <ShellProvider enabled={false}>{children}{controls}</ShellProvider>;
-  if (invalidated) return <p role="status">正在重新验证登录状态…</p>;
 
   return <ShellProvider enabled>
     <div ref={rootRef} className="pa-app-shell">

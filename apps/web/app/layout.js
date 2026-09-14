@@ -36,10 +36,13 @@ export default async function RootLayout({ children }) {
   const locale = await getLocale();
   const messages = await getMessages();
   let shellEnabled = false;
+  let shellIdentity;
   if (process.env.PA_SHELL_V3) {
     try {
       const { data, error } = await (await getServerSupabase()).auth.getUser();
       shellEnabled = paShellEnabled(error ? undefined : data?.user?.id);
+      // Opaque comparison baseline only: the server boolean remains authoritative.
+      if (shellEnabled) shellIdentity = data.user.id;
     } catch {
       // Unconfigured auth, expired cookies and network failures retain the old layout.
       shellEnabled = false;
@@ -59,7 +62,7 @@ export default async function RootLayout({ children }) {
         <NextIntlClientProvider locale={locale} messages={messages}>
           {shellEnabled ? (
             <Suspense fallback={legacy}>
-              <AppShell enabled={shellEnabled} controls={controls}>{children}</AppShell>
+              <AppShell enabled={shellEnabled} serverIdentity={shellIdentity} controls={controls}>{children}</AppShell>
             </Suspense>
           ) : legacy}
           <SwRegister />
