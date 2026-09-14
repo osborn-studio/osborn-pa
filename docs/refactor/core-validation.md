@@ -122,3 +122,14 @@ With `BASE` set to the actual parent integration base, inspect
 `git ls-files --others --exclude-standard`. Resolve every out-of-scope path before
 integration. This is a required parent audit, not a claim that an automated strict
 gate already exists. The parent osstack process handles commits for this worktree.
+
+
+Fable 5.1 review follow-up: the local runner now invokes node children with
+process.execPath and prepends that executable directory to npm child PATH.
+Recorded node_executable and node_version therefore identify the actual runtime
+used by nested harnesses/builds, even when launched by absolute path under a
+different default shell Node. Interrupts between commands prevent the next spawn.
+Before this fix, the complete Node 24.21.0 gate passed all nine steps at
+2026-09-14T06-32-18.946Z with PATH explicitly aligned (including actual completion
+PostgreSQL tests); that result does not attest a later revision. Re-run the final
+merged revision before release. No remote CI/deployment success is claimed.

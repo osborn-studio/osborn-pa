@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { resolve, join } from 'node:path';
+import { resolve, join, dirname, delimiter } from 'node:path';
 import { finished } from 'node:stream/promises';
 
 // Repeatable developer gate. This does not authorize production rollout or
@@ -13,6 +13,8 @@ if(manifest.name!=='osborn-pa') throw new Error('WRONG_WORKSPACE');
 if(![22,24].includes(Number(process.versions.node.split('.')[0]))) throw new Error('Use Node.js 22 or 24 to match CI');
 const directory=resolve(root,'docs/knowledge-implementation/evidence/foundation-validation',new Date().toISOString().replaceAll(':','-'));
 await mkdir(directory,{recursive:true});
+// Pin child interpreters and npm's nested scripts to the attested runtime.
+const childPath = dirname(process.execPath) + delimiter + (process.env.PATH || '');
 const commands=[
   ['workspace','npm',['run','ci:all']],
   ['database','node',['apps/web/scripts/test-knowledge-db.mjs']],
@@ -25,7 +27,7 @@ const commands=[
   ['build','npm',['run','build','--workspace','human-calendar']],
 ];
 const report={scope:'local foundation; not production or real-device acceptance',started_at:new Date().toISOString(),
-  node_version:process.version,
+  node_version:process.version,node_executable:process.execPath,
   commit:execFileSync('git',['rev-parse','HEAD'],{cwd:root,encoding:'utf8'}).trim(),checks:[],passed:false};
 let active;
 let interrupted;
@@ -45,7 +47,7 @@ async function runCommand(name,bin,args){
   let code=1;
   let signal;
   try{
-    child=spawn(bin,args,{cwd:root,env:{...process.env,KNOWLEDGE_READER_V2:'owner',KNOWLEDGE_UI_EVIDENCE:join(directory,'browser')},stdio:['ignore','pipe','pipe']});
+    child=spawn(bin === 'node' ? process.execPath : bin,args,{cwd:root,env:{...process.env,PATH:childPath,KNOWLEDGE_READER_V2:'owner',KNOWLEDGE_UI_EVIDENCE:join(directory,'browser')},stdio:['ignore','pipe','pipe']});
     active=child;
     child.on('error',fail);
     child.stdout.on('error',fail);child.stderr.on('error',fail);
@@ -66,6 +68,7 @@ async function runCommand(name,bin,args){
 }
 try{
 for(const [name,bin,args] of commands){
+  if(interrupted) break;
   const started=Date.now();
   const result=await runCommand(name,bin,args);
   report.checks.push({name,...result,duration_ms:Date.now()-started});
