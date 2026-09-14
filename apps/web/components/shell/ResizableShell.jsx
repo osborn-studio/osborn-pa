@@ -19,6 +19,7 @@ export default function ResizableShell({ sidebar, mobileNavigation, children }) 
   const mainRef = useRef(null);
   const toggleRef = useRef(null);
   const separatorRef = useRef(null);
+  const mobileNavigationRef = useRef(null);
   const sidebarId = useId();
   const [containerWidth, setContainerWidth] = useState(null);
   const widthRef = useRef(null);
@@ -66,8 +67,11 @@ export default function ResizableShell({ sidebar, mobileNavigation, children }) 
       if (width !== widthRef.current) {
         // Move focus before React disables/hides the control (native blur can lose it).
         const focused = document.activeElement;
-        if (!layoutForWidth(width, preferenceRef.current).resizable
-          && (focused === separatorRef.current || focused === toggleRef.current)) {
+        const nextLayout = layoutForWidth(width, preferenceRef.current);
+        const hidesMobileFocus = nextLayout.mode !== 'mobile'
+          && mobileNavigationRef.current?.contains(focused);
+        if (hidesMobileFocus || (!nextLayout.resizable
+          && (focused === separatorRef.current || focused === toggleRef.current))) {
           mainRef.current?.focus({ preventScroll: true });
         }
         // Also cancel cap changes within desktop, so no stale drag geometry is committed.
@@ -188,7 +192,7 @@ export default function ResizableShell({ sidebar, mobileNavigation, children }) 
           if (dragRef.current?.pointerId === event.pointerId) finishDrag(false);
         }} />
       <main ref={mainRef} className="r05-shell-main" tabIndex={-1}>{children}</main>
-      <div className="r05-shell-mobileNavigation" hidden={layout.mode !== 'mobile'}>
+      <div ref={mobileNavigationRef} className="r05-shell-mobileNavigation" hidden={layout.mode !== 'mobile'}>
         {mobileNavigation}
       </div>
     </div>
