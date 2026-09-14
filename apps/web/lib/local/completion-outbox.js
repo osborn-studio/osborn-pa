@@ -56,31 +56,53 @@ function validReceipt(data, command) {
 }
 
 const view = row => row ? ({ seq: row.seq, command: JSON.parse(row.body), status: row.status,
-  attempts: row.attempts, lastError: row.lastError, receipt: row.receipt ? JSON.parse(row.receipt) : null }) : null;
+  attempts: row.attempts, lastError: row.lastError, dismissedAt: row.dismissedAt ?? null,
+  receipt: row.status === 'acknowledged' && row.receipt ? JSON.parse(row.receipt) : null }) : null;
+const dismissible = new Set([400, 403, 404, 409, 413, 422].map(status => `HTTP_${status}`));
 
 /**
- * Permanently bind to a server-approved principal. getAuthenticatedUser MUST call
+ * Permanently bind to a server-approved principal. getActivePrincipal synchronously
+ * snapshots the active UI's last approved UUID (or null); it is NOT server auth.
+ * getAuthenticatedUser MUST call
  * the actual auth.getUser(), returning its verified user or null (never a session).
  * See docs/refactor/completion-outbox.md for lifecycle and blocked-command policy.
  */
 export function createCompletionOutbox(options) {
-  if (!onlyKeys(options, ['principalId', 'getAuthenticatedUser', 'fetcher', 'leaseMs', 'requestTimeoutMs'])
+  if (!onlyKeys(options, ['principalId', 'getActivePrincipal', 'getAuthenticatedUser', 'fetcher', 'leaseMs', 'requestTimeoutMs'])
     || typeof options.principalId !== 'string' || !PRINCIPAL.test(options.principalId)
+    || typeof options.getActivePrincipal !== 'function'
     || typeof options.getAuthenticatedUser !== 'function'
     || ('fetcher' in options && typeof options.fetcher !== 'function')) throw failure('INVALID_OPTIONS');
-  const { getAuthenticatedUser, fetcher = (...args) => globalThis.fetch(...args),
-    leaseMs = 30_000, requestTimeoutMs = 15_000 } = options;
-  if (!positiveDuration(leaseMs) || !positiveDuration(requestTimeoutMs)) throw failure('INVALID_OPTIONS');
+  const { getActivePrincipal, getAuthenticatedUser, fetcher = (...args) => globalThis.fetch(...args),
+    leaseMs = 30_000, requestTimeoutMs = Math.min(15_000, Math.floor(leaseMs / 2)) } = options;
+  if (!positiveDuration(leaseMs) || !positiveDuration(requestTimeoutMs) || requestTimeoutMs >= leaseMs) {
+    throw failure('INVALID_OPTIONS');
+  }
   const principalId = options.principalId.toLowerCase();
   // No IndexedDB construction, open, network, or timer until an explicit operation.
   let db, owner, closed = false, running = false, controller, closing;
   const assertOpen = () => { if (closed) throw failure('CLOSED'); };
-  async function assertPrincipal() {
+  function assertPrincipal() {
     assertOpen();
+    const active = getActivePrincipal();
+    if (typeof active !== 'string' || !PRINCIPAL.test(active)) throw failure('AUTH_REQUIRED');
+    if (active.toLowerCase() !== principalId) throw failure('PRINCIPAL_MISMATCH');
+  }
+  // Synchronous principal checks around DB awaits also work inside Dexie transactions.
+  // Only IndexedDB work belongs there; fresh auth and fetch always run outside them.
+  async function checked(work) {
+    assertPrincipal();
+    const result = await work();
+    assertPrincipal();
+    return result;
+  }
+  async function assertVerifiedPrincipal() {
+    assertPrincipal();
     if (globalThis.navigator?.onLine === false) throw failure('OFFLINE');
     let user;
-    try { user = await getAuthenticatedUser(); } catch { assertOpen(); throw failure('AUTH_UNAVAILABLE'); }
-    assertOpen();
+    try { user = await bounded(() => getAuthenticatedUser(), requestTimeoutMs); }
+    catch { assertPrincipal(); throw failure('AUTH_UNAVAILABLE'); }
+    assertPrincipal();
     if (globalThis.navigator?.onLine === false) throw failure('OFFLINE');
     if (!user || typeof user.id !== 'string' || !PRINCIPAL.test(user.id)) throw failure('AUTH_REQUIRED');
     if (user.id.toLowerCase() !== principalId) throw failure('PRINCIPAL_MISMATCH');
@@ -92,32 +114,30 @@ export function createCompletionOutbox(options) {
       db.version(1).stores({ commands: '++seq, &eventUuid, status' });
       owner = globalThis.crypto.randomUUID();
     }
-    if (!db.isOpen()) await db.open();
-    assertOpen();
+    if (!db.isOpen()) await checked(() => db.open());
+    assertPrincipal();
     return db;
   }
   async function guarded(work) {
-    await assertPrincipal();
-    const result = await work(await database());
-    await assertPrincipal();
-    return result;
+    assertPrincipal();
+    const db = await database();
+    return checked(() => work(db));
   }
-  const head = table => table.orderBy('seq').filter(row => row.status !== 'acknowledged').first();
+  const head = table => table.orderBy('seq').filter(row => !['acknowledged', 'dismissed'].includes(row.status)).first();
   const owns = (row, claim) => row?.status === 'in_flight' && row.owner === owner && row.fence === claim.fence;
 
   async function enqueue(input) {
     // Snapshot before the first await: caller mutations cannot alter durable intent.
     const command = normalize(input), body = JSON.stringify(command);
     return guarded(db => db.transaction('rw', db.commands, async () => {
-      assertOpen();
-      const existing = await db.commands.where('eventUuid').equals(command.eventUuid).first();
+      const existing = await checked(() => db.commands.where('eventUuid').equals(command.eventUuid).first());
       if (existing) {
         if (existing.body !== body) throw failure('IDEMPOTENCY_CONFLICT');
         return view(existing);
       }
       const row = { eventUuid: command.eventUuid, body, status: 'pending', attempts: 0,
         lastError: null, receipt: null, owner: null, leaseUntil: 0, fence: 0 };
-      row.seq = await db.commands.add(row);
+      row.seq = await checked(() => db.commands.add(row));
       return view(row);
     }));
   }
@@ -136,20 +156,33 @@ export function createCompletionOutbox(options) {
   async function status() {
     return guarded(db => db.transaction('r', db.commands, async () => {
       const counts = {};
-      for (const state of ['pending', 'in_flight', 'blocked', 'acknowledged']) {
-        counts[state] = await db.commands.where('status').equals(state).count();
+      for (const state of ['pending', 'in_flight', 'blocked', 'acknowledged', 'dismissed']) {
+        counts[state] = await checked(() => db.commands.where('status').equals(state).count());
       }
-      return { ...counts, head: view(await head(db.commands)) };
+      return { ...counts, head: view(await checked(() => head(db.commands))) };
     }));
   }
   async function retryBlocked(eventUuid) {
     if (!isUUID(eventUuid)) throw failure('INVALID_ID');
     return guarded(db => db.transaction('rw', db.commands, async () => {
-      assertOpen();
-      const row = await head(db.commands);
+      const row = await checked(() => head(db.commands));
       if (row?.status !== 'blocked' || !sameUUID(row.eventUuid, eventUuid)) throw failure('NOT_BLOCKED_HEAD');
-      await db.commands.update(row.seq, { status: 'pending', lastError: null });
+      await checked(() => db.commands.update(row.seq, { status: 'pending', lastError: null }));
       return view({ ...row, status: 'pending', lastError: null });
+    }));
+  }
+
+  async function dismissBlocked(eventUuid) {
+    if (!isUUID(eventUuid)) throw failure('INVALID_ID');
+    return guarded(db => db.transaction('rw', db.commands, async () => {
+      const existing = await checked(() => db.commands.where('eventUuid').equals(eventUuid.toLowerCase()).first());
+      if (existing?.status === 'dismissed') return view(existing);
+      const row = await checked(() => head(db.commands));
+      if (row?.status !== 'blocked' || !sameUUID(row.eventUuid, eventUuid)) throw failure('NOT_BLOCKED_HEAD');
+      if (!dismissible.has(row.lastError)) throw failure('NOT_DISMISSIBLE');
+      const patch = { status: 'dismissed', dismissedAt: Date.now() };
+      await checked(() => db.commands.update(row.seq, patch));
+      return view({ ...row, ...patch });
     }));
   }
 
@@ -158,42 +191,51 @@ export function createCompletionOutbox(options) {
     await db.transaction('rw', db.commands, async () => {
       const row = await db.commands.get(claim.seq);
       if (owns(row, claim)) await db.commands.update(row.seq,
-        { status: 'pending', owner: null, leaseUntil: 0, fence: row.fence + 1 });
+        { status: 'pending', receipt: null, owner: null, leaseUntil: 0, fence: row.fence + 1 });
     });
   }
 
-  // Timer exists only for this explicit request (including reading its body).
-  async function request(body) {
-    controller = new AbortController();
-    const signal = controller.signal;
+  // Bounds this queue's wait even when an adapter ignores cancellation. Never abort
+  // a shared auth client: late auth settles only its discarded race branch.
+  async function bounded(work, timeoutMs) {
+    assertOpen();
+    const current = new AbortController();
+    controller = current;
+    const signal = current.signal;
     let timer, onAbort;
     try {
       return await Promise.race([
         new Promise((_, reject) => {
           onAbort = () => reject(failure('REQUEST_ABORTED'));
           signal.addEventListener('abort', onAbort, { once: true });
-          timer = setTimeout(() => controller?.abort(), requestTimeoutMs);
+          timer = setTimeout(() => current.abort(), timeoutMs);
         }),
-        (async () => {
-          const response = await fetcher('/api/life/completion', {
-            method: 'POST', credentials: 'same-origin', redirect: 'error',
-            headers: { 'Content-Type': 'application/json' }, body, signal,
-          });
-          if (!response?.ok || response.status < 200 || response.status >= 300) {
-            const status = response?.status;
-            return { state: status >= 500 || status === 408 || status === 429 ? 'retryable' : 'blocked',
-              reason: Number.isInteger(status) ? `HTTP_${status}` : 'INVALID_RESPONSE' };
-          }
-          try { return { state: 'acknowledged', receipt: await response.json() }; }
-          catch { return { state: 'blocked', reason: 'INVALID_RECEIPT' }; }
-        })(),
+        Promise.resolve().then(() => { assertOpen(); return work(signal); }),
       ]);
-    } catch { return { state: 'retryable', reason: 'NETWORK_ERROR' }; }
-    finally {
+    } finally {
       clearTimeout(timer);
       signal.removeEventListener('abort', onAbort);
-      controller = undefined;
+      if (controller === current) controller = undefined;
     }
+  }
+
+  async function request(body, timeoutMs) {
+    try {
+      return await bounded(async signal => {
+        const response = await fetcher('/api/life/completion', {
+          method: 'POST', credentials: 'same-origin', redirect: 'error',
+          headers: { 'Content-Type': 'application/json' }, body, signal,
+        });
+        if (!response?.ok || response.status < 200 || response.status >= 300) {
+          const status = response?.status;
+          if (status === 401) return { state: 'paused', reason: 'HTTP_401' };
+          return { state: status >= 500 || status === 408 || status === 429 ? 'retryable' : 'blocked',
+            reason: Number.isInteger(status) ? `HTTP_${status}` : 'INVALID_RESPONSE' };
+        }
+        try { return { state: 'acknowledged', receipt: await response.json() }; }
+        catch { return { state: 'blocked', reason: 'INVALID_RECEIPT' }; }
+      }, timeoutMs);
+    } catch { return { state: 'retryable', reason: 'NETWORK_ERROR' }; }
   }
 
   async function replayNext() {
@@ -202,7 +244,7 @@ export function createCompletionOutbox(options) {
     running = true;
     try {
       const result = await replayClaim();
-      await assertPrincipal(); // after cleanup: last await before delivery
+      assertPrincipal(); // synchronous delivery barrier after storage/cleanup
       return result;
     } catch (error) {
       if (closed || error.code === 'CLOSED') return { state: 'closed' };
@@ -216,40 +258,51 @@ export function createCompletionOutbox(options) {
   async function replayClaim() {
     let claim;
     try {
-      await assertPrincipal();
+      await assertVerifiedPrincipal();
       const db = await database();
       const selected = await db.transaction('rw', db.commands, async () => {
-        assertOpen();
-        const row = await head(db.commands);
+        const row = await checked(() => head(db.commands));
         if (!row) return { state: 'idle' };
         if (row.status === 'blocked') return { state: 'blocked', reason: row.lastError, command: JSON.parse(row.body) };
         if (row.status === 'in_flight' && row.leaseUntil > Date.now()) return { state: 'busy' };
         const next = { ...row, status: 'in_flight', owner, fence: row.fence + 1,
-          leaseUntil: Date.now() + leaseMs, attempts: row.attempts + 1 };
-        await db.commands.put(next);
+          receipt: null, leaseUntil: Date.now() + leaseMs, attempts: row.attempts + 1 };
+        await checked(() => db.commands.put(next));
         return { claim: next };
       });
       claim = selected.claim;
-      await assertPrincipal(); // after claiming, immediately before the request
+      await assertVerifiedPrincipal(); // after claiming, immediately before the request
       if (!claim) return selected;
-      if (claim.leaseUntil <= Date.now()) return { state: 'superseded' };
-      let result = await request(claim.body);
-      await assertPrincipal(); // suppress any response belonging to the prior login
+      // Auth can consume most of the lease. Leave at least 1ms before its deadline.
+      const timeoutMs = Math.min(requestTimeoutMs, claim.leaseUntil - Date.now() - 1);
+      if (timeoutMs < 1) return { state: 'superseded' };
+      let result = await request(claim.body, timeoutMs);
+      await assertVerifiedPrincipal(); // suppress any response belonging to the prior login
       const command = JSON.parse(claim.body);
       if (result.state === 'acknowledged' && !validReceipt(result.receipt, command)) {
         result = { state: 'blocked', reason: 'INVALID_RECEIPT' };
       }
-      const applied = await db.transaction('rw', db.commands, async () => {
-        assertOpen();
-        const current = await db.commands.get(claim.seq);
+      // Persist the response under the live claim, still unconfirmed and hidden
+      // from readers. Post-commit auth must finish before the head can advance.
+      const staged = await db.transaction('rw', db.commands, async () => {
+        const current = await checked(() => db.commands.get(claim.seq));
         if (!owns(current, claim) || current.leaseUntil <= Date.now()) return false;
-        await db.commands.update(claim.seq, { status: result.state === 'retryable' ? 'pending' : result.state,
-          lastError: result.reason ?? null, receipt: result.state === 'acknowledged' ? JSON.stringify(result.receipt) : null,
-          owner: null, leaseUntil: 0 });
+        await checked(() => db.commands.update(claim.seq, { lastError: result.reason ?? null,
+          receipt: result.state === 'acknowledged' ? JSON.stringify(result.receipt) : null }));
         return true;
       });
-      await assertPrincipal(); // commit awaited: check again before exposing data
-      return applied ? { ...result, command } : { state: 'superseded' };
+      await assertVerifiedPrincipal(); // includes the committed response, not just fetch
+      if (!staged) return { state: 'superseded' };
+      const applied = await checked(() => db.transaction('rw', db.commands, async () => {
+        const current = await checked(() => db.commands.get(claim.seq));
+        if (!owns(current, claim) || current.leaseUntil <= Date.now()) return false;
+        await checked(() => db.commands.update(claim.seq, {
+          status: ['retryable', 'paused'].includes(result.state) ? 'pending' : result.state,
+          owner: null, leaseUntil: 0,
+        }));
+        return true;
+      }));
+      return applied ? (result.state === 'paused' ? result : { ...result, command }) : { state: 'superseded' };
     } finally {
       await release(claim); // failures propagate; an expired lease still permits recovery
     }
@@ -265,7 +318,7 @@ export function createCompletionOutbox(options) {
       try {
         await db.transaction('rw', db.commands, async () => {
           await db.commands.filter(row => row.status === 'in_flight' && row.owner === owner).modify(row => {
-            row.status = 'pending'; row.owner = null; row.leaseUntil = 0; row.fence += 1;
+            row.status = 'pending'; row.receipt = null; row.owner = null; row.leaseUntil = 0; row.fence += 1;
           });
         });
       } finally { db.close(); }
@@ -273,5 +326,5 @@ export function createCompletionOutbox(options) {
     return closing;
   }
 
-  return Object.freeze({ principalId, enqueue, read, list, status, replayNext, retryBlocked, close });
+  return Object.freeze({ principalId, enqueue, read, list, status, replayNext, retryBlocked, dismissBlocked, close });
 }

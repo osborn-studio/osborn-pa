@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
-import { IDBObjectStore } from 'fake-indexeddb';
+import { IDBIndex, IDBObjectStore } from 'fake-indexeddb';
 import { execFileSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCompletionOutbox } from '../lib/local/completion-outbox.js';
@@ -25,7 +25,7 @@ const ok = (c) => ({ ok: true, status: 200, json: async () => receipt(c) });
 function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
 let instances, identity, fetcher;
 function queue(options = {}) {
-  const q = createCompletionOutbox({ principalId: A, getAuthenticatedUser: async () => identity, fetcher, ...options });
+  const q = createCompletionOutbox({ principalId: A, getActivePrincipal: () => identity?.id ?? null, getAuthenticatedUser: async () => identity, fetcher, ...options });
   instances.push(q); return q;
 }
 beforeEach(() => { instances = []; identity = { id: A }; fetcher = vi.fn(async (_url, init) => ok(JSON.parse(init.body))); });
@@ -37,10 +37,189 @@ afterEach(async () => {
 });
 
 describe('principal-bound durable completion commands', () => {
+  it('regression: enqueues and reads durably offline without calling server auth', async () => {
+    const auth = vi.fn(async () => { throw new Error('offline'); });
+    vi.stubGlobal('navigator', { onLine: false });
+    const q = queue({ getAuthenticatedUser: auth });
+    const saved = await q.enqueue(command()); await q.close();
+    const reopened = queue({ getAuthenticatedUser: auth });
+    expect(await reopened.read(EVENT)).toEqual(saved);
+    expect(await reopened.list()).toEqual([saved]);
+    expect(await reopened.status()).toMatchObject({ pending: 1, head: saved });
+    expect(auth).not.toHaveBeenCalled(); expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('regression: HTTP 401 pauses pending intent and never lets the tail overtake', async () => {
+    fetcher.mockResolvedValueOnce({ ok: false, status: 401 });
+    const q = queue(); await q.enqueue(command()); await q.enqueue(command({ eventUuid: NEXT }));
+    expect(await q.replayNext()).toEqual({ state: 'paused', reason: 'HTTP_401' });
+    expect(await q.read(EVENT)).toMatchObject({ status: 'pending', command: command(), receipt: null });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    await q.replayNext();
+    expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[0][1].body);
+  });
+  it('regression: explicitly dismisses a 409 head, retains dedupe, then accepts fresh intent', async () => {
+    fetcher.mockResolvedValueOnce({ ok: false, status: 409 });
+    const q = queue(); const original = await q.enqueue(command());
+    expect((await q.replayNext()).state).toBe('blocked');
+    const fresh = command({ eventUuid: NEXT, expectedUpdatedAt: '2026-09-14T02:00:00.654321+00:00' });
+    await q.enqueue(fresh);
+    expect((await q.replayNext()).state).toBe('blocked');
+    await expect(q.dismissBlocked(NEXT)).rejects.toMatchObject({ code: 'NOT_BLOCKED_HEAD' });
+    const tombstone = await q.dismissBlocked(EVENT);
+    expect(tombstone).toMatchObject({ seq: original.seq, status: 'dismissed', command: command(),
+      lastError: 'HTTP_409', receipt: null, dismissedAt: expect.any(Number) });
+    expect(await q.dismissBlocked(EVENT)).toEqual(tombstone);
+    expect(await q.enqueue(command())).toEqual(tombstone);
+    await expect(q.enqueue(command({ expectedUpdatedAt: null }))).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
+    await q.close(); const reopened = queue();
+    expect(await reopened.read(EVENT)).toEqual(tombstone);
+    expect(await reopened.status()).toMatchObject({ dismissed: 1, pending: 1, head: { command: fresh } });
+    expect((await reopened.replayNext()).state).toBe('acknowledged');
+    expect(JSON.parse(fetcher.mock.calls[1][1].body)).toEqual(fresh);
+  });
+  it.each([1, 14, 15])('regression: rejects lease %s with explicit timeout 15', leaseMs => {
+    expect(() => queue({ leaseMs, requestTimeoutMs: 15 })).toThrow('INVALID_OPTIONS');
+  });
+  it.each([null, B, Promise.resolve(A)])('denies local access for inactive/wrong/async snapshot %j', async active => {
+    const auth = vi.fn(async () => ({ id: A })); let snapshot = A;
+    const q = queue({ getActivePrincipal: () => snapshot, getAuthenticatedUser: auth });
+    await q.enqueue(command()); snapshot = active;
+    for (const action of [() => q.enqueue(command()), () => q.read(EVENT), () => q.list(),
+      () => q.status(), () => q.retryBlocked(EVENT), () => q.dismissBlocked(EVENT)]) {
+      await expect(action()).rejects.toHaveProperty('code', active === B ? 'PRINCIPAL_MISMATCH' : 'AUTH_REQUIRED');
+    }
+    expect(auth).not.toHaveBeenCalled();
+  });
+  it.each([null, { id: B }])('fresh server identity %j cannot be replaced by a matching local snapshot', async user => {
+    const q = queue({ getAuthenticatedUser: async () => user }); await q.enqueue(command());
+    expect((await q.replayNext()).state).toBe('paused'); expect(fetcher).not.toHaveBeenCalled();
+    expect((await q.read(EVENT)).status).toBe('pending');
+  });
+  it.each([400, 403, 404, 409, 413, 422])('dismisses only definitive HTTP %s without local auth calls', async status => {
+    const auth = vi.fn(async () => ({ id: A })); const q = queue({ getAuthenticatedUser: auth });
+    await q.enqueue(command()); fetcher.mockResolvedValueOnce({ ok: false, status }); await q.replayNext();
+    auth.mockClear(); vi.stubGlobal('navigator', { onLine: false });
+    await q.retryBlocked(EVENT);
+    expect(auth).not.toHaveBeenCalled();
+    vi.stubGlobal('navigator', { onLine: true }); fetcher.mockResolvedValueOnce({ ok: false, status }); await q.replayNext();
+    auth.mockClear(); vi.stubGlobal('navigator', { onLine: false });
+    expect((await q.dismissBlocked(EVENT)).status).toBe('dismissed');
+    expect((await q.status()).head).toBeNull(); expect(await q.list()).toHaveLength(1);
+    expect(auth).not.toHaveBeenCalled();
+  });
+  it.each(['network', 'invalid-receipt', 'invalid-response', 408, 429, 500, 502])
+  ('cannot dismiss ambiguous outcome %s; same-ID replay can recover', async outcome => {
+    fetcher.mockImplementationOnce(async () => {
+      if (outcome === 'network') throw new Error('response discarded');
+      if (outcome === 'invalid-receipt') return { ok: true, status: 200, json: async () => ({}) };
+      if (outcome === 'invalid-response') return undefined;
+      return { ok: false, status: outcome };
+    });
+    const q = queue(); await q.enqueue(command()); await q.enqueue(command({ eventUuid: NEXT }));
+    await q.replayNext(); const before = await q.read(EVENT);
+    await expect(q.dismissBlocked(EVENT)).rejects.toHaveProperty('code');
+    expect(await q.read(EVENT)).toEqual(before);
+    if (before.status === 'blocked') await q.retryBlocked(EVENT);
+    expect((await q.replayNext()).state).toBe('acknowledged');
+    expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[0][1].body);
+  });
+  it('bounds never-resolving auth with durable pending intent and no POST', async () => {
+    const auth = deferred();
+    const q = queue({ requestTimeoutMs: 10, getAuthenticatedUser: () => auth.promise });
+    await q.enqueue(command());
+    expect(await q.replayNext()).toEqual({ state: 'paused', reason: 'AUTH_UNAVAILABLE' });
+    expect(await q.read(EVENT)).toMatchObject({ status: 'pending', command: command(), receipt: null });
+    auth.resolve({ id: A }); await Promise.resolve(); expect(fetcher).not.toHaveBeenCalled();
+  }, 1000);
+  it('clamps request timeout to lease remaining after fresh auth', async () => {
+    let now = 1000, calls = 0; vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const q = queue({ leaseMs: 100, requestTimeoutMs: 80, getAuthenticatedUser: async () => {
+      if (++calls === 2) now += 75; return { id: A };
+    } });
+    await q.enqueue(command());
+    fetcher.mockImplementationOnce(() => new Promise(() => {}));
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    expect((await q.replayNext()).state).toBe('retryable');
+    expect(timers.mock.calls.some(([, ms]) => ms > 0 && ms < 25)).toBe(true);
+    expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
+    expect((await q.read(EVENT)).command).toEqual(command());
+  });
+  it('derives a valid default timeout from a shorter lease', async () => {
+    const q = queue({ leaseMs: 100 }); await q.enqueue(command());
+    fetcher.mockImplementationOnce(() => new Promise(() => {}));
+    const timers = vi.spyOn(globalThis, 'setTimeout');
+    expect((await q.replayNext()).state).toBe('retryable');
+    expect(timers.mock.calls.filter(([, ms]) => ms === 15000)).toHaveLength(0);
+    expect(timers.mock.calls.some(([, ms]) => ms > 0 && ms < 100)).toBe(true);
+  }, 1000);
+  it.each(['timeout', 'close', 'mismatch'])('keeps post-commit receipt unconfirmed on auth %s', async failure => {
+    const auth = deferred(), started = deferred(); let calls = 0;
+    const q = queue({ requestTimeoutMs: 200, getAuthenticatedUser: async () => {
+      if (++calls === 4) { started.resolve(); return auth.promise; } return { id: A };
+    } });
+    await q.enqueue(command()); await q.enqueue(command({ eventUuid: NEXT }));
+    const replay = q.replayNext(); await started.promise;
+    // Until post-commit verification completes, no peer may skip to the tail.
+    const peer = queue(); expect(await peer.replayNext()).toEqual({ state: 'busy' });
+    expect((await peer.read(EVENT)).receipt).toBeNull();
+    if (failure === 'close') await q.close();
+    if (failure === 'mismatch') auth.resolve({ id: B });
+    expect(await replay).toEqual(failure === 'close' ? { state: 'closed' }
+      : { state: 'paused', reason: failure === 'timeout' ? 'AUTH_UNAVAILABLE' : 'PRINCIPAL_MISMATCH' });
+    expect(await peer.read(EVENT)).toMatchObject({ status: 'pending', command: command(), receipt: null });
+    auth.resolve({ id: A }); await Promise.resolve();
+    expect((await peer.replayNext()).state).toBe('acknowledged');
+    expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[0][1].body);
+  }, 1000);
+  it('does not dispatch when fresh auth consumes the entire lease', async () => {
+    let now = 1000, calls = 0; vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const q = queue({ leaseMs: 100, getAuthenticatedUser: async () => {
+      if (++calls === 2) now += 100; return { id: A };
+    } });
+    await q.enqueue(command());
+    expect(await q.replayNext()).toEqual({ state: 'superseded' });
+    expect(fetcher).not.toHaveBeenCalled(); expect((await q.read(EVENT)).status).toBe('pending');
+  });
+  it('close during initial unresolved auth settles without waiting for that promise', async () => {
+    const auth = deferred(), started = deferred();
+    const q = queue({ getAuthenticatedUser: () => { started.resolve(); return auth.promise; } });
+    await q.enqueue(command()); const replay = q.replayNext(); await started.promise; await q.close();
+    expect(await replay).toEqual({ state: 'closed' });
+    auth.resolve({ id: A }); await Promise.resolve();
+    expect(fetcher).not.toHaveBeenCalled(); expect((await queue().read(EVENT)).status).toBe('pending');
+  }, 1000);
+  it('closing a peer cannot cancel this queue auth wait', async () => {
+    const auth = deferred(), started = deferred(); let calls = 0;
+    const q = queue({ getAuthenticatedUser: async () => {
+      if (++calls === 2) { started.resolve(); return auth.promise; } return { id: A };
+    } });
+    await q.enqueue(command()); const peer = queue(); await peer.list();
+    const replay = q.replayNext(); await started.promise; await peer.close();
+    auth.resolve({ id: A }); expect((await replay).state).toBe('acknowledged');
+  });
+  it('calls server auth and fetch outside all Dexie transactions and cleans every wait timer', async () => {
+    const auth = vi.fn(async () => { expect(Dexie.currentTransaction).toBeFalsy(); return { id: A }; });
+    fetcher.mockImplementation(async (_url, init) => {
+      expect(Dexie.currentTransaction).toBeFalsy(); return ok(JSON.parse(init.body));
+    });
+    const q = queue({ getAuthenticatedUser: auth }); await q.enqueue(command());
+    const timers = vi.spyOn(globalThis, 'setTimeout'), clear = vi.spyOn(globalThis, 'clearTimeout');
+    expect((await q.replayNext()).state).toBe('acknowledged');
+    expect(auth).toHaveBeenCalled();
+    const waits = timers.mock.calls.flatMap(([, ms], i) => ms === 15000 ? [timers.mock.results[i].value] : []);
+    expect(waits.length).toBeGreaterThan(1);
+    for (const timer of waits) expect(clear).toHaveBeenCalledWith(timer);
+  });
+  it('preserves timestamp spelling as part of the immutable command', async () => {
+    const q = queue(); await q.enqueue(command());
+    await expect(q.enqueue(command({ expectedUpdatedAt: STAMP.replace('+00:00', 'Z') })))
+      .rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
+    expect((await q.read(EVENT)).command.expectedUpdatedAt).toBe(STAMP);
+  });
   it('imports and constructs safely in SSR without storage/network work', () => {
     const script = `globalThis.fetch = () => { throw Error('network'); };
       const {createCompletionOutbox} = await import('./lib/local/completion-outbox.js');
-      const q = createCompletionOutbox({principalId:'${A}',getAuthenticatedUser:async()=>null}); await q.close();`;
+      const q = createCompletionOutbox({principalId:'${A}',getActivePrincipal:()=>null,getAuthenticatedUser:async()=>null}); await q.close();`;
     expect(() => execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: process.cwd() })).not.toThrow();
     const open = vi.spyOn(Dexie.prototype, 'open'); queue();
     expect(open).not.toHaveBeenCalled(); expect(fetcher).not.toHaveBeenCalled();
@@ -50,6 +229,7 @@ describe('principal-bound durable completion commands', () => {
       expect(() => queue({ principalId })).toThrow();
     }
     expect(() => queue({ getAuthenticatedUser: undefined })).toThrow();
+    expect(() => queue({ getActivePrincipal: undefined })).toThrow();
     expect(() => queue({ url: 'https://example.invalid', headers: { Authorization: 'secret' } })).toThrow();
   });
   it('persists before network, survives reopen, and never merges complete/reopen', async () => {
@@ -111,8 +291,8 @@ describe('principal-bound durable completion commands', () => {
   });
   it('pauses offline auth and checks again after claiming before dispatch', async () => {
     let calls = 0;
-    const q = queue({ getAuthenticatedUser: async () => ({ id: ++calls === 4 ? B : A }) });
-    await q.enqueue(command()); // two auth checks; replay entry and pre-dispatch follow
+    const q = queue({ getAuthenticatedUser: async () => ({ id: ++calls === 2 ? B : A }) });
+    await q.enqueue(command()); // local enqueue must not call auth; replay entry and pre-dispatch follow
     expect(await q.replayNext()).toEqual({ state: 'paused', reason: 'PRINCIPAL_MISMATCH' });
     expect(fetcher).not.toHaveBeenCalled();
     const offline = queue({ getAuthenticatedUser: async () => { throw new Error('offline'); } });
@@ -128,9 +308,15 @@ describe('principal-bound durable completion commands', () => {
     expect(fetcher.mock.calls[0][1].body).toBe(fetcher.mock.calls[1][1].body);
   });
   it('checks identity again before exposing a database read', async () => {
-    const q = queue(); await q.enqueue(command()); let calls = 0;
-    const reader = queue({ getAuthenticatedUser: async () => ({ id: ++calls === 1 ? A : B }) });
-    await expect(reader.read(EVENT)).rejects.toMatchObject({ code: 'PRINCIPAL_MISMATCH' });
+    const q = queue(); await q.enqueue(command());
+    const getAll = IDBIndex.prototype.getAll;
+    const read = vi.spyOn(IDBIndex.prototype, 'getAll').mockImplementation(function (...args) {
+      const request = getAll.apply(this, args);
+      request.addEventListener('success', () => { identity = { id: B }; });
+      return request;
+    });
+    await expect(q.read(EVENT)).rejects.toMatchObject({ code: 'PRINCIPAL_MISMATCH' });
+    expect(read).toHaveBeenCalled();
   });
   it.each(['network', 503, 500])('retains immutable payload after ambiguous failure %s', async failure => {
     fetcher.mockImplementationOnce(async () => {
@@ -147,7 +333,7 @@ describe('principal-bound durable completion commands', () => {
     expect((await q.replayNext()).state).toBe('retryable'); expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
     await q.replayNext(); expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[0][1].body);
   });
-  it.each([400, 401, 403, 404, 409, 413, 422])('blocks HTTP %s until explicit same-command retry', async status => {
+  it.each([400, 403, 404, 409, 413, 422])('blocks HTTP %s until explicit same-command retry', async status => {
     fetcher.mockResolvedValueOnce({ ok: false, status });
     const q = queue(); await q.enqueue(command()); await q.enqueue(command({ eventUuid: NEXT, done: false }));
     expect(await q.replayNext()).toMatchObject({ state: 'blocked', reason: `HTTP_${status}` }); await q.close();
@@ -251,10 +437,10 @@ describe('principal-bound durable completion commands', () => {
   it('close while pre-dispatch authentication is pending prevents dispatch and releases claim', async () => {
     const auth = deferred(), started = deferred(); let calls = 0;
     const q = queue({ getAuthenticatedUser: async () => {
-      if (++calls === 4) { started.resolve(); return auth.promise; } return { id: A };
+      if (++calls === 2) { started.resolve(); return auth.promise; } return { id: A };
     } });
     await q.enqueue(command()); const replay = q.replayNext(); await started.promise;
-    await q.close(); auth.resolve({ id: A });
+    await q.close();
     expect(await replay).toEqual({ state: 'closed' }); expect(fetcher).not.toHaveBeenCalled();
     expect((await queue().replayNext()).state).toBe('acknowledged');
   });
@@ -268,7 +454,7 @@ describe('principal-bound durable completion commands', () => {
   });
   it('defaults to fetch and clears its request timer on success', async () => {
     vi.stubGlobal('fetch', fetcher);
-    const q = createCompletionOutbox({ principalId: A, getAuthenticatedUser: async () => identity });
+    const q = createCompletionOutbox({ principalId: A, getActivePrincipal: () => identity?.id ?? null, getAuthenticatedUser: async () => identity });
     instances.push(q); await q.enqueue(command());
     const timers = vi.spyOn(globalThis, 'setTimeout'), clear = vi.spyOn(globalThis, 'clearTimeout');
     await q.replayNext();
