@@ -21,7 +21,9 @@ const commands=[
   ['score-worker','node',['apps/web/scripts/test-knowledge-score-jobs-db.mjs']],
   ['policy','node',['apps/web/scripts/test-knowledge-policy-db.mjs']],
   ['capture','node',['apps/web/scripts/test-knowledge-capture-db.mjs']],
-  ['life-completion','node',['apps/web/scripts/test-life-completion-db.mjs']],
+  ['life-completion','node',['apps/web/scripts/test-life-completion-db.mjs'],{PA_TEST_COMPLETION_V2:''}],
+  ['life-completion-upgraded-v1','node',['apps/web/scripts/test-life-completion-db.mjs'],{PA_TEST_COMPLETION_V2:'1'}],
+  ['life-completion-v2','node',['apps/web/scripts/test-life-completion-v2-db.mjs']],
   ['legacy-gui','node',['apps/web/scripts/test-legacy-gui-ui.mjs']],
   ['browser','node',['apps/web/scripts/test-knowledge-reader-ui.mjs']],
   ['sidebar',process.platform === 'linux' ? 'xvfb-run' : 'node',process.platform === 'linux'
@@ -38,7 +40,7 @@ const signalHandlers=new Map(['SIGINT','SIGTERM'].map(signal=>[signal,()=>{
   active?.kill(signal);
 }]));
 for(const [signal,handler] of signalHandlers)process.on(signal,handler);
-async function runCommand(name,bin,args){
+async function runCommand(name,bin,args,stageEnv={}){
   let failure;
   let child;
   const fail=error=>{failure??=error.message;child?.kill();};
@@ -49,7 +51,7 @@ async function runCommand(name,bin,args){
   let code=1;
   let signal;
   try{
-    child=spawn(bin === 'node' ? process.execPath : bin,args,{cwd:root,env:{...process.env,PATH:childPath,KNOWLEDGE_READER_V2:'owner',RESIZABLE_SHELL_HEADED:'1',RESIZABLE_SHELL_ARTIFACT_DIR:join(directory,'browser/sidebar'),KNOWLEDGE_UI_EVIDENCE:join(directory,'browser')},stdio:['ignore','pipe','pipe']});
+    child=spawn(bin === 'node' ? process.execPath : bin,args,{cwd:root,env:{...process.env,...stageEnv,PATH:childPath,KNOWLEDGE_READER_V2:'owner',RESIZABLE_SHELL_HEADED:'1',RESIZABLE_SHELL_ARTIFACT_DIR:join(directory,'browser/sidebar'),KNOWLEDGE_UI_EVIDENCE:join(directory,'browser')},stdio:['ignore','pipe','pipe']});
     active=child;
     child.on('error',fail);
     child.stdout.on('error',fail);child.stderr.on('error',fail);
@@ -69,10 +71,10 @@ async function runCommand(name,bin,args){
   return {exit_code:failure||interrupted?1:code,...(failure?{error:failure}:{}),...(signal||interrupted?{signal:signal||interrupted}:{})};
 }
 try{
-for(const [name,bin,args] of commands){
+for(const [name,bin,args,stageEnv] of commands){
   if(interrupted) break;
   const started=Date.now();
-  const result=await runCommand(name,bin,args);
+  const result=await runCommand(name,bin,args,stageEnv);
   report.checks.push({name,...result,duration_ms:Date.now()-started});
   console.log(name+': '+(result.exit_code===0?'passed':'failed'));
   if(result.exit_code!==0)break;
