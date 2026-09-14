@@ -1,0 +1,285 @@
+import 'fake-indexeddb/auto';
+import Dexie from 'dexie';
+import { IDBObjectStore } from 'fake-indexeddb';
+import { execFileSync } from 'node:child_process';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createCompletionOutbox } from '../lib/local/completion-outbox.js';
+
+const A = '11111111-1111-4111-8111-111111111111';
+const B = '22222222-2222-4222-8222-222222222222';
+const SOURCE = '33333333-3333-4333-8333-333333333333';
+const EVENT = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const NEXT = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const STAMP = '2026-09-14T01:02:03.123456+00:00';
+const command = (patch = {}) => ({ source: 'goal', sourceId: SOURCE, done: true,
+  eventUuid: EVENT, expectedUpdatedAt: STAMP, applyLinks: true, ...patch });
+function receipt(c = command()) {
+  const row = { id: c.sourceId, done: c.done, status: c.done ? 'done' : 'todo',
+    updated_at: STAMP, completion_event_uuid: c.eventUuid };
+  return { version: 1, event_uuid: c.eventUuid, source: c.source, source_id: c.sourceId,
+    done: c.done, apply_links: c.applyLinks, goals: c.source === 'goal'
+      ? [{ ...row, done_at: c.done ? STAMP : null, previous_work_status: null, reopened_from: null }] : [],
+    events: c.source === 'event' ? [row] : [] };
+}
+const ok = (c) => ({ ok: true, status: 200, json: async () => receipt(c) });
+function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
+let instances, identity, fetcher;
+function queue(options = {}) {
+  const q = createCompletionOutbox({ principalId: A, getAuthenticatedUser: async () => identity, fetcher, ...options });
+  instances.push(q); return q;
+}
+beforeEach(() => { instances = []; identity = { id: A }; fetcher = vi.fn(async (_url, init) => ok(JSON.parse(init.body))); });
+afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  await Promise.all(instances.map(q => q.close()));
+  for (const id of [A, B]) await Dexie.delete(`osborn_pa_completion_outbox_v1:${id}`);
+});
+
+describe('principal-bound durable completion commands', () => {
+  it('imports and constructs safely in SSR without storage/network work', () => {
+    const script = `globalThis.fetch = () => { throw Error('network'); };
+      const {createCompletionOutbox} = await import('./lib/local/completion-outbox.js');
+      const q = createCompletionOutbox({principalId:'${A}',getAuthenticatedUser:async()=>null}); await q.close();`;
+    expect(() => execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: process.cwd() })).not.toThrow();
+    const open = vi.spyOn(Dexie.prototype, 'open'); queue();
+    expect(open).not.toHaveBeenCalled(); expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('requires explicit principal/auth adapter and rejects arbitrary request configuration', () => {
+    for (const principalId of [undefined, null, 'owner', '00000000-0000-0000-0000-000000000000']) {
+      expect(() => queue({ principalId })).toThrow();
+    }
+    expect(() => queue({ getAuthenticatedUser: undefined })).toThrow();
+    expect(() => queue({ url: 'https://example.invalid', headers: { Authorization: 'secret' } })).toThrow();
+  });
+  it('persists before network, survives reopen, and never merges complete/reopen', async () => {
+    const q = queue(), input = command(); const first = await q.enqueue(input); input.done = false;
+    await q.enqueue(command({ eventUuid: NEXT, done: false }));
+    expect(fetcher).not.toHaveBeenCalled(); await q.close();
+    const reopened = queue();
+    expect((await reopened.list()).map(r => r.command.done)).toEqual([true, false]);
+    expect((await reopened.read(EVENT)).seq).toBe(first.seq);
+    expect(await reopened.status()).toMatchObject({ pending: 2, acknowledged: 0 });
+    expect(await reopened.replayNext()).toMatchObject({ state: 'acknowledged', receipt: receipt() });
+    expect(fetcher.mock.calls[0][0]).toBe('/api/life/completion');
+    expect(fetcher.mock.calls[0][1]).toMatchObject({ method: 'POST', credentials: 'same-origin', redirect: 'error',
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(command()) });
+    expect((await reopened.read(EVENT)).receipt.goals[0].updated_at).toBe(STAMP);
+    await reopened.replayNext();
+    expect(fetcher.mock.calls.map(([, init]) => JSON.parse(init.body).eventUuid)).toEqual([EVENT, NEXT]);
+  });
+  it('normalizes UUID case/defaults, generates ID once, and retains acknowledged dedupe', async () => {
+    const q = queue({ principalId: A.toUpperCase() });
+    const minimal = { source: 'event', sourceId: SOURCE, done: false }; const saved = await q.enqueue(minimal);
+    expect(saved.command).toMatchObject({ ...minimal, expectedUpdatedAt: null, applyLinks: true });
+    expect(saved.command.eventUuid).toMatch(/^[\da-f-]{36}$/); await q.replayNext();
+    const duplicate = await q.enqueue({ ...saved.command, eventUuid: saved.command.eventUuid.toUpperCase() });
+    expect(duplicate.seq).toBe(saved.seq); expect(duplicate.status).toBe('acknowledged');
+    expect(await q.list()).toHaveLength(1); expect(await q.replayNext()).toEqual({ state: 'idle' });
+  });
+  it('atomically deduplicates across instances and rejects changed payload without mutation', async () => {
+    const q = queue(), other = queue();
+    const [one, two] = await Promise.all([q.enqueue(command()), other.enqueue(command())]); expect(one.seq).toBe(two.seq);
+    for (const patch of [{ done: false }, { applyLinks: false }, { expectedUpdatedAt: null }, { source: 'event' }]) {
+      await expect(other.enqueue(command(patch))).rejects.toMatchObject({ code: 'IDEMPOTENCY_CONFLICT' });
+    }
+    expect(await q.list()).toEqual([one]);
+  });
+  it.each([
+    { source: 'goals' }, { sourceId: 'x' }, { done: 1 }, { eventUuid: null }, { eventUuid: undefined },
+    { applyLinks: null }, { expectedUpdatedAt: undefined }, { expectedUpdatedAt: '2026-02-30T00:00:00Z' },
+    { expectedUpdatedAt: '2026-09-14T00:00:00.1234567Z' }, { expectedUpdatedAt: '2026-09-14' },
+    { expectedUpdatedAt: '2026-09-14T24:00:00Z' }, { userId: A }, { token: 'secret' },
+    { headers: { Cookie: 'secret' } }, { url: '/elsewhere' },
+  ])('rejects malformed command %j without storage/network success', async patch => {
+    const q = queue(); await expect(q.enqueue(command(patch))).rejects.toMatchObject({ code: 'INVALID_COMMAND' });
+    expect(await q.list()).toEqual([]); expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('isolates principals despite event UUID collision and guards reads/status/enqueue', async () => {
+    const a = queue(), b = queue({ principalId: B }); await a.enqueue(command()); identity = { id: B };
+    expect(await b.list()).toEqual([]); await b.enqueue(command({ done: false }));
+    for (const action of [() => a.list(), () => a.read(EVENT), () => a.status(), () => a.enqueue(command())]) {
+      await expect(action()).rejects.toMatchObject({ code: 'PRINCIPAL_MISMATCH' });
+    }
+    expect(await a.replayNext()).toEqual({ state: 'paused', reason: 'PRINCIPAL_MISMATCH' });
+    expect(fetcher).not.toHaveBeenCalled(); expect((await b.read(EVENT)).command.done).toBe(false);
+    identity = { id: A }; expect((await a.read(EVENT)).command.done).toBe(true);
+  });
+  it.each([null, { id: B }])('never dispatches with missing/wrong identity %j', async user => {
+    const q = queue(); await q.enqueue(command()); identity = user;
+    expect((await q.replayNext()).state).toBe('paused'); expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('pauses offline auth and checks again after claiming before dispatch', async () => {
+    let calls = 0;
+    const q = queue({ getAuthenticatedUser: async () => ({ id: ++calls === 4 ? B : A }) });
+    await q.enqueue(command()); // two auth checks; replay entry and pre-dispatch follow
+    expect(await q.replayNext()).toEqual({ state: 'paused', reason: 'PRINCIPAL_MISMATCH' });
+    expect(fetcher).not.toHaveBeenCalled();
+    const offline = queue({ getAuthenticatedUser: async () => { throw new Error('offline'); } });
+    expect(await offline.replayNext()).toEqual({ state: 'paused', reason: 'AUTH_UNAVAILABLE' });
+  });
+  it('suppresses receipt on account switch during response and retries identical body', async () => {
+    const waiting = deferred(), started = deferred();
+    fetcher.mockImplementationOnce(() => { started.resolve(); return waiting.promise; });
+    const q = queue(); await q.enqueue(command()); const replay = q.replayNext(); await started.promise;
+    identity = { id: B }; waiting.resolve(ok());
+    expect(await replay).toEqual({ state: 'paused', reason: 'PRINCIPAL_MISMATCH' }); identity = { id: A };
+    expect((await q.read(EVENT)).status).toBe('pending'); expect((await q.replayNext()).state).toBe('acknowledged');
+    expect(fetcher.mock.calls[0][1].body).toBe(fetcher.mock.calls[1][1].body);
+  });
+  it('checks identity again before exposing a database read', async () => {
+    const q = queue(); await q.enqueue(command()); let calls = 0;
+    const reader = queue({ getAuthenticatedUser: async () => ({ id: ++calls === 1 ? A : B }) });
+    await expect(reader.read(EVENT)).rejects.toMatchObject({ code: 'PRINCIPAL_MISMATCH' });
+  });
+  it.each(['network', 503, 500])('retains immutable payload after ambiguous failure %s', async failure => {
+    fetcher.mockImplementationOnce(async () => {
+      if (failure === 'network') throw new TypeError('lost response with secret details'); return { ok: false, status: failure };
+    });
+    const q = queue(); await q.enqueue(command()); await q.enqueue(command({ eventUuid: NEXT, done: false }));
+    expect((await q.replayNext()).state).toBe('retryable'); expect(fetcher).toHaveBeenCalledTimes(1);
+    expect((await q.read(EVENT)).command).toEqual(command()); await q.close(); await queue().replayNext();
+    expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[0][1].body);
+  });
+  it('times out a hung request without losing intent', async () => {
+    fetcher.mockImplementationOnce(() => new Promise(() => {}));
+    const q = queue({ requestTimeoutMs: 10 }); await q.enqueue(command());
+    expect((await q.replayNext()).state).toBe('retryable'); expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true);
+    await q.replayNext(); expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[0][1].body);
+  });
+  it.each([400, 401, 403, 404, 409, 413, 422])('blocks HTTP %s until explicit same-command retry', async status => {
+    fetcher.mockResolvedValueOnce({ ok: false, status });
+    const q = queue(); await q.enqueue(command()); await q.enqueue(command({ eventUuid: NEXT, done: false }));
+    expect(await q.replayNext()).toMatchObject({ state: 'blocked', reason: `HTTP_${status}` }); await q.close();
+    const reopened = queue(); expect((await reopened.replayNext()).state).toBe('blocked'); expect(fetcher).toHaveBeenCalledTimes(1);
+    await expect(reopened.retryBlocked(NEXT)).rejects.toMatchObject({ code: 'NOT_BLOCKED_HEAD' });
+    await reopened.retryBlocked(EVENT); await reopened.replayNext();
+    expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[0][1].body);
+  });
+  it.each(['uuid', 'source', 'id', 'done', 'links', 'arrays', 'missing-source', 'timestamp', 'row-id', 'extra', 'json'])
+  ('does not acknowledge malformed 2xx receipt: %s', async defect => {
+    const r = receipt();
+    if (defect === 'uuid') r.event_uuid = NEXT;
+    if (defect === 'source') r.source = 'event';
+    if (defect === 'id') r.source_id = NEXT;
+    if (defect === 'done') r.done = false;
+    if (defect === 'links') r.apply_links = false;
+    if (defect === 'arrays') r.events = null;
+    if (defect === 'missing-source') r.goals = [];
+    if (defect === 'timestamp') r.goals[0].updated_at += '7';
+    if (defect === 'row-id') r.goals[0].completion_event_uuid = NEXT;
+    if (defect === 'extra') r.token = 'do not persist';
+    fetcher.mockResolvedValueOnce({ ok: true, status: 200, json: async () => {
+      if (defect === 'json') throw new SyntaxError('invalid JSON'); return r;
+    } });
+    const q = queue(); await q.enqueue(command());
+    expect(await q.replayNext()).toMatchObject({ state: 'blocked', reason: 'INVALID_RECEIPT' });
+    expect(await q.read(EVENT)).toMatchObject({ command: command(), status: 'blocked', receipt: null });
+  });
+  it.each([200, 409])('serializes instances and fences expired late HTTP %s', async lateStatus => {
+    let now = 1000; vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const waiting = deferred(), started = deferred();
+    fetcher.mockImplementationOnce(() => { started.resolve(); return waiting.promise; });
+    const a = queue({ leaseMs: 100 }), b = queue({ leaseMs: 100 });
+    await a.enqueue(command()); await a.enqueue(command({ eventUuid: NEXT, done: false }));
+    const old = a.replayNext(); await started.promise; expect(await b.replayNext()).toEqual({ state: 'busy' }); now = 1101;
+    expect((await b.replayNext()).state).toBe('acknowledged');
+    expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[0][1].body);
+    waiting.resolve(lateStatus === 200 ? ok() : { ok: false, status: 409 }); expect(await old).toEqual({ state: 'superseded' });
+    expect((await b.read(EVENT)).status).toBe('acknowledged'); await b.replayNext();
+    expect(JSON.parse(fetcher.mock.calls[2][1].body).eventUuid).toBe(NEXT);
+  });
+  it('does not acknowledge an expired response even without a new claimant', async () => {
+    let now = 1000; vi.spyOn(Date, 'now').mockImplementation(() => now);
+    fetcher.mockImplementationOnce(async () => { now = 1101; return ok(); });
+    const q = queue({ leaseMs: 100 }); await q.enqueue(command());
+    expect(await q.replayNext()).toEqual({ state: 'superseded' }); expect((await q.read(EVENT)).receipt).toBeNull();
+    expect((await q.replayNext()).state).toBe('acknowledged');
+  });
+  it('rejects storage failure instead of claiming queued success', async () => {
+    const q = queue(), open = vi.spyOn(Dexie.prototype, 'open').mockRejectedValue(new Error('quota denied'));
+    await expect(q.enqueue(command())).rejects.toThrow('quota denied'); expect(fetcher).not.toHaveBeenCalled();
+    open.mockRestore(); expect(await queue().list()).toEqual([]);
+  });
+  it('close aborts/releases its claim, prevents late delivery, and keeps durable data', async () => {
+    const waiting = deferred(), started = deferred();
+    fetcher.mockImplementationOnce(() => { started.resolve(); return waiting.promise; });
+    const q = queue(); await q.enqueue(command()); const replay = q.replayNext(); await started.promise; await q.close();
+    expect(fetcher.mock.calls[0][1].signal.aborted).toBe(true); expect(await replay).toEqual({ state: 'closed' });
+    waiting.resolve(ok()); await expect(q.read(EVENT)).rejects.toMatchObject({ code: 'CLOSED' });
+    expect((await queue().replayNext()).state).toBe('acknowledged');
+  });
+
+  it('pauses while explicitly offline even if the adapter returns a user', async () => {
+    const q = queue(); await q.enqueue(command());
+    vi.stubGlobal('navigator', { onLine: false });
+    expect(await q.replayNext()).toEqual({ state: 'paused', reason: 'OFFLINE' });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('rejects a real IndexedDB write failure with no durable row or dispatch', async () => {
+    const q = queue(); await q.list();
+    const add = vi.spyOn(IDBObjectStore.prototype, 'add').mockImplementation(() => {
+      throw new DOMException('disk full', 'QuotaExceededError');
+    });
+    await expect(q.enqueue(command())).rejects.toMatchObject({ name: 'QuotaExceededError' });
+    add.mockRestore();
+    expect(await q.list()).toEqual([]); expect(fetcher).not.toHaveBeenCalled();
+  });
+  it('does not claim success when receipt persistence fails; same body can recover', async () => {
+    const q = queue(); await q.enqueue(command());
+    let put;
+    fetcher.mockImplementationOnce(async () => {
+      put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+        throw new DOMException('disk full', 'QuotaExceededError');
+      });
+      return ok();
+    });
+    await expect(q.replayNext()).rejects.toMatchObject({ name: 'QuotaExceededError' });
+    put.mockRestore(); await q.close();
+    expect((await queue().replayNext()).state).toBe('acknowledged');
+    expect(fetcher.mock.calls[1][1].body).toBe(fetcher.mock.calls[0][1].body);
+  });
+  it('checks identity after reading a delayed response body', async () => {
+    const body = deferred(), started = deferred();
+    fetcher.mockResolvedValueOnce({ ok: true, status: 200, json: () => { started.resolve(); return body.promise; } });
+    const q = queue(); await q.enqueue(command());
+    const replay = q.replayNext(); await started.promise;
+    identity = { id: B }; body.resolve(receipt());
+    expect(await replay).toEqual({ state: 'paused', reason: 'PRINCIPAL_MISMATCH' });
+    identity = { id: A }; expect((await q.read(EVENT)).receipt).toBeNull();
+  });
+  it('close while pre-dispatch authentication is pending prevents dispatch and releases claim', async () => {
+    const auth = deferred(), started = deferred(); let calls = 0;
+    const q = queue({ getAuthenticatedUser: async () => {
+      if (++calls === 4) { started.resolve(); return auth.promise; } return { id: A };
+    } });
+    await q.enqueue(command()); const replay = q.replayNext(); await started.promise;
+    await q.close(); auth.resolve({ id: A });
+    expect(await replay).toEqual({ state: 'closed' }); expect(fetcher).not.toHaveBeenCalled();
+    expect((await queue().replayNext()).state).toBe('acknowledged');
+  });
+  it('closing an idle peer cannot release another instance claim', async () => {
+    const waiting = deferred(), started = deferred();
+    fetcher.mockImplementationOnce(() => { started.resolve(); return waiting.promise; });
+    const q = queue(), peer = queue(); await q.enqueue(command()); await peer.list();
+    const replay = q.replayNext(); await started.promise; await peer.close();
+    expect(await queue().replayNext()).toEqual({ state: 'busy' });
+    waiting.resolve(ok()); expect((await replay).state).toBe('acknowledged');
+  });
+  it('defaults to fetch and clears its request timer on success', async () => {
+    vi.stubGlobal('fetch', fetcher);
+    const q = createCompletionOutbox({ principalId: A, getAuthenticatedUser: async () => identity });
+    instances.push(q); await q.enqueue(command());
+    const timers = vi.spyOn(globalThis, 'setTimeout'), clear = vi.spyOn(globalThis, 'clearTimeout');
+    await q.replayNext();
+    const requestTimer = timers.mock.results[timers.mock.calls.findIndex(([, ms]) => ms === 15000)].value;
+    expect(clear).toHaveBeenCalledWith(requestTimer); expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('paginates durable order and rejects invalid page bounds', async () => {
+    const q = queue(), first = await q.enqueue(command()); await q.enqueue(command({ eventUuid: NEXT }));
+    expect((await q.list({ limit: 1 }))[0].seq).toBe(first.seq);
+    expect((await q.list({ afterSeq: first.seq, limit: 1 }))[0].command.eventUuid).toBe(NEXT);
+    await expect(q.list({ limit: 0 })).rejects.toThrow();
+  });
+});

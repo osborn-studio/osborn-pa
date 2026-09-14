@@ -1,0 +1,277 @@
+import Dexie from 'dexie';
+
+// Browser-safe mirror of the reviewed command/receipt boundary. Keep in step with
+// life-completion-command.js; never import that service-role module here.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PRINCIPAL = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const isUUID = value => typeof value === 'string' && UUID.test(value);
+const sameUUID = (a, b) => isUUID(a) && isUUID(b) && a.toLowerCase() === b.toLowerCase();
+const onlyKeys = (value, keys) => value !== null && typeof value === 'object'
+  && Object.getPrototypeOf(value) === Object.prototype
+  && Reflect.ownKeys(value).every(key => keys.includes(key)
+    && Object.hasOwn(Object.getOwnPropertyDescriptor(value, key), 'value'));
+const failure = code => Object.assign(new Error(code), { code });
+const positiveDuration = value => Number.isSafeInteger(value) && value > 0 && value <= 2_147_483_647;
+
+// Validate calendar components, but never round-trip the lock token through Date.
+function timestamp(value) {
+  if (typeof value !== 'string') return false;
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:Z|([+-])(\d{2}):(\d{2}))$/.exec(value);
+  if (!match) return false;
+  const [, y, m, d, h, min, sec, , oh = '0', om = '0'] = match;
+  const year = Number(y), month = Number(m), day = Number(d);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return year > 0 && month >= 1 && month <= 12 && day >= 1 && day <= days[month - 1]
+    && Number(h) < 24 && Number(min) < 60 && Number(sec) < 60 && Number(oh) < 16 && Number(om) < 60;
+}
+
+function normalize(input) {
+  if (!onlyKeys(input, ['source', 'sourceId', 'done', 'eventUuid', 'expectedUpdatedAt', 'applyLinks'])
+    || !['goal', 'event'].includes(input.source) || !isUUID(input.sourceId) || typeof input.done !== 'boolean'
+    || ('eventUuid' in input && !isUUID(input.eventUuid))
+    || ('applyLinks' in input && typeof input.applyLinks !== 'boolean')
+    || ('expectedUpdatedAt' in input && input.expectedUpdatedAt !== null && !timestamp(input.expectedUpdatedAt))) {
+    throw failure('INVALID_COMMAND');
+  }
+  return { source: input.source, sourceId: input.sourceId.toLowerCase(), done: input.done,
+    eventUuid: input.eventUuid?.toLowerCase() ?? globalThis.crypto.randomUUID(),
+    expectedUpdatedAt: input.expectedUpdatedAt ?? null, applyLinks: input.applyLinks ?? true };
+}
+
+function validReceipt(data, command) {
+  const rowKeys = ['id', 'done', 'status', 'updated_at', 'completion_event_uuid'];
+  const nullableText = value => value === null || typeof value === 'string';
+  const validRow = (row, goal) => onlyKeys(row, goal ? [...rowKeys, 'done_at', 'previous_work_status', 'reopened_from'] : rowKeys)
+    && isUUID(row.id) && row.done === command.done && typeof row.status === 'string'
+    && timestamp(row.updated_at) && sameUUID(row.completion_event_uuid, command.eventUuid)
+    && (!goal || ((row.done_at === null || timestamp(row.done_at))
+      && nullableText(row.previous_work_status) && nullableText(row.reopened_from)));
+  return onlyKeys(data, ['version', 'event_uuid', 'source', 'source_id', 'done', 'apply_links', 'goals', 'events'])
+    && data.version === 1 && sameUUID(data.event_uuid, command.eventUuid) && data.source === command.source
+    && sameUUID(data.source_id, command.sourceId) && data.done === command.done && data.apply_links === command.applyLinks
+    && Array.isArray(data.goals) && Array.isArray(data.events)
+    && data.goals.every(row => validRow(row, true)) && data.events.every(row => validRow(row, false))
+    && data[command.source === 'goal' ? 'goals' : 'events'].some(row => sameUUID(row.id, command.sourceId));
+}
+
+const view = row => row ? ({ seq: row.seq, command: JSON.parse(row.body), status: row.status,
+  attempts: row.attempts, lastError: row.lastError, receipt: row.receipt ? JSON.parse(row.receipt) : null }) : null;
+
+/**
+ * Permanently bind to a server-approved principal. getAuthenticatedUser MUST call
+ * the actual auth.getUser(), returning its verified user or null (never a session).
+ * See docs/refactor/completion-outbox.md for lifecycle and blocked-command policy.
+ */
+export function createCompletionOutbox(options) {
+  if (!onlyKeys(options, ['principalId', 'getAuthenticatedUser', 'fetcher', 'leaseMs', 'requestTimeoutMs'])
+    || typeof options.principalId !== 'string' || !PRINCIPAL.test(options.principalId)
+    || typeof options.getAuthenticatedUser !== 'function'
+    || ('fetcher' in options && typeof options.fetcher !== 'function')) throw failure('INVALID_OPTIONS');
+  const { getAuthenticatedUser, fetcher = (...args) => globalThis.fetch(...args),
+    leaseMs = 30_000, requestTimeoutMs = 15_000 } = options;
+  if (!positiveDuration(leaseMs) || !positiveDuration(requestTimeoutMs)) throw failure('INVALID_OPTIONS');
+  const principalId = options.principalId.toLowerCase();
+  // No IndexedDB construction, open, network, or timer until an explicit operation.
+  let db, owner, closed = false, running = false, controller, closing;
+  const assertOpen = () => { if (closed) throw failure('CLOSED'); };
+  async function assertPrincipal() {
+    assertOpen();
+    if (globalThis.navigator?.onLine === false) throw failure('OFFLINE');
+    let user;
+    try { user = await getAuthenticatedUser(); } catch { assertOpen(); throw failure('AUTH_UNAVAILABLE'); }
+    assertOpen();
+    if (globalThis.navigator?.onLine === false) throw failure('OFFLINE');
+    if (!user || typeof user.id !== 'string' || !PRINCIPAL.test(user.id)) throw failure('AUTH_REQUIRED');
+    if (user.id.toLowerCase() !== principalId) throw failure('PRINCIPAL_MISMATCH');
+  }
+  async function database() {
+    assertOpen();
+    if (!db) {
+      db = new Dexie(`osborn_pa_completion_outbox_v1:${principalId}`);
+      db.version(1).stores({ commands: '++seq, &eventUuid, status' });
+      owner = globalThis.crypto.randomUUID();
+    }
+    if (!db.isOpen()) await db.open();
+    assertOpen();
+    return db;
+  }
+  async function guarded(work) {
+    await assertPrincipal();
+    const result = await work(await database());
+    await assertPrincipal();
+    return result;
+  }
+  const head = table => table.orderBy('seq').filter(row => row.status !== 'acknowledged').first();
+  const owns = (row, claim) => row?.status === 'in_flight' && row.owner === owner && row.fence === claim.fence;
+
+  async function enqueue(input) {
+    // Snapshot before the first await: caller mutations cannot alter durable intent.
+    const command = normalize(input), body = JSON.stringify(command);
+    return guarded(db => db.transaction('rw', db.commands, async () => {
+      assertOpen();
+      const existing = await db.commands.where('eventUuid').equals(command.eventUuid).first();
+      if (existing) {
+        if (existing.body !== body) throw failure('IDEMPOTENCY_CONFLICT');
+        return view(existing);
+      }
+      const row = { eventUuid: command.eventUuid, body, status: 'pending', attempts: 0,
+        lastError: null, receipt: null, owner: null, leaseUntil: 0, fence: 0 };
+      row.seq = await db.commands.add(row);
+      return view(row);
+    }));
+  }
+  async function read(eventUuid) {
+    if (!isUUID(eventUuid)) throw failure('INVALID_ID');
+    return guarded(async db => view(await db.commands.where('eventUuid').equals(eventUuid.toLowerCase()).first()));
+  }
+  async function list(options = {}) {
+    if (!onlyKeys(options, ['afterSeq', 'limit'])) throw failure('INVALID_PAGE');
+    const { afterSeq = 0, limit = 50 } = options;
+    if (!Number.isSafeInteger(afterSeq) || afterSeq < 0 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
+      throw failure('INVALID_PAGE');
+    }
+    return guarded(async db => (await db.commands.where('seq').above(afterSeq).limit(limit).toArray()).map(view));
+  }
+  async function status() {
+    return guarded(db => db.transaction('r', db.commands, async () => {
+      const counts = {};
+      for (const state of ['pending', 'in_flight', 'blocked', 'acknowledged']) {
+        counts[state] = await db.commands.where('status').equals(state).count();
+      }
+      return { ...counts, head: view(await head(db.commands)) };
+    }));
+  }
+  async function retryBlocked(eventUuid) {
+    if (!isUUID(eventUuid)) throw failure('INVALID_ID');
+    return guarded(db => db.transaction('rw', db.commands, async () => {
+      assertOpen();
+      const row = await head(db.commands);
+      if (row?.status !== 'blocked' || !sameUUID(row.eventUuid, eventUuid)) throw failure('NOT_BLOCKED_HEAD');
+      await db.commands.update(row.seq, { status: 'pending', lastError: null });
+      return view({ ...row, status: 'pending', lastError: null });
+    }));
+  }
+
+  async function release(claim) {
+    if (!claim || closed) return; // close owns cleanup once closed is set.
+    await db.transaction('rw', db.commands, async () => {
+      const row = await db.commands.get(claim.seq);
+      if (owns(row, claim)) await db.commands.update(row.seq,
+        { status: 'pending', owner: null, leaseUntil: 0, fence: row.fence + 1 });
+    });
+  }
+
+  // Timer exists only for this explicit request (including reading its body).
+  async function request(body) {
+    controller = new AbortController();
+    const signal = controller.signal;
+    let timer, onAbort;
+    try {
+      return await Promise.race([
+        new Promise((_, reject) => {
+          onAbort = () => reject(failure('REQUEST_ABORTED'));
+          signal.addEventListener('abort', onAbort, { once: true });
+          timer = setTimeout(() => controller?.abort(), requestTimeoutMs);
+        }),
+        (async () => {
+          const response = await fetcher('/api/life/completion', {
+            method: 'POST', credentials: 'same-origin', redirect: 'error',
+            headers: { 'Content-Type': 'application/json' }, body, signal,
+          });
+          if (!response?.ok || response.status < 200 || response.status >= 300) {
+            const status = response?.status;
+            return { state: status >= 500 || status === 408 || status === 429 ? 'retryable' : 'blocked',
+              reason: Number.isInteger(status) ? `HTTP_${status}` : 'INVALID_RESPONSE' };
+          }
+          try { return { state: 'acknowledged', receipt: await response.json() }; }
+          catch { return { state: 'blocked', reason: 'INVALID_RECEIPT' }; }
+        })(),
+      ]);
+    } catch { return { state: 'retryable', reason: 'NETWORK_ERROR' }; }
+    finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      controller = undefined;
+    }
+  }
+
+  async function replayNext() {
+    if (closed) return { state: 'closed' };
+    if (running) return { state: 'busy' };
+    running = true;
+    try {
+      const result = await replayClaim();
+      await assertPrincipal(); // after cleanup: last await before delivery
+      return result;
+    } catch (error) {
+      if (closed || error.code === 'CLOSED') return { state: 'closed' };
+      if (['AUTH_REQUIRED', 'AUTH_UNAVAILABLE', 'PRINCIPAL_MISMATCH', 'OFFLINE'].includes(error.code)) {
+        return { state: 'paused', reason: error.code };
+      }
+      throw error;
+    } finally { running = false; }
+  }
+
+  async function replayClaim() {
+    let claim;
+    try {
+      await assertPrincipal();
+      const db = await database();
+      const selected = await db.transaction('rw', db.commands, async () => {
+        assertOpen();
+        const row = await head(db.commands);
+        if (!row) return { state: 'idle' };
+        if (row.status === 'blocked') return { state: 'blocked', reason: row.lastError, command: JSON.parse(row.body) };
+        if (row.status === 'in_flight' && row.leaseUntil > Date.now()) return { state: 'busy' };
+        const next = { ...row, status: 'in_flight', owner, fence: row.fence + 1,
+          leaseUntil: Date.now() + leaseMs, attempts: row.attempts + 1 };
+        await db.commands.put(next);
+        return { claim: next };
+      });
+      claim = selected.claim;
+      await assertPrincipal(); // after claiming, immediately before the request
+      if (!claim) return selected;
+      if (claim.leaseUntil <= Date.now()) return { state: 'superseded' };
+      let result = await request(claim.body);
+      await assertPrincipal(); // suppress any response belonging to the prior login
+      const command = JSON.parse(claim.body);
+      if (result.state === 'acknowledged' && !validReceipt(result.receipt, command)) {
+        result = { state: 'blocked', reason: 'INVALID_RECEIPT' };
+      }
+      const applied = await db.transaction('rw', db.commands, async () => {
+        assertOpen();
+        const current = await db.commands.get(claim.seq);
+        if (!owns(current, claim) || current.leaseUntil <= Date.now()) return false;
+        await db.commands.update(claim.seq, { status: result.state === 'retryable' ? 'pending' : result.state,
+          lastError: result.reason ?? null, receipt: result.state === 'acknowledged' ? JSON.stringify(result.receipt) : null,
+          owner: null, leaseUntil: 0 });
+        return true;
+      });
+      await assertPrincipal(); // commit awaited: check again before exposing data
+      return applied ? { ...result, command } : { state: 'superseded' };
+    } finally {
+      await release(claim); // failures propagate; an expired lease still permits recovery
+    }
+  }
+
+  function close() {
+    if (closing) return closing;
+    closed = true; // synchronous delivery barrier, even if the caller doesn't await
+    controller?.abort();
+    closing = (async () => {
+      if (!db) return;
+      if (!db.isOpen()) { db.close(); return; }
+      try {
+        await db.transaction('rw', db.commands, async () => {
+          await db.commands.filter(row => row.status === 'in_flight' && row.owner === owner).modify(row => {
+            row.status = 'pending'; row.owner = null; row.leaseUntil = 0; row.fence += 1;
+          });
+        });
+      } finally { db.close(); }
+    })();
+    return closing;
+  }
+
+  return Object.freeze({ principalId, enqueue, read, list, status, replayNext, retryBlocked, close });
+}
