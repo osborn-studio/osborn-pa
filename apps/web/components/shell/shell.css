@@ -1,0 +1,104 @@
+.r05-shell {
+  --shell-bg: #080c12;
+  --shell-panel: #0d1420;
+  --shell-raised-panel: #111a2b;
+  --shell-primary: #4ecdc4;
+  --shell-judgment: #e8a87c;
+  --shell-text: #e0e6ed;
+  --shell-motion: 180ms;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: var(--shell-sidebar-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--shell-bg);
+  color: var(--shell-text);
+  font-size: 18px;
+  line-height: 1.8;
+  transition: grid-template-columns var(--shell-motion) ease;
+}
+
+.r05-shell-sidebar[hidden], .r05-shell-separator[hidden], .r05-shell-mobileNavigation[hidden] { display: none; }
+.r05-shell-sidebar {
+  grid-column: 1;
+  grid-row: 1 / -1;
+  min-width: 0;
+  overflow: auto;
+  background: var(--shell-panel);
+  overflow-wrap: anywhere;
+}
+
+.r05-shell-toggle {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 6px;
+  border: 1px solid var(--shell-primary);
+  border-radius: 8px;
+  background: var(--shell-raised-panel);
+  color: var(--shell-text);
+  font: inherit;
+  cursor: pointer;
+}
+.r05-shell-toggle:disabled { opacity: 0.55; cursor: default; }
+.r05-shell-toggle:focus-visible, .r05-shell-separator:focus-visible {
+  outline: 2px solid var(--shell-primary);
+  outline-offset: -2px;
+}
+
+/* Overlay the boundary: the hit zone must not consume the main's 720px budget. */
+.r05-shell-separator {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--shell-sidebar-width) - 4px);
+  width: 8px;
+  touch-action: none;
+  cursor: col-resize;
+  transition: left var(--shell-motion) ease;
+}
+.r05-shell-separator::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: var(--shell-primary);
+  opacity: 0.3;
+}
+.r05-shell-separator:hover::after, .r05-shell-separator:focus-visible::after { opacity: 1; }
+.r05-shell-separator[aria-disabled='true'] { cursor: default; }
+.r05-shell-main {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.r05-shell-mobileNavigation {
+  box-sizing: border-box;
+  grid-column: 1 / -1;
+  grid-row: 2;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-wrap: anywhere;
+  background: var(--shell-panel);
+  padding: 8px max(8px, env(safe-area-inset-right, 0px))
+    calc(8px + env(safe-area-inset-bottom, 0px)) max(8px, env(safe-area-inset-left, 0px));
+}
+.r05-shell[data-mode='mobile'] { grid-template-columns: 0 minmax(0, 1fr); }
+.r05-shell[data-dragging='true'] { user-select: none; }
+.r05-shell[data-dragging='true'], .r05-shell[data-dragging='true'] .r05-shell-separator { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .r05-shell, .r05-shell-separator { transition: none; }
+}
