@@ -1,4 +1,8 @@
 import "./globals.css";
+import { Suspense } from "react";
+import AppShell from "../components/shell/AppShell";
+import { getServerSupabase } from "../lib/supabase/server";
+import { paShellEnabled } from "../lib/shell/rollout";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import VoiceCommandFAB from "../components/VoiceCommandFAB";
@@ -31,6 +35,21 @@ export const viewport = {
 export default async function RootLayout({ children }) {
   const locale = await getLocale();
   const messages = await getMessages();
+  let shellEnabled = false;
+  let shellIdentity;
+  if (process.env.PA_SHELL_V3) {
+    try {
+      const { data, error } = await (await getServerSupabase()).auth.getUser();
+      shellEnabled = paShellEnabled(error ? undefined : data?.user?.id);
+      // Opaque comparison baseline only: the server boolean remains authoritative.
+      if (shellEnabled) shellIdentity = data.user.id;
+    } catch {
+      // Unconfigured auth, expired cookies and network failures retain the old layout.
+      shellEnabled = false;
+    }
+  }
+  const controls = <><OsbornMoneyEntry /><BottomNav /><VoiceCommandFAB /><SyncStatus /></>;
+  const legacy = <>{children}{controls}</>;
   return (
     <html lang={locale}>
       <head>
@@ -41,11 +60,11 @@ export default async function RootLayout({ children }) {
       </head>
       <body style={{ margin: 0, padding: 0 }}>
         <NextIntlClientProvider locale={locale} messages={messages}>
-          {children}
-          <OsbornMoneyEntry />
-          <BottomNav />
-          <VoiceCommandFAB />
-          <SyncStatus />
+          {shellEnabled ? (
+            <Suspense fallback={legacy}>
+              <AppShell enabled={shellEnabled} serverIdentity={shellIdentity} controls={controls}>{children}</AppShell>
+            </Suspense>
+          ) : legacy}
           <SwRegister />
           <OutboxReplay />
         </NextIntlClientProvider>
