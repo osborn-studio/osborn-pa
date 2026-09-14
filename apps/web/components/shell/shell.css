@@ -24,6 +24,12 @@
 }
 
 .r05-shell-sidebar[hidden], .r05-shell-separator[hidden], .r05-shell-mobileNavigation[hidden] { display: none; }
+/* SSR has no container/storage knowledge. Keep content readable until client measurement. */
+.r05-shell[data-mode='unmeasured'] > .r05-shell-sidebar,
+.r05-shell[data-mode='unmeasured'] > .r05-shell-separator,
+.r05-shell[data-mode='unmeasured'] > .r05-shell-mobileNavigation { display: none; }
+.r05-shell[data-transitions-ready='false'],
+.r05-shell[data-transitions-ready='false'] .r05-shell-separator { transition: none; }
 .r05-shell-sidebar {
   grid-column: 1;
   grid-row: 1 / -1;

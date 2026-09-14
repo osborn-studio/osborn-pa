@@ -40,18 +40,25 @@ export function keyboardPreference(key, containerWidth, preference) {
   if (!['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Enter', 'Reset'].includes(key)) return null;
   const layout = layoutForWidth(containerWidth, preference);
   if (!layout.resizable) return preference;
+  let next;
   switch (key) {
-    case 'Home': return { ...preference, collapsed: true };
-    case 'End': return { collapsed: false, expandedWidth: layout.max };
-    case 'Enter': return { ...preference, collapsed: !preference.collapsed };
+    case 'Home': next = { ...preference, collapsed: true }; break;
+    case 'End': next = { collapsed: false, expandedWidth: layout.max }; break;
+    case 'Enter': next = { ...preference, collapsed: !preference.collapsed }; break;
     // Keep the default intent at 160; layoutForWidth applies the current container cap.
-    case 'Reset': return { ...DEFAULT_PREFERENCE };
+    case 'Reset': next = { ...DEFAULT_PREFERENCE }; break;
     case 'ArrowLeft':
-      return layout.width <= 144
+      next = layout.width <= 144
         ? { ...preference, collapsed: true }
         : { collapsed: false, expandedWidth: Math.max(144, layout.width - 8) };
+      break;
     case 'ArrowRight':
-      return { collapsed: false, expandedWidth: Math.min(layout.max, Math.max(144, layout.width + 8)) };
+      // A temporary cap is not new user intent. End still explicitly chooses that cap.
+      if (!preference.collapsed && layout.width >= layout.max) return preference;
+      next = { collapsed: false, expandedWidth: Math.min(layout.max, Math.max(144, layout.width + 8)) };
+      break;
     default: return null;
   }
+  return next.collapsed === preference.collapsed && next.expandedWidth === preference.expandedWidth
+    ? preference : next;
 }
