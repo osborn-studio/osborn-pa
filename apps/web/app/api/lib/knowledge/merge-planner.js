@@ -155,6 +155,8 @@ function validateSnapshot(snapshot) {
       requireValue(object(facts.identity));
       if (facts.identity.kind === 'url') {
         fields(facts.identity, ['kind', 'value', 'resolution']); string(facts.identity.value);
+        // Match capture's text boundary before WHATWG URL replaces malformed Unicode.
+        requireValue(facts.identity.value.isWellFormed() && !facts.identity.value.includes('\0'));
         choice(facts.identity.resolution, ['resolved', 'pending']); normalizeCaptureUrl(facts.identity.value);
       } else {
         fields(facts.identity, ['kind', 'platform', 'value']); requireValue(facts.identity.kind === 'platform_id');

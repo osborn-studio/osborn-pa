@@ -321,3 +321,20 @@ describe('knowledge merge review contract', () => {
     a.raw = Array(1_000_001).fill(null); assertInvalid(envelope(a));
   });
 });
+
+
+describe('malformed URL identity cannot merge', () => {
+  it.each([0xd800, 0xdc00, 0].flatMap(code => ['resolved', 'pending'].map(resolution => [code, resolution])))('rejects code unit %s in %s URL identities', (code, resolution) => {
+    const bad = record('bad', { identity: { kind: 'url', value: 'https://example.com/' + String.fromCharCode(code), resolution } });
+    const replacement = record('replacement', { identity: { kind: 'url', value: 'https://example.com/\ufffd', resolution: 'resolved' } });
+    assertInvalid(envelope(bad, replacement));
+  });
+  it('retains valid replacement characters in URLs', () => {
+    const input = record('replacement', { identity: { kind: 'url', value: 'https://example.com/\ufffd', resolution: 'resolved' } });
+    expect(group(input).identity.value).toBe('https://example.com/%EF%BF%BD');
+  });
+  it('preserves malformed legacy text in raw snapshots without using it as URL identity', () => {
+    const input = record('raw'); input.raw.legacyUrl = 'https://example.com/' + String.fromCharCode(0xd800,0);
+    expect(planKnowledgeMerge(envelope(input)).aliases[0].raw).toStrictEqual(input.raw);
+  });
+});
