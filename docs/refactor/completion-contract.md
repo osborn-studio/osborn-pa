@@ -218,3 +218,19 @@ Actual execution in this isolated coding worktree (2026-09-13):
 - SQL runtime validity and the full PostgreSQL suite remain unverified. The runner
   must execute the command above with permitted access to the disposable service
   before accepting this candidate. No API, browser, staging or rollout test ran.
+
+## Independent Fable audit resolution
+The conditional P1 NULL-link concern is unreachable under actual 0009 DDL:
+`sync_completion boolean not null default true`, and goal/event status is also
+NOT NULL. The RPC nevertheless uses COALESCE to preserve permissive legacy adapter
+semantics on historical nullable schemas; the DB suite now exercises both directions
+with a NULL+false duplicate pair under a temporarily relaxed test-only constraint.
+No production constraint is relaxed. Ownership transfer is deliberately unsupported
+while composite ownership links or completion receipts reference the entity. Normal
+service calls use READ COMMITTED. Under higher isolation, retry the entire transaction
+with the same UUID on serialization failure or a unique violation specifically on
+life_completion_commands(user_id,event_uuid); do not treat arbitrary23505 as retryable.
+Migration administrator must own canonical tables or be trusted BYPASSRLS/superuser;
+local staging applies as postgres. Existing repository migration transaction convention
+is retained; deployment must reconcile schema ledger before retrying a partially
+recorded migration, never treat a successful SQL file alone as a release.

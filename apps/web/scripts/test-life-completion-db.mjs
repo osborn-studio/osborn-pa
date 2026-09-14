@@ -148,6 +148,20 @@ try {
     run('event',e,true,{links:false}); assert.equal(row('goals',g1).done,false);
     run('event',e,false,{links:false}); assert.equal(row('calendar_events',e).done,false);
   });
+  check('defensive NULL-link semantics, bidirectional duplicate enabled/disabled links', () => {
+    // Real baseline is NOT NULL. Temporarily emulate a historical nullable schema.
+    sql('ALTER TABLE goal_event_links ALTER COLUMN sync_completion DROP NOT NULL');
+    for (const source of ['goal','event']) {
+      const g = goal(); const e = event();
+      const nullLink = link(g,e); link(g,e,false,users[0],'evidence');
+      sql(`UPDATE goal_event_links SET sync_completion=NULL WHERE id=${quote(nullLink)}`);
+      const result = run(source,source==='goal'?g:e,true);
+      assert.equal(result.goals.length,1); assert.equal(result.events.length,1);
+      assert.equal(row('goals',g).done,true); assert.equal(row('calendar_events',e).done,true);
+      sql(`UPDATE goal_event_links SET sync_completion=true WHERE id=${quote(nullLink)}`);
+    }
+    sql('ALTER TABLE goal_event_links ALTER COLUMN sync_completion SET NOT NULL');
+  });
   check('completed blocked recovery and legacy unknown done fallback', () => {
     for (const repeat of [false,true]) {
       const g = goal('blocked',true);
