@@ -1,6 +1,7 @@
 import Dexie from 'dexie';
+import { validateCompletionV2Command, validateCompletionV2Receipt } from '../life/completion-v2-contract.js';
 
-// Browser-safe mirror of the reviewed command/receipt boundary. Keep in step with
+// Legacy v1 browser-safe command/receipt boundary. Keep in step with
 // life-completion-command.js; never import that service-role module here.
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PRINCIPAL = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -55,11 +56,24 @@ function validReceipt(data, command) {
     && data[command.source === 'goal' ? 'goals' : 'events'].some(row => sameUUID(row.id, command.sourceId));
 }
 
-const view = row => row ? ({ seq: row.seq, command: JSON.parse(row.body), status: row.status,
+// Only an absent field means legacy v1. Explicit undefined/null/unknown never downgrade.
+const storedProtocol = row => Object.hasOwn(row, 'protocolVersion') ? row.protocolVersion : 1;
+const supportedProtocol = version => version === 1 || version === 2;
+const nonterminal = row => ['pending', 'in_flight', 'blocked'].includes(row.status);
+const sameSource = (a, b) => a.source === b.source && sameUUID(a.sourceId, b.sourceId);
+function validProtocolReceipt(data, command, version) {
+  if (version === 1) return validReceipt(data, command);
+  if (version !== 2) return false;
+  try { validateCompletionV2Receipt(data, command); return true; }
+  catch { return false; }
+}
+
+const view = row => row ? ({ seq: row.seq, protocolVersion: storedProtocol(row), command: JSON.parse(row.body), status: row.status,
   attempts: row.attempts, lastError: row.lastError, serverCode: serverCode(row.serverCode), dismissedAt: row.dismissedAt ?? null,
   receipt: row.status === 'acknowledged' && row.receipt ? JSON.parse(row.receipt) : null }) : null;
 const dismissible = new Set([400, 403, 404, 409, 413, 422].map(status => `HTTP_${status}`));
 const serverCodes = new Set(['VERSION_CONFLICT', 'IDEMPOTENCY_CONFLICT', 'LINK_OWNERSHIP_CONFLICT',
+  'PREDECESSOR_UNKNOWN', 'PREDECESSOR_MISMATCH',
   'INVALID_COMMAND', 'BODY_TOO_LARGE', 'NOT_FOUND', 'UNAUTHORIZED', 'INTERNAL_ERROR', 'TEMPORARILY_UNAVAILABLE']);
 const serverCode = value => typeof value === 'string' && serverCodes.has(value) ? value : null;
 
@@ -71,13 +85,14 @@ const serverCode = value => typeof value === 'string' && serverCodes.has(value) 
  * See docs/refactor/completion-outbox.md for lifecycle and blocked-command policy.
  */
 export function createCompletionOutbox(options) {
-  if (!onlyKeys(options, ['principalId', 'getActivePrincipal', 'getAuthenticatedUser', 'fetcher', 'leaseMs', 'requestTimeoutMs'])
+  if (!onlyKeys(options, ['principalId', 'getActivePrincipal', 'getAuthenticatedUser', 'fetcher', 'leaseMs', 'requestTimeoutMs', 'protocolVersion'])
     || typeof options.principalId !== 'string' || !PRINCIPAL.test(options.principalId)
     || typeof options.getActivePrincipal !== 'function'
     || typeof options.getAuthenticatedUser !== 'function'
-    || ('fetcher' in options && typeof options.fetcher !== 'function')) throw failure('INVALID_OPTIONS');
+    || ('fetcher' in options && typeof options.fetcher !== 'function')
+    || ('protocolVersion' in options && !supportedProtocol(options.protocolVersion))) throw failure('INVALID_OPTIONS');
   const { getActivePrincipal, getAuthenticatedUser, fetcher = (...args) => globalThis.fetch(...args),
-    leaseMs = 30_000, requestTimeoutMs = Math.min(15_000, Math.floor(leaseMs / 2)) } = options;
+    protocolVersion = 1, leaseMs = 30_000, requestTimeoutMs = Math.min(15_000, Math.floor(leaseMs / 2)) } = options;
   if (!positiveDuration(leaseMs) || !positiveDuration(requestTimeoutMs) || requestTimeoutMs >= leaseMs) {
     throw failure('INVALID_OPTIONS');
   }
@@ -132,25 +147,51 @@ export function createCompletionOutbox(options) {
 
   async function enqueue(input) {
     // Snapshot before the first await: caller mutations cannot alter durable intent.
-    const command = normalize(input), body = JSON.stringify(command);
+    const command = protocolVersion === 2 ? validateCompletionV2Command(input) : normalize(input);
+    const body = JSON.stringify(command);
     return guarded(db => db.transaction('rw', db.commands, async () => {
       const existing = await checked(() => db.commands.where('eventUuid').equals(command.eventUuid).first());
       if (existing) {
-        if (existing.body !== body) throw failure('IDEMPOTENCY_CONFLICT');
+        if (storedProtocol(existing) !== protocolVersion || existing.body !== body) throw failure('IDEMPOTENCY_CONFLICT');
         return view(existing);
       }
-      // Only guards same-source CAS. Linked-entity causality needs a server design.
-      if (command.expectedUpdatedAt !== null) {
-        const predecessor = await checked(() => db.commands.filter(row => {
-          if (['acknowledged', 'dismissed'].includes(row.status)) return false;
-          const prior = JSON.parse(row.body);
-          return prior.source === command.source && sameUUID(prior.sourceId, command.sourceId);
-        }).first());
-        if (predecessor) throw failure('DEPENDENT_PRECONDITION');
+      // Scans use the existing table inside this admission transaction; no new index.
+      const unresolved = await checked(() => db.commands.orderBy('seq').filter(nonterminal).toArray());
+      if (unresolved.some(row => storedProtocol(row) === 2
+        && sameUUID(JSON.parse(row.body).predecessorUuid, command.eventUuid))) {
+        throw failure('FORWARD_DEPENDENCY');
       }
-      const row = { eventUuid: command.eventUuid, body, status: 'pending', attempts: 0,
+      const sameSourceRows = unresolved.filter(row => sameSource(JSON.parse(row.body), command));
+      const latest = sameSourceRows.at(-1);
+      if ((command.expectedUpdatedAt !== null && latest)
+        || (protocolVersion === 1 && sameSourceRows.some(row => storedProtocol(row) === 2))
+        || (protocolVersion === 2 && latest && !sameUUID(command.predecessorUuid, latest.eventUuid))) {
+        throw failure('DEPENDENT_PRECONDITION');
+      }
+      let predecessor;
+      if (protocolVersion === 2 && command.predecessorUuid !== null) {
+        predecessor = await checked(() => db.commands.where('eventUuid').equals(command.predecessorUuid).first());
+        if (predecessor) {
+          const prior = JSON.parse(predecessor.body);
+          if (!supportedProtocol(storedProtocol(predecessor)) || predecessor.status === 'dismissed') {
+            throw failure('DEPENDENT_PRECONDITION');
+          }
+          if (predecessor.status === 'acknowledged') {
+            let receipt;
+            try { receipt = JSON.parse(predecessor.receipt); } catch { /* fail closed below */ }
+            if (!validProtocolReceipt(receipt, prior, storedProtocol(predecessor))
+              || !receipt[command.source === 'goal' ? 'goals' : 'events']
+                .some(row => sameUUID(row.id, command.sourceId))) throw failure('DEPENDENT_PRECONDITION');
+          } else if (!nonterminal(predecessor) || (!sameSource(prior, command) && prior.applyLinks !== true)) {
+            throw failure('DEPENDENT_PRECONDITION');
+          }
+        }
+        // Unknown UUIDs can be remote/server predecessors. Do not compare with a stale local ACK.
+      }
+      const row = { eventUuid: command.eventUuid, protocolVersion, body, status: 'pending', attempts: 0,
         lastError: null, serverCode: null, receipt: null, owner: null, leaseUntil: 0, fence: 0 };
       row.seq = await checked(() => db.commands.add(row));
+      if (predecessor && !(predecessor.seq < row.seq)) throw failure('FORWARD_DEPENDENCY');
       return view(row);
     }));
   }
@@ -175,12 +216,27 @@ export function createCompletionOutbox(options) {
       return { ...counts, head: view(await checked(() => head(db.commands))) };
     }));
   }
+  // Called only in a read/write transaction, before claiming or retrying a head.
+  async function localBlockReason(table, row) {
+    const version = storedProtocol(row);
+    if (!supportedProtocol(version)) return 'UNSUPPORTED_PROTOCOL';
+    if (version !== 2) return null;
+    const command = JSON.parse(row.body);
+    if (command.predecessorUuid === null) return null;
+    const predecessor = await checked(() => table.where('eventUuid').equals(command.predecessorUuid).first());
+    if (predecessor?.status !== 'dismissed') return null;
+    return row.attempts === 0 ? 'PREDECESSOR_DISMISSED' : 'DEPENDENCY_UNCERTAIN';
+  }
+  const blockedPatch = reason => ({ status: 'blocked', lastError: reason, serverCode: null,
+    receipt: null, owner: null, leaseUntil: 0 });
+
   async function retryBlocked(eventUuid) {
     if (!isUUID(eventUuid)) throw failure('INVALID_ID');
     return guarded(db => db.transaction('rw', db.commands, async () => {
       const row = await checked(() => head(db.commands));
       if (row?.status !== 'blocked' || !sameUUID(row.eventUuid, eventUuid)) throw failure('NOT_BLOCKED_HEAD');
-      const patch = { status: 'pending', lastError: null, serverCode: null };
+      const reason = await localBlockReason(db.commands, row);
+      const patch = reason ? blockedPatch(reason) : { status: 'pending', lastError: null, serverCode: null };
       await checked(() => db.commands.update(row.seq, patch));
       return view({ ...row, ...patch });
     }));
@@ -193,7 +249,10 @@ export function createCompletionOutbox(options) {
       if (existing?.status === 'dismissed') return view(existing);
       const row = await checked(() => head(db.commands));
       if (row?.status !== 'blocked' || !sameUUID(row.eventUuid, eventUuid)) throw failure('NOT_BLOCKED_HEAD');
-      if (!dismissible.has(row.lastError)) throw failure('NOT_DISMISSIBLE');
+      if (!supportedProtocol(storedProtocol(row)) || (!dismissible.has(row.lastError)
+        && !(storedProtocol(row) === 2 && row.lastError === 'PREDECESSOR_DISMISSED' && row.attempts === 0))) {
+        throw failure('NOT_DISMISSIBLE');
+      }
       const patch = { status: 'dismissed', dismissedAt: Date.now() };
       await checked(() => db.commands.update(row.seq, patch));
       return view({ ...row, ...patch });
@@ -251,11 +310,11 @@ export function createCompletionOutbox(options) {
   const requestPersistence = () => storagePersistence('persist');
   const persistenceStatus = () => storagePersistence('persisted');
 
-  async function request(body, timeoutMs) {
+  async function request(body, version, timeoutMs) {
     let rejection;
     try {
       return await bounded(async signal => {
-        const response = await fetcher('/api/life/completion', {
+        const response = await fetcher(version === 2 ? '/api/life/completion/v2' : '/api/life/completion', {
           method: 'POST', credentials: 'same-origin', redirect: 'error',
           headers: { 'Content-Type': 'application/json' }, body, signal,
         });
@@ -305,10 +364,16 @@ export function createCompletionOutbox(options) {
       const selected = await db.transaction('rw', db.commands, async () => {
         const row = await checked(() => head(db.commands));
         if (!row) return { state: 'idle' };
-        if (row.status === 'blocked') return { state: 'blocked', reason: row.lastError,
-          serverCode: serverCode(row.serverCode), command: JSON.parse(row.body) };
         const remaining = row.leaseUntil - Date.now();
         if (row.status === 'in_flight' && remaining > 0 && remaining <= leaseMs) return { state: 'busy' };
+        const reason = await localBlockReason(db.commands, row);
+        if (reason) {
+          // Reclaim only an available head; fence any expired owner's late response.
+          await checked(() => db.commands.update(row.seq, { ...blockedPatch(reason), fence: row.fence + 1 }));
+          return { state: 'blocked', reason, serverCode: null, command: JSON.parse(row.body) };
+        }
+        if (row.status === 'blocked') return { state: 'blocked', reason: row.lastError,
+          serverCode: serverCode(row.serverCode), command: JSON.parse(row.body) };
         const next = { ...row, status: 'in_flight', owner, fence: row.fence + 1,
           receipt: null, lastError: null, serverCode: null, leaseUntil: Date.now() + leaseMs, attempts: row.attempts + 1 };
         await checked(() => db.commands.put(next));
@@ -320,10 +385,10 @@ export function createCompletionOutbox(options) {
       // Auth can consume most of the lease. Leave at least 1ms before its deadline.
       const timeoutMs = Math.min(requestTimeoutMs, claim.leaseUntil - Date.now() - 1);
       if (timeoutMs < 1) return { state: 'superseded' };
-      let result = await request(claim.body, timeoutMs);
+      let result = await request(claim.body, storedProtocol(claim), timeoutMs);
       await assertVerifiedPrincipal(); // suppress any response belonging to the prior login
       const command = JSON.parse(claim.body);
-      if (result.state === 'acknowledged' && !validReceipt(result.receipt, command)) {
+      if (result.state === 'acknowledged' && !validProtocolReceipt(result.receipt, command, storedProtocol(claim))) {
         result = { state: 'blocked', reason: 'INVALID_RECEIPT', serverCode: null };
       }
       // Expiry permits a peer to reclaim; only owner+fence loss revokes publishing.
