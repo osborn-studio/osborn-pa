@@ -1,0 +1,59 @@
+{
+  "sourceSha": "50c11f76270fc98c948d5e8998e0c185e0d8bb18",
+  "reviewModel": "claude-fable-5-1",
+  "verdict": "PASS",
+  "scope": "bounded candidate only; no whole refactor or production activation approval",
+  "sourceFileSha256": "2df4643753c31e49a8b3a731b48610b6bab692033e463a3d4ac25684dee080c9",
+  "review": "**PASS** for the DB and native integration evidence conditions.\n\n**Why the prior blocker is closed.** The one blocking item was a rerun of the restored-local-schema and native HTTP v2 verification on a commit containing the two SET lines. The supplied evidence now satisfies that:\n\n- **Restored schema proof** runs on source SHA 5f5ca1, applies migration SHA 128869a8 and rollback SHA 9396965f, and all three steps pass with records hash unchanged and the frozen v1 receipt identical. Those two SHAs match the current migration and rollback files in both worktrees, and the shown headers carry the isolation-pin commentary that did not exist on the earlier run. So the run exercised the current scripts, not the pre-SET versions.\n- **Real HTTP proof** runs on the API worktree at 53eafea with the same migration bytes, 20 requests, zero errors, and covers auth gate, idempotent replay, concurrency, timezone equivalence, sanitized 409 mapping, boundaries, and v1 compatibility. That closes the native integration condition.\n- **Consistency across worktrees.** Identical hashes in the refactor and API trees, plus the statement that the API source is unchanged since 50c11f7 and that the two later commits are docs and dependency merges only, means no runtime drift between what was reviewed and what was verified.\n\n**Remaining blockers: none** for this scope.\n\n**Residual notes, non-blocking, for the record:**\n\n- The file excerpts stop before the actual SET statement, so I am relying on the hash chain and the prior reviewed diff rather than seeing the statement text here. The chain is consistent, so I accept it.\n- The restored-schema run proves the scripts apply and refuse correctly under the harness default isolation. The RR/SERIALIZABLE outer-transaction refusal path is verified only in the unit DB harness, which is adequate for this bounded change.\n- The nested-rejection tests still assert only unchanged function definitions. Adding the snapshot and table checks stays optional.\n- Production activation remains a separate gate, as stated. This closure covers local synthetic verification only.",
+  "auditEvidenceFile": "R42-v2-final-proof-closure.response.json",
+  "local-completion-v2-migration-used.json": {
+    "scope": "actual restored public schema and synthetic records; strict local54422, no production",
+    "sourceSha": "5f5ca1ac09fee46792a8d8baf82e93a289612e67",
+    "retainedV2Receipts": true,
+    "steps": [
+      {
+        "step": "apply",
+        "rollbackRefused": false,
+        "sha256": "128869a829569a0b4e78908fe0fcbbea37566927b3f4ba5ecc7b8a7d9a0b8f4d",
+        "allRecordsHashUnchanged": true,
+        "existingV1FrozenReceiptIdentical": true
+      },
+      {
+        "step": "used-v2 structural rollback refused",
+        "rollbackRefused": true,
+        "sha256": "9396965f047dafb11a525b7a70c11fa752cd624c0afbd8a2444130a20cb644e2",
+        "allRecordsHashUnchanged": true,
+        "existingV1FrozenReceiptIdentical": true
+      },
+      {
+        "step": "reapply",
+        "rollbackRefused": false,
+        "sha256": "128869a829569a0b4e78908fe0fcbbea37566927b3f4ba5ecc7b8a7d9a0b8f4d",
+        "allRecordsHashUnchanged": true,
+        "existingV1FrozenReceiptIdentical": true
+      }
+    ],
+    "passed": true
+  },
+  "completion-v2-http.json": {
+    "passed": true,
+    "sourceSha": "53eafea9e8d3e39c0913d9903105e24dd7a13a08",
+    "workspace": "/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA-refactor-completion-v2-api",
+    "checks": [
+      "actual owner cookie authentication and direct timestamp command update linked goal/event through v2 RPC",
+      "cross-entity predecessor resolves frozen linked event token and atomically reopens both rows",
+      "both UUID replays return original full frozen receipts after later commands without rewriting state",
+      "raw JSON timestamps use UTC RFC3339; equivalent +08:00 instant replays exactly, changed precondition mode/value or link mode conflicts409",
+      "actual SQL idempotency/version/missing-predecessor failures map to sanitized structured409",
+      "unlinked receipt contains only source and cannot serve as a missing event predecessor",
+      "actual legacy metadata writer invalidates predecessor version instead of silently overwriting newer context",
+      "two concurrent real HTTP requests with identical UUID/body return identical single-ledger receipt",
+      "identity injection, missing precondition, media type,16KiB body and nonPOST boundaries enforced by real route",
+      "real non-owner session denied by owner gate; anonymous request denied before body/RPC",
+      "existing v1 HTTP endpoint and receipt remain compatible alongside additive v2 endpoint"
+    ],
+    "requests": 20,
+    "errors": [],
+    "scope": "real Chromium login/GoTrue cookies, actual Next HTTP and local PostgreSQL; synthetic data only, no production or full UI cutover"
+  }
+}
