@@ -227,3 +227,10 @@ URL identity strings must be well-formed Unicode and contain no NUL before URL n
 Final source `e8433e47300c46c67d7943a614731b9799fe061b` contains51 planner cases. Both actual osstack iterations (implementation and host URL correction) succeeded. Parent Node22.22.1 full Web suite passed158 files/2,477 tests. The original missing-module test failure was scaffolding; the later six malformed URL failures are meaningful regression RED evidence. The independent collision probe now passes. See [exact-source evidence](evidence/knowledge-merge-planner.json).
 
 Fable5.1 source audit is pending its reported session-quota reset; no PASS is claimed. This pure module does not prove real database or migration behavior. Current saved_urls has no reliable modification watermark; its legacy archive action also writes read_at, and translation can overwrite content. Future adapters must preserve that uncertainty. Foundation aliases lack workspace in their primary key, and foundation revisions also admit transcript/image_text: do not coerce those contracts or assume this planner can directly apply its groups. A verified adapter, watermark strategy, resume/apply implementation and separate full/delta reconciliation are still required.
+
+
+## Fable source audit closure — 2026-09-15 UTC
+
+Actual `claude-fable-5-1` returned **PASS** for runtime `e8433e47300c46c67d7943a614731b9799fe061b` within the bounded scope. Earlier pending/conditional notes above are historical and superseded for this source audit only. See [full review and host closure](evidence/knowledge-merge-planner-fable-review.json).
+
+Low-severity hardening notes are recorded in the review and remain bounded follow-ups: pre-stringify allocation budget, Proxy-trap documentation, narrow internal-error translation, timestamp-engine portability and explicit URL whitespace equivalence. No source adapter or apply path is enabled; raw and uncertain data remain preserved.
