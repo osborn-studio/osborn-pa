@@ -285,3 +285,10 @@ Fable's stale rollback snapshot hypothesis was reproduced on actual PostgreSQL17
 Runtime/migration source `0ced0a28627a81047b82cfc6b61768c4b79f1f52` passed actual parent osstack Node22 and actual Node24.21.0 PostgreSQL gates: original v1 18 groups, upgraded v1 18 groups, v2 94 groups. Missing-trigger and isolation corrections each have meaningful real database RED evidence. The restored local public schema now contains synthetic v2 receipts: apply/reapply preserve all record hashes and old v1 receipts, and structural rollback correctly refuses without changing data. No production SQL was applied.
 
 Fable5.1 completed the preceding code audits and identified the nondefault-isolation defect. The final five-line transaction-isolation correction has been independently tested by the parent, but its requested Fable closure returned a session-limit error (reported reset11am America/Los_Angeles). **Final Fable closure is unavailable, not PASS.** The separate pg_proc-cache bypass prediction was not reproduced; the exact RR catalog-read scenario is retained in the passing test suite. See [sanitized evidence](evidence/completion-v2-db.json). This evidence does not complete UI/API/legacy writer cutover or authorize enabling production writers.
+
+
+## Fable source audit closure — 2026-09-15 UTC
+
+Actual `claude-fable-5-1` returned **PASS** for runtime `0ced0a28627a81047b82cfc6b61768c4b79f1f52` within the bounded scope. Earlier pending/conditional notes above are historical and superseded for this source audit only. See [full review and host closure](evidence/completion-v2-fable-review.json).
+
+Fresh final-source restored-local-schema apply / correctly refused used-v2 rollback / reapply and native Chromium + GoTrue + Next + PostgreSQL 11 groups / 20 HTTP command requests passed. Local synthetic data only. This closes the previous stale-prompt integration condition, not production migration or UI activation gates.
