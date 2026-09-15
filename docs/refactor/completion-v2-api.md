@@ -320,3 +320,10 @@ The portable request and receipt validator accepts numeric offsets only through 
 API runtime source `50c11f76270fc98c948d5e8998e0c185e0d8bb18`: actual osstack312 focused tests passed, and parent Node22.22.1 full Web verification passed159 files/2,647 tests. Real Chromium login, GoTrue cookies, Next HTTP and local PostgreSQL passed11 groups with20 command requests and synthetic data. The verifier checks raw UTC RFC3339 JSON timestamps, equivalent +08:00 instant replay, changed precondition mode/value or applyLinks conflicts, linked cross-source chains, frozen retries, concurrent duplicate HTTP calls, metadata conflicts, auth/rollout/body limits, and v1 compatibility. These are real integration checks; the unit suites above remain explicitly mocked.
 
 Fable5.1 found no incorrect logic in the source and conditioned readiness on native timestamp/fingerprint integration proof. The parent subsequently verified those conditions against actual RPC/HTTP. The shared auth resolver catches getUser failures and returns no identity; there is no typed401 exception contract to propagate. Cross-realm direct objects remain unsupported; no changes were made to legacy goal vocabulary. This is a parent evidence-based closure of the integration conditions, **not a claim that Fable ran tests or issued a later PASS**. See [sanitized evidence](evidence/completion-v2-api.json). The production completion flag remains off; queue/UI/legacy writer activation is still separate work.
+
+
+## Fable source audit closure — 2026-09-15 UTC
+
+Actual `claude-fable-5-1` returned **PASS** for runtime `50c11f76270fc98c948d5e8998e0c185e0d8bb18` within the bounded scope. Earlier pending/conditional notes above are historical and superseded for this source audit only. See [full review and host closure](evidence/completion-v2-api-fable-review.json).
+
+Fresh final-source restored-local-schema apply / correctly refused used-v2 rollback / reapply and native Chromium + GoTrue + Next + PostgreSQL 11 groups / 20 HTTP command requests passed. Local synthetic data only. This closes the previous stale-prompt integration condition, not production migration or UI activation gates.
