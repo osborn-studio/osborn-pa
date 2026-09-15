@@ -91,3 +91,10 @@ claim the production timestamp trigger edits titles or notes.
 Scope is limited to the service, new test, and this document. No schema, UI,
 global rollover rules, other writers (including old completion writers), packages,
 flags, or deployment changes. Parent osstack controls integration and commits.
+
+
+## Fable source audit closure — 2026-09-15 UTC
+
+Actual `claude-fable-5-1` returned **PASS** for runtime `3af848e62ff2e13317d2c9777745766b2bb1bde6` within the bounded scope. Earlier pending/conditional notes above are historical and superseded for this source audit only. See [full review and host closure](evidence/goal-rollover-cas-fable-review.json).
+
+Host confirmed `updateGoal` and all later exports are byte-identical to main `dbcc489`; column PATCH preconditions were already required. Timestamp truncation risks stale/mismatched CAS tokens; do not rely on the reviewer’s wording about false hits or negligible ABA as a stronger guarantee.
