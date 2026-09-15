@@ -70,19 +70,49 @@ export async function listGoals(scope = {}) {
   const { data, error } = await query;
   if (error) throw new Error(`supabase: ${error.message}`);
   const rows = data || [];
-  const rollovers = scope.userId ? resolveGoalRollovers(rows) : [];
-  const moved = new Map(rollovers.map((rollover) => [rollover.id, rollover.to]));
+  // Legacy wide reads do not authorize automatic writes to other owners' rows.
+  const ownedRows = scope.userId ? rows.filter((row) => row.user_id === scope.userId) : [];
+  const originals = new Map(ownedRows.map((row) => [row.id, row]));
+  const rollovers = resolveGoalRollovers(ownedRows);
+  const refreshed = new Map();
   for (const rollover of rollovers) {
-    const { error: rolloverError } = await sb
+    const version = originals.get(rollover.id).updated_at;
+    // Validate the DB timestamp, but pass the original string to CAS unchanged:
+    // converting it to a Date/ISO string would discard Postgres microseconds.
+    if (typeof version !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(version) ||
+        !Number.isFinite(Date.parse(version))) {
+      throw new Error(`supabase rollover: invalid updated_at for goal ${rollover.id}`);
+    }
+    const { data: updated, error: rolloverError } = await sb
       .from("goals")
       .update({ column_name: rollover.to })
       .eq("id", rollover.id)
-      .eq("user_id", scope.userId);
+      .eq("user_id", scope.userId)
+      .eq("updated_at", version)
+      .select("*")
+      .maybeSingle();
     if (rolloverError) throw new Error(`supabase rollover: ${rolloverError.message}`);
+    if (updated) {
+      refreshed.set(rollover.id, updated);
+      continue;
+    }
+    // A zero-row update is a CAS miss. Respect the concurrent decision without
+    // retrying rollover; deletion or loss of ownership removes it from this list.
+    const { data: current, error: readError } = await sb
+      .from("goals")
+      .select("*")
+      .eq("id", rollover.id)
+      .eq("user_id", scope.userId)
+      .maybeSingle();
+    if (readError) throw new Error(`supabase rollover reread: ${readError.message}`);
+    refreshed.set(rollover.id, current);
   }
-  return rows.map((row) => rowToWireFormat(
-    moved.has(row.id) ? { ...row, column_name: moved.get(row.id) } : row,
-  ));
+  // Keep the initial SELECT order, replacing whole rows (including DB versions).
+  return rows.flatMap((row) => {
+    const current = refreshed.has(row.id) ? refreshed.get(row.id) : row;
+    return current ? [rowToWireFormat(current)] : [];
+  });
 }
 
 function validationError(message) {
