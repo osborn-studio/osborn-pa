@@ -6,6 +6,11 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { unionById, loadSyncedList, saveSyncedList } from '../lib/app-state-sync.js';
 
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
 // ── unionById (pure) ────────────────────────────────────────────────────────
 describe('unionById', () => {
   it('unions by id; primary wins on shared ids, secondary-only appended', () => {
@@ -335,5 +340,130 @@ describe('session-cookie browser transport', () => {
     expect(await saveSyncedList(CK, LK, [{ id: 'edit' }], { storage, fetchImpl })).toBe(false);
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(storage._dump()).toEqual({ [LK]: '[{"id":"edit"}]' });
+  });
+});
+
+describe('app-state PUT failure diagnostics', () => {
+  const prefix = '[app-state-sync] PUT failed';
+  const secret = 'PRIVATE-list-token-key-url-credentials-body';
+  const list = [{ id: secret }];
+  const raw = `[ { "id": "${secret}" } ]`;
+  const flagKey = `${LK}:cloudmerged`;
+  const failures = [
+    ...[401, 403].map((status) => [String(status), () => ({ ok: false, status }), { category: 'auth_rejected', status }]),
+    ...[400, 413, 422].map((status) => [String(status), () => ({ ok: false, status }), { category: 'client_rejected', status }]),
+    ...[500, 503, 599].map((status) => [String(status), () => ({ ok: false, status }), { category: 'server_error', status }]),
+    ['network', () => { throw new Error(secret, { cause: new Error(secret) }); }, { category: 'network_error' }],
+    ['missing response', () => undefined, { category: 'invalid_transport' }],
+    ['null response', () => null, { category: 'invalid_transport' }],
+    ['empty response', () => ({}), { category: 'invalid_transport' }],
+    ['non-boolean ok', () => ({ ok: secret, status: 200 }), { category: 'invalid_transport', status: 200 }],
+    ['missing ok', () => ({ status: 503 }), { category: 'invalid_transport', status: 503 }],
+    ['inconsistent success', () => ({ ok: true, status: 401 }), { category: 'invalid_transport', status: 401 }],
+    ['inconsistent failure', () => ({ ok: false, status: 200 }), { category: 'invalid_transport', status: 200 }],
+    ['redirect', () => ({ ok: false, status: 302 }), { category: 'invalid_transport', status: 302 }],
+    ['failure without status', () => ({ ok: false }), { category: 'invalid_transport' }],
+    ...[secret, '503', null, 0, 99, 600, 503.5, NaN, Infinity, { secret }].map((status, index) => [
+      `invalid status ${index}`, () => ({ ok: true, status }), { category: 'invalid_transport' },
+    ]),
+    ['throwing response accessor', () => ({ get ok() { throw new Error(secret); } }), { category: 'invalid_transport' }],
+  ];
+
+  describe.each(['consolidation', 'save'])('%s', (operation) => {
+    it.each(failures)('%s returns failure and emits only the exact safe diagnostic', async (_, failPut, diagnostic) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const storage = fakeStorage({ [LK]: raw, [flagKey]: '"pending"' });
+      const original = storage._dump();
+      const write = vi.spyOn(storage, 'setItem');
+      const readBody = vi.fn(() => { throw new Error(secret); });
+      const fetchImpl = vi.fn(async (url, opts = {}) => {
+        if (opts.method !== 'PUT') return { ok: true, json: async () => ({ value: [{ id: 'remote' }] }) };
+        const response = failPut();
+        // The diagnostic must never read or emit response payloads, URLs,
+        // native errors, causes, stacks, keys, list contents or credentials.
+        return response && Object.assign(response, { url: secret, body: secret, text: readBody, json: readBody });
+      });
+      const opts = { storage, fetchImpl, token: secret };
+      if (operation === 'consolidation') {
+        await expect(loadSyncedList(secret, LK, opts)).resolves.toEqual({ list: [...list, { id: 'remote' }], source: 'local' });
+        expect(storage._dump()).toEqual(original);
+        expect(write).not.toHaveBeenCalled();
+      } else {
+        await expect(saveSyncedList(secret, LK, list, opts)).resolves.toBe(false);
+        expect(storage.getItem(LK)).toBe(JSON.stringify(list));
+        expect(storage.getItem(flagKey)).toBe('"pending"');
+      }
+      expect(warn.mock.calls).toEqual([[prefix, diagnostic]]);
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(secret);
+      expect(readBody).not.toHaveBeenCalled();
+      expect(fetchImpl.mock.calls.filter(([, opts]) => opts.method === 'PUT')).toHaveLength(1);
+    });
+  });
+
+  it.each([undefined, 200, 204, 299])('successful PUT with status %s stays boolean true and emits no warning', async (status) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const storage = fakeStorage({ [LK]: raw });
+    const fetchImpl = vi.fn(async (url, opts = {}) => opts.method === 'PUT'
+      ? { ok: true, ...(status === undefined ? {} : { status }) }
+      : { ok: true, json: async () => ({ value: [] }) });
+    await expect(loadSyncedList(CK, LK, OPTS(storage, fetchImpl))).resolves.toEqual({ list, source: 'cloud' });
+    expect(storage.getItem(flagKey)).toBe('true');
+    await expect(saveSyncedList(CK, LK, list, OPTS(storage, fetchImpl))).resolves.toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('an explicit empty token uses cookie transport successfully without diagnostics', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const storage = fakeStorage({ [LK]: raw });
+    const cloud = fakeCloud([{ id: 'remote' }]);
+    const fetchImpl = vi.fn(cloud.fetchImpl);
+    const opts = { storage, fetchImpl, token: '' };
+    await expect(loadSyncedList(CK, LK, opts)).resolves.toEqual({ list: [...list, { id: 'remote' }], source: 'cloud' });
+    expect(storage.getItem(flagKey)).toBe('true');
+    await expect(saveSyncedList(CK, LK, list, opts)).resolves.toBe(true);
+    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    for (const [, request] of fetchImpl.mock.calls) {
+      expect(request.credentials).toBe('same-origin');
+      expect(new Headers(request.headers).has('authorization')).toBe(false);
+    }
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it.each(['no fetch', 'invalid fetch'])('%s fails boolean false with a safe diagnostic', async (reason) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const fetchImpl = vi.fn();
+    vi.stubGlobal('fetch', undefined);
+    const opts = {
+      storage: fakeStorage(),
+      token: secret,
+      fetchImpl: reason === 'no fetch' ? null : {},
+    };
+    await expect(saveSyncedList(secret, secret, list, opts)).resolves.toBe(false);
+    expect(warn.mock.calls).toEqual([[prefix, { category: reason === 'invalid fetch' ? 'invalid_transport' : 'unavailable' }]]);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it.each(['http', 'network', 'malformed', 'unavailable'])('throwing warning sink cannot disrupt %s failure persistence', async (failure) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => { throw new Error(secret); });
+    const storage = fakeStorage({ [LK]: raw, [flagKey]: 'false' });
+    const original = storage._dump();
+    const write = vi.spyOn(storage, 'setItem');
+    const fetchImpl = vi.fn(async (url, opts = {}) => {
+      if (opts.method !== 'PUT') return { ok: true, json: async () => ({ value: [{ id: 'remote' }] }) };
+      if (failure === 'network') throw new Error(secret);
+      return failure === 'malformed' ? { ok: 'yes' } : { ok: false, status: 403 };
+    });
+    // No token is valid cookie transport; unavailable means no fetch here.
+    if (failure === 'unavailable') vi.stubGlobal('fetch', undefined);
+    const opts = { storage, fetchImpl: failure === 'unavailable' ? null : fetchImpl, token: secret };
+    await expect(loadSyncedList(CK, LK, opts)).resolves.toEqual({
+      list: failure === 'unavailable' ? list : [...list, { id: 'remote' }], source: 'local',
+    });
+    expect(storage._dump()).toEqual(original);
+    expect(write).not.toHaveBeenCalled();
+    await expect(saveSyncedList(CK, LK, list, opts)).resolves.toBe(false);
+    expect(storage.getItem(LK)).toBe(JSON.stringify(list));
+    expect(storage.getItem(flagKey)).toBe('false');
+    expect(warn).toHaveBeenCalledTimes(failure === 'unavailable' ? 1 : 2);
   });
 });
