@@ -3,7 +3,7 @@
 // is safety-critical (must never lose the user's items), so it's tested
 // thoroughly with injected fetch + storage.
 
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { unionById, loadSyncedList, saveSyncedList } from '../lib/app-state-sync.js';
 
 // ── unionById (pure) ────────────────────────────────────────────────────────
@@ -261,5 +261,79 @@ describe('loadSyncedList — failed consolidation retries', () => {
     expect(cloud.state.value).toEqual(expected);
     expect(storage.getItem(flagKey)).toBe(failure === 'cache' ? 'true' : null);
     expect(storage.getItem(LK)).toBe(failure === 'flag' ? JSON.stringify(expected) : rawLocal);
+  });
+});
+
+
+describe('session-cookie browser transport', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it.each([undefined, 'public-browser-token'])('uses default browser fetch/storage without a token when public env is %s', async (publicToken) => {
+    vi.stubEnv('NEXT_PUBLIC_INBOX_TOKEN', publicToken);
+    vi.resetModules(); // Read env at import time too, guarding against the old TOKEN constant.
+    const { loadSyncedList: load, saveSyncedList: save } = await import('../lib/app-state-sync.js');
+    const storage = fakeStorage({ [LK]: '[{"id":"local"}]' });
+    const cloud = fakeCloud([{ id: 'remote' }]);
+    const browserFetch = vi.fn(cloud.fetchImpl);
+    vi.stubGlobal('fetch', browserFetch);
+    vi.stubGlobal('localStorage', storage);
+
+    expect(await load(CK, LK)).toEqual({ list: [{ id: 'local' }, { id: 'remote' }], source: 'cloud' });
+    expect(await save(CK, LK, [{ id: 'edited' }])).toBe(true);
+    expect(cloud.state.value).toEqual([{ id: 'edited' }]);
+    expect(browserFetch.mock.calls.map(([, opts]) => opts.method || 'GET')).toEqual(['GET', 'PUT', 'PUT']);
+    for (const [url, opts] of browserFetch.mock.calls) {
+      expect(url).toBe(`/api/app-state?key=${CK}`);
+      expect(opts.credentials).toBe('same-origin');
+      expect(new Headers(opts.headers).has('authorization')).toBe(false);
+      if (opts.method === 'PUT') expect(new Headers(opts.headers).get('content-type')).toBe('application/json');
+    }
+  });
+
+  it('preserves explicit trusted token injection for GET and PUT', async () => {
+    const cloud = fakeCloud([]);
+    const fetchImpl = vi.fn(cloud.fetchImpl);
+    const storage = fakeStorage();
+    await loadSyncedList(CK, LK, { storage, fetchImpl, token: 'explicit-trusted-token' });
+    await saveSyncedList(CK, LK, [], { storage, fetchImpl, token: 'explicit-trusted-token' });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    for (const [, opts] of fetchImpl.mock.calls) {
+      expect(opts.credentials).toBe('same-origin');
+      expect(new Headers(opts.headers).get('authorization')).toBe('Bearer explicit-trusted-token');
+    }
+  });
+
+  it('a no-token GET 401 preserves local fallback without starting consolidation', async () => {
+    const storage = fakeStorage({ [LK]: '[ {"id":"local"} ]' });
+    const original = storage._dump();
+    const fetchImpl = vi.fn(async () => ({ ok: false, status: 401 }));
+    expect(await loadSyncedList(CK, LK, { storage, fetchImpl })).toEqual({ list: [{ id: 'local' }], source: 'local' });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(storage._dump()).toEqual(original);
+  });
+
+  it('a no-token consolidation PUT 401 preserves the retry fix and full union', async () => {
+    const storage = fakeStorage({ [LK]: '[ {"id":"local"} ]' });
+    const original = storage._dump();
+    const fetchImpl = vi.fn(async (_, opts) => opts.method === 'PUT'
+      ? { ok: false, status: 401 }
+      : { ok: true, json: async () => ({ value: [{ id: 'remote' }] }) });
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      expect(await loadSyncedList(CK, LK, { storage, fetchImpl })).toEqual({ list: [{ id: 'local' }, { id: 'remote' }], source: 'local' });
+      expect(storage._dump()).toEqual(original);
+      expect(fetchImpl).toHaveBeenCalledTimes(attempt * 2);
+    }
+  });
+
+  it('a no-token save PUT failure still writes through to local cache', async () => {
+    const storage = fakeStorage();
+    const fetchImpl = vi.fn(async () => ({ ok: false, status: 401 }));
+    expect(await saveSyncedList(CK, LK, [{ id: 'edit' }], { storage, fetchImpl })).toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(storage._dump()).toEqual({ [LK]: '[{"id":"edit"}]' });
   });
 });

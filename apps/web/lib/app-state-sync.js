@@ -1,11 +1,16 @@
 // lib/app-state-sync.js
-// Cloud-backed list state with a safe, one-time, per-browser consolidation
+// Cloud-backed list state with a retryable, one-time, per-browser consolidation
 // of legacy localStorage data into Supabase (via /api/app-state).
 //
 // Background: 要事矩阵 (ProjectPriorityMatrix) items and milestones used to
 // live ONLY in localStorage, which is per-origin — so humaner.me and
 // osbornpa.com diverged. This moves them to Supabase (one source of truth
 // for every domain + device).
+//
+// Browser requests use same-origin session cookies. Only explicit trusted
+// callers may supply opts.token; no public-token environment default.
+// Legacy cache keys/flags are not account-scoped. This transport does not
+// establish cache ownership or make account switching safe.
 //
 // Safety contract:
 //   - localStorage stays as a best-effort write-through cache and offline
@@ -16,9 +21,6 @@
 //     setting the per-browser flag that prevents resurrecting deleted items.
 //   - After consolidation, the cloud is the source of truth; writes go to
 //     both cloud and localStorage.
-
-const TOKEN =
-  (typeof process !== "undefined" && process.env && process.env.NEXT_PUBLIC_INBOX_TOKEN) || "";
 
 function defaultFetch() {
   return typeof fetch !== "undefined" ? fetch : null;
@@ -65,10 +67,11 @@ export function unionById(primary = [], secondary = []) {
 
 async function cloudGet(cloudKey, { fetchImpl, token }) {
   const f = fetchImpl || defaultFetch();
-  if (!f || !token) return undefined; // unreachable → caller falls back to local
+  if (!f) return undefined; // unreachable → caller falls back to local
   try {
     const res = await f(`/api/app-state?key=${encodeURIComponent(cloudKey)}`, {
-      headers: { Authorization: `Bearer ${token}` },
+      credentials: "same-origin",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
     if (!res.ok) return undefined;
     const j = await res.json();
@@ -81,11 +84,15 @@ async function cloudGet(cloudKey, { fetchImpl, token }) {
 
 async function cloudPut(cloudKey, value, { fetchImpl, token }) {
   const f = fetchImpl || defaultFetch();
-  if (!f || !token) return false;
+  if (!f) return false;
   try {
     const res = await f(`/api/app-state?key=${encodeURIComponent(cloudKey)}`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify({ value }),
     });
     return !!res.ok;
@@ -101,7 +108,7 @@ async function cloudPut(cloudKey, value, { fetchImpl, token }) {
  */
 export async function loadSyncedList(cloudKey, localKey, opts = {}) {
   const storage = opts.storage || defaultStorage();
-  const token = opts.token ?? TOKEN;
+  const token = opts.token;
   const fetchImpl = opts.fetchImpl;
 
   const local = lsGet(storage, localKey, []);
@@ -109,7 +116,7 @@ export async function loadSyncedList(cloudKey, localKey, opts = {}) {
 
   const cloud = await cloudGet(cloudKey, { fetchImpl, token });
   if (cloud === undefined) {
-    // Offline / no token / error → trust local, don't clobber cloud.
+    // Offline / unauthorized / error → use local, don't clobber cloud.
     return { list: localArr, source: "local" };
   }
   const cloudArr = Array.isArray(cloud) ? cloud : [];
@@ -142,7 +149,7 @@ export async function loadSyncedList(cloudKey, localKey, opts = {}) {
  */
 export async function saveSyncedList(cloudKey, localKey, list, opts = {}) {
   const storage = opts.storage || defaultStorage();
-  const token = opts.token ?? TOKEN;
+  const token = opts.token;
   lsSet(storage, localKey, list);
   return cloudPut(cloudKey, list, { fetchImpl: opts.fetchImpl, token });
 }
