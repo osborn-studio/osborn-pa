@@ -32,7 +32,8 @@ It never sets the merge flag or claims localStorage succeeded. Omitted options
 preserve existing trusted helper callers; this is an explicit client fence,
 not server authorization or a universal conflict-prevention protocol.
 
-Only the seven requested helper/component/test/documentation paths are changed.
+This follow-up to `2f36b9a` changes only the six authorized component/test/
+documentation paths; the helper and status hook remain unchanged.
 Parent osstack owns commits and integration. No DB, production, credential,
 deployment, or nested-agent work was performed.
 
@@ -80,12 +81,25 @@ healthy PUT endpoint. Subsequent edits attempt local caching and remain visibly
 unsynced. No automatic fetch/retry loop is added; remount/reload makes a fresh
 read and follows the existing merge-flag policy.
 
-Each component's local three-argument save adapter forwards to the shared
-helper with an explicit fourth options argument, reading `cloudReadRef.current`
-at call time. This preserves the existing route suite's call-shape assertions
-while enforcing permission on every actual save. Matrix hydration completion
-remains separate from read permission; edits before hydration can attempt local
-caching, while automatic hydration saves require both completion and permission.
+Both components call the imported `saveSyncedList` directly with the explicit
+fourth argument `{ cloudRead: cloudReadRef.current }`. The module aliases and
+component-local shadowing wrappers have been removed. Permission logic is
+unchanged; tests no longer require an incidental three-argument call spelling.
+
+A separate `initialReadPending` state blocks user mutations until the current
+initial loader settles, including any awaited consolidation PUT. While pending,
+the polite status reads `正在加载云端数据…`, create/submit buttons are disabled,
+and mutation handlers reject submissions, including implicit keyboard and
+programmatic form submits. Matrix title typing is allowed and the draft remains
+available for explicit submission after settlement. No add is acknowledged or
+cached while pending. Milestone creation cannot open its modal while pending.
+Mounted/StrictMode guards prevent stale load callbacks from unlocking controls.
+
+A usable GET or an actual failed GET releases the UI once loading settles.
+Failure leaves local/default items editable with failed sync status: saves only
+attempt best-effort local caching, make no PUT, and cannot claim cloud success.
+`cloudRead: false` is not an indefinite UI lock. No timeout, automatic retry,
+identity assignment, or cache migration is introduced.
 
 The matrix skips its hydration save when `cloudRead` is false, leaving the
 list cache and merge flag untouched. With a usable GET, it retains the existing
@@ -98,7 +112,8 @@ Status still observes `source` and save success through the existing hook. It
 does not promise cache durability, account ownership, or automatic retries.
 Older/out-of-order completions, unmount, and StrictMode protections remain.
 Filters, editing, adding, milestone deletion/status, project archiving, layout,
-and drag behavior remain available. No status-hook or protocol rewrite is added.
+and drag behavior remain available after initial settlement. No status-hook or
+protocol rewrite is added.
 
 ## Delete durability tradeoff
 
@@ -159,8 +174,9 @@ PUT for each invocation.
 
 This minimal change adds no mutex, cross-tab lock, conditional server write/CAS,
 or global atomicity. Successful concurrent writers can still race; a GET captured
-before another load completes can be stale when the flag is read. Edits made
-while a load is in flight are not transactionally protected. Each returned view
+before another load completes can be stale when the flag is read. These two
+components now block edits during their own initial load. Other callers and
+cross-tab edits are not transactionally protected. Each returned view
 reflects that invocation's inputs, not a promise of the newest concurrent state.
 
 Local storage writes remain best-effort and independently swallow errors. Tests
@@ -170,7 +186,7 @@ atomic flag/cache transaction. If the flag write fails, a later load may repeat
 consolidation; if only the cache write fails, the valid flag can coexist with an
 old cache. This patch does not strengthen those existing guarantees.
 
-## Current fence verification
+## Historical read-fence verification at `2f36b9a`
 
 Actual runtime: **Node v24.21.0**, using the installed binary shown in the
 commands below. Normal Vitest configuration includes `.test.js` and `.test.jsx`;
@@ -191,13 +207,46 @@ no include override or dependency/config change is used.
   tests on Node v24.21.0 (16 existing tests excluded by the name filter). The
   candidate files were restored afterward. The focused candidate run also
   reproduced the reported two route-source failures before the adapter change.
-- Final normal focused route/sync/resolve/gate/status run: **357 passed**, with
-  the route test file unchanged. The adapters above preserve its original call
-  shape; real-component request and server-state assertions verify the fence.
-- Final actual Node v24.21.0 full Web suite: **3,087 passed across 163 files**.
+- Prior normal focused route/sync/resolve/gate/status run: **357 passed**, with
+  the route test file unchanged. That candidate used adapters to satisfy its
+  original call shape; the current follow-up removes that workaround.
+- Prior actual Node v24.21.0 full Web suite: **3,087 passed across 163 files**.
   `git diff --check` passed. Only the seven authorized paths changed.
 
-Final verification commands (normal config, no include override):
+## Current initial-read follow-up verification
+
+The two prior allowlist-related verifier failures were the exact-three-argument
+`saveSyncedList` assertions for ProjectPriorityMatrix and MilestoneView in
+`app-state-route.test.js`. The earlier parent allowlist excluded that test file,
+which led to the wrapper workaround recorded above. They were source-shape
+failures, not proof that the explicit fourth permission argument was wrong.
+The parent expanded the allowlist for this follow-up. Only those two assertions
+are removed; import/load, route, key, hydration, and authentication assertions
+remain. A test comment points to actual stateful React behavior coverage instead.
+
+- RED on the unmodified `2f36b9a` components: **16 failed**, with **64 other
+  React cases excluded by the test-name filter**. Deferred GET snapshots
+  reproduced accepted/cached additions that late load completion could erase.
+- GREEN React suite: **80 passed**. The two obsolete tests that expected pending
+  edits to be accepted locally were replaced with 16 initial-load regressions;
+  all other existing overwrite, race, recovery, quota, and lifecycle cases remain.
+- Normal focused route/sync/gate/resolve/status run: **371 passed across 5 files**.
+- Actual Node v24.21.0 full Web suite: **3,101 passed across 163 files**.
+  `git diff --check` passed; exactly the six authorized paths changed. No commit,
+  push, deployment, dependency change, or nested agent was used.
+
+The new stateful server defers GET and PUT, captures GET data at request time,
+and applies successful PUTs to its remote fixture. Tests cover empty, local,
+and already-merged caches; disabled create/submit controls and matrix keyboard/
+programmatic submission; retained typed draft; controls after both success and
+failure; no PUT or remote overwrite after a failed read; pending consolidation;
+and a stale StrictMode GET settling before the current GET. The keyboard case
+explicitly dispatches the implicit submit event because jsdom does not implement
+that browser default. This is React DOM/jsdom evidence, not a browser or live
+identity verification. New independent Opus audit and production-owner rollout
+verification remain pending.
+
+Current verification commands (actual Node v24.21.0, normal config):
 
 ```sh
 export PATH="/Users/osborn/.npm/_npx/538786c08bcb9442/node_modules/node/bin:$PATH"
@@ -213,7 +262,7 @@ git diff --check
 The real-component tests assert outgoing requests, unchanged server fixtures,
 failed status, and cache behavior for 503/401, invalid JSON, malformed DTOs, and
 non-array values. They cover default/empty, local, and previously merged caches;
-edits while GET is pending; quota failure; remount union recovery; and usable
+blocked edits while GET is pending; quota failure; remount union recovery; and usable
 GET plus failed consolidation allowing full-union hydration/edit saves. Helper
 tests additionally pin fixed diagnostic redaction, throwing warning sinks,
 no loader storage writes, explicit token/cookie behavior, and unusable transport.
@@ -282,7 +331,8 @@ On recovery without a valid merge flag, current cloud and local-only items union
 normally. With an existing true flag, a fresh GET still trusts cloud and can
 replace unsent local edits; the fence does not reset that flag. Cloud values
 still win shared IDs during consolidation, so offline edits to an existing ID
-can also be superseded. Edits during an in-flight load remain unprotected.
+can also be superseded. The initial-load mutation guard in these two components
+does not protect edits in other tabs or unrelated helper callers.
 Per-account caches and ownership of existing unscoped local data
 for an unknown or changed account remain unresolved; this patch does not
 establish account isolation. Concurrent successful writes and CAS remain later
