@@ -7,6 +7,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { unionById, loadSyncedList, saveSyncedList } from '../lib/app-state-sync.js';
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -541,5 +542,215 @@ describe('verified cloud read write fence', () => {
     expect(storage.getItem(`${LK}:cloudmerged`)).toBeNull();
     expect(warn.mock.calls).toEqual([['[app-state-sync] PUT failed', { category: 'read_unverified' }]]);
     expect(JSON.stringify(warn.mock.calls)).not.toContain(secret);
+  });
+});
+
+describe('15-second network deadlines', () => {
+  it.each(['GET', 'JSON'])('settles hanging %s at its deadline and ignores late success', async phase => {
+    vi.useFakeTimers();
+    const local = [{ id: 'local' }];
+    const storage = fakeStorage({ [LK]: JSON.stringify(local) });
+    const original = storage._dump();
+    let resolveOld, request;
+    const pending = new Promise(resolve => { resolveOld = resolve; });
+    const fetchImpl = vi.fn((url, options) => {
+      request = options;
+      return phase === 'GET' ? pending : { ok: true, json: () => pending };
+    });
+    let result;
+    const loading = loadSyncedList(CK, LK, OPTS(storage, fetchImpl)).then(value => { result = value; });
+    await vi.advanceTimersByTimeAsync(14999);
+    expect(result).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(result).toEqual({ list: local, source: 'local', cloudRead: false });
+    await loading;
+    expect(request.signal.aborted).toBe(true);
+    expect(request.credentials).toBe('same-origin');
+    expect(request.headers.Authorization).toBe('Bearer tok');
+    expect(storage._dump()).toEqual(original);
+    resolveOld(phase === 'GET' ? { ok: true, json: async () => ({ value: [{ id: 'remote' }] }) } : { value: [{ id: 'remote' }] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result.cloudRead).toBe(false);
+    expect(storage._dump()).toEqual(original);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('includes time already spent fetching in the JSON deadline', async () => {
+    vi.useFakeTimers();
+    let resolveFetch;
+    const fetchImpl = () => new Promise(resolve => { resolveFetch = resolve; });
+    let result;
+    const loading = loadSyncedList(CK, LK, OPTS(fakeStorage(), fetchImpl)).then(value => { result = value; });
+    await vi.advanceTimersByTimeAsync(10000);
+    resolveFetch({ ok: true, json: () => new Promise(() => {}) });
+    await vi.advanceTimersByTimeAsync(4999);
+    expect(result).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(result).toEqual({ list: [], source: 'local', cloudRead: false });
+    await loading;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['success', 'rejection'])('returns the cloud-primary union on PUT timeout, fencing late %s', async late => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const storage = fakeStorage({ [LK]: '[ { "id": "shared", "v": "local" }, { "id": "local" } ]' });
+    const original = storage._dump();
+    let resolvePut, rejectPut, putOptions;
+    const pending = new Promise((resolve, reject) => { resolvePut = resolve; rejectPut = reject; });
+    const fetchImpl = vi.fn((url, options) => {
+      if (options.method === 'PUT') { putOptions = options; return pending; }
+      return { ok: true, json: async () => ({ value: [{ id: 'shared', v: 'cloud' }, { id: 'remote' }] }) };
+    });
+    let result;
+    const loading = loadSyncedList(CK, LK, OPTS(storage, fetchImpl)).then(value => { result = value; });
+    await vi.advanceTimersByTimeAsync(14999);
+    expect(result).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    const union = [{ id: 'shared', v: 'cloud' }, { id: 'local' }, { id: 'remote' }];
+    expect(result).toEqual({ list: union, source: 'local', cloudRead: true });
+    await loading;
+    expect(JSON.parse(putOptions.body).value).toEqual(union);
+    expect(putOptions.signal.aborted).toBe(true);
+    expect(putOptions.credentials).toBe('same-origin');
+    expect(putOptions.headers.Authorization).toBe('Bearer tok');
+    expect(storage._dump()).toEqual(original);
+    expect(warn.mock.calls).toEqual([['[app-state-sync] PUT failed', { category: 'timeout' }]]);
+    // Late completion must not overwrite a different completed operation's cache.
+    storage.setItem(LK, '[{"id":"newer"}]');
+    storage.setItem(LK + ':cloudmerged', 'true');
+    const newer = storage._dump();
+    if (late === 'success') resolvePut({ ok: true });
+    else rejectPut(new Error('sensitive late transport error'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(storage._dump()).toEqual(newer);
+    expect(result).toEqual({ list: union, source: 'local', cloudRead: true });
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['success', 'rejection'])('bounds ordinary saves and fences late %s without changing newer cache', async late => {
+    vi.useFakeTimers();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const storage = fakeStorage();
+    let resolvePut, rejectPut, request, result;
+    const fetchImpl = (url, options) => {
+      request = options;
+      return new Promise((resolve, reject) => { resolvePut = resolve; rejectPut = reject; });
+    };
+    const saving = saveSyncedList(CK, LK, [{ id: 'intent' }], { storage, fetchImpl }).then(value => { result = value; });
+    await vi.advanceTimersByTimeAsync(14999);
+    expect(result).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(result).toBe(false);
+    await saving;
+    expect(request.signal.aborted).toBe(true);
+    expect(request.credentials).toBe('same-origin');
+    expect(request.headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(JSON.parse(storage.getItem(LK))).toEqual([{ id: 'intent' }]);
+    storage.setItem(LK, '[{"id":"newer"}]');
+    if (late === 'success') resolvePut({ ok: true });
+    else rejectPut(new Error('sensitive late error'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(result).toBe(false);
+    expect(storage.getItem(LK)).toBe('[{"id":"newer"}]');
+    expect(warn.mock.calls).toEqual([['[app-state-sync] PUT failed', { category: 'timeout' }]]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([true, false])('cleans normal GET/PUT timers for success=%s without later aborts', async ok => {
+    vi.useFakeTimers();
+    const requests = [];
+    const storage = fakeStorage({ [LK]: '[{"id":"local"}]' });
+    const fetchImpl = (url, options) => {
+      requests.push(options);
+      return { ok, json: async () => ({ value: [{ id: 'remote' }] }) };
+    };
+    const loaded = await loadSyncedList(CK, LK, { storage, fetchImpl });
+    expect(loaded.cloudRead).toBe(ok);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(await saveSyncedList(CK, LK, loaded.list, { storage, fetchImpl })).toBe(ok);
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(30000);
+    for (const request of requests) expect(request.signal.aborted).toBe(false);
+  });
+});
+
+describe('deadline cancellation and rejection boundaries', () => {
+  it.each(['missing', 'constructor throws', 'abort throws'])('still settles when AbortController is %s', async mode => {
+    vi.useFakeTimers();
+    vi.stubGlobal('AbortController', mode === 'missing' ? undefined : class {
+      constructor() { if (mode === 'constructor throws') throw new Error('unavailable'); }
+      abort() { throw new Error('abort unavailable'); }
+    });
+    let result;
+    const loading = loadSyncedList(CK, LK, {
+      storage: fakeStorage(), fetchImpl: () => new Promise(() => {}),
+    }).then(value => { result = value; });
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(result).toEqual({ list: [], source: 'local', cloudRead: false });
+    await loading;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['GET', 'JSON'])('observes late %s rejection without granting read permission', async phase => {
+    vi.useFakeTimers();
+    let rejectOld, result;
+    const pending = new Promise((resolve, reject) => { rejectOld = reject; });
+    const storage = fakeStorage();
+    const loading = loadSyncedList(CK, LK, {
+      storage,
+      fetchImpl: () => phase === 'GET' ? pending : { ok: true, json: () => pending },
+    }).then(value => { result = value; });
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(result).toEqual({ list: [], source: 'local', cloudRead: false });
+    await loading;
+    rejectOld(new Error('late sensitive rejection'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(storage._dump()).toEqual({});
+    expect(result.cloudRead).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('gives consolidation its own 15 seconds after a slow usable GET', async () => {
+    vi.useFakeTimers();
+    let resolveGet, putSignal, result;
+    const storage = fakeStorage({ [LK]: '[{"id":"local"}]' });
+    const loading = loadSyncedList(CK, LK, {
+      storage,
+      fetchImpl: (url, options) => options.method === 'PUT'
+        ? (putSignal = options.signal, new Promise(() => {}))
+        : new Promise(resolve => { resolveGet = resolve; }),
+    }).then(value => { result = value; });
+    await vi.advanceTimersByTimeAsync(10000);
+    resolveGet({ ok: true, json: async () => ({ value: [{ id: 'remote' }] }) });
+    await vi.advanceTimersByTimeAsync(14999);
+    expect(result).toBeUndefined();
+    expect(putSignal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(result).toEqual({ list: [{ id: 'local' }, { id: 'remote' }], source: 'local', cloudRead: true });
+    await loading;
+    expect(putSignal.aborted).toBe(true);
+    expect(storage._dump()).toEqual({ [LK]: '[{"id":"local"}]' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each(['GET', 'JSON', 'PUT'])('clears the timer when %s rejects normally', async phase => {
+    vi.useFakeTimers();
+    let signal;
+    const storage = fakeStorage();
+    const fetchImpl = (url, options) => {
+      signal = options.signal;
+      if (phase === 'JSON') return { ok: true, json: async () => { throw new Error('invalid JSON'); } };
+      throw new Error('offline');
+    };
+    const opts = { storage, fetchImpl };
+    if (phase === 'PUT') expect(await saveSyncedList(CK, LK, [], opts)).toBe(false);
+    else expect(await loadSyncedList(CK, LK, opts)).toEqual({ list: [], source: 'local', cloudRead: false });
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(signal.aborted).toBe(false);
   });
 });

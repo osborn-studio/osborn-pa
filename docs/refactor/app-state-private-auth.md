@@ -4,6 +4,57 @@
 merge flags do not establish account ownership. This follow-up does not resolve
 that risk or record risk acceptance on the user's behalf.
 
+## Current F4/F5 scope and evidence
+
+This repair starts at exact candidate
+`37f6337547bbbda20f61dd82d20412a16097c65d`. Parent-reported actual Opus 5
+bounded-code PASS, Node 22/24 CI 3,190/164, native 48+12, real-auth 24 and
+refresh 4 are historical evidence for that source only. They do not establish
+an audit, production-owner, live-auth, or native GUI PASS for these changes.
+
+The matrix now renders only actual local items after an unverified read; an
+empty failed-read fallback cannot seed fabricated projects into a later cloud
+union. Usable empty/null GETs retain their previous default seeding. The shared
+helper bounds each network operation to 15 seconds with best-effort AbortSignal
+cancellation and a promise race that fences late results even when transport
+ignores abort. GET includes body JSON consumption; PUT includes fetch. Each
+operation has its own budget, so initial GET plus consolidation can take roughly
+30 seconds. Timer delivery remains subject to browser scheduling.
+
+GET timeout means `source: local`, `cloudRead: false`, actual local items, and
+no PUT or loader storage writes. Controls unlock with failed status and permit
+local edits. Consolidation timeout preserves the complete cloud-primary union,
+`source: local`, `cloudRead: true`, and untouched loader cache/merge flag. The
+preexisting matrix post-hydration union PUT remains; its independent success
+may update cache/status without acknowledging consolidation. Ordinary saves
+retain immediate local caching and now also time out. Late success/rejection
+cannot change a settled result, permission, loader storage, or UI status.
+
+No GUI structure, status hook, milestone component, route, resolver, dependency,
+or authentication scope changes. Cookie credentials and explicit trusted-token
+forwarding remain intact, and PUT diagnostics add only fixed category `timeout`.
+Only the helper, matrix, their two test files, and these two notes changed.
+Prior three-argument regex removal and all 80 existing React tests are retained.
+
+Actual current-source **Node v24.21.0** normal Vitest verification:
+
+- RED helper/React: **21 failed / 200 passed** before implementation.
+- GREEN focused route/sync/gate/resolve/status: **396 passed / 5 files**, with
+  **143 helper tests** and **87 React tests**.
+- Full Web: **3,215 passed / 164 files**. This establishes controlled
+  transport/storage and React DOM/jsdom behavior, not live identity verification.
+
+Tests cover exact deadline boundaries, never-settling GET/JSON/PUT, normal timer
+cleanup, best-effort cancellation, late success/rejection, preserved union/flags,
+failed-read local controls, and empty-cache add then healthy remount with only
+real cloud items plus that intent. See [commands and detailed limits](app-state-consolidation-retry.md#current-f4f5-repair-and-verification).
+
+Abort cannot undo server-accepted PUTs: unknown timeout outcomes and concurrent
+writes remain limitations. No automatic retry or protocol rewrite is introduced.
+Independent final-source audit and production-owner rollout checks remain
+pending. Parent osstack owns commits; no agents, commit/push/deploy, DB change,
+or environment-secret reading was performed.
+
 Historical integration base: private-auth candidate `01d29ed`. Reviewed PR8
 follow-up `03f0d35526c68e0676a240795458d748dc807bc8` supplies the safe PUT
 diagnostics and response validation, read via `git show`. Its independent Opus
@@ -17,7 +68,7 @@ The original boundary work began at `521fa57` (app-state consolidation retry).
 The preceding follow-up repaired configuration handling and added static server
 diagnostics and visible sync status. That integration added client PUT diagnostics
 and fixed default test discovery within its five authorized paths. The read-fence
-candidate `2f36b9a` changed the two components and helper. This follow-up changes only the six authorized component/test/documentation files;
+candidate `2f36b9a` changed the two components and helper. This follow-up changes only the six authorized helper/matrix/test/documentation files;
 the status hook, route, resolver, and identity scope remain unchanged. Parent
 osstack owns commits and independent verification. No agents, commits, pushes, deployment, DB migrations, or DB data
 changes were performed here. The original exposure was identified by code
@@ -41,7 +92,7 @@ Both components initialize read permission false and set it only from their
 current mount's usable read. Matrix hydration autoPUT requires that permission.
 User saves always pass it through `{ cloudRead }`; false attempts only the
 best-effort local cache, returns false without network, and emits fixed
-`read_unverified` diagnostics. Local/default content remains visible with failed
+`read_unverified` diagnostics. Actual local content remains visible with failed
 cloud status, without claiming cache durability. A subsequent usable GET after
 remount/reload follows the existing union/flag policy. Successful GET plus failed
 consolidation still permits full-union component saves; milestone unchanged
@@ -55,9 +106,10 @@ remains. Matrix title typing is safe and retained for explicit submission after
 settlement. Milestone creation cannot open before settlement. No user add is
 accepted into cache or remote state for a late GET to erase. A distinct
 `initialReadPending` state ends on success or actual failure, guarded against
-unmount and stale StrictMode callbacks. After a failed read, local/default edits
+unmount and stale StrictMode callbacks. After a failed read, actual local edits
 are available with failed sync status and no PUT; cache durability is not promised.
-There is no automatic timeout/retry, identity assignment, or cache migration.
+Each network operation now has a 15-second deadline. There is no automatic
+retry, identity assignment, or cache migration.
 
 **Final source remains pending independent Opus closure and real-owner rollout
 verification.** Parent must verify owner mapping, origin login, and expired real
@@ -187,8 +239,9 @@ Concurrent cloud writes can still complete out of order. Initial hydration
 replaces the initial view, but these two components no longer accept user list
 mutations before it settles. The hook does not cancel requests or helper
 cache side effects. The prior fence changed the helper and both consumers;
-this follow-up leaves the helper and status hook unchanged. A usable initial
-read does not serialize subsequent successful writers.
+F4/F5 changes the helper to fence timed-out results and attempt cancellation,
+while the status hook remains unchanged. A usable initial read does not serialize
+subsequent successful writers.
 
 ### Observable client PUT failures
 
@@ -196,7 +249,7 @@ Consolidation and normal saves now share the reviewed `putFailed` and response
 validation. Each failed PUT attempts one console warning with only the static
 `[app-state-sync] PUT failed` prefix, a fixed category, and an optional validated
 integer HTTP status (100–599). Categories are `auth_rejected`, `client_rejected`,
-`server_error`, `network_error`, `unavailable`, `invalid_transport`, and
+`server_error`, `network_error`, `timeout`, `unavailable`, `invalid_transport`, and
 `read_unverified` (a fenced save, with no network request). There
 are no request values, keys, tokens, URLs, identities, bodies, native errors,
 causes, or stacks in the diagnostic. A throwing warning sink cannot change the
@@ -213,7 +266,7 @@ are unchanged. Only explicit `opts.token` may add Authorization; there is no def
 missing-token gate. See the [retry note](app-state-consolidation-retry.md) for
 categories, the loader-only guarantee, and remaining delete/concurrency risks.
 
-## Current initial-read follow-up verification
+## Historical initial-read follow-up verification
 
 Using actual **Node v24.21.0** and normal Vitest discovery, including JSX:
 
