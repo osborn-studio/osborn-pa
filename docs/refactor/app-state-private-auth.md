@@ -4,16 +4,21 @@
 merge flags do not establish account ownership. This follow-up does not resolve
 that risk or record risk acceptance on the user's behalf.
 
-Current audit follow-up base: `5889648f195dcb7539e06d0eccab77b14f02bb26`.
-Claude Opus 5 initial audit: **CONDITIONAL; closure pending**. Parent-reported
-local GoTrue + Next + PostgreSQL + Chromium verification **PASSED at 5889648**:
-7 groups, 24 HTTP checks, fixtures restored. That evidence covers the base,
-**not this new source**. No Fable PASS is claimed.
+Current integration base: private-auth candidate `01d29ed`. Reviewed PR8
+follow-up `03f0d35526c68e0676a240795458d748dc807bc8` supplies the safe PUT
+diagnostics and response validation, read via `git show`. Its independent Opus
+PASS is parent/user-reported upstream evidence, not a review of this integration.
+The earlier private-auth audit at `5889648` was **CONDITIONAL; closure pending**.
+Parent-reported local GoTrue + Next + PostgreSQL + Chromium verification
+**PASSED at 5889648**: 7 groups, 24 HTTP checks, fixtures restored. That evidence
+covers that base, **not this integrated source**. No Fable PASS is claimed.
 
 The original boundary work began at `521fa57` (app-state consolidation retry).
-This bounded follow-up repairs configuration handling and adds static server
-diagnostics and visible sync status. Parent osstack owns commits and independent
-verification. No agents, commits, pushes, deployment, DB migrations, or DB data
+The preceding follow-up repaired configuration handling and added static server
+diagnostics and visible sync status. This integration adds client PUT diagnostics
+and fixes default test discovery within the five authorized paths. The status
+hook, components, route, resolver, and identity scope are unchanged. Parent
+osstack owns commits and independent verification. No agents, commits, pushes, deployment, DB migrations, or DB data
 changes were performed here. The original exposure was identified by code
 inspection, not exploited against production.
 
@@ -98,9 +103,10 @@ configuration, and no client-side auth-state or ownership inference was added.
 
 Failed GETs still return the local fallback. The `521fa57` failed-consolidation
 fix remains: failed PUT returns the full cloud-primary union with source `local`
-and leaves that invocation's raw cache and merge flag untouched, allowing a
-later load to try again. A normal save still writes through to local cache even
-if its PUT fails. Existing concurrency and storage-write limitations remain as
+and leaves that loader invocation's raw cache and merge flag untouched, allowing
+a later load to try again. That guarantee ends at the loader boundary: a later
+component save can write the union cache. A normal save still writes through
+to local cache even if its PUT fails. Existing concurrency and storage-write limitations remain as
 documented in [the consolidation retry note](app-state-consolidation-retry.md).
 
 **Account-scoped legacy cache handling is unresolved and remains unsafe for
@@ -135,8 +141,29 @@ the inaccurate old comment claiming otherwise has been corrected.
 This is operation-status tracking, not write serialization or cancellation.
 Concurrent cloud writes can still complete out of order, and existing hydration
 can still replace in-memory data. The hook does not cancel requests or helper
-cache side effects. `lib/app-state-sync.js` was not edited: parent is separately
-addressing its diagnostic conditions on PR8.
+cache side effects. The preceding status follow-up did not edit
+`lib/app-state-sync.js`; the current integration now ports PR8's safe diagnostics
+into that helper without changing this UI or its hook.
+
+### Observable client PUT failures
+
+Consolidation and normal saves now share the reviewed `putFailed` and response
+validation. Each failed PUT attempts one console warning with only the static
+`[app-state-sync] PUT failed` prefix, a fixed category, and an optional validated
+integer HTTP status (100–599). Categories are `auth_rejected`, `client_rejected`,
+`server_error`, `network_error`, `unavailable`, and `invalid_transport`. There
+are no request values, keys, tokens, URLs, identities, bodies, native errors,
+causes, or stacks in the diagnostic. A throwing warning sink cannot change the
+boolean result or persistence behavior.
+
+Missing fetch is unavailable; missing token is valid cookie transport. Responses
+need boolean `ok`; `{ ok: true }` remains supported for injected transports.
+If supplied, status must be valid and consistent with success (200–299).
+Malformed responses fail without acknowledging consolidation. GET behavior,
+union behavior, and `credentials: "same-origin"` are unchanged. Only explicit
+`opts.token` may add Authorization; there is no default public token or
+missing-token gate. See the [retry note](app-state-consolidation-retry.md) for
+categories, the loader-only guarantee, and remaining delete/concurrency risks.
 
 ## Actual verification and pending work
 
@@ -154,7 +181,7 @@ npm test --workspace human-calendar -- \
   session rejection, missing response headers, native DB error disclosure, and
   skipped no-token browser transport.
 - GREEN: all 137 passed across four suites. All 21 prior sync tests were retained;
-  the helper suite now has 27 tests. The other route-gate cases remain unchanged.
+  the helper suite then had 27 tests. The other route-gate cases remain unchanged.
 - Route behavior tests execute the real resolver with a mocked server client
   exposing `getUser`, plus an in-memory database fake. They cover owner/member
   scoping, session precedence, flags off/on/unset, missing owner, anonymous,
@@ -194,9 +221,9 @@ the minimal route fix:
   initialization. Unauthorized bodies are not parsed. Explicit null, array,
   and object values retain the success DTO and stored value.
 
-### Opus 5 audit follow-up at 5889648
+### Historical Opus 5 audit follow-up based on 5889648
 
-Actual runs in this isolated worktree:
+Prior-task evidence retained from candidate `01d29ed` (not current-task runs):
 
 - Before edits: all **171 tests passed** across app-state-route, app-state-sync,
   route-gate-hardening, and resolve-user.
@@ -206,8 +233,10 @@ Actual runs in this isolated worktree:
   component DOM, not just source text or a mocked status hook.
 - First GREEN: **199 passed**. Additional boundary/lifecycle cases then brought
   the final run to **209 passed across five suites**, including **16 React status
-  tests**. All original route tests remain; shared resolver logic and the sync
-  helper are unchanged.
+  tests**, using an explicit programmatic include override. All original route
+  tests remained; shared resolver logic and the sync helper were unchanged in
+  that task. The parent-reported default verifier ran **193 tests**, omitting
+  the 16 `.test.jsx` status tests before the current configuration fix.
 - New route cases use the real resolver with the server getUser boundary mocked
   (except deliberate unexpected-resolver-rejection tests). They cover unset,
   empty, whitespace-only and empty-bearer inputs, unchanged nonblank secrets,
@@ -229,26 +258,36 @@ Actual runs in this isolated worktree:
   result, screenshot verification, or new-source browser PASS is claimed.
 - `git diff --check` passed. Only the eight authorized paths changed.
 
-The normal four-suite command above remains usable. The existing Vitest config
-includes only `*.test.js`; to include the authorized new `*.test.jsx` file without
-editing configuration or adding dependencies, run this from the repository root:
+### Current PR8 integration verification
+
+The default Vitest include is now `__tests__/**/*.test.{js,jsx}`. Normal npm/CI
+runs discover the existing React status suite without a programmatic override
+or added dependency. Actual runtime: **Node v24.21.0**, using the requested
+`/Users/osborn/.npm/_npx/538786c08bcb9442/node_modules/node/bin` first in PATH.
 
 ```sh
-node --input-type=module <<'JS'
-import { startVitest } from 'vitest/node';
-const ctx = await startVitest('test', [
-  '__tests__/app-state-route.test.js',
-  '__tests__/app-state-sync.test.js',
-  '__tests__/route-gate-hardening.test.js',
-  '__tests__/resolve-user.test.js',
-  '__tests__/app-state-sync-status.test.jsx',
-], {
-  root: 'apps/web', run: true,
-  include: ['__tests__/**/*.test.{js,jsx}'],
-});
-await ctx.close();
-JS
+export PATH="/Users/osborn/.npm/_npx/538786c08bcb9442/node_modules/node/bin:$PATH"
+node --version
+npm test --workspace human-calendar -- \
+  __tests__/app-state-route.test.js \
+  __tests__/app-state-sync.test.js \
+  __tests__/resolve-user.test.js \
+  __tests__/route-gate-hardening.test.js \
+  __tests__/app-state-sync-status.test.jsx
+npm test --workspace human-calendar
 ```
+
+- Integration RED before the helper port: **64 failed / 32 passed (96)** in the
+  sync suite. This is distinct from the upstream 65/25 RED at 90 tests.
+- Normal focused CLI: **278 passed across five suites**, including **96 sync**
+  and **16 React status** tests. All six cookie/explicit-token auth transport
+  tests are retained. Upstream token-absence assumptions alone were adapted:
+  empty token succeeds through cookies; unavailable transport uses absent fetch.
+- Full workspace CLI: **3,008 passed across 163 files**. Normal CLI
+  `vitest list` discovery also confirmed all **16 status tests**.
+- `git diff --check` passed; only the five authorized paths changed.
+- No new GUI, live identity/authentication, or browser verification is claimed.
+  The existing React/jsdom status suite runs with mocked transport/cache.
 
 Parent's real local GoTrue + Next + PG + Chromium verification **PASSED at
 5889648**, 7 groups / 24 HTTP checks, with fixtures restored. It is not
