@@ -4,6 +4,7 @@
 import { useState, useEffect, useRef } from "react";
 import { I, S, toLocalDateString } from "./lib";
 import { loadSyncedList, saveSyncedList } from "../lib/app-state-sync";
+import { useAppStateSyncStatus } from "../lib/use-app-state-sync-status";
 
 // Cloud-backed: milestones now live in Supabase app_state (key "milestones"),
 // with the legacy localStorage key as a write-through cache + migration source.
@@ -54,7 +55,7 @@ function CountdownBadge({ dateStr, status }) {
 }
 
 // 编辑弹窗
-function EditModal({ milestone, onSave, onClose }) {
+function EditModal({ milestone, onSave, onClose, initialReadPending }) {
   const [f, setF] = useState(
     milestone || { name: "", date: "", status: "upcoming", note: "" }
   );
@@ -104,7 +105,8 @@ function EditModal({ milestone, onSave, onClose }) {
             border: "1px solid rgba(255,255,255,.08)", borderRadius: 7,
             color: "rgba(232,230,225,.55)", fontSize: 12, cursor: "pointer"
           }} onClick={onClose}>取消</button>
-          <button style={S.saveBtn} onClick={() => {
+          <button style={S.saveBtn} disabled={initialReadPending} onClick={() => {
+            if (initialReadPending) return;
             if (f.name.trim() && f.date) onSave({ ...f, name: f.name.trim() });
           }}>保存</button>
         </div>
@@ -117,27 +119,41 @@ export default function MilestoneView() {
   const [milestones, setMilestones] = useState([]);
   const [editing, setEditing] = useState(null); // null | "new" | milestone object
   const [filter, setFilter] = useState("all"); // "all" | "upcoming" | "active" | "done"
+  const { syncStatus, syncMessage, beginSync } = useAppStateSyncStatus();
+  const [initialReadPending, setInitialReadPending] = useState(true);
 
   // Cloud-backed load: shared across domains/devices, consolidating any
   // legacy per-origin localStorage on first load (non-destructive).
-  const hydratedRef = useRef(false);
+  const cloudReadRef = useRef(false);
   useEffect(() => {
     let mounted = true;
-    loadSyncedList(MILESTONES_CLOUD_KEY, STORAGE_KEY).then(({ list }) => {
+    cloudReadRef.current = false;
+    setInitialReadPending(true);
+    const complete = beginSync("loading");
+    loadSyncedList(MILESTONES_CLOUD_KEY, STORAGE_KEY).then(({ list, source, cloudRead }) => {
       if (!mounted) return;
+      cloudReadRef.current = cloudRead === true;
       setMilestones(Array.isArray(list) ? list : []);
-      hydratedRef.current = true;
+      setInitialReadPending(false);
+      complete(source === "cloud");
+    }, () => {
+      if (!mounted) return;
+      setInitialReadPending(false);
+      complete(false);
     });
     return () => { mounted = false; };
-  }, []);
+  }, [beginSync]);
 
   // Write-through to cloud + localStorage.
   const save = (list) => {
+    if (initialReadPending) return;
+    const complete = beginSync();
     setMilestones(list);
-    saveSyncedList(MILESTONES_CLOUD_KEY, STORAGE_KEY, list);
+    saveSyncedList(MILESTONES_CLOUD_KEY, STORAGE_KEY, list, { cloudRead: cloudReadRef.current }).then(complete, () => complete(false));
   };
 
   const handleSave = (data) => {
+    if (initialReadPending) return;
     if (editing === "new") {
       save([...milestones, { ...data, id: "m" + Date.now() }]);
     } else {
@@ -179,10 +195,17 @@ export default function MilestoneView() {
     <div style={{ padding: "0 4px" }}>
       <div style={S.secHead}>
         <h2 style={S.secTitle}>项目里程碑 · {milestones.length} 个</h2>
-        <button style={S.addBtn2} onClick={() => setEditing("new")}>
+        <button style={S.addBtn2} disabled={initialReadPending} onClick={() => {
+          if (initialReadPending) return;
+          setEditing("new");
+        }}>
           <I.Plus /> 新建
         </button>
       </div>
+
+      <p role="status" aria-live="polite" aria-atomic="true" style={{ margin: "0 12px 12px", fontSize: 12, color: syncStatus === "failed" ? "#e8a93e" : "#8b95a1" }}>
+        {syncMessage}
+      </p>
 
       {/* 状态过滤 */}
       <div style={{ display: "flex", gap: 6, padding: "0 12px 12px" }}>
@@ -259,6 +282,7 @@ export default function MilestoneView() {
       {editing && (
         <EditModal
           milestone={editing === "new" ? null : editing}
+          initialReadPending={initialReadPending}
           onSave={handleSave}
           onClose={() => setEditing(null)}
         />

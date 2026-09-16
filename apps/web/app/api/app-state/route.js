@@ -3,37 +3,69 @@
 // GET  /api/app-state?key=<k>   → { key, value, updated_at } | { value: null }
 // PUT  /api/app-state?key=<k>   body { value } → upsert, returns stored row
 //
-// Auth: Bearer <INBOX_TOKEN> (same as the other data routes). The effective
-// user is resolved via resolveUserIdOrOwner so token/cron callers map to the
-// owner during the single-tenant transition. Reads/writes are scoped to that
-// user_id.
+// Auth: verified Supabase session, or private INTEGRATION_TOKEN mapped to
+// the configured owner. Sessions take precedence regardless of the read flag.
+// Public capture/cron credentials and unresolved callers cannot access state.
+// Reads and writes always use the authorized user_id; no owner fallback.
 //
 // Backs the previously localStorage-only surfaces (要事矩阵 / milestones) so
 // they sync across domains + devices. Design: 2026-06-20 cloud-backed matrix.
 
 import { NextResponse } from "next/server";
-import { auth, unauthorized } from "../lib/notion";
-import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
 import { getSupabase } from "../lib/knowledge/supabase.js";
-import { resolveUserIdOrOwner } from "../lib/auth/resolve-user.js";
+import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
 
 // Only these keys may be read/written — prevents the endpoint from becoming
 // an arbitrary per-user blob store.
 const ALLOWED_KEYS = new Set(["project-priority-v2", "milestones"]);
 
-const CORS_HEADERS = {
+// Preserve existing bearer CORS support without enabling cross-origin cookies.
+const RESPONSE_HEADERS = {
+  "Cache-Control": "no-store",
+  "X-Content-Type-Options": "nosniff",
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, PUT, OPTIONS",
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
   "Access-Control-Max-Age": "86400",
 };
 function withCors(res) {
-  for (const [k, v] of Object.entries(CORS_HEADERS)) res.headers.set(k, v);
+  for (const [k, v] of Object.entries(RESPONSE_HEADERS)) res.headers.set(k, v);
   return res;
 }
 
 export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: CORS_HEADERS });
+  return new NextResponse(null, { status: 204, headers: RESPONSE_HEADERS });
+}
+
+// Static allowlist only: never pass native errors or request/database data.
+const DIAGNOSTICS = {
+  auth: { stage: "auth", code: "auth_resolver_rejected" },
+  get: { stage: "get", code: "database_error" },
+  put: { stage: "put", code: "database_error" },
+};
+function diagnose(stage) {
+  try { console.error("app-state", DIAGNOSTICS[stage]); } catch {
+    // Diagnostics must not change the fixed error response.
+  }
+}
+
+async function authorizedUserId(request) {
+  try {
+    const integrationToken = process.env.INTEGRATION_TOKEN;
+    const isPublicToken = [process.env.INBOX_TOKEN, process.env.NEXT_PUBLIC_INBOX_TOKEN]
+      .some((token) => token && token === integrationToken);
+    // Blank configuration disables bearer auth. Preserve nonblank secrets exactly.
+    // Explicit null avoids the resolver's environment default for undefined.
+    const { userId } = await resolveAuthorizedUser(request, {
+      integrationToken: !integrationToken?.trim() || isPublicToken ? null : integrationToken,
+    });
+    return userId || null;
+  } catch {
+    // Session lookup errors are swallowed inside the shared resolver; this
+    // diagnostic covers only an unexpected rejection escaping that resolver.
+    diagnose("auth");
+    return null;
+  }
 }
 
 function getKey(request) {
@@ -42,11 +74,11 @@ function getKey(request) {
 }
 
 export async function GET(request) {
-  if (!integrationBearerAuth(request)) return withCors(unauthorized());
+  const userId = await authorizedUserId(request);
+  if (!userId) return withCors(NextResponse.json({ error: "unauthorized" }, { status: 401 }));
   const key = getKey(request);
   if (!key) return withCors(NextResponse.json({ error: "invalid_key" }, { status: 400 }));
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     const sb = getSupabase();
     const { data, error } = await sb
       .from("app_state")
@@ -54,26 +86,27 @@ export async function GET(request) {
       .eq("user_id", userId)
       .eq("key", key)
       .maybeSingle();
-    if (error) throw new Error(error.message);
+    if (error) throw error;
     return withCors(NextResponse.json(data || { key, value: null, updated_at: null }));
-  } catch (err) {
-    return withCors(NextResponse.json({ error: "internal_error", message: err.message }, { status: 500 }));
+  } catch {
+    diagnose("get");
+    return withCors(NextResponse.json({ error: "internal_error" }, { status: 500 }));
   }
 }
 
 export async function PUT(request) {
-  if (!integrationBearerAuth(request)) return withCors(unauthorized());
+  const userId = await authorizedUserId(request);
+  if (!userId) return withCors(NextResponse.json({ error: "unauthorized" }, { status: 401 }));
   const key = getKey(request);
   if (!key) return withCors(NextResponse.json({ error: "invalid_key" }, { status: 400 }));
   let body;
   try { body = await request.json(); } catch {
     return withCors(NextResponse.json({ error: "invalid_json" }, { status: 400 }));
   }
-  if (!("value" in (body || {}))) {
+  if (body === null || typeof body !== "object" || Array.isArray(body) || !Object.prototype.hasOwnProperty.call(body, "value")) {
     return withCors(NextResponse.json({ error: "validation_error", message: "value is required" }, { status: 400 }));
   }
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     const sb = getSupabase();
     const { data, error } = await sb
       .from("app_state")
@@ -83,10 +116,11 @@ export async function PUT(request) {
       )
       .select("key, value, updated_at")
       .single();
-    if (error) throw new Error(error.message);
+    if (error) throw error;
     return withCors(NextResponse.json(data));
-  } catch (err) {
-    return withCors(NextResponse.json({ error: "internal_error", message: err.message }, { status: 500 }));
+  } catch {
+    diagnose("put");
+    return withCors(NextResponse.json({ error: "internal_error" }, { status: 500 }));
   }
 }
 
