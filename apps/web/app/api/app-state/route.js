@@ -39,7 +39,13 @@ export async function OPTIONS() {
 
 async function authorizedUserId(request) {
   try {
-    const { userId } = await resolveAuthorizedUser(request);
+    const integrationToken = process.env.INTEGRATION_TOKEN;
+    const isPublicToken = [process.env.INBOX_TOKEN, process.env.NEXT_PUBLIC_INBOX_TOKEN]
+      .some((token) => token && token === integrationToken);
+    // Disable only bearer fallback on collision; verified sessions still resolve.
+    const { userId } = await resolveAuthorizedUser(request, {
+      integrationToken: isPublicToken ? null : integrationToken,
+    });
     return userId || null;
   } catch {
     return null;
@@ -80,7 +86,7 @@ export async function PUT(request) {
   try { body = await request.json(); } catch {
     return withCors(NextResponse.json({ error: "invalid_json" }, { status: 400 }));
   }
-  if (!("value" in (body || {}))) {
+  if (body === null || typeof body !== "object" || Array.isArray(body) || !Object.prototype.hasOwnProperty.call(body, "value")) {
     return withCors(NextResponse.json({ error: "validation_error", message: "value is required" }, { status: 400 }));
   }
   try {
