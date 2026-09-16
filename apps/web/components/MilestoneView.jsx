@@ -6,6 +6,8 @@ import { I, S, toLocalDateString } from "./lib";
 import { loadSyncedList, saveSyncedList } from "../lib/app-state-sync";
 import { useAppStateSyncStatus } from "../lib/use-app-state-sync-status";
 
+const persistSyncedList = saveSyncedList;
+
 // Cloud-backed: milestones now live in Supabase app_state (key "milestones"),
 // with the legacy localStorage key as a write-through cache + migration source.
 const STORAGE_KEY = "humaner_milestones";
@@ -122,14 +124,18 @@ export default function MilestoneView() {
 
   // Cloud-backed load: shared across domains/devices, consolidating any
   // legacy per-origin localStorage on first load (non-destructive).
-  const hydratedRef = useRef(false);
+  const cloudReadRef = useRef(false);
+  // Keep every component save behind this mount's current read permission.
+  const saveSyncedList = (cloudKey, localKey, list) =>
+    persistSyncedList(cloudKey, localKey, list, { cloudRead: cloudReadRef.current });
   useEffect(() => {
     let mounted = true;
+    cloudReadRef.current = false;
     const complete = beginSync("loading");
-    loadSyncedList(MILESTONES_CLOUD_KEY, STORAGE_KEY).then(({ list, source }) => {
+    loadSyncedList(MILESTONES_CLOUD_KEY, STORAGE_KEY).then(({ list, source, cloudRead }) => {
       if (!mounted) return;
+      cloudReadRef.current = cloudRead === true;
       setMilestones(Array.isArray(list) ? list : []);
-      hydratedRef.current = true;
       complete(source === "cloud");
     }, () => complete(false));
     return () => { mounted = false; };

@@ -4,7 +4,7 @@
 merge flags do not establish account ownership. This follow-up does not resolve
 that risk or record risk acceptance on the user's behalf.
 
-Current integration base: private-auth candidate `01d29ed`. Reviewed PR8
+Historical integration base: private-auth candidate `01d29ed`. Reviewed PR8
 follow-up `03f0d35526c68e0676a240795458d748dc807bc8` supplies the safe PUT
 diagnostics and response validation, read via `git show`. Its independent Opus
 PASS is parent/user-reported upstream evidence, not a review of this integration.
@@ -15,12 +15,45 @@ covers that base, **not this integrated source**. No Fable PASS is claimed.
 
 The original boundary work began at `521fa57` (app-state consolidation retry).
 The preceding follow-up repaired configuration handling and added static server
-diagnostics and visible sync status. This integration adds client PUT diagnostics
-and fixes default test discovery within the five authorized paths. The status
-hook, components, route, resolver, and identity scope are unchanged. Parent
+diagnostics and visible sync status. That integration added client PUT diagnostics
+and fixed default test discovery within its five authorized paths. The current
+verified-read fence below additionally changes the two components and helper;
+the status hook, route, resolver, and identity scope remain unchanged. Parent
 osstack owns commits and independent verification. No agents, commits, pushes, deployment, DB migrations, or DB data
 changes were performed here. The original exposure was identified by code
 inspection, not exploited against production.
+
+## Current verified-read write fence and rollout gate
+
+Opus closure review at `1a0a46e1f79b16b8c961d741ad64ec47bc198812` found
+that failed matrix GET followed by successful hydration PUT could overwrite
+unseen remote items and falsely display synced. The current follow-up closes
+that path and the equivalent user-edit path in both real components.
+
+`loadSyncedList` now returns additive `cloudRead`. Unavailable/unauthorized/error
+GETs, invalid JSON, malformed DTOs, and non-null/non-array values return false
+and do not write list cache or merge flag. Successful usable null/array GETs
+return true, including when consolidation PUT fails. That failure still returns
+the full cloud-primary union with `source: local` and no loader storage writes.
+`source` keeps its existing operation-completion meaning; it is not permission.
+
+Both components initialize read permission false and set it only from their
+current mount's usable read. Matrix hydration autoPUT requires that permission.
+User saves always pass it through `{ cloudRead }`; false attempts only the
+best-effort local cache, returns false without network, and emits fixed
+`read_unverified` diagnostics. Local/default content remains visible with failed
+cloud status, without claiming cache durability. A subsequent usable GET after
+remount/reload follows the existing union/flag policy. Successful GET plus failed
+consolidation still permits full-union component saves; milestone unchanged
+hydration still sends no automatic PUT. Trusted helper callers omitting the
+option preserve their prior behavior.
+
+**Final source remains pending independent Opus closure and real-owner rollout
+verification.** Parent must verify owner mapping, origin login, and expired real
+sessions against the final source. Historical local verification and upstream
+reviews below do not satisfy this gate. No production PASS is claimed.
+The seven-path follow-up adds no DB change, migration, latent owner assignment,
+lock, or account-cutover guarantee. It does not recover previously lost records.
 
 ## API contract
 
@@ -101,21 +134,21 @@ removed entirely. Authorization is added only when a trusted explicit caller or
 test supplies `opts.token`. No private token was copied into browser environment
 configuration, and no client-side auth-state or ownership inference was added.
 
-Failed GETs still return the local fallback. The `521fa57` failed-consolidation
+Failed GETs return the local fallback with `cloudRead: false`. The `521fa57` failed-consolidation
 fix remains: failed PUT returns the full cloud-primary union with source `local`
-and leaves that loader invocation's raw cache and merge flag untouched, allowing
+and `cloudRead: true`, and leaves that loader invocation's raw cache and merge flag untouched, allowing
 a later load to try again. That guarantee ends at the loader boundary: a later
-component save can write the union cache. A normal save still writes through
-to local cache even if its PUT fails. Existing concurrency and storage-write limitations remain as
+component save can write the union cache. A save still attempts local cache even
+if its PUT fails or read permission fences the network request. Existing
+concurrency and storage-write limitations remain as
 documented in [the consolidation retry note](app-state-consolidation-retry.md).
 
 **Account-scoped legacy cache handling is unresolved and remains unsafe for
 beta.** Cache keys and merge flags remain browser/origin-wide rather than
 account-scoped. Unknown-owner or previous-account data can still be displayed
 as fallback, and existing consolidation can submit that data under the current
-session. This patch establishes only the API access boundary and browser
-transport; it does not establish ownership of local or in-memory state. It adds
-no implicit ownership assignment or migration of old cache data. The GUI now
+session. The private boundary and verified-read fence do not establish ownership
+of local or in-memory state. This follow-up adds no implicit ownership assignment or migration of old cache data. The GUI now
 includes sync status; no database schema or database records were modified.
 A verified API session does not prove that legacy cached items belong to that
 account.
@@ -125,8 +158,9 @@ account.
 MilestoneView and ProjectPriorityMatrix now expose small JARVIS-colored text in
 a polite, atomic status region: loading, sync pending, cloud operation complete,
 or `云同步未完成，请检查登录或网络`. They observe the actual load `source` and
-save boolean, including local fallback after failed consolidation. A successful
-current operation may clear the failure. The status does not claim a successful
+save boolean, with separate `cloudRead` permission preventing saves over unseen
+cloud data, including after local fallback. A successful current cloud operation
+after a usable read may clear the failure. The status does not claim a successful
 localStorage write, offline durability, automatic retry, or account isolation.
 There is no retry button or migration.
 
@@ -134,16 +168,14 @@ A small status hook invalidates older completions at new user intent and on
 unmount/StrictMode effect cleanup. Matrix mutations invalidate status before the
 save effect runs. Status never removes or replaces list items. Existing list,
 filter, edit, add, milestone status/delete, project archive, matrix, and drag
-handlers remain; existing cache/union/hydration behavior is preserved. In
-particular, the matrix still performs its existing post-hydration items PUT;
-the inaccurate old comment claiming otherwise has been corrected.
+handlers remain. The matrix retains its post-hydration items PUT only after a
+usable GET; unreadable GET hydration is now fenced.
 
 This is operation-status tracking, not write serialization or cancellation.
 Concurrent cloud writes can still complete out of order, and existing hydration
 can still replace in-memory data. The hook does not cancel requests or helper
-cache side effects. The preceding status follow-up did not edit
-`lib/app-state-sync.js`; the current integration now ports PR8's safe diagnostics
-into that helper without changing this UI or its hook.
+cache side effects. The current fence changes the helper and both consumers;
+the status hook is unchanged. A usable initial read does not serialize subsequent successful writers.
 
 ### Observable client PUT failures
 
@@ -151,7 +183,8 @@ Consolidation and normal saves now share the reviewed `putFailed` and response
 validation. Each failed PUT attempts one console warning with only the static
 `[app-state-sync] PUT failed` prefix, a fixed category, and an optional validated
 integer HTTP status (100–599). Categories are `auth_rejected`, `client_rejected`,
-`server_error`, `network_error`, `unavailable`, and `invalid_transport`. There
+`server_error`, `network_error`, `unavailable`, `invalid_transport`, and
+`read_unverified` (a fenced save, with no network request). There
 are no request values, keys, tokens, URLs, identities, bodies, native errors,
 causes, or stacks in the diagnostic. A throwing warning sink cannot change the
 boolean result or persistence behavior.
@@ -159,13 +192,40 @@ boolean result or persistence behavior.
 Missing fetch is unavailable; missing token is valid cookie transport. Responses
 need boolean `ok`; `{ ok: true }` remains supported for injected transports.
 If supplied, status must be valid and consistent with success (200–299).
-Malformed responses fail without acknowledging consolidation. GET behavior,
-union behavior, and `credentials: "same-origin"` are unchanged. Only explicit
-`opts.token` may add Authorization; there is no default public token or
+Malformed PUT responses fail without acknowledging consolidation. GET now also
+validates boolean success, any supplied 2xx status, JSON object DTO with an own
+`value`, and null/array value before granting permission. It never substitutes
+`[]` for malformed values. Union behavior and `credentials: "same-origin"`
+are unchanged. Only explicit `opts.token` may add Authorization; there is no default public token or
 missing-token gate. See the [retry note](app-state-consolidation-retry.md) for
 categories, the loader-only guarantee, and remaining delete/concurrency risks.
 
-## Actual verification and pending work
+## Current fence verification
+
+Using actual **Node v24.21.0** and the normal Vitest config (including JSX):
+
+- Prior-attempt baseline **112 passed**: all 96 helper and 16 UI status cases.
+- Prior-attempt expanded helper/UI RED: **132 failed / 59 passed (191)** before the fix.
+  The isolated new real-component fence cases reproduced **48 failures**;
+  the two allowed-union cases already passed before the fix.
+- Helper/UI GREEN: **191 passed** (125 helper, 66 UI), retaining prior intent,
+  lifecycle tests, cookie transport, explicit token, and redacted diagnostics.
+- Verifier-repair RED rerun against HEAD implementation: **48 failed / 2 passed**
+  real-component fence cases; the candidate implementation was then restored.
+- Final normal focused five-suite run: **357 passed**.
+- Final actual full Web run: **3,087 passed** across 163 files.
+
+The reported two route-source assertion failures were reproduced and resolved
+within the allowed component files. Component-local save adapters retain the
+three-argument call shape and always forward explicit current read permission
+to the helper. Matrix hydration completion is tracked separately from permission.
+The route test file remains unchanged. All new behavioral tests check requests
+and persistent server fixtures rather than source strings. `git diff --check`
+passed; only the seven authorized paths changed. The complete cases, commands, and limits
+are recorded in [the consolidation retry note](app-state-consolidation-retry.md).
+No final-source Opus, real-owner rollout, or production PASS is recorded.
+
+## Historical verification and pending work
 
 The original boundary change's tests were written and run before implementation:
 
@@ -258,7 +318,7 @@ Prior-task evidence retained from candidate `01d29ed` (not current-task runs):
   result, screenshot verification, or new-source browser PASS is claimed.
 - `git diff --check` passed. Only the eight authorized paths changed.
 
-### Current PR8 integration verification
+### Historical PR8 integration verification
 
 The default Vitest include is now `__tests__/**/*.test.{js,jsx}`. Normal npm/CI
 runs discover the existing React status suite without a programmatic override

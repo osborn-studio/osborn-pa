@@ -1,19 +1,47 @@
 # First app-state consolidation: retry after a failed PUT
 
-Integrated into private-auth candidate `01d29ed` from reviewed PR8 follow-up
-`03f0d35526c68e0676a240795458d748dc807bc8`, read via `git show` in the shared
-repository. The upstream retry fix began at `68816e1` and its diagnostics
-follow-up used base `521fa573e844ac50621691d64977aa773fefb1b3`.
-The parent/user reports an independent Opus PASS for that upstream commit;
-that review is not an independent review of this integrated source.
+## Verified-read write fence (current follow-up)
 
-This integration changes only the sync helper, its existing tests, the default
-Vitest include, and the two app-state refactor notes. The current isolated
-osstack worktree retains the cookie transport and existing status UI. No status
-hook, component, route, resolver, dependency, or identity scope is changed.
-Parent osstack owns commits and integration. No merge, cherry-pick, commit,
-push, deployment, or nested agent was used. This does not claim overall R42
-completion. Unknown-owner legacy-cache beta remains **UNSAFE**.
+Opus closure review at `1a0a46e1f79b16b8c961d741ad64ec47bc198812`
+identified a real loss path: matrix GET fails, hydration selects local/default
+items, and a healthy automatic PUT replaces the unseen cloud list and displays
+synced. This follow-up fixes that path and fences user edits in both components.
+**Final source is pending independent Opus closure and the real-owner rollout
+gate.** No production PASS, ownership assignment, migration, or account cutover
+is established. Unknown-owner legacy-cache beta remains **UNSAFE**.
+
+`loadSyncedList` adds `cloudRead` independently of the existing `source` meaning:
+
+| Load outcome | `source` | `cloudRead` | Loader writes cache/flag? |
+| --- | --- | --- | --- |
+| GET unavailable, unauthorized, failed, or malformed | `local` | `false` | No |
+| Usable GET, failed consolidation PUT | `local` | `true` | No; return full cloud-primary union |
+| Usable GET, no consolidation needed or successful PUT | `cloud` | `true` | Existing best-effort writes |
+
+A usable GET requires boolean `ok: true`, a 2xx status if supplied, valid JSON,
+and a non-array object with its own `value` equal to null or an array. Null means
+an absent list. Missing fields, primitive/array DTOs, and non-list values are
+unreadable; they cannot be coerced to `[]` and gain write permission. Status-less
+injected transports remain supported. This validates the list envelope, not an
+item schema or ownership.
+
+`saveSyncedList(..., { cloudRead: false })` attempts the existing best-effort
+local cache write, returns false, and performs no network request. It emits only
+the fixed diagnostic `read_unverified` through the existing safe warning sink.
+It never sets the merge flag or claims localStorage succeeded. Omitted options
+preserve existing trusted helper callers; this is an explicit client fence,
+not server authorization or a universal conflict-prevention protocol.
+
+Only the seven requested helper/component/test/documentation paths are changed.
+Parent osstack owns commits and integration. No DB, production, credential,
+deployment, or nested-agent work was performed.
+
+## Historical integration context
+
+The earlier private-auth candidate `01d29ed` integrated reviewed PR8 follow-up
+`03f0d35526c68e0676a240795458d748dc807bc8`. Its retry fix began at `68816e1`;
+the diagnostics follow-up used base `521fa573e844ac50621691d64977aa773fefb1b3`.
+Parent/user-reported upstream Opus evidence does not review this final source.
 
 ## Reproduced loss and fix
 
@@ -25,8 +53,8 @@ boolean returned by `cloudPut`.
 
 The loader now checks that boolean before writing either the flag or the cache.
 On HTTP failure (including 401), a thrown network error, or an absent response,
-it returns `{ list: merged, source: 'local' }` without calling `setItem`. The
-existing raw cache, including JSON formatting, and existing flag value remain
+it returns `{ list: merged, source: 'local', cloudRead: true }` without calling
+`setItem`. The existing raw cache, including JSON formatting, and existing flag value remain
 untouched by that invocation. It does not reset the flag or restore a snapshot.
 
 The returned list is the full `unionById(cloud, local)`, with cloud values winning
@@ -43,29 +71,34 @@ handling of items without IDs, is unchanged.
 
 ## Caller behavior
 
-The two runtime consumers are `ProjectPriorityMatrix.jsx` and
-`MilestoneView.jsx`. In candidate `01d29ed`, both observe the load `source`
-and save boolean through the existing status hook; neither consumer nor that
-hook is changed by this integration. Status reports cloud operation completion
-or failure, not cache durability, account ownership, or automatic retry.
+Both `ProjectPriorityMatrix.jsx` and `MilestoneView.jsx` start each mount with
+read permission false, set it only from that mount's usable GET result, and
+pass it explicitly on every save. A stale StrictMode load cannot grant the
+current effect permission. An unreadable GET leaves local/default content
+visible with `云同步未完成，请检查登录或网络` and cannot be cleared by a
+healthy PUT endpoint. Subsequent edits attempt local caching and remain visibly
+unsynced. No automatic fetch/retry loop is added; remount/reload makes a fresh
+read and follows the existing merge-flag policy.
 
-`ProjectPriorityMatrix.jsx` hydrates `items` from the returned list and sets
-`hydratedRef.current = true` in the same promise callback. Its effect watching
-`items` can consequently call `saveSyncedList` with the just-hydrated nonempty
-list. This is an existing additional save from the component, not a retry loop
-in the loader. Returning only local items after a failed consolidation would
-let that effect overwrite cloud-existing items. Returning the full union
-preserves the items observed by that GET in the subsequent save payload.
-A focused helper test models this load-then-save sequence; the separately
-retained 16 React status tests render the actual components with mocked
-transport and storage. Neither is live-browser authentication evidence.
+Each component's local three-argument save adapter forwards to the shared
+helper with an explicit fourth options argument, reading `cloudReadRef.current`
+at call time. This preserves the existing route suite's call-shape assertions
+while enforcing permission on every actual save. Matrix hydration completion
+remains separate from read permission; edits before hydration can attempt local
+caching, while automatic hydration saves require both completion and permission.
 
-`MilestoneView.jsx` also hydrates from the returned list. It calls its save
-function for user edits, additions, deletions, and status changes; it has no
-equivalent automatic post-hydration write effect. Cache preservation describes
-only the failed loader invocation: a later component save still writes its list
-to the cache under the existing `saveSyncedList` contract, even if its PUT fails,
-and does not set the merge flag.
+The matrix skips its hydration save when `cloudRead` is false, leaving the
+list cache and merge flag untouched. With a usable GET, it retains the existing
+post-hydration PUT, including the full union after a failed consolidation. That
+save may succeed and update status/cache, but never marks consolidation complete.
+Milestones still do not autoPUT unchanged hydration; user edits can save the full
+union after failed consolidation because the read itself succeeded.
+
+Status still observes `source` and save success through the existing hook. It
+does not promise cache durability, account ownership, or automatic retries.
+Older/out-of-order completions, unmount, and StrictMode protections remain.
+Filters, editing, adding, milestone deletion/status, project archiving, layout,
+and drag behavior remain available. No status-hook or protocol rewrite is added.
 
 ## Delete durability tradeoff
 
@@ -81,13 +114,14 @@ durability across subsequent saves and other browsers.
 
 ## Observable PUT failures
 
-Both initial consolidation and `saveSyncedList` call the same boolean
-`cloudPut` helper. Each failed call attempts one `console.warn` with the static
+Initial consolidation and permitted saves call the same boolean `cloudPut`
+helper. Fenced saves use its safe diagnostic sink without calling the transport. Each failed call attempts one `console.warn` with the static
 prefix `[app-state-sync] PUT failed` and an object containing only a fixed
 category and, when available, an integer HTTP status in the range 100–599:
 
 | Category | Meaning |
 | --- | --- |
+| `read_unverified` | Explicit false read permission; no network request is attempted |
 | `auth_rejected` | HTTP 401 or 403 |
 | `client_rejected` | Other HTTP 4xx, including 400, 413 and 422 |
 | `server_error` | HTTP 5xx |
@@ -136,7 +170,58 @@ atomic flag/cache transaction. If the flag write fails, a later load may repeat
 consolidation; if only the cache write fails, the valid flag can coexist with an
 old cache. This patch does not strengthen those existing guarantees.
 
-## Verification and evidence sources
+## Current fence verification
+
+Actual runtime: **Node v24.21.0**, using the installed binary shown in the
+commands below. Normal Vitest configuration includes `.test.js` and `.test.jsx`;
+no include override or dependency/config change is used.
+
+- Prior-attempt baseline: **96 helper + 16 UI status tests passed (112)** before edits.
+- Prior-attempt RED before implementation: the expanded helper/UI run had **132 failed /
+  59 passed (191)**, including new return-shape expectations. A separate real
+  component fence run had **48 failed / 2 passed**, with the 16 old cases outside
+  that name filter. Stateful fake-server PUTs succeeded and replaced their
+  fixture, reproducing the data loss and incorrect synced status.
+- GREEN helper/UI: **125 helper + 66 React status tests passed (191)**. The 96
+  old helper cases and 16 old UI cases retain their intent. Successful-edit
+  recovery now starts with a verified GET; failed-GET recovery is tested through
+  remount. Existing out-of-order, unmount, and StrictMode cases remain covered.
+- Verifier-repair RED rerun: temporarily restoring only the helper and both
+  components from HEAD reproduced **48 failed / 2 passed** real-component fence
+  tests on Node v24.21.0 (16 existing tests excluded by the name filter). The
+  candidate files were restored afterward. The focused candidate run also
+  reproduced the reported two route-source failures before the adapter change.
+- Final normal focused route/sync/resolve/gate/status run: **357 passed**, with
+  the route test file unchanged. The adapters above preserve its original call
+  shape; real-component request and server-state assertions verify the fence.
+- Final actual Node v24.21.0 full Web suite: **3,087 passed across 163 files**.
+  `git diff --check` passed. Only the seven authorized paths changed.
+
+Final verification commands (normal config, no include override):
+
+```sh
+export PATH="/Users/osborn/.npm/_npx/538786c08bcb9442/node_modules/node/bin:$PATH"
+node --version
+(cd apps/web && ../../node_modules/.bin/vitest run \
+  __tests__/app-state-route.test.js __tests__/app-state-sync.test.js \
+  __tests__/route-gate-hardening.test.js __tests__/resolve-user.test.js \
+  __tests__/app-state-sync-status.test.jsx)
+npm test --workspace human-calendar
+git diff --check
+```
+
+The real-component tests assert outgoing requests, unchanged server fixtures,
+failed status, and cache behavior for 503/401, invalid JSON, malformed DTOs, and
+non-array values. They cover default/empty, local, and previously merged caches;
+edits while GET is pending; quota failure; remount union recovery; and usable
+GET plus failed consolidation allowing full-union hydration/edit saves. Helper
+tests additionally pin fixed diagnostic redaction, throwing warning sinks,
+no loader storage writes, explicit token/cookie behavior, and unusable transport.
+These are React DOM/jsdom tests with fake fetch/storage, not live identity or
+production verification. Independent final-source Opus review and real-owner
+rollout verification remain pending.
+
+## Historical verification and evidence sources
 
 Historical initial retry evidence, retained from the candidate retry note:
 RED was 8 failed / 13 passed (21 total), then GREEN was 21 passed.
@@ -146,7 +231,7 @@ rerun here against that commit): baseline 21 tests passed; diagnostics RED was
 65 failed / 25 passed (90 total); GREEN was 90 passed. Its token-required
 case cannot be kept verbatim under the final cookie contract.
 
-Current integration runs used the installed dependencies and actual Node
+The preceding integration runs used the installed dependencies and actual Node
 **v24.21.0**, selected with:
 
 ```sh
@@ -187,13 +272,18 @@ filters and `--json` independently confirmed discovery of 113 route, 96 sync,
 only the five authorized paths changed. See also the final integration evidence
 in [the private-auth note](app-state-private-auth.md). No live authentication,
 GUI/browser run, independent integrated-source review, Fable PASS, or
-production validation was performed in this task.
+production validation was performed in that integration.
 
 ## Separate issues
 
-This only fixes failure during the first consolidation. Later unsynced edits
-after a valid merge flag, generic offline queues, and conflict resolution remain
-separate work. Per-account caches and ownership of existing unscoped local data
+The write fence prevents replacing cloud state that this mount could not read.
+It does not solve successful concurrent writers or generic offline queues.
+On recovery without a valid merge flag, current cloud and local-only items union
+normally. With an existing true flag, a fresh GET still trusts cloud and can
+replace unsent local edits; the fence does not reset that flag. Cloud values
+still win shared IDs during consolidation, so offline edits to an existing ID
+can also be superseded. Edits during an in-flight load remain unprotected.
+Per-account caches and ownership of existing unscoped local data
 for an unknown or changed account remain unresolved; this patch does not
 establish account isolation. Concurrent successful writes and CAS remain later
 work as described above. The candidate's private route authorization and

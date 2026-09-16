@@ -13,6 +13,8 @@
 // establish cache ownership or make account switching safe.
 //
 // Safety contract:
+//   - A usable cloud GET grants cloudRead permission. Components fence both
+//     hydration and edit PUTs until this mount has read the remote list.
 //   - localStorage stays as a best-effort write-through cache and offline
 //     fallback. A failed consolidation PUT leaves the cache and flag untouched
 //     by the loader; a subsequent component save may write the union cache.
@@ -74,16 +76,22 @@ async function cloudGet(cloudKey, { fetchImpl, token }) {
       credentials: "same-origin",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
-    if (!res.ok) return undefined;
+    // A malformed success must never grant permission to replace unseen data.
+    // Preserve status-less injected transports, but validate any supplied status.
+    if (!res || typeof res !== "object" || Array.isArray(res) || res.ok !== true) return undefined;
+    const status = res.status;
+    if (status !== undefined && (!Number.isInteger(status) || status < 200 || status >= 300)) return undefined;
     const j = await res.json();
+    if (!j || typeof j !== "object" || Array.isArray(j) || !Object.hasOwn(j, "value")) return undefined;
     // value === null means "key not set yet" (distinct from unreachable).
-    return j && "value" in j ? j.value : undefined;
+    const value = j.value;
+    return value === null || Array.isArray(value) ? value : undefined;
   } catch {
     return undefined;
   }
 }
 
-// Only fixed categories from cloudPut and validated HTTP status reach the sink.
+// Only fixed failure categories and validated HTTP status reach the sink.
 // Never pass request/response data or native errors to diagnostics.
 function putFailed(category, status) {
   try {
@@ -139,7 +147,9 @@ async function cloudPut(cloudKey, value, { fetchImpl, token }) {
 /**
  * Load a cloud-backed list, consolidating legacy localStorage once.
  *
- * @returns {Promise<{ list: any[], source: 'cloud'|'local' }>}
+ * cloudRead grants write permission after a usable GET, independently of
+ * source (which remains local when a consolidation PUT fails).
+ * @returns {Promise<{ list: any[], source: 'cloud'|'local', cloudRead: boolean }>}
  */
 export async function loadSyncedList(cloudKey, localKey, opts = {}) {
   const storage = opts.storage || defaultStorage();
@@ -152,9 +162,9 @@ export async function loadSyncedList(cloudKey, localKey, opts = {}) {
   const cloud = await cloudGet(cloudKey, { fetchImpl, token });
   if (cloud === undefined) {
     // Offline / unauthorized / error → use local, don't clobber cloud.
-    return { list: localArr, source: "local" };
+    return { list: localArr, source: "local", cloudRead: false };
   }
-  const cloudArr = Array.isArray(cloud) ? cloud : [];
+  const cloudArr = cloud === null ? [] : cloud;
 
   const mergedFlagKey = `${localKey}:cloudmerged`;
   const alreadyMerged = lsGet(storage, mergedFlagKey, false) === true;
@@ -167,7 +177,7 @@ export async function loadSyncedList(cloudKey, localKey, opts = {}) {
     if (!saved) {
       // Keep the full union visible, but leave storage untouched for next load.
       // Do not restore snapshots: another concurrent call may have saved since.
-      return { list: result, source: "local" };
+      return { list: result, source: "local", cloudRead: true };
     }
     lsSet(storage, mergedFlagKey, true);
   } else {
@@ -175,16 +185,19 @@ export async function loadSyncedList(cloudKey, localKey, opts = {}) {
     if (!alreadyMerged) lsSet(storage, mergedFlagKey, true);
   }
   lsSet(storage, localKey, result); // best-effort cache refresh
-  return { list: result, source: "cloud" };
+  return { list: result, source: "cloud", cloudRead: true };
 }
 
 /**
  * Persist a list to both cloud and the localStorage cache.
+ * Explicit opts.cloudRead === false limits this to best-effort cache only:
+ * the caller has not read a usable cloud list. Omission preserves trusted callers.
  * @returns {Promise<boolean>} whether the cloud write succeeded
  */
 export async function saveSyncedList(cloudKey, localKey, list, opts = {}) {
   const storage = opts.storage || defaultStorage();
   const token = opts.token;
   lsSet(storage, localKey, list);
+  if (opts.cloudRead === false) return putFailed("read_unverified");
   return cloudPut(cloudKey, list, { fetchImpl: opts.fetchImpl, token });
 }
