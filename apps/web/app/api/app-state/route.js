@@ -18,6 +18,8 @@ import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
 // Only these keys may be read/written — prevents the endpoint from becoming
 // an arbitrary per-user blob store.
 const ALLOWED_KEYS = new Set(["project-priority-v2", "milestones"]);
+const PRINCIPAL_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const EXPECTED_PRINCIPAL = "X-PA-Expected-Principal";
 
 // Preserve existing bearer CORS support without enabling cross-origin cookies.
 const RESPONSE_HEADERS = {
@@ -25,7 +27,8 @@ const RESPONSE_HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, PUT, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Headers": `Content-Type, Authorization, ${EXPECTED_PRINCIPAL}`,
+  "Access-Control-Expose-Headers": "X-PA-Principal",
   "Access-Control-Max-Age": "86400",
 };
 function withCors(res) {
@@ -33,8 +36,14 @@ function withCors(res) {
   return res;
 }
 
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: RESPONSE_HEADERS });
+export async function OPTIONS(request) {
+  const headers = { ...RESPONSE_HEADERS, Vary: "Access-Control-Request-Headers" };
+  // Keep legacy preflights unchanged; advertise the extension when requested.
+  const requested = request?.headers.get("Access-Control-Request-Headers") || "";
+  if (!requested.split(",").some(h => h.trim().toLowerCase() === EXPECTED_PRINCIPAL.toLowerCase())) {
+    headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization";
+  }
+  return new NextResponse(null, { status: 204, headers });
 }
 
 // Static allowlist only: never pass native errors or request/database data.
@@ -73,9 +82,31 @@ function getKey(request) {
   return k && ALLOWED_KEYS.has(k) ? k : null;
 }
 
+// A consistency precondition, never a credential. Call only after authentication.
+function principalError(request, userId) {
+  const expected = request.headers.get(EXPECTED_PRINCIPAL);
+  if (expected === null) return null;
+  // The length check also rejects a final newline ($ may match before it).
+  if (expected.length !== 36 || !PRINCIPAL_SHAPE.test(expected)) {
+    return withCors(NextResponse.json({ error: "invalid_principal" }, { status: 400 }));
+  }
+  if (expected !== userId) {
+    return withCors(NextResponse.json({ error: "principal_changed" }, { status: 409 }));
+  }
+  return null;
+}
+
+function success(data, userId) {
+  const res = withCors(NextResponse.json(data));
+  res.headers.set("X-PA-Principal", userId);
+  return res;
+}
+
 export async function GET(request) {
   const userId = await authorizedUserId(request);
   if (!userId) return withCors(NextResponse.json({ error: "unauthorized" }, { status: 401 }));
+  const bindingError = principalError(request, userId);
+  if (bindingError) return bindingError;
   const key = getKey(request);
   if (!key) return withCors(NextResponse.json({ error: "invalid_key" }, { status: 400 }));
   try {
@@ -87,7 +118,7 @@ export async function GET(request) {
       .eq("key", key)
       .maybeSingle();
     if (error) throw error;
-    return withCors(NextResponse.json(data || { key, value: null, updated_at: null }));
+    return success(data || { key, value: null, updated_at: null }, userId);
   } catch {
     diagnose("get");
     return withCors(NextResponse.json({ error: "internal_error" }, { status: 500 }));
@@ -97,6 +128,8 @@ export async function GET(request) {
 export async function PUT(request) {
   const userId = await authorizedUserId(request);
   if (!userId) return withCors(NextResponse.json({ error: "unauthorized" }, { status: 401 }));
+  const bindingError = principalError(request, userId);
+  if (bindingError) return bindingError;
   const key = getKey(request);
   if (!key) return withCors(NextResponse.json({ error: "invalid_key" }, { status: 400 }));
   let body;
@@ -117,7 +150,7 @@ export async function PUT(request) {
       .select("key, value, updated_at")
       .single();
     if (error) throw error;
-    return withCors(NextResponse.json(data));
+    return success(data, userId);
   } catch {
     diagnose("put");
     return withCors(NextResponse.json({ error: "internal_error" }, { status: 500 }));
