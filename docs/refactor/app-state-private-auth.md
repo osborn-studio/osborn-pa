@@ -16,8 +16,8 @@ covers that base, **not this integrated source**. No Fable PASS is claimed.
 The original boundary work began at `521fa57` (app-state consolidation retry).
 The preceding follow-up repaired configuration handling and added static server
 diagnostics and visible sync status. That integration added client PUT diagnostics
-and fixed default test discovery within its five authorized paths. The current
-verified-read fence below additionally changes the two components and helper;
+and fixed default test discovery within its five authorized paths. The read-fence
+candidate `2f36b9a` changed the two components and helper. This follow-up changes only the six authorized component/test/documentation files;
 the status hook, route, resolver, and identity scope remain unchanged. Parent
 osstack owns commits and independent verification. No agents, commits, pushes, deployment, DB migrations, or DB data
 changes were performed here. The original exposure was identified by code
@@ -48,11 +48,22 @@ consolidation still permits full-union component saves; milestone unchanged
 hydration still sends no automatic PUT. Trusted helper callers omitting the
 option preserve their prior behavior.
 
+Both components now also block mutations while their initial loader is pending,
+including an awaited consolidation PUT. Create/submit controls are disabled and
+handlers reject keyboard/programmatic submission; the readable loading status
+remains. Matrix title typing is safe and retained for explicit submission after
+settlement. Milestone creation cannot open before settlement. No user add is
+accepted into cache or remote state for a late GET to erase. A distinct
+`initialReadPending` state ends on success or actual failure, guarded against
+unmount and stale StrictMode callbacks. After a failed read, local/default edits
+are available with failed sync status and no PUT; cache durability is not promised.
+There is no automatic timeout/retry, identity assignment, or cache migration.
+
 **Final source remains pending independent Opus closure and real-owner rollout
 verification.** Parent must verify owner mapping, origin login, and expired real
 sessions against the final source. Historical local verification and upstream
 reviews below do not satisfy this gate. No production PASS is claimed.
-The seven-path follow-up adds no DB change, migration, latent owner assignment,
+This follow-up adds no DB change, migration, latent owner assignment,
 lock, or account-cutover guarantee. It does not recover previously lost records.
 
 ## API contract
@@ -168,14 +179,16 @@ A small status hook invalidates older completions at new user intent and on
 unmount/StrictMode effect cleanup. Matrix mutations invalidate status before the
 save effect runs. Status never removes or replaces list items. Existing list,
 filter, edit, add, milestone status/delete, project archive, matrix, and drag
-handlers remain. The matrix retains its post-hydration items PUT only after a
-usable GET; unreadable GET hydration is now fenced.
+handlers remain available after initial settlement. The matrix retains its
+post-hydration items PUT only after a usable GET; unreadable GET hydration is now fenced.
 
 This is operation-status tracking, not write serialization or cancellation.
-Concurrent cloud writes can still complete out of order, and existing hydration
-can still replace in-memory data. The hook does not cancel requests or helper
-cache side effects. The current fence changes the helper and both consumers;
-the status hook is unchanged. A usable initial read does not serialize subsequent successful writers.
+Concurrent cloud writes can still complete out of order. Initial hydration
+replaces the initial view, but these two components no longer accept user list
+mutations before it settles. The hook does not cancel requests or helper
+cache side effects. The prior fence changed the helper and both consumers;
+this follow-up leaves the helper and status hook unchanged. A usable initial
+read does not serialize subsequent successful writers.
 
 ### Observable client PUT failures
 
@@ -200,30 +213,43 @@ are unchanged. Only explicit `opts.token` may add Authorization; there is no def
 missing-token gate. See the [retry note](app-state-consolidation-retry.md) for
 categories, the loader-only guarantee, and remaining delete/concurrency risks.
 
-## Current fence verification
+## Current initial-read follow-up verification
 
-Using actual **Node v24.21.0** and the normal Vitest config (including JSX):
+Using actual **Node v24.21.0** and normal Vitest discovery, including JSX:
 
-- Prior-attempt baseline **112 passed**: all 96 helper and 16 UI status cases.
-- Prior-attempt expanded helper/UI RED: **132 failed / 59 passed (191)** before the fix.
-  The isolated new real-component fence cases reproduced **48 failures**;
-  the two allowed-union cases already passed before the fix.
-- Helper/UI GREEN: **191 passed** (125 helper, 66 UI), retaining prior intent,
-  lifecycle tests, cookie transport, explicit token, and redacted diagnostics.
-- Verifier-repair RED rerun against HEAD implementation: **48 failed / 2 passed**
-  real-component fence cases; the candidate implementation was then restored.
-- Final normal focused five-suite run: **357 passed**.
-- Final actual full Web run: **3,087 passed** across 163 files.
+- RED on the unchanged `2f36b9a` components: **16 new cases failed**, with 64
+  other React cases excluded by the name filter.
+- GREEN: **80 React tests passed**; **371 tests passed across the five focused
+  route/sync/gate/resolve/status suites**.
+- Actual full Web suite: **3,101 passed across 163 files**. `git diff --check`
+  passed; only the six authorized paths changed. No commit, push, deployment,
+  or agent nesting was performed.
 
-The reported two route-source assertion failures were reproduced and resolved
-within the allowed component files. Component-local save adapters retain the
-three-argument call shape and always forward explicit current read permission
-to the helper. Matrix hydration completion is tracked separately from permission.
-The route test file remains unchanged. All new behavioral tests check requests
-and persistent server fixtures rather than source strings. `git diff --check`
-passed; only the seven authorized paths changed. The complete cases, commands, and limits
-are recorded in [the consolidation retry note](app-state-consolidation-retry.md).
-No final-source Opus, real-owner rollout, or production PASS is recorded.
+The two prior allowlist-related verifier failures were the matrix and milestone
+exact-three-argument save assertions in `app-state-route.test.js`. The earlier
+parent allowlist excluded that file, leading to module aliases and shadowing
+component wrappers. The expanded allowlist now permits removing only those two
+obsolete assertions. Both components call the actual imported helper directly
+with `{ cloudRead: cloudReadRef.current }` as the fourth argument. Permission
+logic and import/load, route, key, and auth assertions remain intact; stateful
+React tests establish behavior rather than incidental call spelling.
+
+Sixteen deferred-server cases replace the two old tests that accepted local edits
+while GET was pending. They cover pending controls/submission, late success and
+failure, preserved drafts, working controls after settlement, unchanged remote
+state after failed reads, pending consolidation, and stale StrictMode callbacks.
+Existing overwrite/race/recovery cases remain. These are real React DOM/jsdom
+components with fake transport/storage, not live identity or browser verification.
+
+Historical `2f36b9a` evidence recorded in the prior candidate: baseline 112 passed;
+expanded helper/UI RED 132 failed / 59 passed; isolated component fence RED
+48 failed / 2 passed; helper/UI GREEN 191 passed; focused 357 passed; full Web
+3,087 passed across 163 files. The verifier-repair rerun also recorded 48 failed /
+2 passed before restoring that candidate. Those counts describe the prior source,
+including its wrapper workaround, and are not this follow-up's result.
+See [the retry note](app-state-consolidation-retry.md) for commands and limits.
+New final-source Opus audit and production-owner rollout verification remain
+pending. No production PASS is claimed.
 
 ## Historical verification and pending work
 

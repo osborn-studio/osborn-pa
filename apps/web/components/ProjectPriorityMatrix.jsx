@@ -14,8 +14,6 @@ import {
   sortProjectPriorityItems,
 } from "./project-priority";
 
-const persistSyncedList = saveSyncedList;
-
 const AXIS_PAD = 34;
 const QINGLVJIAN_ID = "proj-qinglvjian";
 // Cloud-backed: items now live in Supabase app_state (key below), with the
@@ -351,6 +349,7 @@ export default function ProjectPriorityMatrix() {
   const splitDragCleanupRef = useRef(null);
   const layoutRef = useRef(null);
   const { syncStatus, syncMessage, beginSync } = useAppStateSyncStatus();
+  const [initialReadPending, setInitialReadPending] = useState(true);
   const pendingCompletionRef = useRef(null);
 
   // Cloud-backed load: pulls from Supabase (shared across domains/devices),
@@ -358,12 +357,10 @@ export default function ProjectPriorityMatrix() {
   // back to the seed defaults only when neither cloud nor local has items.
   const cloudReadRef = useRef(false);
   const hydratedRef = useRef(false);
-  // Keep every component save behind this mount's current read permission.
-  const saveSyncedList = (cloudKey, localKey, list) =>
-    persistSyncedList(cloudKey, localKey, list, { cloudRead: cloudReadRef.current });
   useEffect(() => {
     let mounted = true;
     cloudReadRef.current = false;
+    setInitialReadPending(true);
     hydratedRef.current = false;
     const complete = beginSync("loading");
     loadSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY).then(({ list, source, cloudRead }) => {
@@ -373,8 +370,13 @@ export default function ProjectPriorityMatrix() {
       const next = Array.isArray(list) && list.length > 0 ? list : buildDefaultProjectPriorityItems();
       setItems(next);
       setSelectedId(next[0]?.id || null);
+      setInitialReadPending(false);
       complete(source === "cloud");
-    }, () => complete(false));
+    }, () => {
+      if (!mounted) return;
+      setInitialReadPending(false);
+      complete(false);
+    });
     return () => { mounted = false; };
   }, [beginSync]);
 
@@ -388,7 +390,7 @@ export default function ProjectPriorityMatrix() {
     if (items.length) {
       const complete = pendingCompletionRef.current || beginSync();
       pendingCompletionRef.current = null;
-      saveSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY, items).then(complete, () => complete(false));
+      saveSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY, items, { cloudRead: cloudReadRef.current }).then(complete, () => complete(false));
     }
   }, [items, beginSync]);
 
@@ -411,6 +413,7 @@ export default function ProjectPriorityMatrix() {
 
   const addProject = event => {
     event.preventDefault();
+    if (initialReadPending) return;
     const clean = title.trim();
     if (!clean) return;
     const next = {
@@ -434,6 +437,7 @@ export default function ProjectPriorityMatrix() {
   };
 
   const updateItem = (id, patch) => {
+    if (initialReadPending) return;
     pendingCompletionRef.current = beginSync();
     setItems(prev => prev.map(item => item.id === id ? { ...item, ...patch } : item));
   };
@@ -441,6 +445,7 @@ export default function ProjectPriorityMatrix() {
 
   const beginDrag = (event, id) => {
     event.preventDefault();
+    if (initialReadPending) return;
     setSelectedId(id);
     const startRect = matrixRef.current?.getBoundingClientRect();
     const item = allEnriched.find(item => item.id === id);
@@ -556,7 +561,7 @@ export default function ProjectPriorityMatrix() {
           />
           <form onSubmit={addProject} style={styles.addForm} aria-label="新增要事矩阵项目">
             <input value={title} onChange={e => setTitle(e.target.value)} placeholder="输入项目名称" style={styles.addInput} />
-            <button type="submit" style={styles.addButton}><I.Plus /> 添加</button>
+            <button type="submit" disabled={initialReadPending} style={styles.addButton}><I.Plus /> 添加</button>
           </form>
         </section>
         <button

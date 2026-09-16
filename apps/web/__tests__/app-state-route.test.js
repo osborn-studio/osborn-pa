@@ -338,12 +338,13 @@ describe('migration 0012 creates app_state', () => {
   });
 });
 
+// Stateful React cases in app-state-sync-status.test.jsx verify saves, read
+// permission, and retained server/cache contents without pinning call spelling.
 describe('components migrated to cloud-backed sync', () => {
   it('ProjectPriorityMatrix uses loadSyncedList/saveSyncedList for items', () => {
     const SRC = read('components/ProjectPriorityMatrix.jsx');
     expect(SRC).toMatch(/import \{ loadSyncedList, saveSyncedList \} from "\.\.\/lib\/app-state-sync"/);
     expect(SRC).toMatch(/loadSyncedList\(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY\)/);
-    expect(SRC).toMatch(/saveSyncedList\(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY, items\)/);
     // Retains the existing flag check; this does not prove no post-load PUT.
     expect(SRC).toMatch(/if \(!hydratedRef\.current\) return/);
   });
@@ -352,7 +353,6 @@ describe('components migrated to cloud-backed sync', () => {
     const SRC = read('components/MilestoneView.jsx');
     expect(SRC).toMatch(/import \{ loadSyncedList, saveSyncedList \} from "\.\.\/lib\/app-state-sync"/);
     expect(SRC).toMatch(/loadSyncedList\(MILESTONES_CLOUD_KEY, STORAGE_KEY\)/);
-    expect(SRC).toMatch(/saveSyncedList\(MILESTONES_CLOUD_KEY, STORAGE_KEY, list\)/);
   });
 });
 
