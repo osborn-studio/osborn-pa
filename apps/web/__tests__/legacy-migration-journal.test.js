@@ -1,7 +1,9 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { IDBFactory, IDBObjectStore, IDBDatabase } from 'fake-indexeddb';
+import { IDBFactory, IDBObjectStore, IDBDatabase, IDBKeyRange } from 'fake-indexeddb';
+import Dexie from 'dexie';
 import { webcrypto } from 'node:crypto';
-import { createLegacyMigrationJournal } from '../lib/local/legacy-migration-journal.js';
+import { createLegacyMigrationJournal, LegacyMigrationJournalError } from '../lib/local/legacy-migration-journal.js';
+import { DB_NAME, DB_VERSION, STORES, getDb, _resetDbSingletonForTests } from '../lib/local/db.js';
 
 const SOURCE = 'osborn_pa_local_v1';
 const JOURNAL = 'osborn_pa_legacy_migration_journal_v1';
@@ -71,6 +73,142 @@ const uncertain = {
   owner: 'UNKNOWN', historyCertainty: 'UNKNOWN', applyReady: false,
   writerFence: false, backupAgainstOriginEviction: false,
 };
+
+it('captures the actual production getDb schema and refuses subsequent schema drift', async () => {
+  const dependencies = { ...Dexie.dependencies };
+  vi.stubGlobal('indexedDB', idb);
+  Object.assign(Dexie.dependencies, { indexedDB: idb, IDBKeyRange });
+  _resetDbSingletonForTests();
+  let db;
+  try {
+    db = getDb(); // Real production builder; no copied fixture establishes correspondence.
+    await db.open();
+    expect(db.name).toBe(DB_NAME);
+    expect(db.verno).toBe(DB_VERSION);
+    expect(db.tables.map(table => table.name).sort()).toEqual(Object.keys(STORES).sort());
+    await db.table('knowledge').add({ id: 'production', content: 'preserved' });
+    const j = journal();
+    const saved = await j.capture();
+    expect(saved.status).toBe('saved');
+    const { payload } = await j.read(saved.digest);
+    expect(payload.source.name).toBe(DB_NAME);
+    expect(payload.source.storageVersion).toBe(db.backendDB().version);
+    expect(payload.tables.knowledge).toEqual([{ key: 'production', value: { id: 'production', content: 'preserved' } }]);
+    // Drift only one index, retaining the real exported version and all other
+    // production declarations. A separate shim avoids any production migration.
+    const driftIdb = new IDBFactory();
+    const driftDb = new Dexie(DB_NAME, { indexedDB: driftIdb, IDBKeyRange });
+    try {
+      driftDb.version(DB_VERSION).stores({ ...STORES, knowledge: `${STORES.knowledge}, drift` });
+      await driftDb.open();
+      expect(driftDb.backendDB().version).toBe(db.backendDB().version);
+      await expect(journal({ indexedDB: driftIdb }).capture()).rejects.toMatchObject({ code: 'SCHEMA_MISMATCH' });
+      expect((await driftIdb.databases()).map(x => x.name)).toEqual([DB_NAME]);
+    } finally { driftDb.close(); }
+    expect(await journalCount()).toBe(1);
+  } finally {
+    db?.close();
+    _resetDbSingletonForTests();
+    Object.assign(Dexie.dependencies, dependencies);
+  }
+});
+
+it('omits only redundant fresh-add payload comparison serialization', async () => {
+  const marker = 'unique-payload-serialization-marker';
+  await source({ knowledge: [{ id: 'k', content: marker }] });
+  const stringify = JSON.stringify;
+  let passes = 0;
+  vi.spyOn(JSON, 'stringify').mockImplementation((value, ...args) => {
+    if (value === marker) passes++;
+    return stringify(value, ...args);
+  });
+  const j = journal();
+  const first = await j.capture();
+  // Cursor budget, payload validation, envelope validation, payload revalidation.
+  expect(passes).toBe(4);
+  passes = 0;
+  expect((await j.capture()).digest).toBe(first.digest);
+  expect(passes).toBe(6); // Existing entry still needs two exact comparison passes.
+});
+
+it('refuses unequal payloads under an injected digest collision without replacing evidence', async () => {
+  const crypto = { subtle: { digest: async () => new ArrayBuffer(32) } };
+  await source({ knowledge: [{ id: 'k', content: 'first' }] });
+  const j = journal({ crypto });
+  const first = await j.capture();
+  await source({ knowledge: [{ id: 'k', content: 'second' }] });
+  await expect(j.capture()).rejects.toMatchObject({ code: 'HASH_COLLISION' });
+  expect((await j.read(first.digest)).payload.tables.knowledge[0].value.content).toBe('first');
+  expect(await journalCount()).toBe(1);
+});
+
+it('bounds the default at 8 MiB and permits an explicit bounded override without truncation', async () => {
+  const cap = 8 * 1024 * 1024;
+  // ~1.4M code units expand sixfold: exercise the real default without a 32 MiB input.
+  const content = '\u0000'.repeat(Math.ceil(cap / 6));
+  await source({ knowledge: [{ id: 'k', content }] });
+  await expect(journal().capture()).rejects.toMatchObject({ code: 'LIMIT_BYTES' });
+  expect((await idb.databases()).map(x => x.name)).toEqual([SOURCE]);
+  const raised = journal({ limits: { maxBytes: cap + 16_384 } });
+  const saved = await raised.capture();
+  const { payload } = await raised.read(saved.digest);
+  expect(payload.tables.knowledge[0].value.content).toBe(content);
+  const bytes = Buffer.byteLength(JSON.stringify(payload));
+  expect(bytes).toBeGreaterThan(cap);
+  expect(bytes).toBeLessThan(cap + 16_384);
+  await expect(journal().read(saved.digest)).rejects.toMatchObject({ code: 'LIMIT_BYTES' });
+  await expect(journal({ limits: { maxBytes: bytes - 1 } }).capture()).rejects.toMatchObject({ code: 'LIMIT_BYTES' });
+  expect(await journalCount()).toBe(1);
+}, 15_000);
+
+it('rejects an injected journal database name mismatch before any readwrite transaction begins', async () => {
+  await source();
+  const transactions = vi.spyOn(IDBDatabase.prototype, 'transaction');
+  const wrapper = { cmp: idb.cmp.bind(idb), open(name) {
+    const r = idb.open(name);
+    if (name === JOURNAL) r.addEventListener('success', () => {
+      Object.defineProperty(r.result, 'name', { value: 'private-wrong-database' });
+    });
+    return r;
+  } };
+  const result = await journal({ indexedDB: wrapper }).capture().catch(err => err);
+  expect(transactions.mock.calls.filter(([, mode]) => mode === 'readwrite')).toEqual([]);
+  expect(result).toBeInstanceOf(LegacyMigrationJournalError);
+  expect(result).toMatchObject({ code: 'WRITE_TARGET_MISMATCH', message: 'WRITE_TARGET_MISMATCH' });
+  expect(await journalCount()).toBe(0);
+});
+
+it.each([true, false])('rejects limit accessors without executing getters (enumerable=%s)', enumerable => {
+  const getter = vi.fn(() => 1);
+  const limits = Object.defineProperty({}, 'maxRows', { enumerable, get: getter });
+  const caught = (() => { try { journal({ limits }); } catch (err) { return err; } })();
+  expect(getter).not.toHaveBeenCalled();
+  expect(caught).toBeInstanceOf(LegacyMigrationJournalError);
+  expect(caught).toMatchObject({ code: 'INVALID_OPTIONS' });
+});
+
+it.each(['value', 'accessor'])('rejects symbol limit keys with %s descriptors without invoking getters', kind => {
+  const getter = vi.fn(() => 1);
+  const limits = Object.defineProperty({}, Symbol('private-limit'), kind === 'value' ? { value: 1 } : { get: getter });
+  expect(() => journal({ limits })).toThrow('INVALID_OPTIONS');
+  expect(getter).not.toHaveBeenCalled();
+});
+
+it('rejects top-level option getters without executing them', () => {
+  const getter = vi.fn(() => ({}));
+  const options = Object.defineProperty({}, 'limits', { enumerable: true, get: getter });
+  expect(() => createLegacyMigrationJournal(options)).toThrow('INVALID_OPTIONS');
+  expect(getter).not.toHaveBeenCalled();
+});
+
+it('honors and copies non-enumerable own data limit overrides', async () => {
+  await source({ goals: [{ id: 'a' }, { id: 'b' }] });
+  const limits = Object.defineProperty({}, 'maxRows', { value: 1, writable: true });
+  const j = journal({ limits });
+  limits.maxRows = 2;
+  await expect(j.capture()).rejects.toMatchObject({ code: 'LIMIT_ROWS' });
+  expect((await idb.databases()).map(x => x.name)).toEqual([SOURCE]);
+});
 
 describe('legacy migration journal', () => {
   it('distinguishes absent from empty and never creates a missing source or read-only journal', async () => {

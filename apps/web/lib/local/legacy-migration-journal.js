@@ -3,22 +3,22 @@ const SOURCE_NAME = 'osborn_pa_local_v1';
 const JOURNAL_NAME = 'osborn_pa_legacy_migration_journal_v1';
 const DOMAIN = 'OSBORN-PA/legacy-migration-journal/payload/v1\n';
 const DEFAULT_LIMITS = Object.freeze({
-  maxRows: 10_000, maxBytes: 32 * 1024 * 1024, maxNodes: 500_000, maxDepth: 64,
+  maxRows: 10_000, maxBytes: 8 * 1024 * 1024, maxNodes: 500_000, maxDepth: 64,
   maxSnapshots: 100, maxListBytes: 64 * 1024 * 1024, maxListNodes: 1_000_000,
 });
 const UNCERTAINTY = Object.freeze({
   owner: 'UNKNOWN', historyCertainty: 'UNKNOWN', applyReady: false,
   writerFence: false, backupAgainstOriginEviction: false,
 });
-const DEFINITIONS = {
+const DEFINITIONS = freeze({
   knowledge: ['id', false, ['status', 'folder', 'created_at', 'updated_at', '_dirty']],
   goals: ['id', false, ['column', 'done', 'archived', 'updated_at', '_dirty']],
   schedule: ['id', false, ['date', 'timeStart', 'status', 'updated_at', '_dirty']],
   outbox: ['seq', true, ['entity', 'op', 'ref_id', 'status', 'attempts', 'last_attempt_at']],
   sync_state: ['entity', false, []],
-};
-const NAMES = Object.keys(DEFINITIONS).sort();
-const SCHEMA = {
+});
+const NAMES = Object.freeze(Object.keys(DEFINITIONS).sort());
+const SCHEMA = freeze({
   name: SOURCE_NAME, storageVersion: 10,
   stores: NAMES.map(name => ({
     name, keyPath: DEFINITIONS[name][0], autoIncrement: DEFINITIONS[name][1],
@@ -26,7 +26,7 @@ const SCHEMA = {
       name, keyPath: name, unique: false, multiEntry: false,
     })),
   })),
-};
+});
 
 export class LegacyMigrationJournalError extends Error {
   constructor(code) {
@@ -57,7 +57,6 @@ function freeze(value) {
   }
   return value;
 }
-freeze(SCHEMA);
 
 // Measure every JSON string BEFORE JSON.stringify allocates an escaped copy.
 // UTF-16 lone surrogates become six ASCII bytes; pairs become four UTF-8 bytes.
@@ -172,9 +171,9 @@ function schemaMatches(db, tx, expected) {
     }
   }
 }
-const JOURNAL_SCHEMA = { storageVersion: 1, stores: [{
+const JOURNAL_SCHEMA = freeze({ storageVersion: 1, stores: [{
   name: 'snapshots', keyPath: 'digest', autoIncrement: false, indexes: [],
-}] };
+}] });
 
 /** See docs/refactor/legacy-migration-journal.md for the evidence-only contract. */
 export function createLegacyMigrationJournal(options = {}) {
@@ -182,8 +181,14 @@ export function createLegacyMigrationJournal(options = {}) {
     !['indexedDB', 'crypto', 'limits'].includes(key)
     || !Object.hasOwn(Object.getOwnPropertyDescriptor(options, key), 'value'))) fail('INVALID_OPTIONS');
   const { indexedDB = globalThis.indexedDB, crypto = globalThis.crypto, limits: overrides = {} } = options;
-  if (!ordinaryObject(overrides) || Object.keys(overrides).some(key => !Object.hasOwn(DEFAULT_LIMITS, key))) fail('INVALID_OPTIONS');
-  const limits = { ...DEFAULT_LIMITS, ...overrides };
+  if (!ordinaryObject(overrides)) fail('INVALID_OPTIONS');
+  const limits = { ...DEFAULT_LIMITS };
+  for (const key of Reflect.ownKeys(overrides)) {
+    const descriptor = Object.getOwnPropertyDescriptor(overrides, key);
+    if (typeof key !== 'string' || !Object.hasOwn(DEFAULT_LIMITS, key)
+      || !Object.hasOwn(descriptor, 'value')) fail('INVALID_OPTIONS');
+    limits[key] = descriptor.value;
+  }
   if (Object.values(limits).some(value => !Number.isSafeInteger(value) || value < 1)
     || limits.maxDepth > 256) fail('INVALID_OPTIONS');
   const envelopeLimits = { ...limits, maxDepth: limits.maxDepth + 1,
@@ -237,6 +242,7 @@ export function createLegacyMigrationJournal(options = {}) {
       let failure;
       try {
         assertOpen();
+        if (mode === 'readwrite' && db.name !== JOURNAL_NAME) fail('WRITE_TARGET_MISMATCH');
         if (!stores.length) fail('SCHEMA_MISMATCH');
         tx = mode === 'readwrite'
           ? db.transaction(stores, mode, { durability: 'strict' }) : db.transaction(stores, mode);
@@ -375,7 +381,10 @@ export function createLegacyMigrationJournal(options = {}) {
       });
     } finally { release(db); }
     const validated = await validateEnvelope(persisted, current.digest);
-    if (serialize(validated.payload, limits) !== serialize(candidate.payload, limits)) fail('HASH_COLLISION');
+    // Fresh add retains this payload reference; full envelope/hash validation
+    // above still runs. Existing entries require exact comparison beyond hashes.
+    if (validated.payload !== candidate.payload
+      && serialize(validated.payload, limits) !== serialize(candidate.payload, limits)) fail('HASH_COLLISION');
     return freeze({ status: 'saved', observedAt: current.observedAt, readCompletedAt: current.readCompletedAt,
       ...projection(validated) });
   }

@@ -1,13 +1,20 @@
 # R42 prerequisite: legacy migration journal
 
-Status: dormant foundational runtime on baseline `68816e1`. No existing business
+Status: dormant foundational runtime; bounded source closure against audited
+baseline `ce78cdfae722d4abea297b27dbe3e02f8e26d12b`. No existing business
 consumer imports this module. This delivers an evidence journal prerequisite,
 not completion of R42 or permission to migrate. No deployment or production
 mutation is part of this work.
 
 The actual Fable design call was attempted by the parent but exhausted its quota.
-**Fable review has no PASS result.** Native browser verification is the parent's
-independent test; this implementation does not claim it ran or passed.
+**Fable review has no PASS result.** Claude Opus 5's initial source audit was
+**CONDITIONAL**; review of this new source closure remains pending. The parent
+reported eight native Chromium verification groups passing at `ce78cdf`, including
+the real Dexie schema, atomic pair-writer snapshots, reload, tamper and quota fault
+injection. These were tests executed in an actual browser by the parent; tamper
+and quota failures were injected, not evidence of naturally occurring corruption
+or actual quota exhaustion. Neither model review nor this source-closure run is
+claimed to have independently executed those browser tests.
 
 ## Purpose and permanent uncertainty
 
@@ -38,6 +45,37 @@ This module has no network calls, mutable legacy helper imports, UUID generation
 localStorage/cookie/service-worker inspection, repair, replay, or legacy writes.
 It does not download, upload, render, or automatically export raw records.
 
+## Privacy activation gate
+
+This is a same-origin, unscoped journal that duplicates sensitive data. Inspection
+of `apps/web/lib/local/outbox.js` confirms that enqueue preserves the request via
+`{ ...request, body: stringifyBody(request.body) }`; dedupe merges request fields
+and parsed bodies, and replay uses the stored URL, method, headers and body. There
+is no credential redaction at that boundary. Raw requests can contain headers and
+arbitrary body text, potentially including full knowledge text. The inspected
+call sites make the risks concrete:
+
+- `DailyScheduleView.jsx` and `WeekGridView.jsx` enqueue schedule requests with
+  optional `Authorization: Bearer ...` headers and completion/edited-field bodies.
+- `TideCalendar.jsx` enqueues goal field patches with headers and request bodies.
+- `app/knowledge/page.js` currently enqueues knowledge ID/status patches, while
+  `lib/local/repos/knowledge.js` stores full article text as `_content` in the
+  knowledge table. Capture preserves that text as well as the outbox requests.
+
+`read(digest)` deliberately returns the full validated, frozen raw payload,
+including preserved credentials if present; it is not a redacted export or an
+account authorization boundary. Raw values never appear in journal diagnostics,
+errors or summary projections. There are no business imports today, automatic
+capture, journal logging/upload, consent flow, activation or purge API in this
+task.
+
+Before activation, explicitly review and implement retention, erasure, account
+isolation and credential disposition policies. Decide how sensitive request
+headers/bodies and full knowledge text are handled without silently changing the
+evidence contract. Do not auto-purge on logout: unknown-owner or unsent data may
+have no other surviving snapshot, so logout deletion could destroy the only
+evidence and contradict preservation. This gate does not authorize any deletion.
+
 ## Factory and operations
 
 ```js
@@ -53,7 +91,9 @@ The factory also exports `LegacyMigrationJournalError`. The factory is synchrono
 all operations except `close()` return promises. Methods take no caller payload or
 identity. `read` and `compare` require a lowercase 64-character hexadecimal digest.
 All successful outputs are recursively frozen, fresh operation-owned results.
-Limits are copied on construction. IDB structured-clone records are never exposed
+Limits are copied from own data descriptors on construction (including
+non-enumerable data properties). Accessors and symbol keys are rejected without
+executing getters, as with factory options. IDB structured-clone records are never exposed
 until validation and freezing; mutating a returned object cannot change storage.
 
 | Operation | Result |
@@ -109,6 +149,9 @@ request error is prevented and the winning row is read within the same transacti
 That row must pass full validation and have the same canonical payload. Concurrent
 same-content captures converge to one record without rewriting it.
 
+Before creating any `readwrite` transaction, the database name must equal
+`osborn_pa_legacy_migration_journal_v1`; otherwise a safe typed
+`WRITE_TARGET_MISMATCH` error is thrown without beginning that transaction.
 Write transactions request `{durability:'strict'}` and are awaited through
 `oncomplete`. Unsupported transaction options fail rather than falling back to a
 relaxed write. An add request succeeding is not sufficient. An error may occur
@@ -177,7 +220,7 @@ features at that boundary to check rejection without invoking accessors.
 | Limit option | Default | Scope |
 | --- | --- | --- |
 | maxRows | 10,000 | All five source tables combined, also stored-payload validation |
-| maxBytes | 33,554,432 (32 MiB) | Exact stable payload UTF-8 bytes, including schema, keys, JSON syntax and escaping |
+| maxBytes | 8,388,608 (8 MiB) | Exact stable payload UTF-8 bytes, including schema, keys, JSON syntax and escaping |
 | maxNodes | 500,000 | Payload nodes, counting values/containers and object property names |
 | maxDepth | 64 | Payload root at depth 0; child values and property names add one; configurable maximum 256 |
 | maxSnapshots | 100 | Total journal records collected by one list operation |
@@ -190,14 +233,32 @@ records unreadable under that factory. No limit truncates or returns a partial
 result. `maxSnapshots` bounds listing, not the lifetime size of the journal; the
 module does not garbage-collect evidence.
 
+`listSummaries()` refuses the entire operation on `maxSnapshots`, `maxListBytes`
+or `maxListNodes` exhaustion; it never returns a partial list. For an operator
+encountering refusal: close the factory, review the applicable limits and resource
+headroom, then reopen with explicitly raised limits only if resources allow.
+Known digests can instead be read individually with `read(digest)`, subject to
+the individual payload/envelope limits. Do not silently raise limits or evict old
+evidence. Pagination and a reviewed prune/retention design remain activation
+gates; neither is supplied by this task.
+
 Capture accounts a shared budget from the empty payload/schema, then incrementally
 accounts cursor entries and separators before retaining each row. String UTF-8
 and escape costs are scanned against the remaining budget **before** allocating
 an escaped JSON string. Array lengths and key counts are checked before building
 child serialization. Final hashing revalidates the complete bounded payload.
-Limits are output/work bounds, not a total heap-memory guarantee: structured
-clones, reflected key lists, serialization fragments and encoding buffers also
-consume memory. Hash input additionally contains the fixed domain prefix.
+The byte cap is a canonical-output bound, **not a heap budget**. Capture still
+performs multiple serialization passes: cursor-entry budgeting, complete payload
+validation, then envelope and payload revalidation. Recursive serialization
+allocates nested child strings, prefixed fragments and joined parent strings;
+structured clones, reflected key lists and UTF-8 encoding buffers also consume
+memory. Fresh adds skip only the two redundant exact collision-comparison passes
+when validated and candidate payload references are identical. Existing digest
+collisions retain both exact comparison passes; full envelope/hash/tamper
+validation is retained for every capture. Hash input additionally contains the
+fixed domain prefix. Explicit `maxBytes` overrides remain available, always with
+whole-operation refusal rather than truncation. Real mobile latency and peak
+memory measurements remain an activation gate even with the lower default.
 Envelope validation allows 16 KiB and 1,024 nodes beyond the payload budgets,
 plus one wrapper depth, for metadata/summary. List collection separately bounds
 aggregate envelopes before any asynchronous hash validation; every collected
@@ -222,7 +283,10 @@ not skip bad records. Unknown fields *within legacy rows* remain valid evidence.
 - `operations`: patch, create, delete, unknown.
 - `classes`: completion-only, mixed, metadata, unknown.
 
-Unknown values never become bucket names. Summaries and error messages contain no
+The `unknown` bucket intentionally groups literal `unknown`, missing and
+unrecognized values conservatively; it does not assert that those cases are
+identical or establish ownership/history. Their original values remain in raw
+evidence. Unknown values never become bucket names. Summaries and error messages contain no
 request, URL, header, body, content, arbitrary row values, or primary keys.
 
 Request classification examines only allowlisted entity/operation rows with an
@@ -268,6 +332,7 @@ There are no row/key details or console logging.
 | OPEN_FAILED | Native open failure; never interpreted as empty/absent |
 | OPEN_BLOCKED | Open signaled blocked; late results are closed/aborted |
 | SCHEMA_MISMATCH | Incompatible source or journal native schema |
+| WRITE_TARGET_MISMATCH | Readwrite target name differs from the dedicated journal; no transaction is created |
 | TRANSACTION_FAILED | Request/transaction failure or abort other than a recognized quota failure |
 | QUOTA_EXCEEDED | Native QuotaExceededError; no success before commit |
 | DIGEST_FAILED | Missing/failed SHA-256 provider or malformed digest result |
@@ -297,17 +362,33 @@ blocked-open signals, and values that structured clone normally strips are
 explicitly injected faults around real IndexedDB operations; these are not native
 browser test claims.
 
+The added correspondence test opens the real exported `getDb()` using isolated
+Dexie/fake-indexeddb dependencies and the actual `DB_NAME`, `DB_VERSION` and
+`STORES`. Capture succeeds with that production schema; a separate real Dexie
+instance built from those exports with one extra index at the same version is
+refused. Independently generated malformed native fixtures remain unchanged.
+The production journal still imports no mutable legacy helpers.
+
+RED was observed before module edits: seven new regressions failed for redundant
+fresh serialization, the 8 MiB default, the write-target guard, accessor overrides
+and symbol keys. A subsequent focused RED run caught the ignored non-enumerable
+data override. The correspondence, injected digest-collision preservation and
+top-level no-getter tests already passed as coverage of existing guarantees.
+
 Run the focused regression command:
 
 ```sh
-npm test --workspace apps/web -- __tests__/legacy-migration-journal.test.js __tests__/outbox.test.js __tests__/local-cache.test.js
+npm test --workspace apps/web -- __tests__/legacy-migration-journal.test.js __tests__/local-cache.test.js __tests__/outbox.test.js __tests__/outbox-heartbeat.test.js __tests__/completion-outbox.test.js __tests__/completion-outbox-v2.test.js
 ```
 
-This passed with 116 tests (78 journal tests plus unchanged outbox/local-cache
-suites). An additional unchanged completion regression run passed 516 tests across
-`completion-outbox`, `completion-outbox-v2`, `completion-sync`,
-`completion-v2-contract`, `life-completion-command`, and
-`life-completion-command-v2` (632 passing tests across the two runs).
+The source-closure run passed **333 tests across six files**, including all
+**78 existing journal tests plus 11 added tests** (89 journal tests). Existing
+collision-capture tamper checks remain intact, alongside the new forced digest
+collision and fresh/existing serialization-pass regression. The actual 8 MiB
+default is exercised with roughly 1.4 million NUL code units whose JSON escaping
+expands sixfold; explicit raised-limit round-trip and lower-limit refusal verify
+that no content is truncated. This is shim-based correctness evidence, not a
+mobile performance measurement or a new independent model-review verdict.
 
-The source and documentation changes are restricted to this module, its new test
+The source and documentation changes are restricted to this module, its existing test
 file, and this document. Existing consumers remain byte-identical.
