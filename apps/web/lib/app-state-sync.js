@@ -8,12 +8,12 @@
 // for every domain + device).
 //
 // Safety contract:
-//   - localStorage is NEVER deleted. It stays as a write-through cache and
-//     offline fallback, so a migration bug can't lose the user's data.
+//   - localStorage stays as a best-effort write-through cache and offline
+//     fallback. A failed consolidation PUT leaves the cache and flag untouched.
 //   - The first load per browser UNIONS that browser's local items into the
 //     cloud (by id), so each domain's accumulated items are preserved
-//     regardless of load order. A per-browser flag prevents re-resurrecting
-//     deleted items on later loads.
+//     regardless of load order. With local items, only a successful PUT allows
+//     setting the per-browser flag that prevents resurrecting deleted items.
 //   - After consolidation, the cloud is the source of truth; writes go to
 //     both cloud and localStorage.
 
@@ -121,13 +121,18 @@ export async function loadSyncedList(cloudKey, localKey, opts = {}) {
   if (!alreadyMerged && localArr.length) {
     // One-time consolidation: cloud wins on shared ids, local-only added.
     result = unionById(cloudArr, localArr);
-    await cloudPut(cloudKey, result, { fetchImpl, token });
+    const saved = await cloudPut(cloudKey, result, { fetchImpl, token });
+    if (!saved) {
+      // Keep the full union visible, but leave storage untouched for next load.
+      // Do not restore snapshots: another concurrent call may have saved since.
+      return { list: result, source: "local" };
+    }
     lsSet(storage, mergedFlagKey, true);
   } else {
     result = cloudArr;
     if (!alreadyMerged) lsSet(storage, mergedFlagKey, true);
   }
-  lsSet(storage, localKey, result); // keep cache fresh (non-destructive)
+  lsSet(storage, localKey, result); // best-effort cache refresh
   return { list: result, source: "cloud" };
 }
 
