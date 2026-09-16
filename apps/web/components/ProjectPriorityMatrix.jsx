@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { I, ld, sv } from "./lib";
 import { loadSyncedList, saveSyncedList } from "../lib/app-state-sync";
+import { useAppStateSyncStatus } from "../lib/use-app-state-sync-status";
 import GanttView from "./GanttView";
 import MilestoneView from "./MilestoneView";
 import {
@@ -347,6 +348,8 @@ export default function ProjectPriorityMatrix() {
   const dragCleanupRef = useRef(null);
   const splitDragCleanupRef = useRef(null);
   const layoutRef = useRef(null);
+  const { syncStatus, syncMessage, beginSync } = useAppStateSyncStatus();
+  const pendingCompletionRef = useRef(null);
 
   // Cloud-backed load: pulls from Supabase (shared across domains/devices),
   // consolidating any legacy per-origin localStorage on first load. Falls
@@ -354,22 +357,28 @@ export default function ProjectPriorityMatrix() {
   const hydratedRef = useRef(false);
   useEffect(() => {
     let mounted = true;
-    loadSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY).then(({ list }) => {
+    const complete = beginSync("loading");
+    loadSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY).then(({ list, source }) => {
       if (!mounted) return;
       const next = Array.isArray(list) && list.length > 0 ? list : buildDefaultProjectPriorityItems();
       setItems(next);
       setSelectedId(next[0]?.id || null);
       hydratedRef.current = true;
-    });
+      complete(source === "cloud");
+    }, () => complete(false));
     return () => { mounted = false; };
-  }, []);
+  }, [beginSync]);
 
-  // Write-through to cloud + localStorage on change — but never during the
-  // initial hydration (that would PUT the just-loaded list straight back).
+  // Preserve existing write-through behavior, including the items change after
+  // hydration. Observe the boolean result without changing cache/list semantics.
   useEffect(() => {
     if (!hydratedRef.current) return;
-    if (items.length) saveSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY, items);
-  }, [items]);
+    if (items.length) {
+      const complete = pendingCompletionRef.current || beginSync();
+      pendingCompletionRef.current = null;
+      saveSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY, items).then(complete, () => complete(false));
+    }
+  }, [items, beginSync]);
 
   useEffect(() => {
     ld(SPLIT_STORAGE_KEY, 45).then(value => setSplitRatio(clampSplitRatio(value)));
@@ -404,6 +413,7 @@ export default function ProjectPriorityMatrix() {
       importanceRationale: "手动新增，等待下一次复盘补充判断依据。",
       urgencyRationale: "默认不让新项目自动变成紧急事项。",
     };
+    pendingCompletionRef.current = beginSync();
     setItems(prev => [next, ...prev]);
     setSelectedId(next.id);
     setTitle("");
@@ -412,6 +422,7 @@ export default function ProjectPriorityMatrix() {
   };
 
   const updateItem = (id, patch) => {
+    pendingCompletionRef.current = beginSync();
     setItems(prev => prev.map(item => item.id === id ? { ...item, ...patch } : item));
   };
   const archiveItem = id => updateItem(id, { status: "archived", urgencyManual: 10 });
@@ -483,12 +494,19 @@ export default function ProjectPriorityMatrix() {
 
   const nudgeSplit = delta => setSplitRatio(value => clampSplitRatio(value + delta));
 
+  const cloudStatus = (
+    <p role="status" aria-live="polite" aria-atomic="true" style={{ margin: "0 0 12px", fontSize: 12, color: syncStatus === "failed" ? "#e8a93e" : "#8b95a1" }}>
+      {syncMessage}
+    </p>
+  );
+
   if (landscapeProjectId) {
-    return <LandscapeView onBack={() => setLandscapeProjectId(null)} />;
+    return <>{cloudStatus}<LandscapeView onBack={() => setLandscapeProjectId(null)} /></>;
   }
 
   return (
     <section style={styles.root}>
+      {cloudStatus}
       <div style={styles.hero}>
         <div>
           <h2 style={styles.title}>要事矩阵</h2>

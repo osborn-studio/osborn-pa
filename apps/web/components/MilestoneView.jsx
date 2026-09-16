@@ -4,6 +4,7 @@
 import { useState, useEffect, useRef } from "react";
 import { I, S, toLocalDateString } from "./lib";
 import { loadSyncedList, saveSyncedList } from "../lib/app-state-sync";
+import { useAppStateSyncStatus } from "../lib/use-app-state-sync-status";
 
 // Cloud-backed: milestones now live in Supabase app_state (key "milestones"),
 // with the legacy localStorage key as a write-through cache + migration source.
@@ -117,24 +118,28 @@ export default function MilestoneView() {
   const [milestones, setMilestones] = useState([]);
   const [editing, setEditing] = useState(null); // null | "new" | milestone object
   const [filter, setFilter] = useState("all"); // "all" | "upcoming" | "active" | "done"
+  const { syncStatus, syncMessage, beginSync } = useAppStateSyncStatus();
 
   // Cloud-backed load: shared across domains/devices, consolidating any
   // legacy per-origin localStorage on first load (non-destructive).
   const hydratedRef = useRef(false);
   useEffect(() => {
     let mounted = true;
-    loadSyncedList(MILESTONES_CLOUD_KEY, STORAGE_KEY).then(({ list }) => {
+    const complete = beginSync("loading");
+    loadSyncedList(MILESTONES_CLOUD_KEY, STORAGE_KEY).then(({ list, source }) => {
       if (!mounted) return;
       setMilestones(Array.isArray(list) ? list : []);
       hydratedRef.current = true;
-    });
+      complete(source === "cloud");
+    }, () => complete(false));
     return () => { mounted = false; };
-  }, []);
+  }, [beginSync]);
 
   // Write-through to cloud + localStorage.
   const save = (list) => {
+    const complete = beginSync();
     setMilestones(list);
-    saveSyncedList(MILESTONES_CLOUD_KEY, STORAGE_KEY, list);
+    saveSyncedList(MILESTONES_CLOUD_KEY, STORAGE_KEY, list).then(complete, () => complete(false));
   };
 
   const handleSave = (data) => {
@@ -183,6 +188,10 @@ export default function MilestoneView() {
           <I.Plus /> 新建
         </button>
       </div>
+
+      <p role="status" aria-live="polite" aria-atomic="true" style={{ margin: "0 12px 12px", fontSize: 12, color: syncStatus === "failed" ? "#e8a93e" : "#8b95a1" }}>
+        {syncMessage}
+      </p>
 
       {/* 状态过滤 */}
       <div style={{ display: "flex", gap: 6, padding: "0 12px 12px" }}>
