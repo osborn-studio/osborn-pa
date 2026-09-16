@@ -152,7 +152,7 @@ describe('loadSyncedList — failed consolidation retries', () => {
         // Soft assertions let the baseline reach the second refresh and
         // reproduce the actual loss, not just the premature flag write.
         expect.soft(storage._dump()).toEqual(original);
-        expect.soft(result).toEqual({ list: local, source: 'local' });
+        expect.soft(result).toEqual({ list: local, source: 'local', cloudRead: true });
         expect.soft(write).not.toHaveBeenCalled();
         expect.soft(fetchImpl.mock.calls.filter(([, opts]) => opts.method === 'PUT')).toHaveLength(refresh);
         expect.soft(fetchImpl).toHaveBeenCalledTimes(refresh * 2);
@@ -173,13 +173,13 @@ describe('loadSyncedList — failed consolidation retries', () => {
     };
     const expected = [{ id: 'shared', v: 'cloud' }, { id: 'unsent' }, { id: 'remote' }];
     const result = await loadSyncedList(CK, LK, OPTS(storage, fetchImpl));
-    expect(result).toEqual({ list: expected, source: 'local' });
+    expect(result).toEqual({ list: expected, source: 'local', cloudRead: true });
     expect(attempted).toEqual([expected]);
     expect(storage._dump()).toEqual(original);
 
     // Models the matrix's post-hydration write effect: the retry must include
     // cloud-visible items, even though the load reported source: 'local'.
-    expect(await saveSyncedList(CK, LK, result.list, OPTS(storage, cloud.fetchImpl))).toBe(true);
+    expect(await saveSyncedList(CK, LK, result.list, { ...OPTS(storage, cloud.fetchImpl), cloudRead: result.cloudRead })).toBe(true);
     expect(cloud.state.value).toEqual(expected);
     expect(storage.getItem(flagKey)).toBe('false'); // save does not finish consolidation
   });
@@ -205,14 +205,14 @@ describe('loadSyncedList — failed consolidation retries', () => {
     storage.setItem(LK, JSON.stringify([...local, { id: 'new-local' }, { id: 'shared', v: 'local-now' }]));
     fail = false;
     const expected = [...local, { id: 'new-local' }, { id: 'shared', v: 'cloud-now' }, { id: 'new-remote' }];
-    expect(await loadSyncedList(CK, LK, OPTS(storage, fetchImpl))).toEqual({ list: expected, source: 'cloud' });
+    expect(await loadSyncedList(CK, LK, OPTS(storage, fetchImpl))).toEqual({ list: expected, source: 'cloud', cloudRead: true });
     expect(puts).toEqual([[...local, { id: 'old-remote' }], expected]);
     expect(cloud.state.value).toEqual(expected);
     expect(storage.getItem(flagKey)).toBe('true');
     expect(JSON.parse(storage.getItem(LK))).toEqual(expected);
 
     cloud.state.value = []; // A valid flag must still prevent resurrection.
-    expect(await loadSyncedList(CK, LK, OPTS(storage, fetchImpl))).toEqual({ list: [], source: 'cloud' });
+    expect(await loadSyncedList(CK, LK, OPTS(storage, fetchImpl))).toEqual({ list: [], source: 'cloud', cloudRead: true });
     expect(puts).toHaveLength(2);
     expect(storage.getItem(LK)).toBe('[]');
   });
@@ -241,8 +241,8 @@ describe('loadSyncedList — failed consolidation retries', () => {
     const fastResult = await loadSyncedList(CK, LK, OPTS(storage, fastFetch));
     const afterFastLoad = storage._dump();
     finishPut({ ok: false, status: 503 });
-    expect(await slowLoad).toEqual({ list: local, source: 'local' });
-    expect(fastResult).toEqual({ list: [...local, { id: 'remote-now' }], source: otherOutcome === 'success' ? 'cloud' : 'local' });
+    expect(await slowLoad).toEqual({ list: local, source: 'local', cloudRead: true });
+    expect(fastResult).toEqual({ list: [...local, { id: 'remote-now' }], source: otherOutcome === 'success' ? 'cloud' : 'local', cloudRead: true });
     expect(storage._dump()).toEqual(afterFastLoad);
     expect(afterFastLoad).toEqual(otherOutcome === 'success'
       ? { [LK]: JSON.stringify(fastResult.list), [flagKey]: 'true' }
@@ -261,7 +261,7 @@ describe('loadSyncedList — failed consolidation retries', () => {
     };
     const cloud = fakeCloud([{ id: 'remote' }]);
     const expected = [...local, { id: 'remote' }];
-    expect(await loadSyncedList(CK, LK, OPTS(storage, cloud.fetchImpl))).toEqual({ list: expected, source: 'cloud' });
+    expect(await loadSyncedList(CK, LK, OPTS(storage, cloud.fetchImpl))).toEqual({ list: expected, source: 'cloud', cloudRead: true });
     expect(cloud.state.puts).toBe(1);
     expect(cloud.state.value).toEqual(expected);
     expect(storage.getItem(flagKey)).toBe(failure === 'cache' ? 'true' : null);
@@ -287,7 +287,7 @@ describe('session-cookie browser transport', () => {
     vi.stubGlobal('fetch', browserFetch);
     vi.stubGlobal('localStorage', storage);
 
-    expect(await load(CK, LK)).toEqual({ list: [{ id: 'local' }, { id: 'remote' }], source: 'cloud' });
+    expect(await load(CK, LK)).toEqual({ list: [{ id: 'local' }, { id: 'remote' }], source: 'cloud', cloudRead: true });
     expect(await save(CK, LK, [{ id: 'edited' }])).toBe(true);
     expect(cloud.state.value).toEqual([{ id: 'edited' }]);
     expect(browserFetch.mock.calls.map(([, opts]) => opts.method || 'GET')).toEqual(['GET', 'PUT', 'PUT']);
@@ -316,7 +316,7 @@ describe('session-cookie browser transport', () => {
     const storage = fakeStorage({ [LK]: '[ {"id":"local"} ]' });
     const original = storage._dump();
     const fetchImpl = vi.fn(async () => ({ ok: false, status: 401 }));
-    expect(await loadSyncedList(CK, LK, { storage, fetchImpl })).toEqual({ list: [{ id: 'local' }], source: 'local' });
+    expect(await loadSyncedList(CK, LK, { storage, fetchImpl })).toEqual({ list: [{ id: 'local' }], source: 'local', cloudRead: false });
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(storage._dump()).toEqual(original);
   });
@@ -328,7 +328,7 @@ describe('session-cookie browser transport', () => {
       ? { ok: false, status: 401 }
       : { ok: true, json: async () => ({ value: [{ id: 'remote' }] }) });
     for (let attempt = 1; attempt <= 2; attempt++) {
-      expect(await loadSyncedList(CK, LK, { storage, fetchImpl })).toEqual({ list: [{ id: 'local' }, { id: 'remote' }], source: 'local' });
+      expect(await loadSyncedList(CK, LK, { storage, fetchImpl })).toEqual({ list: [{ id: 'local' }, { id: 'remote' }], source: 'local', cloudRead: true });
       expect(storage._dump()).toEqual(original);
       expect(fetchImpl).toHaveBeenCalledTimes(attempt * 2);
     }
@@ -385,7 +385,7 @@ describe('app-state PUT failure diagnostics', () => {
       });
       const opts = { storage, fetchImpl, token: secret };
       if (operation === 'consolidation') {
-        await expect(loadSyncedList(secret, LK, opts)).resolves.toEqual({ list: [...list, { id: 'remote' }], source: 'local' });
+        await expect(loadSyncedList(secret, LK, opts)).resolves.toEqual({ list: [...list, { id: 'remote' }], source: 'local', cloudRead: true });
         expect(storage._dump()).toEqual(original);
         expect(write).not.toHaveBeenCalled();
       } else {
@@ -406,7 +406,7 @@ describe('app-state PUT failure diagnostics', () => {
     const fetchImpl = vi.fn(async (url, opts = {}) => opts.method === 'PUT'
       ? { ok: true, ...(status === undefined ? {} : { status }) }
       : { ok: true, json: async () => ({ value: [] }) });
-    await expect(loadSyncedList(CK, LK, OPTS(storage, fetchImpl))).resolves.toEqual({ list, source: 'cloud' });
+    await expect(loadSyncedList(CK, LK, OPTS(storage, fetchImpl))).resolves.toEqual({ list, source: 'cloud', cloudRead: true });
     expect(storage.getItem(flagKey)).toBe('true');
     await expect(saveSyncedList(CK, LK, list, OPTS(storage, fetchImpl))).resolves.toBe(true);
     expect(warn).not.toHaveBeenCalled();
@@ -418,7 +418,7 @@ describe('app-state PUT failure diagnostics', () => {
     const cloud = fakeCloud([{ id: 'remote' }]);
     const fetchImpl = vi.fn(cloud.fetchImpl);
     const opts = { storage, fetchImpl, token: '' };
-    await expect(loadSyncedList(CK, LK, opts)).resolves.toEqual({ list: [...list, { id: 'remote' }], source: 'cloud' });
+    await expect(loadSyncedList(CK, LK, opts)).resolves.toEqual({ list: [...list, { id: 'remote' }], source: 'cloud', cloudRead: true });
     expect(storage.getItem(flagKey)).toBe('true');
     await expect(saveSyncedList(CK, LK, list, opts)).resolves.toBe(true);
     expect(fetchImpl).toHaveBeenCalledTimes(3);
@@ -457,7 +457,7 @@ describe('app-state PUT failure diagnostics', () => {
     if (failure === 'unavailable') vi.stubGlobal('fetch', undefined);
     const opts = { storage, fetchImpl: failure === 'unavailable' ? null : fetchImpl, token: secret };
     await expect(loadSyncedList(CK, LK, opts)).resolves.toEqual({
-      list: failure === 'unavailable' ? list : [...list, { id: 'remote' }], source: 'local',
+      list: failure === 'unavailable' ? list : [...list, { id: 'remote' }], source: 'local', cloudRead: failure !== 'unavailable',
     });
     expect(storage._dump()).toEqual(original);
     expect(write).not.toHaveBeenCalled();
@@ -465,5 +465,81 @@ describe('app-state PUT failure diagnostics', () => {
     expect(storage.getItem(LK)).toBe(JSON.stringify(list));
     expect(storage.getItem(flagKey)).toBe('false');
     expect(warn).toHaveBeenCalledTimes(failure === 'unavailable' ? 1 : 2);
+  });
+});
+
+
+describe('verified cloud read write fence', () => {
+  const unreadable = [
+    ['503', () => ({ ok: false, status: 503 })],
+    ['401', () => ({ ok: false, status: 401 })],
+    ['network error', () => { throw new Error('private error'); }],
+    ['invalid JSON', () => ({ ok: true, status: 200, json: async () => JSON.parse('{') })],
+    ...[null, [], 'private DTO', 1, false, {}, { error: 'private error' },
+      { value: {} }, { value: 'private value' }, { value: 0 }, { value: false },
+      { value: undefined }, Object.create({ value: [] }), Object.assign([], { value: [] }),
+    ].map((dto, i) => [`malformed DTO/value ${i}`, () => ({ ok: true, status: 200, json: async () => dto })]),
+    ['truthy ok', () => ({ ok: 'yes', status: 200, json: async () => ({ value: [] }) })],
+    ['inconsistent status', () => ({ ok: true, status: 401, json: async () => ({ value: [] }) })],
+    ['invalid status', () => ({ ok: true, status: '200', json: async () => ({ value: [] }) })],
+  ];
+
+  it.each(unreadable)('%s cannot write cache, acknowledge merge, or authorize a later save', async (_, response) => {
+    for (const flag of [undefined, 'true']) {
+      const raw = '[ { "id": "local" } ]';
+      const storage = fakeStorage({ [LK]: raw, ...(flag ? { [`${LK}:cloudmerged`]: flag } : {}) });
+      const original = storage._dump();
+      const cacheWrite = vi.spyOn(storage, 'setItem');
+      const remote = [{ id: 'unseen' }];
+      const cloud = fakeCloud(remote);
+      const fetchImpl = vi.fn((url, options) => options.method === 'PUT'
+        ? cloud.fetchImpl(url, options) : response());
+      const loaded = await loadSyncedList(CK, LK, { storage, fetchImpl });
+      expect.soft(loaded).toEqual({ list: [{ id: 'local' }], source: 'local', cloudRead: false });
+      expect.soft(cacheWrite).not.toHaveBeenCalled();
+      expect.soft(storage._dump()).toEqual(original);
+      const edited = [...loaded.list, { id: 'new-local' }];
+      expect.soft(await saveSyncedList(CK, LK, edited, { storage, fetchImpl, cloudRead: loaded.cloudRead })).toBe(false);
+      expect.soft(cloud.state.value).toEqual(remote);
+      expect.soft(fetchImpl.mock.calls.map(([, opts]) => opts.method || 'GET')).toEqual(['GET']);
+      expect.soft(JSON.parse(storage.getItem(LK))).toEqual(edited);
+      expect.soft(storage.getItem(`${LK}:cloudmerged`)).toBe(flag ?? null);
+    }
+  });
+
+  it.each([null, [], [{ id: 'remote' }]].map(value => [value]))('usable value %j grants permission, including an empty/absent list', async value => {
+    const storage = fakeStorage();
+    const cloud = fakeCloud(value);
+    expect(await loadSyncedList(CK, LK, OPTS(storage, cloud.fetchImpl))).toEqual({
+      list: value ?? [], source: 'cloud', cloudRead: true,
+    });
+    expect(cloud.state.puts).toBe(0);
+  });
+
+  it.each([undefined, {}])('unavailable/non-callable fetch %j does not authorize writes', async fetchImpl => {
+    vi.stubGlobal('fetch', undefined);
+    const storage = fakeStorage({ [LK]: '[{"id":"local"}]' });
+    const write = vi.spyOn(storage, 'setItem');
+    expect(await loadSyncedList(CK, LK, { storage, fetchImpl })).toEqual({
+      list: [{ id: 'local' }], source: 'local', cloudRead: false,
+    });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it.each(['normal', 'quota', 'throwing diagnostic'])('explicit false is local best-effort only with %s', async mode => {
+    const secret = 'private-key-token-list-error';
+    const storage = fakeStorage();
+    if (mode === 'quota') vi.spyOn(storage, 'setItem').mockImplementation(() => { throw new Error(secret); });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {
+      if (mode === 'throwing diagnostic') throw new Error(secret);
+    });
+    const fetchImpl = vi.fn(async () => ({ ok: true, status: 200 }));
+    const list = [{ id: secret }];
+    expect(await saveSyncedList(secret, LK, list, { storage, fetchImpl, token: secret, cloudRead: false })).toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(storage.getItem(LK)).toBe(mode === 'quota' ? null : JSON.stringify(list));
+    expect(storage.getItem(`${LK}:cloudmerged`)).toBeNull();
+    expect(warn.mock.calls).toEqual([['[app-state-sync] PUT failed', { category: 'read_unverified' }]]);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(secret);
   });
 });

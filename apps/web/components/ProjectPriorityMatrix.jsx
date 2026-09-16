@@ -14,6 +14,8 @@ import {
   sortProjectPriorityItems,
 } from "./project-priority";
 
+const persistSyncedList = saveSyncedList;
+
 const AXIS_PAD = 34;
 const QINGLVJIAN_ID = "proj-qinglvjian";
 // Cloud-backed: items now live in Supabase app_state (key below), with the
@@ -354,25 +356,35 @@ export default function ProjectPriorityMatrix() {
   // Cloud-backed load: pulls from Supabase (shared across domains/devices),
   // consolidating any legacy per-origin localStorage on first load. Falls
   // back to the seed defaults only when neither cloud nor local has items.
+  const cloudReadRef = useRef(false);
   const hydratedRef = useRef(false);
+  // Keep every component save behind this mount's current read permission.
+  const saveSyncedList = (cloudKey, localKey, list) =>
+    persistSyncedList(cloudKey, localKey, list, { cloudRead: cloudReadRef.current });
   useEffect(() => {
     let mounted = true;
+    cloudReadRef.current = false;
+    hydratedRef.current = false;
     const complete = beginSync("loading");
-    loadSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY).then(({ list, source }) => {
+    loadSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY).then(({ list, source, cloudRead }) => {
       if (!mounted) return;
+      cloudReadRef.current = cloudRead === true;
+      hydratedRef.current = true;
       const next = Array.isArray(list) && list.length > 0 ? list : buildDefaultProjectPriorityItems();
       setItems(next);
       setSelectedId(next[0]?.id || null);
-      hydratedRef.current = true;
       complete(source === "cloud");
     }, () => complete(false));
     return () => { mounted = false; };
   }, [beginSync]);
 
-  // Preserve existing write-through behavior, including the items change after
-  // hydration. Observe the boolean result without changing cache/list semantics.
+  // Hydration may write only after this mount read a usable cloud list. User
+  // edits still attempt the local cache while an unverified read fences the PUT.
   useEffect(() => {
-    if (!hydratedRef.current) return;
+    if (!pendingCompletionRef.current) {
+      if (!hydratedRef.current) return;
+      if (!cloudReadRef.current) return;
+    }
     if (items.length) {
       const complete = pendingCompletionRef.current || beginSync();
       pendingCompletionRef.current = null;

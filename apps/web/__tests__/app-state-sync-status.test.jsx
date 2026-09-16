@@ -90,14 +90,13 @@ for (const [name, Component, key, item, edit] of cases) describe(`${name} cloud 
     expect(host.textContent).toContain(item.name || item.title);
   });
 
-  it('renders failed fetch and failed PUT without losing items, then recovers on a successful edit', async () => {
+  it('renders failed PUT after a verified read without losing items, then recovers on a successful edit', async () => {
     seed(key, item);
     await render(<Component />);
     expect(status()?.textContent).toBe(LOADING);
     expect(status().getAttribute('aria-live')).toBe('polite');
-    await settle(reads[0], false);
+    await settle(reads[0], true, [item]);
     await finishHydrationSave();
-    expect(status()?.textContent).toBe(FAILED);
     expect(host.textContent).toContain(item.name || item.title);
     await click(edit);
     expect(status()?.textContent).toBe(PENDING);
@@ -139,6 +138,9 @@ for (const [name, Component, key, item, edit] of cases) describe(`${name} cloud 
     expect(host.textContent).toContain(item.name || item.title);
     expect(host.textContent).not.toContain('Stale replacement');
     expect(writes).toHaveLength(writeCount);
+    await click(edit);
+    expect(writes).toHaveLength(writeCount);
+    expect(status()?.textContent).toBe(FAILED);
   });
 
   it.each(['load', 'save'])('cleans up pending %s on unmount', async phase => {
@@ -198,4 +200,171 @@ it('invalidates hook completions across StrictMode cleanup and final unmount', a
   await act(async () => completions[1](true));
   expect(renders).toHaveLength(count);
   expect(host.textContent).toBe('');
+});
+
+
+// A stateful server makes accidental PUTs succeed and really replace the fixture.
+// The fence must protect the unseen list even when the write endpoint is healthy.
+function serverFixture(initial, readResponse, failPuts = 0) {
+  const server = { value: structuredClone(initial), readable: false, requests: [] };
+  vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
+    server.requests.push({ url, ...options, method: options.method || 'GET' });
+    if (options.method === 'PUT') {
+      if (failPuts-- > 0) return { ok: false, status: 503 };
+      server.value = JSON.parse(options.body).value;
+      return { ok: true, status: 200 };
+    }
+    return server.readable
+      ? { ok: true, status: 200, json: async () => ({ value: structuredClone(server.value) }) }
+      : readResponse();
+  }));
+  return server;
+}
+const methods = server => server.requests.map(request => request.method);
+async function fill(selector, value) {
+  await act(async () => {
+    const input = host.querySelector(selector);
+    expect(input).not.toBeNull();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+async function addItem(name) {
+  if (name === 'matrix') {
+    await fill('[placeholder="输入项目名称"]', 'Offline addition');
+    await act(async () => host.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  } else {
+    await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent.includes('新建')).click());
+    await fill('[placeholder="里程碑名称"]', 'Offline addition');
+    await fill('input[type="date"]', '2026-12-31');
+    await act(async () => [...host.querySelectorAll('button')].find(button => button.textContent === '保存').click());
+  }
+}
+const failedReads = [
+  ['503', () => ({ ok: false, status: 503 })],
+  ['401', () => ({ ok: false, status: 401 })],
+  ['invalid JSON', () => ({ ok: true, status: 200, json: async () => JSON.parse('{') })],
+  ['missing value DTO', () => ({ ok: true, status: 200, json: async () => ({ error: 'bad DTO' }) })],
+  ['null DTO', () => ({ ok: true, status: 200, json: async () => null })],
+  ['non-array value', () => ({ ok: true, status: 200, json: async () => ({ value: { id: 'unseen' } }) })],
+  ['primitive value', () => ({ ok: true, status: 200, json: async () => ({ value: 'unseen' }) })],
+];
+for (const [name, Component, key, item, edit] of cases) describe(`${name} verified-read fence`, () => {
+  describe.each(['empty', 'local', 'already merged'])('%s cache', cache => {
+    it.each(failedReads)('%s leaves the server unchanged through hydration and user edits', async (_, response) => {
+      const remote = [{ ...item, id: 'remote-only', name: 'Unseen milestone', title: 'Unseen project' }];
+      if (cache !== 'empty') localStorage.setItem(key, JSON.stringify([item]));
+      if (cache === 'already merged') localStorage.setItem(`${key}:cloudmerged`, 'true');
+      const raw = localStorage.getItem(key);
+      const flag = localStorage.getItem(`${key}:cloudmerged`);
+      const server = serverFixture(remote, response);
+      await render(<Component />);
+      expect.soft(methods(server)).toEqual(['GET']);
+      expect.soft(server.value).toEqual(remote);
+      expect.soft(status()?.textContent).toBe(FAILED);
+      expect.soft(localStorage.getItem(key)).toBe(raw);
+      expect.soft(localStorage.getItem(`${key}:cloudmerged`)).toBe(flag);
+      if (cache !== 'empty') expect(host.textContent).toContain(item.name || item.title);
+      else if (name === 'matrix') expect(host.querySelectorAll('[aria-label^="归档 "]').length).toBeGreaterThan(0);
+      else expect(host.textContent).toContain('还没有里程碑');
+
+      if (cache !== 'empty') await click(edit);
+      else await addItem(name);
+      expect.soft(methods(server)).toEqual(['GET']);
+      expect.soft(server.value).toEqual(remote);
+      expect.soft(status()?.textContent).toBe(FAILED);
+      expect.soft(status()?.getAttribute('aria-live')).toBe('polite');
+      expect.soft(localStorage.getItem(`${key}:cloudmerged`)).toBe(flag);
+      const cached = JSON.parse(localStorage.getItem(key));
+      if (cache === 'empty') expect(cached.some(entry => (entry.name || entry.title) === 'Offline addition')).toBe(true);
+      else expect(cached[0].status).toBe(name === 'matrix' ? 'archived' : 'active');
+      expect(host.textContent).not.toMatch(/已保存到本地|自动重试|离线保存/);
+      // Additional work in the same mount never retries GET or gains permission.
+      await addItem(name);
+      expect.soft(methods(server)).toEqual(['GET']);
+      expect.soft(server.value).toEqual(remote);
+      expect.soft(status()?.textContent).toBe(FAILED);
+    });
+  });
+
+  it('remounts with a usable GET and recovers the remote/local-only union', async () => {
+    const remote = [{ ...item, id: 'remote-only', name: 'Cloud milestone', title: 'Cloud project' }];
+    localStorage.setItem(key, JSON.stringify([item]));
+    const server = serverFixture(remote, () => ({ ok: false, status: 503 }));
+    await render(<Component />);
+    await addItem(name);
+    expect.soft(methods(server)).toEqual(['GET']);
+    expect.soft(server.value).toEqual(remote);
+    expect.soft(status()?.textContent).toBe(FAILED);
+    const local = JSON.parse(localStorage.getItem(key));
+    expect(localStorage.getItem(`${key}:cloudmerged`)).toBeNull();
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    server.readable = true;
+    await render(<Component />);
+    expect(status()?.textContent).toBe(SYNCED);
+    expect(new Set(server.value.map(entry => entry.id))).toEqual(new Set([...local, ...remote].map(entry => entry.id)));
+    expect(server.value.find(entry => entry.id === 'remote-only')).toEqual(remote[0]);
+    expect(host.textContent).toContain('Offline addition');
+    expect(host.textContent).toContain(item.name || item.title);
+    expect(host.textContent).toContain(item.name ? remote[0].name : remote[0].title);
+    expect(methods(server)).toEqual(name === 'matrix' ? ['GET', 'GET', 'PUT', 'PUT'] : ['GET', 'GET', 'PUT']);
+    for (const request of server.requests.filter(request => request.method === 'PUT')) {
+      expect(JSON.parse(request.body).value).toHaveLength(local.length + remote.length);
+      expect(request.credentials).toBe('same-origin');
+      expect(new Headers(request.headers).has('authorization')).toBe(false);
+    }
+    expect(localStorage.getItem(`${key}:cloudmerged`)).toBe('true');
+  });
+
+  it('allows the full union save after a usable GET but failed consolidation', async () => {
+    const remote = [{ ...item, id: 'remote-only', name: 'Cloud milestone', title: 'Cloud project' }];
+    localStorage.setItem(key, JSON.stringify([item]));
+    const server = serverFixture(remote, null, 1);
+    server.readable = true;
+    await render(<Component />);
+    expect(localStorage.getItem(`${key}:cloudmerged`)).toBeNull();
+    if (name === 'matrix') {
+      expect(methods(server)).toEqual(['GET', 'PUT', 'PUT']);
+      expect(status()?.textContent).toBe(SYNCED);
+      expect(server.value).toHaveLength(2);
+    } else {
+      expect(methods(server)).toEqual(['GET', 'PUT']);
+      expect(status()?.textContent).toBe(FAILED);
+      expect(server.value).toEqual(remote);
+    }
+    await click(edit);
+    expect(status()?.textContent).toBe(SYNCED);
+    expect(new Set(server.value.map(entry => entry.id))).toEqual(new Set([item.id, remote[0].id]));
+    for (const request of server.requests.filter(request => request.method === 'PUT')) {
+      expect(new Set(JSON.parse(request.body).value.map(entry => entry.id))).toEqual(new Set([item.id, remote[0].id]));
+    }
+    expect(localStorage.getItem(`${key}:cloudmerged`)).toBeNull();
+  });
+
+  it('keeps edits local while the initial GET is still pending', async () => {
+    await render(<Component />);
+    await addItem(name);
+    expect(writes).toHaveLength(0);
+    expect(JSON.parse(localStorage.getItem(key)).some(entry => (entry.name || entry.title) === 'Offline addition')).toBe(true);
+    expect(status()?.textContent).toBe(FAILED);
+    await settle(reads[0], false);
+    expect(writes).toHaveLength(0);
+    expect(status()?.textContent).toBe(FAILED);
+  });
+
+  it('does not claim local durability after unreadable GET and a cache quota failure', async () => {
+    seed(key, item);
+    const remote = [{ ...item, id: 'remote-only' }];
+    const server = serverFixture(remote, () => ({ ok: false, status: 401 }));
+    await render(<Component />);
+    const raw = localStorage.getItem(key);
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    await click(edit);
+    expect(methods(server)).toEqual(['GET']);
+    expect(server.value).toEqual(remote);
+    expect(localStorage.getItem(key)).toBe(raw);
+    expect(status()?.textContent).toBe(FAILED);
+    expect(host.textContent).not.toMatch(/已保存到本地|自动重试|离线保存/);
+  });
 });
