@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { I, ld, sv } from "./lib";
 import { loadSyncedList, saveSyncedList } from "../lib/app-state-sync";
+import { useAppStateSyncStatus } from "../lib/use-app-state-sync-status";
 import GanttView from "./GanttView";
 import MilestoneView from "./MilestoneView";
 import {
@@ -347,29 +348,53 @@ export default function ProjectPriorityMatrix() {
   const dragCleanupRef = useRef(null);
   const splitDragCleanupRef = useRef(null);
   const layoutRef = useRef(null);
+  const { syncStatus, syncMessage, beginSync } = useAppStateSyncStatus();
+  const [initialReadPending, setInitialReadPending] = useState(true);
+  const pendingCompletionRef = useRef(null);
 
   // Cloud-backed load: pulls from Supabase (shared across domains/devices),
   // consolidating any legacy per-origin localStorage on first load. Falls
-  // back to the seed defaults only when neither cloud nor local has items.
+  // back to seed defaults only after a usable read with no cloud/local items.
+  const cloudReadRef = useRef(false);
   const hydratedRef = useRef(false);
   useEffect(() => {
     let mounted = true;
-    loadSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY).then(({ list }) => {
+    cloudReadRef.current = false;
+    setInitialReadPending(true);
+    hydratedRef.current = false;
+    const complete = beginSync("loading");
+    loadSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY).then(({ list, source, cloudRead }) => {
       if (!mounted) return;
-      const next = Array.isArray(list) && list.length > 0 ? list : buildDefaultProjectPriorityItems();
+      cloudReadRef.current = cloudRead === true;
+      hydratedRef.current = true;
+      const actualItems = Array.isArray(list) ? list : [];
+      const next = cloudRead === true && actualItems.length === 0
+        ? buildDefaultProjectPriorityItems() : actualItems;
       setItems(next);
       setSelectedId(next[0]?.id || null);
-      hydratedRef.current = true;
+      setInitialReadPending(false);
+      complete(source === "cloud");
+    }, () => {
+      if (!mounted) return;
+      setInitialReadPending(false);
+      complete(false);
     });
     return () => { mounted = false; };
-  }, []);
+  }, [beginSync]);
 
-  // Write-through to cloud + localStorage on change — but never during the
-  // initial hydration (that would PUT the just-loaded list straight back).
+  // Hydration may write only after this mount read a usable cloud list. User
+  // edits still attempt the local cache while an unverified read fences the PUT.
   useEffect(() => {
-    if (!hydratedRef.current) return;
-    if (items.length) saveSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY, items);
-  }, [items]);
+    if (!pendingCompletionRef.current) {
+      if (!hydratedRef.current) return;
+      if (!cloudReadRef.current) return;
+    }
+    if (items.length) {
+      const complete = pendingCompletionRef.current || beginSync();
+      pendingCompletionRef.current = null;
+      saveSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY, items, { cloudRead: cloudReadRef.current }).then(complete, () => complete(false));
+    }
+  }, [items, beginSync]);
 
   useEffect(() => {
     ld(SPLIT_STORAGE_KEY, 45).then(value => setSplitRatio(clampSplitRatio(value)));
@@ -390,6 +415,7 @@ export default function ProjectPriorityMatrix() {
 
   const addProject = event => {
     event.preventDefault();
+    if (initialReadPending) return;
     const clean = title.trim();
     if (!clean) return;
     const next = {
@@ -404,6 +430,7 @@ export default function ProjectPriorityMatrix() {
       importanceRationale: "手动新增，等待下一次复盘补充判断依据。",
       urgencyRationale: "默认不让新项目自动变成紧急事项。",
     };
+    pendingCompletionRef.current = beginSync();
     setItems(prev => [next, ...prev]);
     setSelectedId(next.id);
     setTitle("");
@@ -412,12 +439,15 @@ export default function ProjectPriorityMatrix() {
   };
 
   const updateItem = (id, patch) => {
+    if (initialReadPending) return;
+    pendingCompletionRef.current = beginSync();
     setItems(prev => prev.map(item => item.id === id ? { ...item, ...patch } : item));
   };
   const archiveItem = id => updateItem(id, { status: "archived", urgencyManual: 10 });
 
   const beginDrag = (event, id) => {
     event.preventDefault();
+    if (initialReadPending) return;
     setSelectedId(id);
     const startRect = matrixRef.current?.getBoundingClientRect();
     const item = allEnriched.find(item => item.id === id);
@@ -483,12 +513,19 @@ export default function ProjectPriorityMatrix() {
 
   const nudgeSplit = delta => setSplitRatio(value => clampSplitRatio(value + delta));
 
+  const cloudStatus = (
+    <p role="status" aria-live="polite" aria-atomic="true" style={{ margin: "0 0 12px", fontSize: 12, color: syncStatus === "failed" ? "#e8a93e" : "#8b95a1" }}>
+      {syncMessage}
+    </p>
+  );
+
   if (landscapeProjectId) {
-    return <LandscapeView onBack={() => setLandscapeProjectId(null)} />;
+    return <>{cloudStatus}<LandscapeView onBack={() => setLandscapeProjectId(null)} /></>;
   }
 
   return (
     <section style={styles.root}>
+      {cloudStatus}
       <div style={styles.hero}>
         <div>
           <h2 style={styles.title}>要事矩阵</h2>
@@ -526,7 +563,7 @@ export default function ProjectPriorityMatrix() {
           />
           <form onSubmit={addProject} style={styles.addForm} aria-label="新增要事矩阵项目">
             <input value={title} onChange={e => setTitle(e.target.value)} placeholder="输入项目名称" style={styles.addInput} />
-            <button type="submit" style={styles.addButton}><I.Plus /> 添加</button>
+            <button type="submit" disabled={initialReadPending} style={styles.addButton}><I.Plus /> 添加</button>
           </form>
         </section>
         <button

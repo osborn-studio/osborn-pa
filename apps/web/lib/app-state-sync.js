@@ -1,5 +1,5 @@
 // lib/app-state-sync.js
-// Cloud-backed list state with a safe, one-time, per-browser consolidation
+// Cloud-backed list state with a retryable, one-time, per-browser consolidation
 // of legacy localStorage data into Supabase (via /api/app-state).
 //
 // Background: 要事矩阵 (ProjectPriorityMatrix) items and milestones used to
@@ -7,7 +7,14 @@
 // osbornpa.com diverged. This moves them to Supabase (one source of truth
 // for every domain + device).
 //
+// Browser requests use same-origin session cookies. Only explicit trusted
+// callers may supply opts.token; no public-token environment default.
+// Legacy cache keys/flags are not account-scoped. This transport does not
+// establish cache ownership or make account switching safe.
+//
 // Safety contract:
+//   - A usable cloud GET grants cloudRead permission. Components fence both
+//     hydration and edit PUTs until this mount has read the remote list.
 //   - localStorage stays as a best-effort write-through cache and offline
 //     fallback. A failed consolidation PUT leaves the cache and flag untouched
 //     by the loader; a subsequent component save may write the union cache.
@@ -18,14 +25,39 @@
 //   - After consolidation, the cloud is the source of truth; writes go to
 //     both cloud and localStorage.
 
-const TOKEN =
-  (typeof process !== "undefined" && process.env && process.env.NEXT_PUBLIC_INBOX_TOKEN) || "";
-
 function defaultFetch() {
   return typeof fetch !== "undefined" ? fetch : null;
 }
 function defaultStorage() {
   return typeof localStorage !== "undefined" ? localStorage : null;
+}
+
+const NETWORK_TIMEOUT_MS = 15_000;
+const TIMED_OUT = Symbol("app-state network timeout");
+
+// Race the complete read (including JSON) or PUT fetch, not just abort. Injected
+// transports may ignore the signal. Keep storage/status effects outside this
+// operation so a late result cannot acknowledge or cache a timed-out request.
+async function withNetworkDeadline(operation) {
+  let controller;
+  try {
+    if (typeof AbortController !== "undefined") controller = new AbortController();
+  } catch {
+    // Cancellation is best-effort; the settlement fence does not depend on it.
+  }
+  let timer;
+  const deadline = new Promise(resolve => {
+    timer = setTimeout(() => {
+      resolve(TIMED_OUT);
+      try { controller?.abort(); } catch { /* best-effort */ }
+    }, NETWORK_TIMEOUT_MS);
+  });
+  try {
+    // Promise.race observes late rejections too, even after its deadline wins.
+    return await Promise.race([operation(controller?.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function lsGet(storage, key, fb) {
@@ -66,21 +98,32 @@ export function unionById(primary = [], secondary = []) {
 
 async function cloudGet(cloudKey, { fetchImpl, token }) {
   const f = fetchImpl || defaultFetch();
-  if (!f || !token) return undefined; // unreachable → caller falls back to local
+  if (!f) return undefined; // unreachable → caller falls back to local
   try {
-    const res = await f(`/api/app-state?key=${encodeURIComponent(cloudKey)}`, {
-      headers: { Authorization: `Bearer ${token}` },
+    const result = await withNetworkDeadline(async signal => {
+      const res = await f(`/api/app-state?key=${encodeURIComponent(cloudKey)}`, {
+        credentials: "same-origin",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        signal,
+      });
+      // A malformed success must never grant permission to replace unseen data.
+      // Preserve status-less injected transports, but validate any supplied status.
+      if (!res || typeof res !== "object" || Array.isArray(res) || res.ok !== true) return undefined;
+      const status = res.status;
+      if (status !== undefined && (!Number.isInteger(status) || status < 200 || status >= 300)) return undefined;
+      const j = await res.json();
+      if (!j || typeof j !== "object" || Array.isArray(j) || !Object.hasOwn(j, "value")) return undefined;
+      // value === null means "key not set yet" (distinct from unreachable).
+      const value = j.value;
+      return value === null || Array.isArray(value) ? value : undefined;
     });
-    if (!res.ok) return undefined;
-    const j = await res.json();
-    // value === null means "key not set yet" (distinct from unreachable).
-    return j && "value" in j ? j.value : undefined;
+    return result === TIMED_OUT ? undefined : result;
   } catch {
     return undefined;
   }
 }
 
-// Only fixed categories from cloudPut and validated HTTP status reach the sink.
+// Only fixed failure categories and validated HTTP status reach the sink.
 // Never pass request/response data or native errors to diagnostics.
 function putFailed(category, status) {
   try {
@@ -95,18 +138,24 @@ function putFailed(category, status) {
 
 async function cloudPut(cloudKey, value, { fetchImpl, token }) {
   const f = fetchImpl || defaultFetch();
-  if (!f || !token) return putFailed("unavailable");
+  if (!f) return putFailed("unavailable");
   if (typeof f !== "function") return putFailed("invalid_transport");
   let res;
   try {
-    res = await f(`/api/app-state?key=${encodeURIComponent(cloudKey)}`, {
+    res = await withNetworkDeadline(signal => f(`/api/app-state?key=${encodeURIComponent(cloudKey)}`, {
       method: "PUT",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify({ value }),
-    });
+      signal,
+    }));
   } catch {
     return putFailed("network_error");
   }
+  if (res === TIMED_OUT) return putFailed("timeout");
   let status;
   try {
     if (!res || typeof res !== "object" || Array.isArray(res)) return putFailed("invalid_transport");
@@ -132,11 +181,13 @@ async function cloudPut(cloudKey, value, { fetchImpl, token }) {
 /**
  * Load a cloud-backed list, consolidating legacy localStorage once.
  *
- * @returns {Promise<{ list: any[], source: 'cloud'|'local' }>}
+ * cloudRead grants write permission after a usable GET, independently of
+ * source (which remains local when a consolidation PUT fails).
+ * @returns {Promise<{ list: any[], source: 'cloud'|'local', cloudRead: boolean }>}
  */
 export async function loadSyncedList(cloudKey, localKey, opts = {}) {
   const storage = opts.storage || defaultStorage();
-  const token = opts.token ?? TOKEN;
+  const token = opts.token;
   const fetchImpl = opts.fetchImpl;
 
   const local = lsGet(storage, localKey, []);
@@ -144,10 +195,10 @@ export async function loadSyncedList(cloudKey, localKey, opts = {}) {
 
   const cloud = await cloudGet(cloudKey, { fetchImpl, token });
   if (cloud === undefined) {
-    // Offline / no token / error → trust local, don't clobber cloud.
-    return { list: localArr, source: "local" };
+    // Offline / unauthorized / error → use local, don't clobber cloud.
+    return { list: localArr, source: "local", cloudRead: false };
   }
-  const cloudArr = Array.isArray(cloud) ? cloud : [];
+  const cloudArr = cloud === null ? [] : cloud;
 
   const mergedFlagKey = `${localKey}:cloudmerged`;
   const alreadyMerged = lsGet(storage, mergedFlagKey, false) === true;
@@ -160,7 +211,7 @@ export async function loadSyncedList(cloudKey, localKey, opts = {}) {
     if (!saved) {
       // Keep the full union visible, but leave storage untouched for next load.
       // Do not restore snapshots: another concurrent call may have saved since.
-      return { list: result, source: "local" };
+      return { list: result, source: "local", cloudRead: true };
     }
     lsSet(storage, mergedFlagKey, true);
   } else {
@@ -168,16 +219,19 @@ export async function loadSyncedList(cloudKey, localKey, opts = {}) {
     if (!alreadyMerged) lsSet(storage, mergedFlagKey, true);
   }
   lsSet(storage, localKey, result); // best-effort cache refresh
-  return { list: result, source: "cloud" };
+  return { list: result, source: "cloud", cloudRead: true };
 }
 
 /**
  * Persist a list to both cloud and the localStorage cache.
+ * Explicit opts.cloudRead === false limits this to best-effort cache only:
+ * the caller has not read a usable cloud list. Omission preserves trusted callers.
  * @returns {Promise<boolean>} whether the cloud write succeeded
  */
 export async function saveSyncedList(cloudKey, localKey, list, opts = {}) {
   const storage = opts.storage || defaultStorage();
-  const token = opts.token ?? TOKEN;
+  const token = opts.token;
   lsSet(storage, localKey, list);
+  if (opts.cloudRead === false) return putFailed("read_unverified");
   return cloudPut(cloudKey, list, { fetchImpl: opts.fetchImpl, token });
 }

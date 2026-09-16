@@ -192,10 +192,10 @@ describe("async notion-auth gate is awaited on merged life/app-state routes (reg
     });
   }
 
-  it("app-state retains its capture-tier inbox-token contract", async () => {
+  it("app-state rejects the public capture-tier inbox token before key validation", async () => {
     const res = await appStateGET(new Request("http://localhost/api/app-state?key=x", {
       method: "GET", headers: { authorization: "Bearer inbox-tok" },
     }));
-    expect(res.status).not.toBe(401);
+    expect(res.status).toBe(401);
   });
 });
