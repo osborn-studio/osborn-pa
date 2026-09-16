@@ -32,6 +32,34 @@ function defaultStorage() {
   return typeof localStorage !== "undefined" ? localStorage : null;
 }
 
+const NETWORK_TIMEOUT_MS = 15_000;
+const TIMED_OUT = Symbol("app-state network timeout");
+
+// Race the complete read (including JSON) or PUT fetch, not just abort. Injected
+// transports may ignore the signal. Keep storage/status effects outside this
+// operation so a late result cannot acknowledge or cache a timed-out request.
+async function withNetworkDeadline(operation) {
+  let controller;
+  try {
+    if (typeof AbortController !== "undefined") controller = new AbortController();
+  } catch {
+    // Cancellation is best-effort; the settlement fence does not depend on it.
+  }
+  let timer;
+  const deadline = new Promise(resolve => {
+    timer = setTimeout(() => {
+      resolve(TIMED_OUT);
+      try { controller?.abort(); } catch { /* best-effort */ }
+    }, NETWORK_TIMEOUT_MS);
+  });
+  try {
+    // Promise.race observes late rejections too, even after its deadline wins.
+    return await Promise.race([operation(controller?.signal), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function lsGet(storage, key, fb) {
   if (!storage) return fb;
   try {
@@ -72,20 +100,24 @@ async function cloudGet(cloudKey, { fetchImpl, token }) {
   const f = fetchImpl || defaultFetch();
   if (!f) return undefined; // unreachable → caller falls back to local
   try {
-    const res = await f(`/api/app-state?key=${encodeURIComponent(cloudKey)}`, {
-      credentials: "same-origin",
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    const result = await withNetworkDeadline(async signal => {
+      const res = await f(`/api/app-state?key=${encodeURIComponent(cloudKey)}`, {
+        credentials: "same-origin",
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+        signal,
+      });
+      // A malformed success must never grant permission to replace unseen data.
+      // Preserve status-less injected transports, but validate any supplied status.
+      if (!res || typeof res !== "object" || Array.isArray(res) || res.ok !== true) return undefined;
+      const status = res.status;
+      if (status !== undefined && (!Number.isInteger(status) || status < 200 || status >= 300)) return undefined;
+      const j = await res.json();
+      if (!j || typeof j !== "object" || Array.isArray(j) || !Object.hasOwn(j, "value")) return undefined;
+      // value === null means "key not set yet" (distinct from unreachable).
+      const value = j.value;
+      return value === null || Array.isArray(value) ? value : undefined;
     });
-    // A malformed success must never grant permission to replace unseen data.
-    // Preserve status-less injected transports, but validate any supplied status.
-    if (!res || typeof res !== "object" || Array.isArray(res) || res.ok !== true) return undefined;
-    const status = res.status;
-    if (status !== undefined && (!Number.isInteger(status) || status < 200 || status >= 300)) return undefined;
-    const j = await res.json();
-    if (!j || typeof j !== "object" || Array.isArray(j) || !Object.hasOwn(j, "value")) return undefined;
-    // value === null means "key not set yet" (distinct from unreachable).
-    const value = j.value;
-    return value === null || Array.isArray(value) ? value : undefined;
+    return result === TIMED_OUT ? undefined : result;
   } catch {
     return undefined;
   }
@@ -110,7 +142,7 @@ async function cloudPut(cloudKey, value, { fetchImpl, token }) {
   if (typeof f !== "function") return putFailed("invalid_transport");
   let res;
   try {
-    res = await f(`/api/app-state?key=${encodeURIComponent(cloudKey)}`, {
+    res = await withNetworkDeadline(signal => f(`/api/app-state?key=${encodeURIComponent(cloudKey)}`, {
       method: "PUT",
       credentials: "same-origin",
       headers: {
@@ -118,10 +150,12 @@ async function cloudPut(cloudKey, value, { fetchImpl, token }) {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({ value }),
-    });
+      signal,
+    }));
   } catch {
     return putFailed("network_error");
   }
+  if (res === TIMED_OUT) return putFailed("timeout");
   let status;
   try {
     if (!res || typeof res !== "object" || Array.isArray(res)) return putFailed("invalid_transport");

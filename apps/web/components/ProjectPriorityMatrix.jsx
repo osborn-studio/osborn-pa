@@ -354,7 +354,7 @@ export default function ProjectPriorityMatrix() {
 
   // Cloud-backed load: pulls from Supabase (shared across domains/devices),
   // consolidating any legacy per-origin localStorage on first load. Falls
-  // back to the seed defaults only when neither cloud nor local has items.
+  // back to seed defaults only after a usable read with no cloud/local items.
   const cloudReadRef = useRef(false);
   const hydratedRef = useRef(false);
   useEffect(() => {
@@ -367,7 +367,9 @@ export default function ProjectPriorityMatrix() {
       if (!mounted) return;
       cloudReadRef.current = cloudRead === true;
       hydratedRef.current = true;
-      const next = Array.isArray(list) && list.length > 0 ? list : buildDefaultProjectPriorityItems();
+      const actualItems = Array.isArray(list) ? list : [];
+      const next = cloudRead === true && actualItems.length === 0
+        ? buildDefaultProjectPriorityItems() : actualItems;
       setItems(next);
       setSelectedId(next[0]?.id || null);
       setInitialReadPending(false);

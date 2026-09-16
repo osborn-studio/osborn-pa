@@ -1,5 +1,78 @@
 # First app-state consolidation: retry after a failed PUT
 
+## Current F4/F5 repair and verification
+
+Base: exact candidate `37f6337547bbbda20f61dd82d20412a16097c65d`.
+The parent-reported actual Opus 5 bounded-code PASS, Node 22/24 CI 3,190/164,
+native 48+12, real-auth 24 and refresh 4 describe that base only. They are not
+proof for this changed source. Independent final-source review and production
+owner verification remain pending; no production or audit PASS is claimed here.
+
+F4: when `cloudRead !== true`, the matrix renders only returned local items.
+An empty fallback stays empty, so the first local add cannot cache fabricated
+default projects for a later healthy consolidation to upload. Usable empty/null
+GETs retain default seeding. GUI layout, controls, StrictMode guards, initial
+mutation blocking, and the existing post-hydration union PUT remain intact.
+
+F5: each GET and PUT has its own **15-second deadline**. GET includes fetch and
+body JSON consumption together; PUT includes fetch. A GET followed by initial
+consolidation can therefore take up to roughly 30 seconds to settle. The helper
+races each operation against its deadline and best-effort aborts its signal.
+Timers are cleared on normal success/failure. Even transports ignoring abort
+cannot use late completion to grant read permission, write loader cache/flags,
+or change the completed UI status; late rejections are observed.
+
+A timed-out GET returns actual local items, `source: local`, `cloudRead: false`,
+and no loader writes or PUT. Initial controls unlock with failed status; edits
+remain local-only. A timed-out consolidation returns the full cloud-primary
+union, `source: local`, `cloudRead: true`, without loader cache/flag writes.
+Matrix hydration may then perform its preexisting union PUT; milestones wait
+for user edits. That separate save can update cache/status but cannot mark
+consolidation complete. Ordinary saves also have the same PUT deadline and
+retain their existing immediate best-effort cache write. Cookie credentials,
+explicit trusted tokens, and redacted diagnostics are preserved; `timeout` is
+the only added fixed PUT failure category.
+
+Abort cannot undo a PUT already accepted by the server. A timed-out write has
+an unknown server outcome, and successful concurrent writes can still race.
+This adds no automatic retry, serialization, CAS, delete-durability repair,
+cache ownership, or protocol migration. Background timer throttling or a blocked
+event loop can delay JavaScript deadline delivery; this is not a server deadline.
+
+Only these six paths changed: `apps/web/lib/app-state-sync.js`,
+`apps/web/components/ProjectPriorityMatrix.jsx`,
+`apps/web/__tests__/app-state-sync.test.js`,
+`apps/web/__tests__/app-state-sync-status.test.jsx`, and the two app-state notes
+in `docs/refactor/`. The prior three-argument regex removal is retained; its
+route test file, milestone component, status hook, and allowlist are unchanged.
+
+Actual current-source verification with **Node v24.21.0**, normal Vitest CLI:
+
+- RED before implementation: **21 failed / 200 passed** across helper and React
+  suites, reproducing fabricated seeds and requests that never settle.
+- GREEN focused: **396 passed / 5 files**, including **143 helper tests** and
+  **87 React tests**. All prior 80 React cases remain; seven existing empty-cache
+  assertions now require zero fabricated projects. Added cases exercise healthy
+  remount contents, 14,999/15,000 ms boundaries, hanging fetch/JSON/PUT, separate
+  deadlines, aborted signals, timer cleanup, late success/rejection, cancellation
+  unavailable/throwing, and real component mutation controls after timeout.
+- Actual full Web: **3,215 passed / 164 files**. These are React DOM/jsdom and
+  controlled transport/storage results, not live auth or native GUI verification.
+
+```sh
+export PATH="/Users/osborn/.npm/_npx/538786c08bcb9442/node_modules/node/bin:$PATH"
+node --version
+npm test --workspace human-calendar -- \
+  __tests__/app-state-route.test.js __tests__/app-state-sync.test.js \
+  __tests__/route-gate-hardening.test.js __tests__/resolve-user.test.js \
+  __tests__/app-state-sync-status.test.jsx
+npm test --workspace human-calendar
+git diff --check
+```
+
+Parent osstack owns commits. No agents, commit, push, deployment, dependency
+change, DB operation, or environment-secret reading was performed in this task.
+
 ## Verified-read write fence (current follow-up)
 
 Opus closure review at `1a0a46e1f79b16b8c961d741ad64ec47bc198812`
@@ -32,8 +105,9 @@ It never sets the merge flag or claims localStorage succeeded. Omitted options
 preserve existing trusted helper callers; this is an explicit client fence,
 not server authorization or a universal conflict-prevention protocol.
 
-This follow-up to `2f36b9a` changes only the six authorized component/test/
-documentation paths; the helper and status hook remain unchanged.
+The current F4/F5 follow-up to `37f6337547bbbda20f61dd82d20412a16097c65d`
+changes only the six authorized helper/matrix/test/documentation paths; the
+milestone component, status hook, route, and resolver remain unchanged.
 Parent osstack owns commits and integration. No DB, production, credential,
 deployment, or nested-agent work was performed.
 
@@ -75,7 +149,7 @@ handling of items without IDs, is unchanged.
 Both `ProjectPriorityMatrix.jsx` and `MilestoneView.jsx` start each mount with
 read permission false, set it only from that mount's usable GET result, and
 pass it explicitly on every save. A stale StrictMode load cannot grant the
-current effect permission. An unreadable GET leaves local/default content
+current effect permission. An unreadable GET leaves actual local content
 visible with `云同步未完成，请检查登录或网络` and cannot be cleared by a
 healthy PUT endpoint. Subsequent edits attempt local caching and remain visibly
 unsynced. No automatic fetch/retry loop is added; remount/reload makes a fresh
@@ -96,10 +170,11 @@ cached while pending. Milestone creation cannot open its modal while pending.
 Mounted/StrictMode guards prevent stale load callbacks from unlocking controls.
 
 A usable GET or an actual failed GET releases the UI once loading settles.
-Failure leaves local/default items editable with failed sync status: saves only
+Failure leaves actual local items editable with failed sync status: saves only
 attempt best-effort local caching, make no PUT, and cannot claim cloud success.
-`cloudRead: false` is not an indefinite UI lock. No timeout, automatic retry,
-identity assignment, or cache migration is introduced.
+`cloudRead: false` is not an indefinite UI lock. Each network operation now has
+a 15-second deadline. No automatic retry, identity assignment, or cache migration
+is introduced.
 
 The matrix skips its hydration save when `cloudRead` is false, leaving the
 list cache and merge flag untouched. With a usable GET, it retains the existing
@@ -140,6 +215,7 @@ category and, when available, an integer HTTP status in the range 100–599:
 | `auth_rejected` | HTTP 401 or 403 |
 | `client_rejected` | Other HTTP 4xx, including 400, 413 and 422 |
 | `server_error` | HTTP 5xx |
+| `timeout` | The 15-second PUT fetch deadline expired; server outcome may be unknown |
 | `network_error` | The request throws or rejects (including request preparation failure) |
 | `unavailable` | Missing fetch implementation; absence of a token is valid cookie transport |
 | `invalid_transport` | Non-callable fetch, missing/malformed response, invalid status, or inconsistent `ok`/status |
@@ -213,7 +289,7 @@ no include override or dependency/config change is used.
 - Prior actual Node v24.21.0 full Web suite: **3,087 passed across 163 files**.
   `git diff --check` passed. Only the seven authorized paths changed.
 
-## Current initial-read follow-up verification
+## Historical initial-read follow-up verification
 
 The two prior allowlist-related verifier failures were the exact-three-argument
 `saveSyncedList` assertions for ProjectPriorityMatrix and MilestoneView in
@@ -246,7 +322,7 @@ that browser default. This is React DOM/jsdom evidence, not a browser or live
 identity verification. New independent Opus audit and production-owner rollout
 verification remain pending.
 
-Current verification commands (actual Node v24.21.0, normal config):
+Historical initial-read verification commands (actual Node v24.21.0, normal config):
 
 ```sh
 export PATH="/Users/osborn/.npm/_npx/538786c08bcb9442/node_modules/node/bin:$PATH"

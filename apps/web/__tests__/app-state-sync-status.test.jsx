@@ -59,7 +59,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   if (root) await act(async () => root.unmount());
-  host.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals();
+  host.remove(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
 
 for (const [name, Component, key, item, edit] of cases) describe(`${name} cloud status`, () => {
@@ -265,7 +265,7 @@ for (const [name, Component, key, item, edit] of cases) describe(`${name} verifi
       expect.soft(localStorage.getItem(key)).toBe(raw);
       expect.soft(localStorage.getItem(`${key}:cloudmerged`)).toBe(flag);
       if (cache !== 'empty') expect(host.textContent).toContain(item.name || item.title);
-      else if (name === 'matrix') expect(host.querySelectorAll('[aria-label^="归档 "]').length).toBeGreaterThan(0);
+      else if (name === 'matrix') expect(host.querySelectorAll('[aria-label^="归档 "]')).toHaveLength(0);
       else expect(host.textContent).toContain('还没有里程碑');
 
       if (cache !== 'empty') await click(edit);
@@ -496,5 +496,118 @@ for (const [name, Component, key, item, edit] of cases) describe(`${name} initia
     expect(status()?.textContent).toBe(FAILED);
     expect(server.writes).toHaveLength(0);
     expect(server.value).toEqual([item]);
+  });
+});
+
+describe('matrix failed-read seed regression', () => {
+  it('keeps failed empty cache free of fabricated projects through edit and healthy remount', async () => {
+    const [, , key, item] = cases[1];
+    const remote = [{ ...item, id: 'real-cloud', title: 'Real cloud project' }];
+    const server = serverFixture(remote, () => ({ ok: false, status: 503 }));
+    await render(<ProjectPriorityMatrix />);
+    expect.soft(host.querySelectorAll('[aria-label^="归档 "]')).toHaveLength(0);
+    expect(localStorage.getItem(key)).toBeNull();
+    expect(status().textContent).toBe(FAILED);
+    await addItem('matrix');
+    const local = JSON.parse(localStorage.getItem(key));
+    expect.soft(local).toHaveLength(1);
+    expect.soft(local.map(entry => entry.title)).toEqual(['Offline addition']);
+    expect(methods(server)).toEqual(['GET']);
+    expect(server.value).toEqual(remote);
+    expect(status().textContent).toBe(FAILED);
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    server.readable = true;
+    await render(<ProjectPriorityMatrix />);
+    expect(status().textContent).toBe(SYNCED);
+    expect.soft(server.value).toHaveLength(2);
+    expect.soft(server.value.map(entry => entry.title).sort()).toEqual(['Offline addition', 'Real cloud project']);
+    expect(server.value.find(entry => entry.id === 'real-cloud')).toEqual(remote[0]);
+    expect(JSON.parse(localStorage.getItem(key))).toEqual(server.value);
+    expect(localStorage.getItem(key + ':cloudmerged')).toBe('true');
+    expect(methods(server)).toEqual(['GET', 'GET', 'PUT', 'PUT']);
+  });
+
+  it.each([null, []])('retains default seeding for usable empty GET %j', async value => {
+    const server = serverFixture([], () => ({ ok: true, json: async () => ({ value }) }));
+    await render(<ProjectPriorityMatrix />);
+    expect(host.querySelectorAll('[aria-label^="归档 "]').length).toBeGreaterThan(0);
+    expect(server.value.length).toBeGreaterThan(0);
+    expect(status().textContent).toBe(SYNCED);
+    expect(methods(server)).toEqual(['GET', 'PUT']);
+  });
+});
+
+for (const [name, Component, key, item, edit] of cases) describe(name + ' network deadlines', () => {
+  it('unlocks local edits at 15 seconds and fences late GET success from cache, permission and status', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    seed(key, item);
+    const remote = [{ ...item, id: 'remote-only', name: 'Unseen milestone', title: 'Unseen project' }];
+    const server = deferredServerFixture(remote);
+    const raw = localStorage.getItem(key);
+    await render(<Component />);
+    await attemptPendingAdd(name);
+    await act(async () => vi.advanceTimersByTimeAsync(14999));
+    expect(status().textContent).toBe(LOADING);
+    expect(createButton(name).disabled).toBe(true);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(status().textContent).toBe(FAILED);
+    expect(createButton(name).disabled).toBe(false);
+    expect(server.reads[0].options.signal.aborted).toBe(true);
+    expect(localStorage.getItem(key)).toBe(raw);
+    await addItem(name);
+    await click(edit);
+    const edited = localStorage.getItem(key);
+    expect(JSON.parse(edited)).toHaveLength(2);
+    expect(status().textContent).toBe(FAILED);
+    expect(server.writes).toHaveLength(0);
+    await settle(server.reads[0], true, server.reads[0].snapshot);
+    expect(localStorage.getItem(key)).toBe(edited);
+    expect(status().textContent).toBe(FAILED);
+    expect(host.textContent).not.toContain(item.name ? 'Unseen milestone' : 'Unseen project');
+    await addItem(name);
+    expect(server.writes).toHaveLength(0);
+    expect(server.value).toEqual(remote);
+    // Allow the existing matrix add-notice timer to clear too.\n    await act(async () => vi.advanceTimersByTimeAsync(2200));\n    expect(status().textContent).toBe(FAILED);\n    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('releases the full union after consolidation timeout without acknowledging a late PUT', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    localStorage.setItem(key, JSON.stringify([item]));
+    const remote = [{ ...item, id: 'remote-only', name: 'Cloud milestone', title: 'Cloud project' }];
+    const server = deferredServerFixture(remote);
+    await render(<Component />);
+    await settle(server.reads[0], true, server.reads[0].snapshot);
+    await attemptPendingAdd(name);
+    await act(async () => vi.advanceTimersByTimeAsync(14999));
+    expect(status().textContent).toBe(LOADING);
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(createButton(name).disabled).toBe(false);
+    expect(server.writes[0].options.signal.aborted).toBe(true);
+    expect(host.textContent).toContain(item.name || item.title);
+    expect(host.textContent).toContain(item.name ? 'Cloud milestone' : 'Cloud project');
+    expect(localStorage.getItem(key + ':cloudmerged')).toBeNull();
+    // Matrix's existing hydration PUT is a separate permitted operation.
+    if (name === 'matrix') {
+      expect(server.writes).toHaveLength(2);
+      expect(JSON.parse(server.writes[1].options.body).value).toHaveLength(2);
+      await settle(server.writes[1], false);
+    } else {
+      expect(server.writes).toHaveLength(1);
+      expect(JSON.parse(localStorage.getItem(key))).toEqual([item]);
+    }
+    expect(status().textContent).toBe(FAILED);
+    await addItem(name);
+    const editWrite = server.writes.at(-1);
+    expect(JSON.parse(editWrite.options.body).value).toHaveLength(3);
+    await settle(editWrite, false);
+    const edited = localStorage.getItem(key);
+    // Server acceptance remains possible; its late result cannot change UI/cache/flag.
+    await settle(server.writes[0], true);
+    expect(localStorage.getItem(key)).toBe(edited);
+    expect(localStorage.getItem(key + ':cloudmerged')).toBeNull();
+    expect(status().textContent).toBe(FAILED);
+    expect(host.textContent).toContain('Offline addition');
+    // Allow the existing matrix add-notice timer to clear too.\n    await act(async () => vi.advanceTimersByTimeAsync(2200));\n    expect(status().textContent).toBe(FAILED);\n    expect(vi.getTimerCount()).toBe(0);
   });
 });
