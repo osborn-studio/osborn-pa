@@ -1,10 +1,21 @@
 # App-state private authentication boundary
 
-Baseline: `521fa57` (app-state consolidation retry). This bounded change repairs
-API access and browser transport. Parent osstack owns orchestration, commits,
-and independent HTTP verification. No nested agents or loops were used. The
-original exposure was identified by code inspection, not exploited against
-production. No production action was taken.
+**Unknown-owner legacy-cache beta: UNSAFE.** Browser/origin-wide cache keys and
+merge flags do not establish account ownership. This follow-up does not resolve
+that risk or record risk acceptance on the user's behalf.
+
+Current audit follow-up base: `5889648f195dcb7539e06d0eccab77b14f02bb26`.
+Claude Opus 5 initial audit: **CONDITIONAL; closure pending**. Parent-reported
+local GoTrue + Next + PostgreSQL + Chromium verification **PASSED at 5889648**:
+7 groups, 24 HTTP checks, fixtures restored. That evidence covers the base,
+**not this new source**. No Fable PASS is claimed.
+
+The original boundary work began at `521fa57` (app-state consolidation retry).
+This bounded follow-up repairs configuration handling and adds static server
+diagnostics and visible sync status. Parent osstack owns commits and independent
+verification. No agents, commits, pushes, deployment, DB migrations, or DB data
+changes were performed here. The original exposure was identified by code
+inspection, not exploited against production.
 
 ## API contract
 
@@ -15,7 +26,8 @@ route itself must authenticate before handling keys, bodies, or the database.
 
 GET and PUT now await the existing `resolveAuthorizedUser`. That resolver calls
 Supabase `auth.getUser()` to verify the session, even when `MULTI_TENANT_READS`
-is off or unset. It does not trust `getSession()`. A verified owner or member
+is off or unset. **MULTI_TENANT_READS intentionally does not disable this private
+route** or its authentication/user scoping. It does not trust `getSession()`. A verified owner or member
 session uses that user's ID. A session takes precedence over an accompanying
 private integration bearer or public inbox bearer.
 
@@ -25,8 +37,11 @@ value equals either nonempty `INBOX_TOKEN` or `NEXT_PUBLIC_INBOX_TOKEN`, this
 route passes explicit `integrationToken: null` to the existing resolver to
 disable integration bearer fallback. Verified owner/member sessions still work,
 including with that colliding Authorization bearer. A distinct private token
-remains supported. An unset or blank
-owner fails closed for integration-only requests. There is no implicit owner
+remains supported. Unset, empty, or whitespace-only integration configuration
+also passes explicit null. Nonblank secrets are passed unchanged, never silently
+trimmed into a match. Explicit null must not be `??` defaulted back to the
+environment value; undefined would select the resolver's environment default.
+An unset or blank owner fails closed for integration-only requests. There is no implicit owner
 fallback. Anonymous callers, public inbox tokens alone, cron credentials alone,
 and stale sessions alone receive `401 { error: "unauthorized" }` before key
 validation, body parsing, or database initialization.
@@ -34,7 +49,17 @@ validation, body parsing, or database initialization.
 Session lookup failures without another valid credential are denied. The
 existing resolver still permits a valid private integration credential when
 session lookup is unavailable. If the resolver itself rejects, the route
-returns the same fixed 401 without its native error message.
+returns the same fixed 401 without its native error message. Static server
+logging emits only `app-state` plus an allowlisted stage/code pair:
+`auth/auth_resolver_rejected`, `get/database_error`, or `put/database_error`.
+It never receives native errors, causes, messages, stacks, native codes,
+request values, keys, tokens, URLs, identities, or database content. Logger
+exceptions are caught so they cannot alter the fixed 401/500 DTOs.
+
+**Diagnostic limitation:** the existing resolver catches session lookup errors
+internally by design. The route cannot diagnose those swallowed errors; its auth
+diagnostic covers only unexpected rejections escaping the resolver. Resolver
+logic is unchanged; only its explicit-null contract JSDoc was clarified.
 
 Reads always filter by the authorized `user_id` and requested key. Upserts
 always stamp that same ID and retain `onConflict: "user_id,key"`. Both allowed
@@ -84,9 +109,34 @@ account-scoped. Unknown-owner or previous-account data can still be displayed
 as fallback, and existing consolidation can submit that data under the current
 session. This patch establishes only the API access boundary and browser
 transport; it does not establish ownership of local or in-memory state. It adds
-no implicit ownership assignment or migration of old cache data. No GUI,
-database schema, or database records were modified. A verified API session does
-not prove that legacy cached items belong to that account.
+no implicit ownership assignment or migration of old cache data. The GUI now
+includes sync status; no database schema or database records were modified.
+A verified API session does not prove that legacy cached items belong to that
+account.
+
+### Visible cloud status
+
+MilestoneView and ProjectPriorityMatrix now expose small JARVIS-colored text in
+a polite, atomic status region: loading, sync pending, cloud operation complete,
+or `云同步未完成，请检查登录或网络`. They observe the actual load `source` and
+save boolean, including local fallback after failed consolidation. A successful
+current operation may clear the failure. The status does not claim a successful
+localStorage write, offline durability, automatic retry, or account isolation.
+There is no retry button or migration.
+
+A small status hook invalidates older completions at new user intent and on
+unmount/StrictMode effect cleanup. Matrix mutations invalidate status before the
+save effect runs. Status never removes or replaces list items. Existing list,
+filter, edit, add, milestone status/delete, project archive, matrix, and drag
+handlers remain; existing cache/union/hydration behavior is preserved. In
+particular, the matrix still performs its existing post-hydration items PUT;
+the inaccurate old comment claiming otherwise has been corrected.
+
+This is operation-status tracking, not write serialization or cancellation.
+Concurrent cloud writes can still complete out of order, and existing hydration
+can still replace in-memory data. The hook does not cancel requests or helper
+cache side effects. `lib/app-state-sync.js` was not edited: parent is separately
+addressing its diagnostic conditions on PR8.
 
 ## Actual verification and pending work
 
@@ -118,11 +168,11 @@ npm test --workspace human-calendar -- \
   live authentication run.
 - `git diff --check` passed.
 
-### Scoped follow-up to b170224
+### Historical scoped follow-up to b170224
 
 Parent source review identified public/private token value collisions and a
-top-level primitive PUT body throwing outside the database catch. This follow-up
-changes only `apps/web/app/api/app-state/route.js`, its route test file, and this
+top-level primitive PUT body throwing outside the database catch. That follow-up
+changed only `apps/web/app/api/app-state/route.js`, its route test file, and this
 note. It does not rotate credentials or change the global resolver, other
 endpoints, browser transport, or payload limits. Parent osstack retains
 orchestration and commit ownership; no nested agents or loops were used.
@@ -144,10 +194,67 @@ the minimal route fix:
   initialization. Unauthorized bodies are not parsed. Explicit null, array,
   and object values retain the success DTO and stored value.
 
-These are local regression results, not a new independent audit PASS. Native
-HTTP verification and Fable audit of this follow-up remain pending as below.
+### Opus 5 audit follow-up at 5889648
 
-Actual local GoTrue + Next + Postgres HTTP verification is **pending**, owned by
-parent osstack; it was not run or claimed here. Fable 5.1 is reported quota-blocked,
-so its audit is **pending** and no Fable PASS is claimed. No deployment,
-production probing, or production data access was performed.
+Actual runs in this isolated worktree:
+
+- Before edits: all **171 tests passed** across app-state-route, app-state-sync,
+  route-gate-hardening, and resolve-user.
+- Added-regression RED before implementation: **24 failed, 175 passed (199)**.
+  Failures pinned missing explicit-null configuration handling, missing static
+  diagnostics, and missing rendered cloud status. The UI failures asserted real
+  component DOM, not just source text or a mocked status hook.
+- First GREEN: **199 passed**. Additional boundary/lifecycle cases then brought
+  the final run to **209 passed across five suites**, including **16 React status
+  tests**. All original route tests remain; shared resolver logic and the sync
+  helper are unchanged.
+- New route cases use the real resolver with the server getUser boundary mocked
+  (except deliberate unexpected-resolver-rejection tests). They cover unset,
+  empty, whitespace-only and empty-bearer inputs, unchanged nonblank secrets,
+  no owner fallback, explicit-null versus undefined behavior, and the exact two
+  key allowlist. Existing collision/session precedence cases remain.
+- Diagnostics tests assert the entire logged argument list against fixed
+  stage/code values for returned/thrown DB errors and resolver rejection, then
+  repeat with a throwing logger and assert fixed DTOs/headers. A separate test
+  pins the honest limitation for swallowed session errors.
+- React DOM/jsdom tests render both actual components and use the real sync
+  helper with controlled fetch and cache boundaries. They cover failed GET/PUT,
+  successful recovery, failed consolidation retaining the union, cache-write
+  failure without durability claims, stale completions, intent-time invalidation,
+  StrictMode replay, and pending load/save unmount cleanup. Decorative shared
+  exports and the unrelated Gantt view are stubbed.
+- The real UI modules also bundled successfully with the installed esbuild.
+  A local Chromium smoke attempt was **blocked before browser startup** by the
+  sandbox's macOS bootstrap/Mach-port permission denial. No rendered Chromium
+  result, screenshot verification, or new-source browser PASS is claimed.
+- `git diff --check` passed. Only the eight authorized paths changed.
+
+The normal four-suite command above remains usable. The existing Vitest config
+includes only `*.test.js`; to include the authorized new `*.test.jsx` file without
+editing configuration or adding dependencies, run this from the repository root:
+
+```sh
+node --input-type=module <<'JS'
+import { startVitest } from 'vitest/node';
+const ctx = await startVitest('test', [
+  '__tests__/app-state-route.test.js',
+  '__tests__/app-state-sync.test.js',
+  '__tests__/route-gate-hardening.test.js',
+  '__tests__/resolve-user.test.js',
+  '__tests__/app-state-sync-status.test.jsx',
+], {
+  root: 'apps/web', run: true,
+  include: ['__tests__/**/*.test.{js,jsx}'],
+});
+await ctx.close();
+JS
+```
+
+Parent's real local GoTrue + Next + PG + Chromium verification **PASSED at
+5889648**, 7 groups / 24 HTTP checks, with fixtures restored. It is not
+verification of this follow-up source. Opus 5 initial audit remains
+**CONDITIONAL; closure pending**. Fable remains pending/quota-blocked; there is
+**no Fable PASS**. Production owner mapping, origin login, and expired real
+session verification remain pending parent. No production probing or production
+data access was performed here. The unknown-owner legacy-cache beta remains
+**UNSAFE**; there is no inferred user risk acceptance.

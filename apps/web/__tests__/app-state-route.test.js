@@ -39,6 +39,7 @@ function expectSensitiveHeaders(res) {
 }
 
 beforeEach(() => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.stubEnv('OWNER_USER_ID', OWNER);
   vi.stubEnv('INBOX_TOKEN', 'public-tok');
   vi.stubEnv('NEXT_PUBLIC_INBOX_TOKEN', 'browser-public-tok');
@@ -85,6 +86,65 @@ afterEach(() => {
 
 describe('/api/app-state private authentication', () => {
   for (const [method, handler] of handlers) {
+    it.each([undefined, '', '   ', '\t\n'])(`${method} explicitly disables unset/blank private token %j without owner fallback`, async (token) => {
+      vi.stubEnv('INTEGRATION_TOKEN', token);
+      const realResolver = vi.spyOn(resolver, 'resolveAuthorizedUser');
+      for (const authorization of ['', 'Bearer ', 'Bearer private-tok', 'Bearer public-tok']) {
+        const req = request(method);
+        req.headers.set('authorization', authorization);
+        const res = await handler(req);
+        expect(res.status).toBe(401);
+        expect(await res.json()).toEqual({ error: 'unauthorized' });
+        expect(realResolver).toHaveBeenLastCalledWith(req, { integrationToken: null });
+      }
+      expect(mocks.getUser).toHaveBeenCalledTimes(4);
+      expect(mocks.db).not.toHaveBeenCalled();
+      mocks.getUser.mockResolvedValue({ data: { user: { id: MEMBER } } });
+      expect((await handler(request(method))).status).toBe(200);
+    });
+
+    it(`${method} does not trim a nonblank private secret into a matching bearer`, async () => {
+      vi.stubEnv('INTEGRATION_TOKEN', ' private-tok ');
+      const realResolver = vi.spyOn(resolver, 'resolveAuthorizedUser');
+      const req = request(method, { token: 'private-tok' });
+      expect((await handler(req)).status).toBe(401);
+      expect(realResolver).toHaveBeenCalledWith(req, { integrationToken: ' private-tok ' });
+      expect(mocks.db).not.toHaveBeenCalled();
+    });
+
+    it(`${method} rejects an empty bearer with a configured private token`, async () => {
+      const req = request(method);
+      req.headers.set('authorization', 'Bearer ');
+      expect((await handler(req)).status).toBe(401);
+      expect(mocks.getUser).toHaveBeenCalledOnce();
+      expect(mocks.db).not.toHaveBeenCalled();
+    });
+
+    it(`${method} does not claim to diagnose session errors swallowed by the resolver`, async () => {
+      mocks.getUser.mockRejectedValue(new Error(SECRET_ERROR));
+      expect((await handler(request(method))).status).toBe(401);
+      expect(console.error).not.toHaveBeenCalled();
+    });
+
+    it.each(['auth', 'database-returned', 'database-thrown'])(`${method} logs only static stage/code for %s and survives logger failure`, async (failure) => {
+      const native = new Error(SECRET_ERROR, { cause: { token: 'private-tok', value: 'secret content' } });
+      native.code = 'native-sensitive-code';
+      if (failure === 'auth') vi.spyOn(resolver, 'resolveAuthorizedUser').mockRejectedValue(native);
+      else if (failure === 'database-returned') dbError = native;
+      else mocks.db.mockImplementation(() => { throw native; });
+      for (const loggerThrows of [false, true]) {
+        console.error.mockClear().mockImplementation(() => { if (loggerThrows) throw native; });
+        const res = await handler(request(method, { token: 'private-tok' }));
+        expect(res.status).toBe(failure === 'auth' ? 401 : 500);
+        expect(await res.json()).toEqual({ error: failure === 'auth' ? 'unauthorized' : 'internal_error' });
+        expectSensitiveHeaders(res);
+        expect(console.error.mock.calls).toEqual([['app-state', {
+          stage: failure === 'auth' ? 'auth' : method.toLowerCase(),
+          code: failure === 'auth' ? 'auth_resolver_rejected' : 'database_error',
+        }]]);
+      }
+    });
+
     for (const publicEnv of PUBLIC_TOKEN_ENVS) {
       it(`${method} rejects integration bearer colliding with ${publicEnv} before DB or body access`, async () => {
         vi.stubEnv('INTEGRATION_TOKEN', process.env[publicEnv]);
@@ -293,5 +353,19 @@ describe('components migrated to cloud-backed sync', () => {
     expect(SRC).toMatch(/import \{ loadSyncedList, saveSyncedList \} from "\.\.\/lib\/app-state-sync"/);
     expect(SRC).toMatch(/loadSyncedList\(MILESTONES_CLOUD_KEY, STORAGE_KEY\)/);
     expect(SRC).toMatch(/saveSyncedList\(MILESTONES_CLOUD_KEY, STORAGE_KEY, list\)/);
+  });
+});
+
+describe('private resolver and app-state allowlist contracts', () => {
+  it('explicit null disables the environment private token while undefined uses its default', async () => {
+    const req = request('GET', { token: 'private-tok' });
+    expect(await resolver.resolveAuthorizedUser(req, { integrationToken: null })).toEqual({ userId: null, source: null });
+    expect(await resolver.resolveAuthorizedUser(req, { integrationToken: undefined })).toEqual({ userId: OWNER, source: 'integration_token' });
+  });
+
+  it('has exactly the two approved app-state keys', () => {
+    const declaration = read('app/api/app-state/route.js').match(/const ALLOWED_KEYS = new Set\((\[[^;]+\])\);/);
+    expect(declaration).not.toBeNull();
+    expect(JSON.parse(declaration[1])).toEqual(KEYS);
   });
 });

@@ -44,6 +44,9 @@ function bearerToken(request) {
  *
  * @param {Request} request
  * @param {object} [deps] injectable for tests
+ * Explicit deps.integrationToken: null disables private bearer authentication.
+ * Omitted/undefined uses the environment default; do not replace explicit null
+ * with a `??` default, which would silently re-enable the private bearer.
  * @returns {Promise<{ userId: string|null, source: string|null }>}
  */
 export async function resolveUserId(request, deps = {}) {
@@ -118,6 +121,8 @@ export async function resolveUserIdOrOwner(request, deps = {}) {
  * shared INBOX_TOKEN and CRON_SECRET are deliberately rejected here: the
  * inbox token ships in browser bundles (public by definition) and must not
  * unlock authenticated PA Cloud reads or decisions.
+ * Pass integrationToken: null to disable private bearer fallback explicitly;
+ * it must not be `??` defaulted back to the environment secret.
  */
 export async function resolveAuthorizedUser(request, deps = {}) {
   return resolveUserId(request, {

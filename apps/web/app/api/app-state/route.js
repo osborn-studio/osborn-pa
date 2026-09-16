@@ -37,17 +37,33 @@ export async function OPTIONS() {
   return new NextResponse(null, { status: 204, headers: RESPONSE_HEADERS });
 }
 
+// Static allowlist only: never pass native errors or request/database data.
+const DIAGNOSTICS = {
+  auth: { stage: "auth", code: "auth_resolver_rejected" },
+  get: { stage: "get", code: "database_error" },
+  put: { stage: "put", code: "database_error" },
+};
+function diagnose(stage) {
+  try { console.error("app-state", DIAGNOSTICS[stage]); } catch {
+    // Diagnostics must not change the fixed error response.
+  }
+}
+
 async function authorizedUserId(request) {
   try {
     const integrationToken = process.env.INTEGRATION_TOKEN;
     const isPublicToken = [process.env.INBOX_TOKEN, process.env.NEXT_PUBLIC_INBOX_TOKEN]
       .some((token) => token && token === integrationToken);
-    // Disable only bearer fallback on collision; verified sessions still resolve.
+    // Blank configuration disables bearer auth. Preserve nonblank secrets exactly.
+    // Explicit null avoids the resolver's environment default for undefined.
     const { userId } = await resolveAuthorizedUser(request, {
-      integrationToken: isPublicToken ? null : integrationToken,
+      integrationToken: !integrationToken?.trim() || isPublicToken ? null : integrationToken,
     });
     return userId || null;
   } catch {
+    // Session lookup errors are swallowed inside the shared resolver; this
+    // diagnostic covers only an unexpected rejection escaping that resolver.
+    diagnose("auth");
     return null;
   }
 }
@@ -73,6 +89,7 @@ export async function GET(request) {
     if (error) throw error;
     return withCors(NextResponse.json(data || { key, value: null, updated_at: null }));
   } catch {
+    diagnose("get");
     return withCors(NextResponse.json({ error: "internal_error" }, { status: 500 }));
   }
 }
@@ -102,6 +119,7 @@ export async function PUT(request) {
     if (error) throw error;
     return withCors(NextResponse.json(data));
   } catch {
+    diagnose("put");
     return withCors(NextResponse.json({ error: "internal_error" }, { status: 500 }));
   }
 }
