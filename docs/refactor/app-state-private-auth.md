@@ -20,7 +20,12 @@ session uses that user's ID. A session takes precedence over an accompanying
 private integration bearer or public inbox bearer.
 
 Without a verified session, only the private `INTEGRATION_TOKEN` can authorize
-the request, and it maps to the configured `OWNER_USER_ID`. An unset or blank
+the request, and it maps to the configured `OWNER_USER_ID`. If its configured
+value equals either nonempty `INBOX_TOKEN` or `NEXT_PUBLIC_INBOX_TOKEN`, this
+route passes explicit `integrationToken: null` to the existing resolver to
+disable integration bearer fallback. Verified owner/member sessions still work,
+including with that colliding Authorization bearer. A distinct private token
+remains supported. An unset or blank
 owner fails closed for integration-only requests. There is no implicit owner
 fallback. Anonymous callers, public inbox tokens alone, cron credentials alone,
 and stale sessions alone receive `401 { error: "unauthorized" }` before key
@@ -38,6 +43,13 @@ keys (`project-priority-v2`, `milestones`), the success DTO
 existing value/upsert semantics remain intact. Returned or thrown database
 errors become fixed `500 { error: "internal_error" }` responses with no native
 message. No new body limits or storage schemas were introduced.
+
+PUT requires a non-null, non-array object with its own `value` field. JSON
+primitives, null, arrays, and objects missing that field return the existing
+`400 { error: "validation_error", message: "value is required" }` DTO before
+database initialization. Values inside the field retain existing semantics,
+including `value: null`, arrays, and objects. Authentication still precedes body
+parsing, so an unauthorized primitive body receives the fixed 401 response.
 
 All explicit route responses, including validation errors, authorization errors,
 database failures, and OPTIONS, carry `Cache-Control: no-store` and
@@ -78,7 +90,7 @@ not prove that legacy cached items belong to that account.
 
 ## Actual verification and pending work
 
-Tests were written and run before the implementation changes:
+The original boundary change's tests were written and run before implementation:
 
 ```sh
 npm test --workspace human-calendar -- \
@@ -105,6 +117,35 @@ npm test --workspace human-calendar -- \
   either unset or populated. These are mocked transport tests, not a browser or
   live authentication run.
 - `git diff --check` passed.
+
+### Scoped follow-up to b170224
+
+Parent source review identified public/private token value collisions and a
+top-level primitive PUT body throwing outside the database catch. This follow-up
+changes only `apps/web/app/api/app-state/route.js`, its route test file, and this
+note. It does not rotate credentials or change the global resolver, other
+endpoints, browser transport, or payload limits. Parent osstack retains
+orchestration and commit ownership; no nested agents or loops were used.
+
+The added regressions were run with the same four-suite command above before
+the minimal route fix:
+
+- RED: 8 failed, 163 passed (171 total). GET and PUT returned 200 instead of 401
+  for each public environment alias collision (four failures). Nonempty string,
+  positive/negative number, and true bodies threw a TypeError (four failures).
+- GREEN: all 171 passed across the app-state route/sync, route-gate-hardening,
+  and resolve-user suites after the route fix.
+- New authorization cases execute the actual resolver with only the `getUser`
+  server boundary mocked. They verify both public aliases, rejection before
+  body/DB access, and owner/member session scoping with and without the
+  colliding bearer. Existing distinct-private-token cases remain covered.
+- Body cases cover truthy/falsy primitives, null, arrays, and an empty object,
+  asserting the exact fixed DTO, no-store/nosniff headers, and no database
+  initialization. Unauthorized bodies are not parsed. Explicit null, array,
+  and object values retain the success DTO and stored value.
+
+These are local regression results, not a new independent audit PASS. Native
+HTTP verification and Fable audit of this follow-up remain pending as below.
 
 Actual local GoTrue + Next + Postgres HTTP verification is **pending**, owned by
 parent osstack; it was not run or claimed here. Fable 5.1 is reported quota-blocked,

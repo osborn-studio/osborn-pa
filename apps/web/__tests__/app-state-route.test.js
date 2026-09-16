@@ -17,6 +17,8 @@ const MEMBER = 'member-2';
 const KEYS = ['project-priority-v2', 'milestones'];
 const SECRET_ERROR = 'native error: private database/auth detail';
 const handlers = [['GET', GET], ['PUT', PUT]];
+const PUBLIC_TOKEN_ENVS = ['INBOX_TOKEN', 'NEXT_PUBLIC_INBOX_TOKEN'];
+const INVALID_BODIES = ['"nonempty"', '""', '1', '0', '-1', 'true', 'false', 'null', '[]', '[{"value":1}]', '{}'];
 let rows, dbError, dbThrow, upserts;
 
 function request(method, { token, cron, key = KEYS[0], rawBody = '{"value":[{"id":"new"}]}' } = {}) {
@@ -39,6 +41,7 @@ function expectSensitiveHeaders(res) {
 beforeEach(() => {
   vi.stubEnv('OWNER_USER_ID', OWNER);
   vi.stubEnv('INBOX_TOKEN', 'public-tok');
+  vi.stubEnv('NEXT_PUBLIC_INBOX_TOKEN', 'browser-public-tok');
   vi.stubEnv('INTEGRATION_TOKEN', 'private-tok');
   vi.stubEnv('CRON_SECRET', 'cron-tok');
   vi.stubEnv('MULTI_TENANT_READS', 'off');
@@ -82,6 +85,40 @@ afterEach(() => {
 
 describe('/api/app-state private authentication', () => {
   for (const [method, handler] of handlers) {
+    for (const publicEnv of PUBLIC_TOKEN_ENVS) {
+      it(`${method} rejects integration bearer colliding with ${publicEnv} before DB or body access`, async () => {
+        vi.stubEnv('INTEGRATION_TOKEN', process.env[publicEnv]);
+        for (const rawBody of ['{"value":[]}', 'true']) {
+          const req = request(method, { token: process.env[publicEnv], rawBody });
+          const parse = vi.spyOn(req, 'json');
+          const res = await handler(req);
+          expect(res.status).toBe(401);
+          expect(await res.json()).toEqual({ error: 'unauthorized' });
+          expectSensitiveHeaders(res);
+          expect(parse).not.toHaveBeenCalled();
+          expect(mocks.db).not.toHaveBeenCalled();
+        }
+        expect(mocks.getUser).toHaveBeenCalledTimes(2);
+      });
+
+      it.each([OWNER, MEMBER])(`${method} preserves %s session scope when integration bearer collides with ${publicEnv}`, async (userId) => {
+        vi.stubEnv('INTEGRATION_TOKEN', process.env[publicEnv]);
+        mocks.getUser.mockResolvedValue({ data: { user: { id: userId } } });
+        for (const token of [undefined, process.env[publicEnv]]) {
+          const otherUser = userId === OWNER ? MEMBER : OWNER;
+          const untouched = rows.get(`${otherUser}:${KEYS[0]}`);
+          const res = await handler(request(method, { token }));
+          expect(res.status).toBe(200);
+          const dto = await res.json();
+          expect(dto).toEqual({ key: KEYS[0], value: [{ id: method === 'PUT' ? 'new' : userId }], updated_at: expect.any(String) });
+          expectSensitiveHeaders(res);
+          expect(rows.get(`${otherUser}:${KEYS[0]}`)).toEqual(untouched);
+          if (method === 'PUT') expect(upserts.at(-1).row).toEqual({ user_id: userId, ...dto });
+        }
+        expect(mocks.getUser).toHaveBeenCalledTimes(2);
+      });
+    }
+
     it.each([
       ['anonymous', {}],
       ['public inbox token only', { token: 'public-tok' }],
@@ -193,8 +230,7 @@ describe('/api/app-state private authentication', () => {
 
   it.each([
     ['{broken', { error: 'invalid_json' }],
-    ['{}', { error: 'validation_error', message: 'value is required' }],
-    ['null', { error: 'validation_error', message: 'value is required' }],
+    ...INVALID_BODIES.map((body) => [body, { error: 'validation_error', message: 'value is required' }]),
   ])('PUT retains body validation for authenticated callers: %s', async (rawBody, expected) => {
     const res = await PUT(request('PUT', { token: 'private-tok', rawBody }));
     expect(res.status).toBe(400);
@@ -203,10 +239,22 @@ describe('/api/app-state private authentication', () => {
     expect(mocks.db).not.toHaveBeenCalled();
   });
 
-  it('PUT still accepts an explicit null value', async () => {
-    const res = await PUT(request('PUT', { token: 'private-tok', rawBody: '{"value":null}' }));
+  it.each(INVALID_BODIES)('PUT rejects unauthorized body %s before parsing', async (rawBody) => {
+    const req = request('PUT', { rawBody });
+    const parse = vi.spyOn(req, 'json');
+    const res = await PUT(req);
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'unauthorized' });
+    expectSensitiveHeaders(res);
+    expect(parse).not.toHaveBeenCalled();
+    expect(mocks.db).not.toHaveBeenCalled();
+  });
+
+  it.each([null, [], { nested: [1, null] }])('PUT still accepts value %j', async (value) => {
+    const res = await PUT(request('PUT', { token: 'private-tok', rawBody: JSON.stringify({ value }) }));
     expect(res.status).toBe(200);
-    expect((await res.json()).value).toBeNull();
+    expect(await res.json()).toEqual({ key: KEYS[0], value, updated_at: expect.any(String) });
+    expect(upserts.at(-1).row.value).toEqual(value);
     expectSensitiveHeaders(res);
   });
 
