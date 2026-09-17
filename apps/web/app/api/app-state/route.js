@@ -13,6 +13,7 @@
 
 import { NextResponse } from "next/server";
 import { getSupabase } from "../lib/knowledge/supabase.js";
+import { validateOperationResult } from "../lib/app-state-operation-receipts.js";
 import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
 
 // Only these keys may be read/written — prevents the endpoint from becoming
@@ -21,8 +22,11 @@ const ALLOWED_KEYS = new Set(["project-priority-v2", "milestones"]);
 const PRINCIPAL_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const EXPECTED_PRINCIPAL = "X-PA-Expected-Principal";
 const PROTOCOL = "X-PA-State-Protocol";
+const OPERATION = "X-PA-Operation-ID";
 const CAS_COLUMNS = "key, value, updated_at, state_revision";
 const CAS_ALLOW_HEADERS = `Content-Type, Authorization, ${EXPECTED_PRINCIPAL}, ${PROTOCOL}, If-Match, If-None-Match`;
+
+const OPERATION_ALLOW_HEADERS = `${CAS_ALLOW_HEADERS}, ${OPERATION}`;
 
 // Preserve existing bearer CORS support without enabling cross-origin cookies.
 const RESPONSE_HEADERS = {
@@ -44,7 +48,9 @@ export async function OPTIONS(request) {
   // Keep legacy preflights unchanged; advertise the extension when requested.
   const requested = request?.headers.get("Access-Control-Request-Headers") || "";
   const names = requested.split(",").map(h => h.trim().toLowerCase());
-  if (names.some(h => [PROTOCOL.toLowerCase(), "if-match", "if-none-match"].includes(h))) {
+  if (names.includes(OPERATION.toLowerCase())) {
+    headers["Access-Control-Allow-Headers"] = OPERATION_ALLOW_HEADERS;
+  } else if (names.some(h => [PROTOCOL.toLowerCase(), "if-match", "if-none-match"].includes(h))) {
     headers["Access-Control-Allow-Headers"] = CAS_ALLOW_HEADERS;
   } else if (!names.includes(EXPECTED_PRINCIPAL.toLowerCase())) {
     headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization";
@@ -116,12 +122,14 @@ function failure(error, status) {
 // a caller that sent any protocol or condition header to an unconditional write.
 function protocolError(request) {
   const protocol = request.headers.get(PROTOCOL);
+  if (protocol !== null && !["cas-v1", "cas-v2"].includes(protocol)) return failure("invalid_protocol", 400);
+  if (request.headers.get(OPERATION) !== null && protocol !== "cas-v2") return failure("operation_protocol_required", 400);
   if (protocol === null) {
     return request.headers.get("If-Match") !== null || request.headers.get("If-None-Match") !== null
       ? failure("protocol_required", 400) : null;
   }
-  if (protocol !== "cas-v1") return failure("invalid_protocol", 400);
   if (process.env.APP_STATE_CAS_PROTOCOL !== "on") return failure("protocol_unavailable", 503);
+  if (protocol === "cas-v2" && process.env.APP_STATE_OPERATION_RECEIPTS !== "on") return failure("protocol_unavailable", 503);
   if (request.headers.get(EXPECTED_PRINCIPAL) === null) return failure("principal_required", 400);
   return null;
 }
@@ -141,16 +149,21 @@ function writeCondition(request) {
   return { error: failure("invalid_precondition", 400) };
 }
 
-function casSuccess(data, key, userId) {
+function casSuccess(data, key, userId, protocol = "cas-v1", receipt = null) {
   // Missing rows alone are absence; a malformed existing revision fails closed.
   if (data !== null && !validRevision(data.state_revision)) throw new Error("Invalid state revision");
   const dto = data === null
     ? { key, value: null, updated_at: null, state_revision: null }
     : { key: data.key, value: data.value, updated_at: data.updated_at, state_revision: data.state_revision };
-  const res = success(dto, userId);
-  res.headers.set(PROTOCOL, "cas-v1");
+  const res = success(receipt ? { ...dto, ...receipt } : dto, userId);
+  res.headers.set(PROTOCOL, protocol);
   res.headers.set("Access-Control-Allow-Headers", CAS_ALLOW_HEADERS);
   res.headers.set("Access-Control-Expose-Headers", `X-PA-Principal, ETag, ${PROTOCOL}`);
+  if (receipt) {
+    res.headers.set(OPERATION, receipt.operation_id);
+    res.headers.set("Access-Control-Allow-Headers", OPERATION_ALLOW_HEADERS);
+    res.headers.set("Access-Control-Expose-Headers", `X-PA-Principal, ETag, ${PROTOCOL}, ${OPERATION}`);
+  }
   if (data !== null) res.headers.set("ETag", `"${data.state_revision}"`);
   return res;
 }
@@ -162,7 +175,8 @@ export async function GET(request) {
   if (bindingError) return bindingError;
   const extensionError = protocolError(request);
   if (extensionError) return extensionError;
-  const cas = request.headers.get(PROTOCOL) === "cas-v1";
+  const protocol = request.headers.get(PROTOCOL);
+  const cas = protocol !== null;
   const key = getKey(request);
   if (!key) return withCors(NextResponse.json({ error: "invalid_key" }, { status: 400 }));
   try {
@@ -174,7 +188,7 @@ export async function GET(request) {
       .eq("key", key)
       .maybeSingle();
     if (error) throw error;
-    if (cas) return casSuccess(data, key, userId);
+    if (cas) return casSuccess(data, key, userId, protocol);
     return success(data || { key, value: null, updated_at: null }, userId);
   } catch {
     diagnose("get");
@@ -189,9 +203,15 @@ export async function PUT(request) {
   if (bindingError) return bindingError;
   const extensionError = protocolError(request);
   if (extensionError) return extensionError;
-  const cas = request.headers.get(PROTOCOL) === "cas-v1";
+  const protocol = request.headers.get(PROTOCOL);
+  const cas = protocol !== null;
   const key = getKey(request);
   if (!key) return withCors(NextResponse.json({ error: "invalid_key" }, { status: 400 }));
+  const operationId = request.headers.get(OPERATION);
+  if (protocol === "cas-v2") {
+    if (operationId === null) return failure("operation_id_required", 400);
+    if (!validRevision(operationId)) return failure("invalid_operation_id", 400);
+  }
   const condition = cas ? writeCondition(request) : null;
   if (condition?.error) return condition.error;
   let body;
@@ -203,6 +223,20 @@ export async function PUT(request) {
   }
   try {
     const sb = getSupabase();
+    if (protocol === "cas-v2") {
+      const { data, error } = await sb.rpc("app_state_apply_operation", {
+        p_user_id: userId, p_key: key, p_operation_id: operationId,
+        p_expected_revision: condition.create ? null : condition.revision,
+        p_create_only: Boolean(condition.create), p_value: body.value,
+      });
+      if (error) throw error;
+      const result = validateOperationResult(data, key, condition.revision);
+      if (result.outcome === "operation_conflict") return failure("operation_changed", 409);
+      if (result.outcome === "state_conflict") {
+        return withCors(NextResponse.json({ error: "state_conflict", operation_id: operationId, replayed: result.replayed }, { status: 412 }));
+      }
+      return casSuccess(result.state, key, userId, protocol, { operation_id: operationId, replayed: result.replayed });
+    }
     if (cas) {
       const change = { value: body.value, updated_at: new Date().toISOString() };
       const table = sb.from("app_state");
