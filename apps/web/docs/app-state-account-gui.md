@@ -43,9 +43,15 @@ principal, and inconclusive events synchronously revoke the prior capability
 before notifying React. Each request/callback captures its own capability;
 `isCurrent()` never points an old callback at a new account. Event-expected B
 rejects a subsequently returned A, and generation fences discard earlier
-verification results/rejections. Same-verified-principal TOKEN_REFRESHED and
-INITIAL_SESSION reverify without replacing the capability or unsaved form.
-A failed verification still revokes it.
+verification results/rejections. Same-verified-principal TOKEN_REFRESHED,
+INITIAL_SESSION, and SIGNED_IN reverify on the scheduled timer without replacing
+the existing capability, epoch, unsaved form, or selected editor while pending
+or after same-principal success. The installed Supabase SDK can emit SIGNED_IN
+again when recovering an existing session or refocusing a tab. Preservation
+requires a valid event UUID matching an already verified capability; the event
+alone never grants identity. A mismatched, erroneous, null, or timed-out getUser
+result still revokes it. Repeated events supersede prior verification generations;
+late results or rejections cannot restore or revoke the current generation.
 
 Verification has a 15-second deadline even when getUser never settles. SDK
 unavailability, subscription failure, malformed user, and SDK errors show a
@@ -110,7 +116,7 @@ post-hydration save behavior is retained. Local-only form drafts are not saved.
 
 Identity invalidation/error, account switch, retry, or full unmount can discard
 unsynced forms and in-memory edits. Scoped best-effort caches do not make that
-safe or recoverable. Same-principal refresh preservation only covers the two
+safe or recoverable. Same-principal event preservation only covers the three
 verified-principal event cases above; it is not general recovery assurance.
 
 **Visibility/BFcache revalidation is an unimplemented future gate.** This slice
@@ -124,9 +130,10 @@ than silently remounting it away. Native browser acceptance is still required.
 Actual RED runs demonstrated pre-verification business rendering/missing
 lifecycle, stale subscription authority after retry/failure, timers surviving
 unmount, and capability revocation occurring after child layout cleanup. The
-corresponding focused GREEN run passes 72 new tests across
+SIGNED_IN regression RED run additionally failed 20 preservation cases before
+the policy change (80 passed). The focused GREEN run now passes 100 tests across
 `app-state-account-lifecycle.test.js` and `app-state-account-gui.test.jsx`.
-The final full web run passes **168 test files / 3,359 tests**.
+The final full web run passes **168 test files / 3,387 tests**.
 
 GUI tests use real React panels and actual scoped transport. Only the SDK
 boundary, HTTP, and decorative/shared UI dependencies are mocked. Coverage

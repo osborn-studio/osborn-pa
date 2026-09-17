@@ -94,13 +94,58 @@ for (const [name, Component, key, legacy, item] of cases) describe(name + ' scop
     expect(writes().every(r => r.opts.headers.get('X-PA-Expected-Principal') === B)).toBe(true);
   });
 
-  it.each(['TOKEN_REFRESHED', 'INITIAL_SESSION'])('preserves unsaved form on same-principal %s', async kind => {
+  it.each(['TOKEN_REFRESHED', 'INITIAL_SESSION', 'SIGNED_IN'])('preserves unsaved form on same-principal %s', async kind => {
     await hydrate(Component, item);
     if (name === 'milestone') await click(button('新建'));
     const selector = name === 'matrix' ? '[placeholder="输入项目名称"]' : '[placeholder="里程碑名称"]';
     await fill(selector, 'unsaved'); const input = host.querySelector(selector), count = reads().length;
-    event(kind, A); await tick(); await verify(A);
+    event(kind, A);
+    expect(host.querySelector(selector)).toBe(input); expect(input.value).toBe('unsaved');
+    expect(auth.getUser).toHaveBeenCalledOnce();
+    await tick(); expect(auth.getUser).toHaveBeenCalledTimes(2);
+    expect(host.querySelector(selector)).toBe(input); expect(input.value).toBe('unsaved');
+    await verify(A);
     expect(host.querySelector(selector)).toBe(input); expect(input.value).toBe('unsaved'); expect(reads()).toHaveLength(count);
+  });
+
+  it('preserves the selected editor and draft through repeated same-principal SIGNED_IN', async () => {
+    await hydrate(Component, item);
+    await click(host.querySelector(name === 'matrix' ? 'button[aria-label="改名项目 A private project"]' : '[title="编辑"]'));
+    const selector = name === 'matrix' ? 'textarea[aria-label="改名项目 A private project"]' : '[placeholder="里程碑名称"]';
+    await fill(selector, 'unsaved edit'); const input = host.querySelector(selector), count = requests.length;
+    event('SIGNED_IN', A); await tick(); const old = users.at(-1);
+    event('SIGNED_IN', A); await tick();
+    expect(host.querySelector(selector)).toBe(input); expect(input.value).toBe('unsaved edit');
+    await verify(B, old); // A superseded mismatch cannot revoke the current generation.
+    expect(host.querySelector(selector)).toBe(input); expect(input.value).toBe('unsaved edit');
+    await verify(A);
+    expect(host.querySelector(selector)).toBe(input); expect(input.value).toBe('unsaved edit');
+    expect(requests).toHaveLength(count);
+  });
+
+  it.each(['mismatch', 'error', 'null', 'timeout'])('removes preserved SIGNED_IN form on verification %s', async kind => {
+    await hydrate(Component, item);
+    if (name === 'milestone') await click(button('新建'));
+    const selector = name === 'matrix' ? '[placeholder="输入项目名称"]' : '[placeholder="里程碑名称"]';
+    await fill(selector, 'unsaved'); const input = host.querySelector(selector), count = requests.length;
+    event('SIGNED_IN', A); await tick(); const pending = users.at(-1);
+    expect(host.querySelector(selector)).toBe(input); expect(input.value).toBe('unsaved');
+    if (kind === 'timeout') await advance(15_000);
+    else if (kind === 'error') await act(async () => pending.resolve({ error: new Error('private identity payload') }));
+    else await verify(kind === 'null' ? null : B, pending);
+    expect(host.querySelector('input')).toBeNull(); expect(host.textContent).not.toContain('A private');
+    expect(host.querySelector(kind === 'null' ? '[role="status"]' : '[role="alert"]')).toBeTruthy();
+    await verify(A, pending); expect(host.querySelector('input')).toBeNull();
+    expect(requests).toHaveLength(count); expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it.each([undefined, 'owner'])('revokes unknown SIGNED_IN principal %s before revalidation', async id => {
+    await hydrate(Component, item); const count = requests.length;
+    event('SIGNED_IN', id);
+    expect(host.querySelector('input')).toBeNull(); expect(host.textContent).not.toContain('A private');
+    expect(auth.getUser).toHaveBeenCalledOnce(); expect(requests).toHaveLength(count);
+    await tick(); await verify(null); expect(host.textContent).toContain('请先登录');
+    expect(requests).toHaveLength(count);
   });
 
   it('signed out never falls back to an owner or starts a business read', async () => {
