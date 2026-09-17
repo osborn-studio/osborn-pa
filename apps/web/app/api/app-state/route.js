@@ -20,6 +20,9 @@ import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
 const ALLOWED_KEYS = new Set(["project-priority-v2", "milestones"]);
 const PRINCIPAL_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const EXPECTED_PRINCIPAL = "X-PA-Expected-Principal";
+const PROTOCOL = "X-PA-State-Protocol";
+const CAS_COLUMNS = "key, value, updated_at, state_revision";
+const CAS_ALLOW_HEADERS = `Content-Type, Authorization, ${EXPECTED_PRINCIPAL}, ${PROTOCOL}, If-Match, If-None-Match`;
 
 // Preserve existing bearer CORS support without enabling cross-origin cookies.
 const RESPONSE_HEADERS = {
@@ -40,7 +43,10 @@ export async function OPTIONS(request) {
   const headers = { ...RESPONSE_HEADERS, Vary: "Access-Control-Request-Headers" };
   // Keep legacy preflights unchanged; advertise the extension when requested.
   const requested = request?.headers.get("Access-Control-Request-Headers") || "";
-  if (!requested.split(",").some(h => h.trim().toLowerCase() === EXPECTED_PRINCIPAL.toLowerCase())) {
+  const names = requested.split(",").map(h => h.trim().toLowerCase());
+  if (names.some(h => [PROTOCOL.toLowerCase(), "if-match", "if-none-match"].includes(h))) {
+    headers["Access-Control-Allow-Headers"] = CAS_ALLOW_HEADERS;
+  } else if (!names.includes(EXPECTED_PRINCIPAL.toLowerCase())) {
     headers["Access-Control-Allow-Headers"] = "Content-Type, Authorization";
   }
   return new NextResponse(null, { status: 204, headers });
@@ -102,22 +108,73 @@ function success(data, userId) {
   return res;
 }
 
+function failure(error, status) {
+  return withCors(NextResponse.json({ error }, { status }));
+}
+
+// Run only after auth and the existing principal validation. Never downgrade
+// a caller that sent any protocol or condition header to an unconditional write.
+function protocolError(request) {
+  const protocol = request.headers.get(PROTOCOL);
+  if (protocol === null) {
+    return request.headers.get("If-Match") !== null || request.headers.get("If-None-Match") !== null
+      ? failure("protocol_required", 400) : null;
+  }
+  if (protocol !== "cas-v1") return failure("invalid_protocol", 400);
+  if (process.env.APP_STATE_CAS_PROTOCOL !== "on") return failure("protocol_unavailable", 503);
+  if (request.headers.get(EXPECTED_PRINCIPAL) === null) return failure("principal_required", 400);
+  return null;
+}
+
+function validRevision(revision) {
+  return typeof revision === "string" && revision.length === 36 && PRINCIPAL_SHAPE.test(revision);
+}
+
+function writeCondition(request) {
+  const match = request.headers.get("If-Match");
+  const none = request.headers.get("If-None-Match");
+  if (match === null && none === null) return { error: failure("precondition_required", 428) };
+  if (match === null && none === "*") return { create: true };
+  if (none === null && match?.length === 38 && match.startsWith('"') && match.endsWith('"') && validRevision(match.slice(1, -1))) {
+    return { revision: match.slice(1, -1) };
+  }
+  return { error: failure("invalid_precondition", 400) };
+}
+
+function casSuccess(data, key, userId) {
+  // Missing rows alone are absence; a malformed existing revision fails closed.
+  if (data !== null && !validRevision(data.state_revision)) throw new Error("Invalid state revision");
+  const dto = data === null
+    ? { key, value: null, updated_at: null, state_revision: null }
+    : { key: data.key, value: data.value, updated_at: data.updated_at, state_revision: data.state_revision };
+  const res = success(dto, userId);
+  res.headers.set(PROTOCOL, "cas-v1");
+  res.headers.set("Access-Control-Allow-Headers", CAS_ALLOW_HEADERS);
+  res.headers.set("Access-Control-Expose-Headers", `X-PA-Principal, ETag, ${PROTOCOL}`);
+  if (data !== null) res.headers.set("ETag", `"${data.state_revision}"`);
+  return res;
+}
+
 export async function GET(request) {
   const userId = await authorizedUserId(request);
   if (!userId) return withCors(NextResponse.json({ error: "unauthorized" }, { status: 401 }));
   const bindingError = principalError(request, userId);
   if (bindingError) return bindingError;
+  const extensionError = protocolError(request);
+  if (extensionError) return extensionError;
+  const cas = request.headers.get(PROTOCOL) === "cas-v1";
   const key = getKey(request);
   if (!key) return withCors(NextResponse.json({ error: "invalid_key" }, { status: 400 }));
   try {
     const sb = getSupabase();
     const { data, error } = await sb
       .from("app_state")
-      .select("key, value, updated_at")
+      .select(cas ? CAS_COLUMNS : "key, value, updated_at")
       .eq("user_id", userId)
       .eq("key", key)
       .maybeSingle();
     if (error) throw error;
+    if (cas) return casSuccess(data, key, userId);
     return success(data || { key, value: null, updated_at: null }, userId);
   } catch {
     diagnose("get");
@@ -130,8 +187,13 @@ export async function PUT(request) {
   if (!userId) return withCors(NextResponse.json({ error: "unauthorized" }, { status: 401 }));
   const bindingError = principalError(request, userId);
   if (bindingError) return bindingError;
+  const extensionError = protocolError(request);
+  if (extensionError) return extensionError;
+  const cas = request.headers.get(PROTOCOL) === "cas-v1";
   const key = getKey(request);
   if (!key) return withCors(NextResponse.json({ error: "invalid_key" }, { status: 400 }));
+  const condition = cas ? writeCondition(request) : null;
+  if (condition?.error) return condition.error;
   let body;
   try { body = await request.json(); } catch {
     return withCors(NextResponse.json({ error: "invalid_json" }, { status: 400 }));
@@ -141,6 +203,19 @@ export async function PUT(request) {
   }
   try {
     const sb = getSupabase();
+    if (cas) {
+      const change = { value: body.value, updated_at: new Date().toISOString() };
+      const table = sb.from("app_state");
+      const query = condition.create
+        ? table.insert({ user_id: userId, key, ...change })
+        : table.update(change).eq("user_id", userId).eq("key", key).eq("state_revision", condition.revision);
+      const { data, error } = await query.select(CAS_COLUMNS).maybeSingle();
+      if (condition.create && error?.code === "23505") return failure("state_conflict", 412);
+      if (error) throw error;
+      if (!condition.create && data === null) return failure("state_conflict", 412);
+      if (data === null) throw new Error("Missing inserted state");
+      return casSuccess(data, key, userId);
+    }
     const { data, error } = await sb
       .from("app_state")
       .upsert(
