@@ -71,7 +71,7 @@ for (const [method, handler] of [['GET', GET], ['PUT', PUT]]) describe(`${method
     vi.stubEnv('APP_STATE_CAS_PROTOCOL', 'off');
     await expectEarly(handler, request(method, { principal: null, key: 'unknown', body: null }), 503, 'protocol_unavailable');
   });
-  it.each(['', ' ', 'CAS-V1', 'cas-v2', 'cas-v1, cas-v1', 'cas-v1,legacy', ' cas-v1', 'cas-v1\n'])('rejects explicit malformed protocol %j, even flag-off', async protocol => {
+  it.each(['', ' ', 'CAS-V1', 'cas-v999', 'cas-v1, cas-v1', 'cas-v1,legacy', ' cas-v1', 'cas-v1\n'])('rejects explicit malformed protocol %j, even flag-off', async protocol => {
     vi.stubEnv('APP_STATE_CAS_PROTOCOL', 'off');
     await expectEarly(handler, request(method, { protocol }), 400, 'invalid_protocol');
   });
