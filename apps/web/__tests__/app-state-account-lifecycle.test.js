@@ -40,10 +40,13 @@ it.each(['resolve', 'reject'])('supersedes an inflight getUser %s and never rest
   expect(lifecycle.getSnapshot().capability.principal).toBe(B);
 });
 
-it.each(['TOKEN_REFRESHED', 'INITIAL_SESSION'])('preserves the verified capability on same-principal %s', async event => {
+it.each(['TOKEN_REFRESHED', 'INITIAL_SESSION', 'SIGNED_IN'])('preserves the verified capability on same-principal %s', async event => {
   lifecycle.start(); await tick(); calls[0].resolve(user(A)); await tick();
   const cap = lifecycle.getSnapshot().capability;
-  callback(event, { user: { id: A } }); await tick();
+  callback(event, { user: { id: A } });
+  expect(lifecycle.getSnapshot().capability).toBe(cap); expect(cap.isCurrent()).toBe(true);
+  await Promise.resolve(); expect(auth.getUser).toHaveBeenCalledOnce();
+  await tick(); expect(auth.getUser).toHaveBeenCalledTimes(2);
   expect(lifecycle.getSnapshot().capability).toBe(cap);
   calls[1].resolve(user(A)); await tick(); expect(lifecycle.getSnapshot().capability).toBe(cap);
 });
@@ -132,4 +135,60 @@ it('does not revive a timed-out identity if it succeeds before retry', async () 
   lifecycle.start(); await tick(); await vi.advanceTimersByTimeAsync(15_000);
   calls[0].resolve(user(A)); await tick();
   expect(lifecycle.getSnapshot().status).toBe('error'); expect(lifecycle.getSnapshot().capability).toBeNull();
+});
+
+
+it.each(['mismatch', 'error', 'reject', 'null', 'timeout'])('revokes preserved SIGNED_IN capability on verification %s', async kind => {
+  lifecycle.start(); await tick(); calls[0].resolve(user(A)); await tick();
+  const cap = lifecycle.getSnapshot().capability;
+  callback('SIGNED_IN', { user: { id: A } }); await tick();
+  expect(lifecycle.getSnapshot().capability).toBe(cap); expect(cap.isCurrent()).toBe(true);
+  const changes = []; lifecycle.subscribe(() => changes.push(cap.isCurrent()));
+  if (kind === 'timeout') await vi.advanceTimersByTimeAsync(15_000);
+  else {
+    if (kind === 'reject') calls[1].reject(new Error('private'));
+    else calls[1].resolve(kind === 'error' ? { ...user(A), error: new Error('private') } : user(kind === 'null' ? null : B));
+    await tick();
+  }
+  expect(cap.isCurrent()).toBe(false); expect(changes).toEqual([false]);
+  expect(lifecycle.getSnapshot().capability).toBeNull();
+  expect(lifecycle.getSnapshot().status).toBe(kind === 'null' ? 'signed-out' : 'error');
+  calls[1].resolve(user(A)); await tick();
+  expect(lifecycle.getSnapshot().capability).toBeNull(); expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([B, null, 'owner'])('revokes synchronously for different or unknown SIGNED_IN principal %s', async id => {
+  lifecycle.start(); await tick(); calls[0].resolve(user(A)); await tick();
+  const cap = lifecycle.getSnapshot().capability;
+  callback('SIGNED_IN', id === null ? null : { user: { id } });
+  expect(cap.isCurrent()).toBe(false); expect(lifecycle.getSnapshot().capability).toBeNull();
+  expect(auth.getUser).toHaveBeenCalledOnce();
+  await tick(); expect(lifecycle.getSnapshot().capability).toBeNull();
+  calls[1].resolve(user(B)); await tick();
+  expect(lifecycle.getSnapshot().capability.principal).toBe(B);
+});
+
+it('does not grant identity from SIGNED_IN before initial verification', async () => {
+  lifecycle.start(); callback('SIGNED_IN', { user: { id: A } });
+  expect(lifecycle.getSnapshot().capability).toBeNull(); expect(auth.getUser).not.toHaveBeenCalled();
+  await tick(); expect(lifecycle.getSnapshot().capability).toBeNull();
+  calls[0].resolve(user(A)); await tick();
+  expect(lifecycle.getSnapshot().capability.principal).toBe(A);
+});
+
+it.each(['resolve', 'reject'])('repeated same-principal SIGNED_IN fences superseded verification %s', async method => {
+  lifecycle.start(); await tick(); calls[0].resolve(user(A)); await tick();
+  const cap = lifecycle.getSnapshot().capability;
+  callback('SIGNED_IN', { user: { id: A } }); await tick();
+  callback('SIGNED_IN', { user: { id: A } }); await tick();
+  expect(lifecycle.getSnapshot().capability).toBe(cap);
+  calls[1][method](method === 'resolve' ? user(B) : new Error('superseded'));
+  await tick(); expect(lifecycle.getSnapshot().capability).toBe(cap);
+  calls[2].resolve(user(A)); await tick(); expect(lifecycle.getSnapshot().capability).toBe(cap);
+  callback('SIGNED_IN', { user: { id: A } }); await tick();
+  callback('SIGNED_IN', { user: { id: A } }); await tick();
+  calls[4].resolve(user(null)); await tick();
+  calls[3].resolve(user(A)); await tick();
+  expect(cap.isCurrent()).toBe(false); expect(lifecycle.getSnapshot().capability).toBeNull();
+  expect(lifecycle.getSnapshot().status).toBe('signed-out'); expect(vi.getTimerCount()).toBe(0);
 });

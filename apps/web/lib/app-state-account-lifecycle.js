@@ -137,7 +137,8 @@ export function createAppStateAccountLifecycle({
           revoke(); publish({ ...snapshot, status: 'signed-out' }); return;
         }
         const expected = principalOf(session?.user);
-        const preserve = (event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION') &&
+        // SDK recovery/refocus can emit SIGNED_IN for an already verified user.
+        const preserve = (event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION' || event === 'SIGNED_IN') &&
           expected && snapshot.capability?.principal === expected;
         if (!preserve) revoke();
         verify(auth, expected);
