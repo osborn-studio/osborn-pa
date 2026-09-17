@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { I, ld, sv } from "./lib";
 import { loadSyncedList, saveSyncedList } from "../lib/app-state-sync";
+import AppStateAccountBoundary, { useAppStateAccount, useAccountState as useState } from "./AppStateAccountBoundary";
 import { useAppStateSyncStatus } from "../lib/use-app-state-sync-status";
 import GanttView from "./GanttView";
 import MilestoneView from "./MilestoneView";
@@ -317,7 +318,7 @@ function PriorityCanvas({ items, selectedId, onSelect, onDragStart, onRename, ma
   );
 }
 
-function LandscapeView({ onBack }) {
+function LandscapeView({ onBack, accountScoped }) {
   return (
     <div>
       <div style={styles.landscapeHeader}>
@@ -330,12 +331,24 @@ function LandscapeView({ onBack }) {
         </div>
       </div>
       <GanttView />
-      <MilestoneView />
+      <MilestoneView accountScoped={accountScoped} />
     </div>
   );
 }
 
-export default function ProjectPriorityMatrix() {
+export default function ProjectPriorityMatrix({ accountScoped = process.env.NEXT_PUBLIC_APP_STATE_ACCOUNT_SCOPED === 'on' } = {}) {
+  const account = useAppStateAccount();
+  if (account) return <ProjectPriorityMatrixInner account={account} />;
+  if (accountScoped) return <AppStateAccountBoundary><ProjectPriorityMatrixScoped /></AppStateAccountBoundary>;
+  return <ProjectPriorityMatrixInner />;
+}
+
+function ProjectPriorityMatrixScoped() {
+  return <ProjectPriorityMatrixInner account={useAppStateAccount()} />;
+}
+
+function ProjectPriorityMatrixInner({ account = null }) {
+  const isCurrent = () => !account || account.isCurrent();
   const [items, setItems] = useState([]);
   const [title, setTitle] = useState("");
   const [selectedId, setSelectedId] = useState(null);
@@ -344,6 +357,7 @@ export default function ProjectPriorityMatrix() {
   const [notice, setNotice] = useState("");
   const [sortMode, setSortMode] = useState("priority");
   const [quadrantFilter, setQuadrantFilter] = useState("all");
+  const noticeTimerRef = useRef(null);
   const matrixRef = useRef(null);
   const dragCleanupRef = useRef(null);
   const splitDragCleanupRef = useRef(null);
@@ -363,8 +377,8 @@ export default function ProjectPriorityMatrix() {
     setInitialReadPending(true);
     hydratedRef.current = false;
     const complete = beginSync("loading");
-    loadSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY).then(({ list, source, cloudRead }) => {
-      if (!mounted) return;
+    (account ? account.session.load(PROJECT_PRIORITY_CLOUD_KEY) : loadSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY)).then(({ list, source, cloudRead }) => {
+      if (!mounted || !isCurrent()) return;
       cloudReadRef.current = cloudRead === true;
       hydratedRef.current = true;
       const actualItems = Array.isArray(list) ? list : [];
@@ -375,16 +389,17 @@ export default function ProjectPriorityMatrix() {
       setInitialReadPending(false);
       complete(source === "cloud");
     }, () => {
-      if (!mounted) return;
+      if (!mounted || !isCurrent()) return;
       setInitialReadPending(false);
       complete(false);
     });
     return () => { mounted = false; };
-  }, [beginSync]);
+  }, [beginSync, account]);
 
   // Hydration may write only after this mount read a usable cloud list. User
   // edits still attempt the local cache while an unverified read fences the PUT.
   useEffect(() => {
+    if (!isCurrent()) return;
     if (!pendingCompletionRef.current) {
       if (!hydratedRef.current) return;
       if (!cloudReadRef.current) return;
@@ -392,16 +407,22 @@ export default function ProjectPriorityMatrix() {
     if (items.length) {
       const complete = pendingCompletionRef.current || beginSync();
       pendingCompletionRef.current = null;
-      saveSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY, items, { cloudRead: cloudReadRef.current }).then(complete, () => complete(false));
+      const finish = ok => { if (isCurrent()) complete(ok); };
+      (account ? account.session.save(PROJECT_PRIORITY_CLOUD_KEY, items)
+        : saveSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY, items, { cloudRead: cloudReadRef.current })).then(finish, () => finish(false));
     }
-  }, [items, beginSync]);
+  }, [items, beginSync, account]);
 
   useEffect(() => {
-    ld(SPLIT_STORAGE_KEY, 45).then(value => setSplitRatio(clampSplitRatio(value)));
+    // Scoped views keep layout in memory too: no global IDB/cache access.
+    if (account) return;
+    let mounted = true;
+    ld(SPLIT_STORAGE_KEY, 45).then(value => { if (mounted) setSplitRatio(clampSplitRatio(value)); });
+    return () => { mounted = false; };
   }, []);
 
   useEffect(() => {
-    sv(SPLIT_STORAGE_KEY, splitRatio);
+    if (!account) sv(SPLIT_STORAGE_KEY, splitRatio);
   }, [splitRatio]);
 
   const allEnriched = useMemo(() => sortProjectPriorityItems(items), [items]);
@@ -415,7 +436,7 @@ export default function ProjectPriorityMatrix() {
 
   const addProject = event => {
     event.preventDefault();
-    if (initialReadPending) return;
+    if (initialReadPending || !isCurrent()) return;
     const clean = title.trim();
     if (!clean) return;
     const next = {
@@ -435,11 +456,12 @@ export default function ProjectPriorityMatrix() {
     setSelectedId(next.id);
     setTitle("");
     setNotice(`已添加：${clean}`);
-    window.setTimeout(() => setNotice(""), 2200);
+    clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => { if (isCurrent()) setNotice(""); }, 2200);
   };
 
   const updateItem = (id, patch) => {
-    if (initialReadPending) return;
+    if (initialReadPending || !isCurrent()) return;
     pendingCompletionRef.current = beginSync();
     setItems(prev => prev.map(item => item.id === id ? { ...item, ...patch } : item));
   };
@@ -447,7 +469,7 @@ export default function ProjectPriorityMatrix() {
 
   const beginDrag = (event, id) => {
     event.preventDefault();
-    if (initialReadPending) return;
+    if (initialReadPending || !isCurrent()) return;
     setSelectedId(id);
     const startRect = matrixRef.current?.getBoundingClientRect();
     const item = allEnriched.find(item => item.id === id);
@@ -462,6 +484,7 @@ export default function ProjectPriorityMatrix() {
     };
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const move = event => {
+      if (!isCurrent()) return;
       const rect = matrixRef.current?.getBoundingClientRect();
       if (!rect) return;
       updateItem(id, coordinateFromPointer({
@@ -472,6 +495,8 @@ export default function ProjectPriorityMatrix() {
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("mousemove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("mouseup", up);
       dragCleanupRef.current = null;
     };
     dragCleanupRef.current?.();
@@ -484,6 +509,7 @@ export default function ProjectPriorityMatrix() {
 
   useEffect(() => {
     return () => {
+      clearTimeout(noticeTimerRef.current);
       dragCleanupRef.current?.();
       splitDragCleanupRef.current?.();
     };
@@ -491,7 +517,9 @@ export default function ProjectPriorityMatrix() {
 
   const beginSplitDrag = event => {
     event.preventDefault();
+    if (!isCurrent()) return;
     const move = event => {
+      if (!isCurrent()) return;
       const rect = layoutRef.current?.getBoundingClientRect();
       if (!rect) return;
       const ratio = ((event.clientX - rect.left) / rect.width) * 100;
@@ -500,6 +528,8 @@ export default function ProjectPriorityMatrix() {
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("mousemove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("mouseup", up);
       splitDragCleanupRef.current = null;
     };
     splitDragCleanupRef.current?.();
@@ -520,7 +550,7 @@ export default function ProjectPriorityMatrix() {
   );
 
   if (landscapeProjectId) {
-    return <>{cloudStatus}<LandscapeView onBack={() => setLandscapeProjectId(null)} /></>;
+    return <>{cloudStatus}<LandscapeView accountScoped={!!account} onBack={() => setLandscapeProjectId(null)} /></>;
   }
 
   return (
