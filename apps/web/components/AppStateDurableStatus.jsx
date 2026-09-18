@@ -25,7 +25,7 @@ export default function AppStateDurableStatus({ durable }) {
     <small>{state.localProjection ? "当前显示本机提交的列表候选" : "当前显示云端读取的列表"}</small>
     {state.localReadFailed && <small>本机提交已完成，但列表复查失败；请重新核查后继续编辑。</small>}
     {state.updateVersion > 0 && <small>列表有更新；正在输入的表单已保留，提交时仍核对原先所见版本。</small>}
-    <small>仅提交且本机保存成功的候选可在重新打开后恢复；未提交文字不会随完整导航保留。</small>
+    <small>本机已保存的提交可在重新打开后恢复；未提交草稿仅在当前页面会话中暂存，刷新、关闭页面或退出登录会清除。</small>
     {mode && <AppStateConflictPanel controller={controller} state={state} mode={mode} onClose={() => setMode(null)} />}
   </div>;
 }

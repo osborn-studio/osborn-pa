@@ -3,6 +3,8 @@ import { createAppStateOutbox } from './local/app-state-outbox.js';
 import { createDurableAppStateController } from './durable-app-state-controller.js';
 import { createScopedAppStateSession } from './scoped-app-state-session.js';
 
+import { createAppStateDraftMemory } from './app-state-draft-memory.js';
+
 const PRINCIPAL = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const principalOf = user => typeof user?.id === 'string' && PRINCIPAL.test(user.id) ? user.id : null;
 let nextEpoch = 0;
@@ -20,6 +22,7 @@ export function createAppStateAccountLifecycle({
   let snapshot = { status: 'verifying', capability: null, storageFailed: false };
   let generation = 0, disposed = false, started = false;
   let subscription, deadline, scheduled;
+  let suspendedData = null;
   let subscriptionEpoch = 0, suspended = false, pageBound = false;
   const listeners = new Set();
   const publish = next => { snapshot = next; listeners.forEach(listener => listener()); };
@@ -27,7 +30,8 @@ export function createAppStateAccountLifecycle({
     generation += 1;
     clearTimeout(deadline); clearTimeout(scheduled);
   };
-  const revoke = () => {
+  const revoke = (preserveDrafts = false) => {
+    if (!preserveDrafts) suspendedData = null;
     // isCurrent becomes false BEFORE invalidate or any React notification.
     const old = snapshot.capability;
     snapshot = { ...snapshot, capability: null, storageFailed: false };
@@ -49,6 +53,14 @@ export function createAppStateAccountLifecycle({
     };
     if (durable) {
       const controllers = new Map();
+      let recovered = suspendedData?.principal === principal ? suspendedData : null;
+      const recoveredControllers = new Map(recovered?.controllers || []);
+      suspendedData = null;
+      capability.drafts = createAppStateDraftMemory(capability.isCurrent, recovered?.drafts);
+      recovered = null;
+      capability.suspendData = () => ({ principal, drafts: capability.drafts.exportData(),
+        controllers: [...new Map([...recoveredControllers, ...[...controllers].map(([key, controller]) => [key, controller.exportRecovery()])])],
+      });
       capability.outbox = createOutbox({ principalId: principal,
         getActivePrincipal: () => capability.isCurrent() ? principal : null,
         getAuthenticatedUser: async () => {
@@ -73,11 +85,14 @@ export function createAppStateAccountLifecycle({
         if (!capability.isCurrent()) return null;
         if (!controllers.has(key)) controllers.set(key, createDurableAppStateController({
           outbox: capability.outbox, key, isCurrent: capability.isCurrent,
+          initialRecovery: recoveredControllers.get(key),
         }));
         return controllers.get(key);
       };
       capability.invalidate = () => {
         controllers.forEach(controller => controller.dispose());
+        capability.drafts.dispose();
+        recoveredControllers.clear();
         void capability.outbox.close().catch(() => {});
       };
       return capability;
@@ -155,7 +170,7 @@ export function createAppStateAccountLifecycle({
         const principal = principalOf(result.data.user);
         if (!principal || (expected && expected !== principal)) { fail(); return; }
         if (snapshot.capability?.principal !== principal) {
-          revoke();
+          revoke(true);
           const capability = makeCapability(principal, auth);
           publish({ status: 'verified', capability, storageFailed: false });
         } else publish({ ...snapshot, status: 'verified' });
@@ -164,7 +179,8 @@ export function createAppStateAccountLifecycle({
   };
   const suspend = () => {
     if (disposed) return;
-    suspended = true; cancel(); revoke(); publish({ ...snapshot, status: 'verifying' });
+    if (!suspended && snapshot.capability?.durable) suspendedData = snapshot.capability.suspendData();
+    suspended = true; cancel(); revoke(true); publish({ ...snapshot, status: 'verifying' });
   };
   const resume = () => {
     if (disposed || document?.visibilityState === 'hidden') return;
@@ -191,7 +207,12 @@ export function createAppStateAccountLifecycle({
       const result = auth.onAuthStateChange((event, session) => {
         if (disposed || ownSubscription !== subscriptionEpoch) return;
         receivedEvent = true;
-        if (suspended) return;
+        const hinted = principalOf(session?.user);
+        const preservingEvent = ['TOKEN_REFRESHED', 'INITIAL_SESSION', 'SIGNED_IN'].includes(event);
+        if (suspended || suspendedData) {
+          if (!preservingEvent || !hinted || suspendedData?.principal !== hinted) suspendedData = null;
+          if (suspended) return;
+        }
         cancel();
         if (event === 'SIGNED_OUT') {
           revoke(); publish({ ...snapshot, status: 'signed-out' }); return;
@@ -200,7 +221,7 @@ export function createAppStateAccountLifecycle({
         // SDK recovery/refocus can emit SIGNED_IN for an already verified user.
         const preserve = (event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION' || event === 'SIGNED_IN') &&
           expected && snapshot.capability?.principal === expected;
-        if (!preserve) revoke();
+        if (!preserve) revoke(!!suspendedData);
         verify(auth, expected);
       });
       subscription = result?.data?.subscription;
