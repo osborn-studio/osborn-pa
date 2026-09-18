@@ -71,11 +71,12 @@ An **operation view** is:
   body,                   // immutable JSON string: {"value": ...}
   protocol: 'cas-v2',
   sequence,               // database-wide increasing admission sequence
-  status,                 // pending | in_flight | conflict | blocked | acknowledged
+  status,                 // pending | in_flight | conflict | blocked | acknowledged | resolved
   attempts,               // number of lease claims, including expired takeovers
   reason,                 // null or fixed safe code
   responseStatus,         // null or original HTTP status, even if body was malformed
   receipt,                // null or validated HISTORICAL PUT receipt
+  // resolution: {resolutionId, priorStatus} when explicitly resolved
 }
 ```
 
@@ -87,8 +88,9 @@ that present-row DTO plus `{operation_id, replayed}` with a boolean `replayed`.
 
 - `snapshot(key)` → `{generation, cloud, cloudFresh: false, operations}`.
   `operations` contains ALL admitted intents in sequence order, including local
-  conflicts, blocked input, and acknowledged receipts. `cloud` is null until a
-  successful verified GET has committed; thereafter it is the last such DTO.
+  conflicts, blocked input, acknowledged receipts, and resolution-marked history.
+  `cloud` is null until a successful verified GET has committed; thereafter it is
+  the last such DTO.
   A snapshot always labels that persisted DTO as cached, never fresh verification.
 - `enqueue({key, operationId, expectedRevision, observedGeneration, value})` →
   operation view after transaction commit. `pending` means durable local admission,
@@ -190,10 +192,16 @@ recovery payload and takes precedence over storage error delivery.
 Multiple pending intents may retain their original explicit revisions. No coalescing,
 rebasing, revision substitution, or implicit predecessor chaining occurs. Thus repeated
 offline edits based on one cloud revision will generally conflict after the first
-successful change. Per-key FIFO selects the earliest nonacknowledged intent. A
-conflict/blocked head stops that key; the other key can progress. A future explicit
-resolution API and GUI are out of scope. This core does not claim seamless repeated
-offline editing or complete GUI/offline acceptance.
+successful change. Per-key FIFO selects the earliest nonacknowledged intent without
+a resolution marker. A conflict/blocked head stops that key; the other key can progress.
+The additive `prepareResolution`, `resolveConflict`, and `readResolution` APIs are
+defined in [Explicit app-state resolution](app-state-resolution.md). They retain raw
+statuses and add markers; only public views project marked rows as `resolved`. The
+v1 schema is unchanged. Unchanged PR15 replay stays stopped at the earliest retained
+conflict, even after replacement ACK; users must refresh to an upgraded GUI. There
+is no history TTL, pruning or fabricated acknowledgment. GUI wiring is out of scope.
+This core does not claim seamless repeated offline editing or complete GUI/offline
+acceptance.
 
 ## Transport and failure distinctions
 
@@ -238,6 +246,7 @@ Run:
 ```sh
 npm test --workspace human-calendar
 node apps/web/scripts/test-app-state-outbox-browser.mjs
+node apps/web/scripts/test-app-state-resolution-browser.mjs
 git diff --check
 ```
 
