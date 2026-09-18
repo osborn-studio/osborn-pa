@@ -37,6 +37,8 @@ jobs:
       KNOWLEDGE_UI_EVIDENCE: artifacts/knowledge-reader
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Resolution fixture bundles the unchanged PR15 baseline.
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
@@ -75,6 +77,8 @@ jobs:
         run: node apps/web/scripts/test-knowledge-reader-ui.mjs
       - name: App-state durable core native Chromium fixtures
         run: node apps/web/scripts/test-app-state-outbox-browser.mjs
+      - name: App-state resolution native Chromium and unchanged PR15 fixtures
+        run: node apps/web/scripts/test-app-state-resolution-browser.mjs
       - name: Resizable sidebar real headed Chromium
         env:
           RESIZABLE_SHELL_HEADED: "1"
