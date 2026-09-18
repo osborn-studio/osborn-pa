@@ -728,7 +728,7 @@ function ProjectPriorityMatrixInner({ account = null }) {
             onOpenLandscape={setLandscapeProjectId}
           />
           <form onSubmit={addProject} style={styles.addForm} aria-label="新增要事矩阵项目">
-            <input value={title} disabled={durable.enabled && (durable.state.busy || !!durable.state.recovery)} onKeyDown={e => { if (durable.enabled && e.key === 'Escape') setTitle(''); }} onChange={e => { setTitle(e.target.value); }} placeholder="输入项目名称" style={styles.addInput} />
+            <input value={title} disabled={durable.enabled && durable.locked} onKeyDown={e => { if (durable.enabled && e.key === 'Escape') setTitle(''); }} onChange={e => { setTitle(e.target.value); }} placeholder="输入项目名称" style={styles.addInput} />
             <button type="submit" disabled={initialReadPending} style={styles.addButton}><I.Plus /> 添加</button>
           </form>
         </section>

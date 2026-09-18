@@ -246,3 +246,32 @@ it.each(['new', 'edit'])('%s milestone submission retains complete opening candi
   expect(row.value.map(m => m.name)).toEqual(kind === 'new' ? ['原有项目','pinned milestone'] : ['pinned milestone']);
   expect(row.observedGeneration).toBe(observed.generation); expect(row.expectedRevision).toBe(observed.cloud.state_revision);
 });
+
+it('project title waits for the initial observed cloud before accepting a new draft', async () => {
+  const key = 'project-priority-v2';
+  cloud.set(key, { key, value:[item('matrix')], state_revision:crypto.randomUUID(), updated_at:'2026-09-18T00:00:00Z' });
+  const fetcher = globalThis.fetch;
+  let release, blocked = false;
+  const gate = new Promise(resolve => { release = resolve; });
+  vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
+    if (url.startsWith('/api/app-state') && options.method !== 'PUT' && !blocked) {
+      blocked = true; await gate;
+    }
+    return fetcher(url, options);
+  }));
+  await render(<AppStateAccountBoundary durable><Probe/><ProjectPriorityMatrix/></AppStateAccountBoundary>);
+  await settle(() => blocked && host.querySelector('[placeholder="输入项目名称"]'));
+  const input = host.querySelector('[placeholder="输入项目名称"]');
+  // Always release the test's network gate, including the RED assertion failure.
+  const disabledDuringRead = input.disabled;
+  release();
+  await settle(() => capability.getController(key).getSnapshot().ready);
+  expect(disabledDuringRead).toBe(true);
+  expect(input.disabled).toBe(false);
+  await fill('[placeholder="输入项目名称"]', 'usable first draft');
+  expect(capability.drafts.get('project/add').observed.ready).toBe(true);
+  await click(button('添加'));
+  await settle(() => capability.getController(key).getSnapshot().lastCommittedOperationId);
+  const [row] = await readRows(key);
+  expect(row.value.map(x => x.title)).toEqual(['usable first draft','原有项目']);
+});
