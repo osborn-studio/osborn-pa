@@ -6,6 +6,8 @@ import { I, S, toLocalDateString } from "./lib";
 import { loadSyncedList, saveSyncedList } from "../lib/app-state-sync";
 import AppStateAccountBoundary, { useAppStateAccount, useAccountState as useState } from "./AppStateAccountBoundary";
 import { useDurableAppState } from '../lib/use-durable-app-state';
+import { useAppStateDraft } from '../lib/use-app-state-draft';
+import { draftObservation } from '../lib/app-state-draft-memory';
 import AppStateDurableStatus from './AppStateDurableStatus';
 import { useAppStateSyncStatus } from "../lib/use-app-state-sync-status";
 
@@ -58,19 +60,21 @@ function CountdownBadge({ dateStr, status }) {
 }
 
 // 编辑弹窗
-function EditModal({ milestone, onSave, onClose, initialReadPending, localPending, recovery, onRetryLocal, returnFocus }) {
+function EditModal({ milestone, onSave, onClose, initialReadPending, localPending, recovery, onRetryLocal, returnFocus, draftFields, onDraftFields }) {
   const account = useAppStateAccount();
   const isCurrent = () => !account || account.isCurrent();
-  const [f, setF] = useState(
+  const [legacyFields, setLegacyFields] = useState(
     milestone || { name: "", date: "", status: "upcoming", note: "" }
   );
+  const f = account?.durable ? draftFields : legacyFields;
+  const setF = account?.durable ? onDraftFields : setLegacyFields;
   const modal = useRef(null);
   const fieldsLocked = localPending || !!recovery;
   useEffect(() => {
     if (!account?.durable) return;
     const previous = returnFocus || document.activeElement;
     modal.current?.querySelector('input')?.focus();
-    return () => { if (previous?.isConnected) previous.focus(); };
+    return () => { if (isCurrent() && previous?.isConnected) previous.focus(); };
   }, [account, returnFocus]);
   useEffect(() => {
     if (recovery && !localPending) modal.current?.querySelector('[data-local-retry]')?.focus();
@@ -164,8 +168,16 @@ function MilestoneViewInner({ account = null }) {
   const durable = useDurableAppState(account, MILESTONES_CLOUD_KEY);
   const [legacyMilestones, setMilestones] = useState([]);
   const milestones = durable.enabled ? durable.state.value : legacyMilestones;
-  const editingObserved = useRef(null), submitted = useRef(null), editingFocus = useRef(null);
-  const [editing, setEditing] = useState(null); // null | "new" | milestone object
+  const editDraft = useAppStateDraft('milestone/edit');
+  const submitted = useRef(editDraft.value?.operationId ?? null), editingFocus = useRef(null);
+  const [legacyEditing, setLegacyEditing] = useState(null);
+  const editing = durable.enabled ? editDraft.value?.editing : legacyEditing;
+  const setEditing = value => {
+    if (!durable.enabled) { setLegacyEditing(value); return; }
+    if (!value) { editDraft.clear(); return; }
+    editDraft.set({ editing: value, observed: draftObservation(durable.state),
+      fields: value === 'new' ? { name: '', date: '', status: 'upcoming', note: '' } : value });
+  }; // null | "new" | milestone object
   const [filter, setFilter] = useState("all"); // "all" | "upcoming" | "active" | "done"
   const { syncStatus, syncMessage, beginSync } = useAppStateSyncStatus();
   const [legacyReadPending, setInitialReadPending] = useState(true);
@@ -213,10 +225,13 @@ function MilestoneViewInner({ account = null }) {
   const handleSave = async (data) => {
     if (initialReadPending || !isCurrent()) return;
     if (durable.enabled) {
-      const list = editing === 'new' ? [...milestones, { ...data, id: crypto.randomUUID() }]
-        : milestones.map(m => m.id === editing.id ? { ...m, ...data } : m);
-      const saving = save(list, editingObserved.current || durable.state);
+      if (durable.controller.getSnapshot().busy || durable.controller.getSnapshot().recovery) return;
+      const original = editDraft.value.observed.value;
+      const list = editing === 'new' ? [...original, { ...data, id: crypto.randomUUID() }]
+        : original.map(m => m.id === editing.id ? { ...m, ...data } : m);
+      const saving = save(list, editDraft.value.observed);
       submitted.current = durable.controller.getSnapshot().recovery?.operationId;
+      editDraft.set({ ...editDraft.value, operationId: submitted.current });
       if (await saving && isCurrent()) { setEditing(null); submitted.current = null; }
       return;
     }
@@ -263,7 +278,6 @@ function MilestoneViewInner({ account = null }) {
         <h2 style={S.secTitle}>项目里程碑 · {milestones.length} 个</h2>
         <button style={S.addBtn2} disabled={initialReadPending} onClick={event => {
           if (initialReadPending || !isCurrent()) return;
-          editingObserved.current = durable.state;
           editingFocus.current = event.currentTarget;
           setEditing("new");
         }}>
@@ -329,7 +343,7 @@ function MilestoneViewInner({ account = null }) {
                     borderRadius: 4, color: "rgba(232,230,225,.5)"
                   }}>{cfg.label}</button>
                   {/* 编辑 */}
-                  <button disabled={initialReadPending} onClick={event => { editingObserved.current = durable.state; editingFocus.current = event.currentTarget; setEditing(m); }} title="编辑" style={{
+                  <button disabled={initialReadPending} onClick={event => { editingFocus.current = event.currentTarget; setEditing(m); }} title="编辑" style={{
                     padding: "2px 6px", fontSize: 10, cursor: "pointer",
                     background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,.08)",
                     borderRadius: 4, color: "rgba(232,230,225,.5)"
@@ -349,6 +363,8 @@ function MilestoneViewInner({ account = null }) {
 
       {editing && (
         <EditModal
+          draftFields={editDraft.value?.fields}
+          onDraftFields={fields => editDraft.set({ ...editDraft.value, fields })}
           milestone={editing === "new" ? null : editing}
           initialReadPending={initialReadPending}
           localPending={durable.enabled && durable.state.busy}
