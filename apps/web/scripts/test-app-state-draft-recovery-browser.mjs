@@ -40,13 +40,9 @@ const Panel = params.get('panel') === 'milestone' ? MilestoneView : ProjectPrior
 import Boundary, {useAppStateAccount} from './apps/web/components/AppStateAccountBoundary.jsx';
 function Probe() { window.fixtureCapability = useAppStateAccount(); return null; }
 window.lifecycleEvents = [];
-for (const name of ['visibilitychange', 'pagehide', 'pageshow']) {
-  (name === 'visibilitychange' ? document : window).addEventListener(name, event => {
-    queueMicrotask(() => window.lifecycleEvents.push({name, trusted:event.isTrusted, persisted:event.persisted,
-      visibility:document.visibilityState, hidden:document.querySelector('[data-app-state-private]')?.hidden ?? true,
-      inert:document.querySelector('[data-app-state-private]')?.inert ?? true}));
-  });
-}
+// Parent-side ready() installs the probe after the application's lifecycle
+// listener. A microtask from an earlier native listener runs before the next
+// listener, so probing there would falsely inspect the pre-revocation DOM.
 createRoot(document.getElementById('root')).render(<Boundary durable><Probe/><Panel accountScoped={false}/></Boundary>);
 `, resolveDir:root, loader:'jsx' }, bundle:true, write:false, outfile:'fixture.js', format:'iife', platform:'browser', jsx:'automatic',
   loader:{ '.js':'jsx' }, define:{ 'process.env.NODE_ENV':'"development"', 'process.env.NEXT_PUBLIC_APP_STATE_DURABLE':'"on"', 'process.env.NEXT_PUBLIC_APP_STATE_ACCOUNT_SCOPED':'"off"' },
@@ -111,7 +107,20 @@ try {
   const context = browser.contexts()[0];
   const page = await context.newPage();
   page.on('pageerror', error => errors.push(error.message));
-  const ready = key => wait(() => page.evaluate(key => window.fixtureCapability?.isCurrent() && window.fixtureCapability.getController(key)?.getSnapshot().ready, key), 'new verified controller ' + key);
+  const ready = async key => {
+    await wait(() => page.evaluate(key => window.fixtureCapability?.isCurrent() && window.fixtureCapability.getController(key)?.getSnapshot().ready, key), 'new verified controller ' + key);
+    await page.evaluate(() => {
+      if (window.lifecycleProbeInstalled) return;
+      window.lifecycleProbeInstalled = true;
+      for (const name of ['visibilitychange', 'pagehide', 'pageshow']) {
+        (name === 'visibilitychange' ? document : window).addEventListener(name, event => {
+          window.lifecycleEvents.push({name, trusted:event.isTrusted, persisted:event.persisted,
+            visibility:document.visibilityState, hidden:document.querySelector('[data-app-state-private]')?.hidden ?? true,
+            inert:document.querySelector('[data-app-state-private]')?.inert ?? true});
+        });
+      }
+    });
+  };
   const rows = key => page.evaluate(key => window.fixtureCapability.outbox.snapshot(key), key);
   remote(K, [{id:'proj-qinglvjian',title:'Original',status:'active',importanceManual:50,urgencyManual:35,stakeholders:[]}]);
   remote(M, [{id:'first',name:'Original milestone',date:'2027-01-01',status:'upcoming',note:'old'}]);
@@ -167,11 +176,13 @@ try {
   assert.equal(await page.getByPlaceholder('输入项目名称').inputValue(), '');
   // Actual browser navigation, not dispatchEvent('pagehide'). BFcache is optional.
   await page.getByPlaceholder('输入项目名称').fill('BFcache draft');
-  let pagehide;
-  await page.exposeFunction('recordNativePagehide', record => { pagehide = record; });
-  await page.evaluate(() => window.addEventListener('pagehide', event => window.recordNativePagehide({trusted:event.isTrusted,persisted:event.persisted,
-    hidden:document.querySelector('[data-app-state-private]')?.hidden ?? true,inert:document.querySelector('[data-app-state-private]')?.inert ?? true})));
-  await page.goto(base + '/away'); await wait(() => !!pagehide, 'native pagehide');
+  // An asynchronous Playwright binding can be frozen before delivery. Record
+  // only non-private lifecycle booleans synchronously; no draft/auth data.
+  await page.evaluate(() => window.addEventListener('pagehide', event => sessionStorage.setItem('__nativeDraftPagehide', JSON.stringify({trusted:event.isTrusted,persisted:event.persisted,
+    hidden:document.querySelector('[data-app-state-private]')?.hidden ?? true,inert:document.querySelector('[data-app-state-private]')?.inert ?? true}))));
+  await page.goto(base + '/away');
+  const pagehide = await page.evaluate(() => JSON.parse(sessionStorage.getItem('__nativeDraftPagehide')));
+  assert.ok(pagehide, 'native pagehide recorded synchronously');
   assert.equal(pagehide.trusted && pagehide.hidden && pagehide.inert, true);
   await page.goBack({waitUntil:'commit'}); await ready(K);
   const persisted = await page.evaluate(() => window.lifecycleEvents.some(e => e.name === 'pageshow' && e.persisted));
@@ -179,7 +190,7 @@ try {
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({passed:true,nativeVisibility:true,nativePagehide:true,bfcacheRetained:persisted,
     limitation:persisted ? null : 'Browser reloaded history entry; BFcache recovery not claimed', auth:'synthetic',http:'synthetic',indexedDB:'native'}));
-} catch (error) { console.error('Native draft recovery failed:', error.message); process.exitCode = 1; }
+} catch (error) { console.error('Native draft recovery failed:', error.stack); process.exitCode = 1; }
 finally {
   await browser?.close();
   if (child && child.exitCode === null) { child.kill('SIGTERM'); await new Promise(resolve => { child.once('exit',resolve); setTimeout(() => { child.kill('SIGKILL'); resolve(); },3000).unref(); }); }
