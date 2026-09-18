@@ -79,6 +79,10 @@ jobs:
         run: node apps/web/scripts/test-app-state-outbox-browser.mjs
       - name: App-state resolution native Chromium and unchanged PR15 fixtures
         run: node apps/web/scripts/test-app-state-resolution-browser.mjs
+      - name: Retained durable matrix and milestone native GUI fixtures
+        env:
+          APP_STATE_DURABLE_GUI_EVIDENCE: artifacts/knowledge-reader/durable-gui
+        run: node apps/web/scripts/test-app-state-durable-gui-browser.mjs
       - name: Resizable sidebar real headed Chromium
         env:
           RESIZABLE_SHELL_HEADED: "1"
