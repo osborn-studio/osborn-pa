@@ -25,29 +25,34 @@ export function useAccountState(initial) {
   return [value, set];
 }
 
-export default function AppStateAccountBoundary({ children }) {
+export default function AppStateAccountBoundary({ children, durable = process.env.NEXT_PUBLIC_APP_STATE_DURABLE === 'on' }) {
   const existing = useAppStateAccount();
-  return existing ? children : <OwnedBoundary>{children}</OwnedBoundary>;
+  return existing ? children : <OwnedBoundary durable={durable}>{children}</OwnedBoundary>;
 }
 
-function OwnedBoundary({ children }) {
+function OwnedBoundary({ children, durable }) {
   const [state, setState] = useState({ status: 'verifying', capability: null });
   const controller = useRef(null);
+  const privateDOM = useRef(null);
   useLayoutEffect(() => {
     // Layout cleanup revokes before business child cleanup can dispatch.
     // Construct per effect, so StrictMode cleanup never resurrects a disposed
     // controller/capability. No business child exists until getUser succeeds.
-    const lifecycle = createAppStateAccountLifecycle();
+    const lifecycle = createAppStateAccountLifecycle({ durable, onRevoke: () => {
+      // Synchronous DOM fence, before React commits removal (including BFcache).
+      if (privateDOM.current) { privateDOM.current.hidden = true; privateDOM.current.inert = true;
+        privateDOM.current.querySelectorAll('dialog').forEach(dialog => { dialog.close?.(); dialog.hidden = true; }); }
+    } });
     controller.current = lifecycle;
     const unsubscribe = lifecycle.subscribe(() => setState(lifecycle.getSnapshot()));
     lifecycle.start();
     return () => { lifecycle.dispose(); unsubscribe(); controller.current = null; };
-  }, []);
+  }, [durable]);
   const account = state.capability;
   if (state.status === 'verified' && account?.isCurrent()) {
     return <AccountContext.Provider key={account.epoch} value={account}>
       {state.storageFailed && <p role="alert">本机缓存不可用；未同步修改可能在关闭或切换账号后丢失。</p>}
-      {children}
+      {durable ? <div ref={privateDOM} data-app-state-private>{children}</div> : children}
     </AccountContext.Provider>;
   }
   const error = state.status === 'error';

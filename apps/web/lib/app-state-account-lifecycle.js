@@ -1,4 +1,6 @@
 import { getBrowserSupabase } from './supabase/client.js';
+import { createAppStateOutbox } from './local/app-state-outbox.js';
+import { createDurableAppStateController } from './durable-app-state-controller.js';
 import { createScopedAppStateSession } from './scoped-app-state-session.js';
 
 const PRINCIPAL = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -12,11 +14,13 @@ let nextEpoch = 0;
 export function createAppStateAccountLifecycle({
   getAuth = () => getBrowserSupabase().auth,
   createSession = createScopedAppStateSession,
+  durable = false, createOutbox = createAppStateOutbox,
+  page = globalThis.window, document = globalThis.document, onRevoke = () => {},
 } = {}) {
   let snapshot = { status: 'verifying', capability: null, storageFailed: false };
   let generation = 0, disposed = false, started = false;
   let subscription, deadline, scheduled;
-  let subscriptionEpoch = 0;
+  let subscriptionEpoch = 0, suspended = false, pageBound = false;
   const listeners = new Set();
   const publish = next => { snapshot = next; listeners.forEach(listener => listener()); };
   const cancel = () => {
@@ -27,7 +31,8 @@ export function createAppStateAccountLifecycle({
     // isCurrent becomes false BEFORE invalidate or any React notification.
     const old = snapshot.capability;
     snapshot = { ...snapshot, capability: null, storageFailed: false };
-    old?.session.invalidate();
+    old?.invalidate();
+    if (durable && old) onRevoke();
   };
   const fail = () => {
     cancel(); revoke(); publish({ ...snapshot, status: 'error' });
@@ -37,11 +42,46 @@ export function createAppStateAccountLifecycle({
     const old = subscription; subscription = null;
     try { old?.unsubscribe(); } catch { /* revocation does not depend on SDK cleanup */ }
   };
-  const makeCapability = principal => {
+  const makeCapability = (principal, auth) => {
     const capability = {
-      principal, epoch: ++nextEpoch,
+      principal, epoch: ++nextEpoch, durable,
       isCurrent: () => !disposed && snapshot.capability === capability,
     };
+    if (durable) {
+      const controllers = new Map();
+      capability.outbox = createOutbox({ principalId: principal,
+        getActivePrincipal: () => capability.isCurrent() ? principal : null,
+        getAuthenticatedUser: async () => {
+          if (!capability.isCurrent()) throw new Error('AUTH_REQUIRED');
+          let result;
+          try { result = await auth.getUser(); }
+          catch { throw new Error('AUTH_UNAVAILABLE'); }
+          // An old verification must never revoke a newer capability. Errors
+          // (including network failures with user:null) are not identity proof.
+          if (!capability.isCurrent()) throw new Error('AUTH_REQUIRED');
+          if (result?.error || !result?.data || !Object.hasOwn(result.data, 'user')) throw new Error('AUTH_UNAVAILABLE');
+          const user = result.data.user;
+          if (principalOf(user) !== principal) {
+            cancel(); revoke();
+            publish({ ...snapshot, status: user === null ? 'signed-out' : 'error' });
+            throw new Error('AUTH_REQUIRED');
+          }
+          return user;
+        },
+      });
+      capability.getController = key => {
+        if (!capability.isCurrent()) return null;
+        if (!controllers.has(key)) controllers.set(key, createDurableAppStateController({
+          outbox: capability.outbox, key, isCurrent: capability.isCurrent,
+        }));
+        return controllers.get(key);
+      };
+      capability.invalidate = () => {
+        controllers.forEach(controller => controller.dispose());
+        void capability.outbox.close().catch(() => {});
+      };
+      return capability;
+    }
     const storageFailure = () => {
       if (capability.isCurrent() && !snapshot.storageFailed) publish({ ...snapshot, storageFailed: true });
     };
@@ -90,12 +130,13 @@ export function createAppStateAccountLifecycle({
         pending.clear();
       },
     };
+    capability.invalidate = () => capability.session.invalidate();
     return capability;
   };
   const verify = (auth, expected = null) => {
     cancel();
     const current = generation;
-    const live = () => !disposed && current === generation;
+    const live = () => !disposed && !suspended && current === generation;
     if (!snapshot.capability) publish({ ...snapshot, status: 'verifying' });
     deadline = setTimeout(() => { if (live()) fail(); }, 15_000);
     scheduled = setTimeout(() => {
@@ -115,15 +156,33 @@ export function createAppStateAccountLifecycle({
         if (!principal || (expected && expected !== principal)) { fail(); return; }
         if (snapshot.capability?.principal !== principal) {
           revoke();
-          const capability = makeCapability(principal);
+          const capability = makeCapability(principal, auth);
           publish({ status: 'verified', capability, storageFailed: false });
         } else publish({ ...snapshot, status: 'verified' });
       }).catch(() => { if (live()) fail(); });
     }, 0);
   };
+  const suspend = () => {
+    if (disposed) return;
+    suspended = true; cancel(); revoke(); publish({ ...snapshot, status: 'verifying' });
+  };
+  const resume = () => {
+    if (disposed || document?.visibilityState === 'hidden') return;
+    if (!suspended) return;
+    suspended = false;
+    try { verify(getAuth()); } catch { fail(); }
+  };
+  const visibility = () => document?.visibilityState === 'hidden' ? suspend() : resume();
   const start = () => {
     if (disposed || started) return;
     started = true;
+    if (durable && !pageBound) {
+      pageBound = true;
+      page?.addEventListener('pagehide', suspend);
+      page?.addEventListener('pageshow', resume);
+      document?.addEventListener('visibilitychange', visibility);
+      suspended = document?.visibilityState === 'hidden';
+    }
     try {
       const auth = getAuth();
       if (typeof auth?.getUser !== 'function' || typeof auth?.onAuthStateChange !== 'function') { fail(); return; }
@@ -132,6 +191,7 @@ export function createAppStateAccountLifecycle({
       const result = auth.onAuthStateChange((event, session) => {
         if (disposed || ownSubscription !== subscriptionEpoch) return;
         receivedEvent = true;
+        if (suspended) return;
         cancel();
         if (event === 'SIGNED_OUT') {
           revoke(); publish({ ...snapshot, status: 'signed-out' }); return;
@@ -162,6 +222,11 @@ export function createAppStateAccountLifecycle({
     },
     dispose() {
       if (disposed) return;
+      if (pageBound) {
+        page?.removeEventListener('pagehide', suspend);
+        page?.removeEventListener('pageshow', resume);
+        document?.removeEventListener('visibilitychange', visibility);
+      }
       disposed = true; cancel(); revoke(); stopSubscription(); listeners.clear();
     },
   };
