@@ -186,7 +186,9 @@ same-ID eventual acknowledged replay without changing the core lease.
 
 `node apps/web/scripts/test-app-state-durable-gui-browser.mjs` bundles actual
 public React panels, their real imports (including Gantt), controller and outbox.
-Only the Supabase adapter is aliased to synthetic auth. It uses native Chromium
+The Supabase adapter is aliased to synthetic auth. A fixture-only wrapper calls
+the unchanged durable hook and observes its committed React snapshots with a
+layout effect; it does not replace any controller/outbox methods. It uses native Chromium
 IndexedDB, fresh profiles and a disposable synthetic HTTP server, never
 fake-indexeddb. At 1440/390 it exercises real button/type/pointer actions,
 transaction-abort retry inside the modal with every field and original ID,
@@ -213,3 +215,80 @@ GREEN after their fixes. `git diff --check` passed. All three native scripts wer
 invoked and failed at localhost `listen EPERM` before browser execution; this is
 an environment failure, not a native acceptance pass. Node 22/24 execution is
 wired in the existing workflow but was not claimed from this builder runtime.
+
+## PR17 / inherited PR18 native fixture ordering correction (2026-09-18)
+
+Failure evidence: the supplied
+`research/refactor-execution-2026-09-13/evidence/billing-recovery-20260919/PR18-ci-failures.log`
+records Linux Node 24 timing out at the native matrix drag's `acknowledged()`
+(old line 234). Submission 10 was acknowledged with observed generation 38;
+submission 11 retained `LOCAL_GENERATION_CONFLICT` with observed generation 39,
+zero attempts and no PUT. The parent reports the inherited Node 22 PR17 failure
+as well. This is a local generation rejection, not a synthetic server rejection
+or evidence of a Next/GoTrue/PostgreSQL defect.
+
+The old helper waited only for **云端已确认，已读取当前云端**, which could describe
+the preceding operation. In particular, the date editor retains a dirty draft
+until blur/Enter. Sending Tab and seeing the historical ACK did not establish
+that the date edit had committed. The drag captures its observation at pointerdown;
+enqueue, replay claim, ACK settlement and a changed current-cloud read can advance
+IDB generation before pointerup. Starting the drag from the preceding edit's
+enqueue-era snapshot therefore correctly preserves a stale candidate. The CI
+log does not record native date-field focus, so the exact Tab focus transition
+on that runner is not claimed as directly observed.
+
+Deterministic checkpoints now run in the native script at both matrix widths:
+
+1. Fill the date while leaving it uncommitted. The old text predicate passes,
+   but the operation IDs are unchanged and the cloud date is still empty. This
+   directly exposes the false success without relying on a platform's Tab behavior.
+2. Commit with the component's explicit Enter event. Hold the synthetic GET
+   following this operation's ACK until the test releases it. Its own receipt is
+   already committed in IDB, but the matching current-cloud revision is absent;
+   the new success wait must remain pending through a browser frame checkpoint.
+3. Release that response, wait for the operation's own rendered/current-cloud
+   state, then perform the original pointer drag. Require exactly one new
+   operation, changed coordinates, preserved date, its own ACK and matching GET.
+4. Separately start a drag from settled state while an explicitly requested new
+   cloud read is held. Release the changed read before pointerup. Require the
+   original observed generation/revision, `LOCAL_GENERATION_CONFLICT`, zero
+   attempts, no PUT and the complete retained candidate unchanged after reload.
+   Leave this conflict unresolved; the successful drag is a separate action.
+
+All successful writes now capture the pre-action operation IDs, wait for exactly
+one new locally committed ID in the rendered controller snapshot and native IDB,
+then require that ID's acknowledged receipt and corresponding cloud revision.
+The fixture checks that a delivered GET matching that receipt follows its PUT.
+Local-abort retry still requires the captured original ID/value/generation/revision;
+network recovery still waits for the original pending ID. Intentionally offline
+and conflicted actions also identify their own committed rows. Native IDB
+inspection waits for transaction completion. Failure reports include rendered
+and stored generations and GET delivery checkpoints without logging principals,
+tokens or bodies. No core behavior, lease duration, conflict resolution policy,
+or product code changes; no arbitrary timing sleeps.
+
+Validation in this isolated macOS worktree, Node 26.5.0:
+
+- `npm ci --no-audit --no-fund` completed.
+- Five focused existing suites (retained GUI, controller, durable lifecycle,
+  outbox, matrix UI): **177 tests passed**.
+- `npm test --workspace human-calendar`: **175 files / 3,892 tests passed**.
+- A temporary diagnostic executed the same real esbuild GUI bundle with
+  synthetic HTTP/auth, jsdom and fake-indexeddb. Before-fix predicate evidence:
+  historical ACK accepted a dirty date with zero new operations. Holding the
+  date's post-ACK GET and starting a drag from rendered generation 6 reproduced
+  the retained generation conflict with zero attempts/no PUT. In a separate run,
+  the script's actual `committed()` / `acknowledged()` helpers remained pending
+  until the held read was released, then a settled drag committed exactly one
+  operation and reached its own ACK/current read. A separate held refresh during
+  a drag also preserved its original observation as a conflict without a PUT.
+  This diagnostic is **not**
+  native pointer, native IDB or Linux CI validation.
+- The native GUI command was run before and after the fixture correction; both
+  stopped at sandbox `listen EPERM: operation not permitted 127.0.0.1`, before
+  Chromium execution. The corrected fixture bundles successfully, but its full
+  native checkpoints still require the parent's outer verifier on Node 22/24.
+- `node --check apps/web/scripts/test-app-state-durable-gui-browser.mjs` and
+  `git diff --check` passed.
+
+No local Linux CI pass, real backend acceptance, or BFcache pass is claimed.
