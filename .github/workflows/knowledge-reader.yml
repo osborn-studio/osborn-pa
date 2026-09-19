@@ -89,8 +89,8 @@ jobs:
         env:
           APP_STATE_DURABLE_GUI_EVIDENCE: artifacts/knowledge-reader/durable-gui
         run: node apps/web/scripts/test-app-state-durable-gui-browser.mjs
-      - name: Suspended draft recovery with native Chromium visibility
-        run: node apps/web/scripts/test-app-state-draft-recovery-browser.mjs
+      - name: Suspended draft recovery with native visibility and cleanup race regression
+        run: node apps/web/scripts/test-app-state-browser-cleanup.mjs
       - name: Resizable sidebar real headed Chromium
         env:
           RESIZABLE_SHELL_HEADED: "1"

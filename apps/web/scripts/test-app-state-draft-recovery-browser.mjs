@@ -89,6 +89,7 @@ const server = createServer(async (req, res) => {
   } catch { send(500,{error:'synthetic_fixture_failure'}); }
 });
 let browser, profile, child;
+let childClosed = Promise.resolve();
 const wait = async (check, label) => {
   for (let i = 0; i < 200; i++) { if (await check()) return; await new Promise(r => setTimeout(r, 50)); }
   throw Error('Timed out: ' + label);
@@ -105,6 +106,9 @@ try {
   let startupError = null, browserStderr = '';
   child = spawn(chromium.executablePath(), ['--headless=new', ...ciSandboxArgs, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
     '--user-data-dir=' + profile, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio:['ignore', 'ignore', 'pipe'] });
+  // Register before any shutdown: exit can precede stdio close, and installing
+  // an exit listener after kill can miss the event entirely.
+  childClosed = new Promise(resolve => child.once('close', resolve));
   child.stderr.on('data', data => { browserStderr = (browserStderr + data.toString()).slice(-8192); });
   child.on('error', error => { startupError = error; });
   let port;
@@ -205,7 +209,26 @@ try {
     limitation:persisted ? null : 'Browser reloaded history entry; BFcache recovery not claimed', auth:'synthetic',http:'synthetic',indexedDB:'native'}));
 } catch (error) { console.error('Native draft recovery failed:', error.stack); process.exitCode = 1; }
 finally {
-  await browser?.close();
-  if (child && child.exitCode === null) { child.kill('SIGTERM'); await new Promise(resolve => { child.once('exit',resolve); setTimeout(() => { child.kill('SIGKILL'); resolve(); },3000).unref(); }); }
-  server.close(); if (profile) await rm(profile, {recursive:true,force:true});
+  try {
+    await browser?.close();
+  } finally {
+    let forceKill;
+    try {
+      if (child && child.exitCode === null && child.signalCode === null) {
+        forceKill = setTimeout(() => child.kill('SIGKILL'), 3000);
+        forceKill.unref();
+        child.kill('SIGTERM');
+      }
+      // Closing the CDP connection alone does not prove the owned process and
+      // its stderr have closed. Never resolve merely because SIGKILL was sent.
+      await childClosed;
+    } finally {
+      clearTimeout(forceKill);
+      server.close();
+      // Chromium helpers can finish profile writes during shutdown. Retry only
+      // Node's bounded transient-removal errors on this run's mkdtemp directory.
+      // Exhaustion still rejects and fails CI; no cleanup error is swallowed.
+      if (profile) await rm(profile, {recursive:true,force:true,maxRetries:5,retryDelay:100});
+    }
+  }
 }
