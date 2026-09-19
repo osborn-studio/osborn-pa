@@ -89,6 +89,17 @@ jobs:
         env:
           APP_STATE_DURABLE_GUI_EVIDENCE: artifacts/knowledge-reader/durable-gui
         run: node apps/web/scripts/test-app-state-durable-gui-browser.mjs
+      - name: Upgrade guidance retained panels and native IndexedDB
+        env:
+          APP_STATE_UPGRADE_EVIDENCE: ${{ runner.temp }}/app-state-upgrade-evidence
+        run: node apps/web/scripts/test-app-state-upgrade-guidance-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-state-upgrade-node-${{ matrix.node }}
+          path: ${{ runner.temp }}/app-state-upgrade-evidence/
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Suspended draft recovery with native visibility and cleanup race regression
         run: node apps/web/scripts/test-app-state-browser-cleanup.mjs
       - name: Resizable sidebar real headed Chromium

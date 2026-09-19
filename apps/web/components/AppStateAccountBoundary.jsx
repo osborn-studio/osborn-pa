@@ -52,7 +52,7 @@ function OwnedBoundary({ children, durable }) {
   if (state.status === 'verified' && account?.isCurrent()) {
     return <AccountContext.Provider key={account.epoch} value={account}>
       {state.storageFailed && <p role="alert">本机缓存不可用；未同步修改可能在关闭或切换账号后丢失。</p>}
-      {durable ? <div ref={privateDOM} data-app-state-private>{children}</div> : children}
+      <div ref={privateDOM} data-app-state-private>{children}</div>
     </AccountContext.Provider>;
   }
   const error = state.status === 'error';
