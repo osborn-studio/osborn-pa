@@ -128,6 +128,14 @@ try {
   let migration = file('../../../supabase/migrations/20260917050000_app_state_operation_receipts.sql');
   for (const [name, role] of Object.entries(roles)) migration = migration.replaceAll(new RegExp(`\\b${name}\\b`, 'g'), role);
   sql(migration);
+  // Opt in to running this unchanged receipt regression against the fence RPC.
+  // Policies remain absent: default-off compatibility is part of the contract.
+  let fenceMigration;
+  if (process.env.PA_TEST_APP_STATE_WRITE_FENCE === '1') {
+    fenceMigration = file('../../../supabase/migrations/20260919010000_app_state_write_fence.sql');
+    for (const [name, role] of Object.entries(roles)) fenceMigration = fenceMigration.replaceAll(new RegExp(`\\b${name}\\b`, 'g'), role);
+    sql(fenceMigration);
+  }
   assert.equal(security(), beforeSecurity);
   assert.equal(states(), beforeState);
   assert.equal(sql(`SELECT prosecdef FROM pg_proc WHERE oid='${signature}'::regprocedure`), 't');
@@ -274,6 +282,9 @@ try {
   const receiptSecurity = () => sql("SELECT jsonb_build_object('acl',relacl,'rls',relrowsecurity,'owner',relowner) FROM pg_class WHERE oid='public.app_state_operation_receipts'::regclass");
   const receiptSecurityBefore = receiptSecurity();
   sql(migration);
+  // The older migration replaces the RPC. Reapply the additive fence so the
+  // final replay assertion still executes the current function definition.
+  if (fenceMigration) sql(fenceMigration);
   assert.equal(receipts(), beforeReplay); assert.equal(states(), stateBeforeReplay);
   assert.equal(receiptSecurity(), receiptSecurityBefore); assert.equal(security(), beforeSecurity);
   assert.deepEqual(apply(lostRequest), { ...lost, replayed: true });
