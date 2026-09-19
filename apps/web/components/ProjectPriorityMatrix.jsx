@@ -9,6 +9,7 @@ import { useDurableAppState } from '../lib/use-durable-app-state';
 import { useAppStateDraft } from '../lib/use-app-state-draft';
 import { draftObservation } from '../lib/app-state-draft-memory';
 import AppStateDurableStatus from './AppStateDurableStatus';
+import AppStateUpgradeGuidance from './AppStateUpgradeGuidance';
 import durableStyles from './AppStateDurable.module.css';
 import GanttView from "./GanttView";
 import MilestoneView from "./MilestoneView";
@@ -467,7 +468,7 @@ function ProjectPriorityMatrixInner({ account = null }) {
   const dragCleanupRef = useRef(null);
   const splitDragCleanupRef = useRef(null);
   const layoutRef = useRef(null);
-  const { syncStatus, syncMessage, beginSync } = useAppStateSyncStatus();
+  const { syncStatus, syncMessage, beginSync } = useAppStateSyncStatus(account, PROJECT_PRIORITY_CLOUD_KEY);
   const [legacyReadPending, setInitialReadPending] = useState(true);
   const initialReadPending = durable.enabled ? durable.locked : legacyReadPending;
   useEffect(() => {
@@ -678,7 +679,7 @@ function ProjectPriorityMatrixInner({ account = null }) {
 
   const nudgeSplit = delta => setSplitRatio(value => clampSplitRatio(value + delta));
 
-  const cloudStatus = durable.enabled ? <AppStateDurableStatus durable={durable} /> : (
+  const cloudStatus = durable.enabled ? <AppStateDurableStatus durable={durable} /> : syncStatus === "upgrade_required" ? <AppStateUpgradeGuidance account={account} value={items} moduleName="要事矩阵" /> : (
     <p role="status" aria-live="polite" aria-atomic="true" style={{ margin: "0 0 12px", fontSize: 12, color: syncStatus === "failed" ? "#e8a93e" : "#8b95a1" }}>
       {syncMessage}
     </p>

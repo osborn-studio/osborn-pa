@@ -188,6 +188,7 @@ export function createDurableAppStateController({ outbox, key, isCurrent,
   }
   const online = () => { if (live()) { attempts = 0; leaseWaits = 0; publish({ retryExhausted: false }); arm(); } };
   return {
+    isCurrent: live,
     getSnapshot: () => state,
     exportRecovery: () => live() && state.recovery ? copy(state.recovery) : null,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },

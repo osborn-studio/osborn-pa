@@ -44,7 +44,8 @@ async function expectError(res, status, body) {
   expect(res.headers.get('cache-control')).toBe('no-store');
   expect(res.headers.get('x-content-type-options')).toBe('nosniff');
   expect(res.headers.get('access-control-allow-origin')).toBe('*');
-  for (const name of ['etag', 'x-pa-principal', 'x-pa-state-protocol', 'x-pa-operation-id', 'access-control-allow-credentials']) expect(res.headers.get(name)).toBeNull();
+  expect(res.headers.get('x-pa-principal')).toBe(body.error === 'upgrade_required' ? A : null);
+  for (const name of ['etag', 'x-pa-state-protocol', 'x-pa-operation-id', 'access-control-allow-credentials']) expect(res.headers.get(name)).toBeNull();
 }
 for (const protocol of [null, 'cas-v1', 'cas-v2']) describe(`fence mapping ${protocol || 'legacy'}`, () => {
   for (const create of protocol ? [false, true] : [false]) it(`maps only PAF01 at actual write, create=${create}`, async () => {

@@ -1,3 +1,4 @@
+import { isAppStateUpgradeRequired } from '../app-state-upgrade.js';
 import Dexie from 'dexie';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -447,6 +448,9 @@ export function createAppStateOutbox(options) {
         state = 'retryable'; reason = status && status !== 200 ? httpFailure(result) : result.error;
       } else if (status === 412 && result.data?.error === 'state_conflict' && result.data.operation_id === claim.operationId && typeof result.data.replayed === 'boolean') {
         state = 'conflict'; reason = 'STATE_CONFLICT';
+      } else if (!result.error && isAppStateUpgradeRequired(status, result.data)
+        && result.response.headers?.get('X-PA-Principal') === principalId) {
+        state = 'blocked'; reason = 'UPGRADE_REQUIRED';
       } else if (status === 409 && result.data?.error === 'operation_changed') {
         state = 'blocked'; reason = 'OPERATION_CHANGED';
       } else { state = 'blocked'; reason = status >= 200 && status < 300 ? 'INVALID_RECEIPT' : httpFailure(result); }

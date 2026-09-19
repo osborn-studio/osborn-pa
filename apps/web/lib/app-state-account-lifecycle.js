@@ -36,7 +36,7 @@ export function createAppStateAccountLifecycle({
     const old = snapshot.capability;
     snapshot = { ...snapshot, capability: null, storageFailed: false };
     old?.invalidate();
-    if (durable && old) onRevoke();
+    if (old) onRevoke();
   };
   const fail = () => {
     cancel(); revoke(); publish({ ...snapshot, status: 'error' });

@@ -496,3 +496,41 @@ it('close during third live auth lookup suppresses late verification and termina
   const reopened = queue(); expect(await reopened.read(A)).toEqual({ ...admitted, attempts: 1 });
   expect((await reopened.snapshot(K)).generation).toBe(3);
 });
+
+it('blocks exact upgrade rejection without changing intent or replaying a blocked head', async () => {
+  fetcher.mockResolvedValue(response({ error:'upgrade_required', required_protocol:'cas-v2' }, 409));
+  const q = queue(), original = await q.enqueue(command());
+  const result = await q.replayNext(K);
+  expect(result).toMatchObject({ state:'blocked', reason:'UPGRADE_REQUIRED' });
+  const blocked = await q.read(A);
+  for (const field of ['operationId','expectedRevision','body','value','protocol','observedGeneration']) expect(blocked[field]).toEqual(original[field]);
+  expect(blocked.receipt).toBeNull(); expect(blocked.resolution).toBeUndefined();
+  await q.replayNext(K); await q.replayNext(K); expect(fetcher).toHaveBeenCalledOnce();
+  await expect(q.prepareResolution(K)).rejects.toBeTruthy();
+});
+it.each([
+  [409, {}, {}, 'HTTP_409'],
+  [409, {error:'upgrade_required'}, {}, 'HTTP_409'],
+  [409, {error:'upgrade_required',required_protocol:'cas-v2',extra:true}, {}, 'HTTP_409'],
+  [409, {error:'upgrade_required',required_protocol:'cas-v2'}, {'X-PA-Principal':Q}, 'HTTP_409'],
+  [500, {error:'upgrade_required',required_protocol:'cas-v2'}, {}, 'HTTP_500'],
+])('upgrade classification keeps generic HTTP %s conservative', async (status,body,headers,reason)=>{
+  fetcher.mockResolvedValue(response(body,status,headers));const q=queue();await q.enqueue(command());
+  expect((await q.replayNext(K)).reason).toBe(reason);expect((await q.read(A)).receipt).toBeNull();
+});
+it('late exact upgrade JSON after deadline cannot reclassify a generic blocked operation', async()=>{
+  const body=deferred();const res=response(null,409);res.json=()=>body.promise;fetcher.mockResolvedValue(res);
+  const q=queue({requestTimeoutMs:20});await q.enqueue(command());
+  expect(await q.replayNext(K)).toMatchObject({state:'blocked',reason:'HTTP_409'});
+  const before=await q.read(A);body.resolve({error:'upgrade_required',required_protocol:'cas-v2'});
+  await new Promise(resolve=>setTimeout(resolve,0));expect(await q.read(A)).toEqual(before);
+  await q.replayNext(K);expect(fetcher).toHaveBeenCalledOnce();
+});
+it('live account mismatch during exact upgrade body does not commit a terminal result', async()=>{
+  let current=P;const body=deferred(),entered=deferred();const res=response(null,409);
+  res.json=()=>{entered.resolve();return body.promise;};fetcher.mockResolvedValue(res);
+  const q=queue({getAuthenticatedUser:async()=>({id:current})});await q.enqueue(command());
+  const pending=q.replayNext(K);await entered.promise;current=Q;body.resolve({error:'upgrade_required',required_protocol:'cas-v2'});
+  expect(await pending).toMatchObject({state:'paused',reason:'PRINCIPAL_MISMATCH'});
+  expect((await q.read(A)).status).toBe('pending');expect((await q.read(A)).reason).not.toBe('UPGRADE_REQUIRED');
+});

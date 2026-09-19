@@ -1,0 +1,320 @@
+
+ RUN  v4.1.10 /Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA-refactor-task-worktrees/task_c52a3cab-758836a9/apps/web
+
+stderr | __tests__/app-state-upgrade-guidance.test.js > does not classify generic/malformed/unbound 409
+[app-state-sync] PUT failed { category: 'client_rejected', status: 409 }
+
+stderr | __tests__/app-state-upgrade-guidance.test.js > does not classify generic/malformed/unbound 409
+[app-state-sync] PUT failed { category: 'client_rejected', status: 409 }
+
+stderr | __tests__/app-state-upgrade-guidance.test.js > does not classify generic/malformed/unbound 500
+[app-state-sync] PUT failed { category: 'server_error', status: 500 }
+
+stderr | __tests__/app-state-upgrade-guidance.test.js > does not classify generic/malformed/unbound 409
+[app-state-sync] PUT failed { category: 'client_rejected', status: 409 }
+
+stderr | __tests__/app-state-upgrade-guidance.test.js > does not classify generic/malformed/unbound 409
+[app-state-sync] PUT failed { category: 'client_rejected', status: 409 }
+
+stderr | __tests__/app-state-upgrade-guidance.test.js > does not classify generic/malformed/unbound 409
+[app-state-sync] PUT failed { category: 'client_rejected', status: 409 }
+
+ ❯ __tests__/app-state-upgrade-guidance.test.js (10 tests | 10 failed) 15ms
+   × keeps union in memory with failed cache and sticky suppression across new loads, edits and other keys 11ms
+   × does not classify generic/malformed/unbound 409 1ms
+   × does not classify generic/malformed/unbound 409 0ms
+   × does not classify generic/malformed/unbound 500 0ms
+   × does not classify generic/malformed/unbound 409 0ms
+   × does not classify generic/malformed/unbound 409 0ms
+   × does not classify generic/malformed/unbound 409 0ms
+   × ignores late rejection body after timeout 1ms
+   × ignores late rejection body after generation 0ms
+   × ignores late rejection body after account 0ms
+ ❯ __tests__/app-state-outbox.test.js (120 tests | 1 failed) 634ms
+   × blocks exact upgrade rejection without changing intent or replaying a blocked head 5ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 11 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  __tests__/app-state-outbox.test.js > blocks exact upgrade rejection without changing intent or replaying a blocked head
+AssertionError: expected { state: 'blocked', …(6) } to match object { state: 'blocked', …(1) }
+(21 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "reason": "UPGRADE_REQUIRED",
++   "reason": "HTTP_409",
+    "state": "blocked",
+  }
+
+ ❯ __tests__/app-state-outbox.test.js:504:18
+    502|   const q = queue(), original = await q.enqueue(command());
+    503|   const result = await q.replayNext(K);
+    504|   expect(result).toMatchObject({ state:'blocked', reason:'UPGRADE_REQU…
+       |                  ^
+    505|   const blocked = await q.read(A);
+    506|   for (const field of ['operationId','expectedRevision','body','value'…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/11]⎯
+
+ FAIL  __tests__/app-state-upgrade-guidance.test.js > keeps union in memory with failed cache and sticky suppression across new loads, edits and other keys
+TypeError: s.subscribe is not a function
+ ❯ __tests__/app-state-upgrade-guidance.test.js:15:27
+     13| it('keeps union in memory with failed cache and sticky suppression acr…
+     14|   const { s, fetchImpl } = setup(undefined, [{ id: 'local', name: 'Loc…
+     15|   const seen = vi.fn(); s.subscribe(K, seen);
+       |                           ^
+     16|   const first = await s.load(K);
+     17|   expect(first.source).toBe('local'); expect(first.list.map(x => x.id)…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/11]⎯
+
+ FAIL  __tests__/app-state-upgrade-guidance.test.js > does not classify generic/malformed/unbound 409
+ FAIL  __tests__/app-state-upgrade-guidance.test.js > does not classify generic/malformed/unbound 409
+ FAIL  __tests__/app-state-upgrade-guidance.test.js > does not classify generic/malformed/unbound 500
+ FAIL  __tests__/app-state-upgrade-guidance.test.js > does not classify generic/malformed/unbound 409
+ FAIL  __tests__/app-state-upgrade-guidance.test.js > does not classify generic/malformed/unbound 409
+ FAIL  __tests__/app-state-upgrade-guidance.test.js > does not classify generic/malformed/unbound 409
+TypeError: s.getStatus is not a function
+ ❯ __tests__/app-state-upgrade-guidance.test.js:28:12
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/11]⎯
+
+ FAIL  __tests__/app-state-upgrade-guidance.test.js > ignores late rejection body after timeout
+ FAIL  __tests__/app-state-upgrade-guidance.test.js > ignores late rejection body after generation
+ FAIL  __tests__/app-state-upgrade-guidance.test.js > ignores late rejection body after account
+TypeError: s.subscribe is not a function
+ ❯ __tests__/app-state-upgrade-guidance.test.js:33:70
+     31|   vi.useFakeTimers(); const body = deferred(), entered = deferred();
+     32|   const res = response(409, exact); res.json = () => { entered.resolve…
+     33|   const { s } = setup(res); await s.load(K); const seen = vi.fn(); s.s…
+       |                                                                      ^
+     34|   const pending = s.save(K, [{ id:'draft' }]); await entered.promise;
+     35|   if (kind === 'timeout') await vi.advanceTimersByTimeAsync(15000);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/11]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  11 failed | 119 passed (130)
+   Start at  23:22:32
+   Duration  771ms (transform 52ms, setup 0ms, import 84ms, tests 649ms, environment 0ms)
+
+
+ RUN  v4.1.10 /Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA-refactor-task-worktrees/task_c52a3cab-758836a9/apps/web
+
+stderr | __tests__/app-state-account-gui.test.jsx > matrix upgrade shows initial union and current edited candidate, copy failure preserves data and account revokes copy
+[app-state-sync] PUT failed { category: 'client_rejected', status: 409 }
+
+stderr | __tests__/app-state-account-gui.test.jsx > matrix upgrade shows initial union and current edited candidate, copy failure preserves data and account revokes copy
+[app-state-sync] PUT failed { category: 'client_rejected', status: 409 }
+
+stderr | __tests__/app-state-account-gui.test.jsx > milestone upgrade shows initial union and current edited candidate, copy failure preserves data and account revokes copy
+[app-state-sync] PUT failed { category: 'client_rejected', status: 409 }
+
+ ❯ __tests__/app-state-account-gui.test.jsx (68 tests | 2 failed) 967ms
+   × matrix upgrade shows initial union and current edited candidate, copy failure preserves data and account revokes copy 20ms
+   × milestone upgrade shows initial union and current edited candidate, copy failure preserves data and account revokes copy 6ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  __tests__/app-state-account-gui.test.jsx > matrix upgrade shows initial union and current edited candidate, copy failure preserves data and account revokes copy
+AssertionError: expected '云同步未完成，请检查登录或网络要事矩阵左侧表格录入与修改项目，右侧坐标系拖…' to contain '云端保存被拒绝'
+
+Expected: "云端保存被拒绝"
+Received: "云同步未完成，请检查登录或网络要事矩阵左侧表格录入与修改项目，右侧坐标系拖动项目位置；两边实时联动生成重要性、紧急性和优先级。当前选择：Local candidate重要性 50紧急性 35优先级 P3全部立即处理战略推进控制噪音暂缓观察项目重要性↓紧急性↓优先级↓象限复盘操作A private projectP3战略推进LandscapeLocal candidateP3战略推进 添加战略推进重要 / 不紧急立即处理重要 / 紧急暂缓观察不重要 / 不紧急控制噪音不重要 / 紧急重要性紧急性A private projectP350/35Local candidateP350/35"
+
+ ❯ __tests__/app-state-account-gui.test.jsx:417:28
+    415|     headers:new Headers({'X-PA-Principal':A}), json:async()=>({error:'…
+    416|   expect(writes()).toHaveLength(1);
+    417|   expect(host.textContent).toContain('云端保存被拒绝'); expect(host.textConte…
+       |                            ^
+    418|   expect(host.textContent).not.toContain('云同步已完成');
+    419|   const clipboard = vi.fn().mockRejectedValue(Error('clipboard denied'…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  __tests__/app-state-account-gui.test.jsx > milestone upgrade shows initial union and current edited candidate, copy failure preserves data and account revokes copy
+AssertionError: expected '项目里程碑 · 2 个 新建云同步未完成，请检查登录或网络全部⏳ 待完成…' to contain '云端保存被拒绝'
+
+Expected: "云端保存被拒绝"
+Received: "项目里程碑 · 2 个 新建云同步未完成，请检查登录或网络全部⏳ 待完成🔥 进行中✅ 已完成⏳Local candidate📅 2026-12-31· A owner note104 天待完成✏️🗑⏳A private milestone📅 2026-12-31· A owner note104 天待完成✏️🗑"
+
+ ❯ __tests__/app-state-account-gui.test.jsx:417:28
+    415|     headers:new Headers({'X-PA-Principal':A}), json:async()=>({error:'…
+    416|   expect(writes()).toHaveLength(1);
+    417|   expect(host.textContent).toContain('云端保存被拒绝'); expect(host.textConte…
+       |                            ^
+    418|   expect(host.textContent).not.toContain('云同步已完成');
+    419|   const clipboard = vi.fn().mockRejectedValue(Error('clipboard denied'…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 66 passed (68)
+   Start at  23:24:00
+   Duration  1.64s (transform 126ms, setup 0ms, import 170ms, tests 967ms, environment 431ms)
+
+
+ RUN  v4.1.10 /Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA-refactor-task-worktrees/task_c52a3cab-758836a9/apps/web
+
+(node:85723) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ❯ __tests__/app-state-durable-gui.test.jsx (25 tests | 2 failed) 1054ms
+   × matrix: exact upgrade block selects and copies one durable candidate in status and history 56ms
+   × milestone: exact upgrade block selects and copies one durable candidate in status and history 39ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  __tests__/app-state-durable-gui.test.jsx > matrix: exact upgrade block selects and copies one durable candidate in status and history
+AssertionError: expected '本机候选已保留，提交被阻止，请核查重新核查处理历史当前显示本机提交的列表候…' to contain '云端保存被拒绝'
+
+Expected: "云端保存被拒绝"
+Received: "本机候选已保留，提交被阻止，请核查重新核查处理历史当前显示本机提交的列表候选列表有更新；正在输入的表单已保留，提交时仍核对原先所见版本。本机已保存的提交可在重新打开后恢复；未提交草稿仅在当前页面会话中暂存，刷新、关闭页面或退出登录会清除。要事矩阵左侧表格录入与修改项目，右侧坐标系拖动项目位置；两边实时联动生成重要性、紧急性和优先级。当前选择：blocked candidate重要性 50紧急性 35优先级 P3全部立即处理战略推进控制噪音暂缓观察项目重要性↓紧急性↓优先级↓象限复盘操作原有项目P3战略推进Landscapeblocked candidateP3战略推进 添加战略推进重要 / 不紧急立即处理重要 / 紧急暂缓观察不重要 / 不紧急控制噪音不重要 / 紧急重要性紧急性原有项目P350/35blocked candidateP350/35"
+
+ ❯ __tests__/app-state-durable-gui.test.jsx:267:28
+    265|   await add(kind, 'blocked candidate');
+    266|   await settle(()=>capability.getController(key).getSnapshot().status=…
+    267|   expect(host.textContent).toContain('云端保存被拒绝');
+       |                            ^
+    268|   const radios = host.querySelectorAll('input[type=radio]'); expect(ra…
+    269|   const clipboard = vi.fn().mockRejectedValue(Error('denied'));
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  __tests__/app-state-durable-gui.test.jsx > milestone: exact upgrade block selects and copies one durable candidate in status and history
+AssertionError: expected '项目里程碑 · 2 个 新建本机候选已保留，提交被阻止，请核查重新核查处理…' to contain '云端保存被拒绝'
+
+Expected: "云端保存被拒绝"
+Received: "项目里程碑 · 2 个 新建本机候选已保留，提交被阻止，请核查重新核查处理历史当前显示本机提交的列表候选列表有更新；正在输入的表单已保留，提交时仍核对原先所见版本。本机已保存的提交可在重新打开后恢复；未提交草稿仅在当前页面会话中暂存，刷新、关闭页面或退出登录会清除。全部⏳ 待完成🔥 进行中✅ 已完成⏳原有项目📅 2026-12-31· 完整备注104 天待完成✏️🗑⏳blocked candidate📅 2027-02-03· 保留所有字段138 天待完成✏️🗑"
+
+ ❯ __tests__/app-state-durable-gui.test.jsx:267:28
+    265|   await add(kind, 'blocked candidate');
+    266|   await settle(()=>capability.getController(key).getSnapshot().status=…
+    267|   expect(host.textContent).toContain('云端保存被拒绝');
+       |                            ^
+    268|   const radios = host.querySelectorAll('input[type=radio]'); expect(ra…
+    269|   const clipboard = vi.fn().mockRejectedValue(Error('denied'));
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 23 passed (25)
+   Start at  23:25:28
+   Duration  1.51s (transform 121ms, setup 0ms, import 178ms, tests 1.05s, environment 219ms)
+
+
+ RUN  v4.1.10 /Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA-refactor-task-worktrees/task_c52a3cab-758836a9/apps/web
+
+stderr | __tests__/app-state-upgrade-guidance.test.js > revokes remaining observers synchronously if a notification invalidates its session
+[app-state-sync] PUT failed { category: 'client_rejected', status: 409 }
+
+ ❯ __tests__/app-state-upgrade-guidance.test.js (15 tests | 1 failed) 18ms
+   × revokes remaining observers synchronously if a notification invalidates its session 2ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  __tests__/app-state-upgrade-guidance.test.js > revokes remaining observers synchronously if a notification invalidates its session
+AssertionError: expected "vi.fn()" to not be called at all, but actually been called 1 times
+
+Received:
+
+  1st vi.fn() call:
+
+    Array []
+
+
+Number of calls: 1
+
+ ❯ __tests__/app-state-upgrade-guidance.test.js:79:60
+     77|   const {s}=setup();await s.load(K);const later=vi.fn();
+     78|   s.subscribe(K,()=>s.invalidate());s.subscribe(K,later);
+     79|   expect(await s.save(K,[])).toBe(false);expect(later).not.toHaveBeenC…
+       |                                                            ^
+     80| });
+     81|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 14 passed (15)
+   Start at  23:32:33
+   Duration  100ms (transform 13ms, setup 0ms, import 19ms, tests 18ms, environment 0ms)
+
+
+
+Revision after parent verifier attempt 1 (2026-09-19 UTC)
+Parent-supplied native failure, not reproduced locally: script line 162, old candidate DOM text count 4 expected 0 after synthetic A -> B, scoped matrix after Landscape return. Existing ready() accepted an enabled button in the synchronously hidden old subtree. Local native attempt exits at listen EPERM 127.0.0.1 before browser assertions.
+Local focused RED below, before product copy adjustment; all candidate contents are synthetic fixture data.
+
+> human-calendar@0.1.1 test
+> vitest run --configLoader runner __tests__/app-state-account-gui.test.jsx
+
+
+ RUN  v4.1.10 /Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA-refactor-task-worktrees/task_c52a3cab-758836a9/apps/web
+
+stderr | __tests__/app-state-account-gui.test.jsx > matrix upgrade shows initial union and current edited candidate, copy failure preserves data and account revokes copy
+[app-state-sync] PUT failed { category: 'client_rejected', status: 409 }
+
+stderr | __tests__/app-state-account-gui.test.jsx > matrix upgrade shows initial union and current edited candidate, copy failure preserves data and account revokes copy
+[app-state-sync] PUT failed { category: 'client_rejected', status: 409 }
+
+stderr | __tests__/app-state-account-gui.test.jsx > milestone upgrade shows initial union and current edited candidate, copy failure preserves data and account revokes copy
+[app-state-sync] PUT failed { category: 'client_rejected', status: 409 }
+
+ ❯ __tests__/app-state-account-gui.test.jsx (70 tests | 2 failed) 1040ms
+   × matrix upgrade shows initial union and current edited candidate, copy failure preserves data and account revokes copy 21ms
+   × milestone upgrade shows initial union and current edited candidate, copy failure preserves data and account revokes copy 6ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  __tests__/app-state-account-gui.test.jsx > matrix upgrade shows initial union and current edited candidate, copy failure preserves data and account revokes copy
+AssertionError: expected '要事矩阵 · 云端保存被拒绝：需要支持可靠保存协议（cas-v2）的兼容版…' to contain '新版保存功能'
+
+Expected: "新版保存功能"
+Received: "要事矩阵 · 云端保存被拒绝：需要支持可靠保存协议（cas-v2）的兼容版本。已暂停此会话的旧协议自动保存。请先查看并复制候选，再联系维护者取得兼容版本。下方内容仅在当前页面可见，尚未获云端确认；无法保证已保存到本机。刷新、关闭或切换账号可能丢失未保存内容。当前页面未确认候选Local candidate状态：进行中 · 重要性：50 · 紧急性：35 · A private project状态：进行中 · 重要性：50 · 紧急性：35 · 复制此候选要事矩阵左侧表格录入与修改项目，右侧坐标系拖动项目位置；两边实时联动生成重要性、紧急性和优先级。当前选择：Local candidate重要性 50紧急性 35优先级 P3全部立即处理战略推进控制噪音暂缓观察项目重要性↓紧急性↓优先级↓象限复盘操作A private projectP3战略推进LandscapeLocal candidateP3战略推进 添加战略推进重要 / 不紧急立即处理重要 / 紧急暂缓观察不重要 / 不紧急控制噪音不重要 / 紧急重要性紧急性A private projectP350/35Local candidateP350/35"
+
+ ❯ __tests__/app-state-account-gui.test.jsx:418:28
+    416|   expect(writes()).toHaveLength(1);
+    417|   expect(host.textContent).toContain('云端保存被拒绝'); expect(host.textConte…
+    418|   expect(host.textContent).toContain('新版保存功能');
+       |                            ^
+    419|   expect(host.textContent).not.toContain('cas-v2');
+    420|   expect(host.textContent).not.toContain('云同步已完成');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  __tests__/app-state-account-gui.test.jsx > milestone upgrade shows initial union and current edited candidate, copy failure preserves data and account revokes copy
+AssertionError: expected '项目里程碑 · 2 个 新建里程碑 · 云端保存被拒绝：需要支持可靠保存协…' to contain '新版保存功能'
+
+Expected: "新版保存功能"
+Received: "项目里程碑 · 2 个 新建里程碑 · 云端保存被拒绝：需要支持可靠保存协议（cas-v2）的兼容版本。已暂停此会话的旧协议自动保存。请先查看并复制候选，再联系维护者取得兼容版本。下方内容仅在当前页面可见，尚未获云端确认；无法保证已保存到本机。刷新、关闭或切换账号可能丢失未保存内容。当前页面未确认候选Local candidate状态：待完成 · 目标日期：2026-12-31 · 备注：A owner noteA private milestone状态：待完成 · 目标日期：2026-12-31 · 备注：A owner note复制此候选全部⏳ 待完成🔥 进行中✅ 已完成⏳Local candidate📅 2026-12-31· A owner note104 天待完成✏️🗑⏳A private milestone📅 2026-12-31· A owner note104 天待完成✏️🗑"
+
+ ❯ __tests__/app-state-account-gui.test.jsx:418:28
+    416|   expect(writes()).toHaveLength(1);
+    417|   expect(host.textContent).toContain('云端保存被拒绝'); expect(host.textConte…
+    418|   expect(host.textContent).toContain('新版保存功能');
+       |                            ^
+    419|   expect(host.textContent).not.toContain('cas-v2');
+    420|   expect(host.textContent).not.toContain('云同步已完成');
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 68 passed (70)
+   Start at  23:37:58
+   Duration  1.57s (transform 128ms, setup 0ms, import 170ms, tests 1.04s, environment 291ms)
+
+npm error Lifecycle script `test` failed with error:
+npm error code 1
+npm error path /Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA-refactor-task-worktrees/task_c52a3cab-758836a9/apps/web
+npm error workspace human-calendar@0.1.1
+npm error location /Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA-refactor-task-worktrees/task_c52a3cab-758836a9/apps/web
+npm error command failed
+npm error command sh -c vitest run --configLoader runner __tests__/app-state-account-gui.test.jsx
