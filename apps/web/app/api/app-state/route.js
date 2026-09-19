@@ -260,7 +260,12 @@ export async function PUT(request) {
       .single();
     if (error) throw error;
     return success(data, userId);
-  } catch {
+  } catch (error) {
+    // The database enforces this at the actual write, including old servers.
+    // No policy preflight: a no-match CAS update can still return 412 above.
+    if (error?.code === "PAF01") {
+      return withCors(NextResponse.json({ error: "upgrade_required", required_protocol: "cas-v2" }, { status: 409 }));
+    }
     diagnose("put");
     return withCors(NextResponse.json({ error: "internal_error" }, { status: 500 }));
   }
