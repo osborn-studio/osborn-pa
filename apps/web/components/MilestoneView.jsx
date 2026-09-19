@@ -5,6 +5,8 @@ import { useEffect, useRef } from "react";
 import { I, S, toLocalDateString } from "./lib";
 import { loadSyncedList, saveSyncedList } from "../lib/app-state-sync";
 import AppStateAccountBoundary, { useAppStateAccount, useAccountState as useState } from "./AppStateAccountBoundary";
+import { useDurableAppState } from '../lib/use-durable-app-state';
+import AppStateDurableStatus from './AppStateDurableStatus';
 import { useAppStateSyncStatus } from "../lib/use-app-state-sync-status";
 
 // Cloud-backed: milestones now live in Supabase app_state (key "milestones"),
@@ -56,20 +58,43 @@ function CountdownBadge({ dateStr, status }) {
 }
 
 // 编辑弹窗
-function EditModal({ milestone, onSave, onClose, initialReadPending }) {
+function EditModal({ milestone, onSave, onClose, initialReadPending, localPending, recovery, onRetryLocal, returnFocus }) {
   const account = useAppStateAccount();
   const isCurrent = () => !account || account.isCurrent();
   const [f, setF] = useState(
     milestone || { name: "", date: "", status: "upcoming", note: "" }
   );
+  const modal = useRef(null);
+  const fieldsLocked = localPending || !!recovery;
+  useEffect(() => {
+    if (!account?.durable) return;
+    const previous = returnFocus || document.activeElement;
+    modal.current?.querySelector('input')?.focus();
+    return () => { if (previous?.isConnected) previous.focus(); };
+  }, [account, returnFocus]);
+  useEffect(() => {
+    if (recovery && !localPending) modal.current?.querySelector('[data-local-retry]')?.focus();
+  }, [recovery, localPending]);
   return (
     <div style={{
       position: "fixed", inset: 0, background: "rgba(0,0,0,.55)",
       backdropFilter: "blur(3px)", display: "flex",
       alignItems: "flex-end", justifyContent: "center", zIndex: 100
-    }} onClick={onClose}>
-      <div style={{
+    }} onClick={() => { if (!localPending) onClose(); }}>
+      <div ref={modal} role={account?.durable ? 'dialog' : undefined} aria-modal={account?.durable ? true : undefined}
+        aria-label={milestone ? '编辑里程碑' : '新建里程碑'}
+        onKeyDown={event => {
+          if (!account?.durable) return;
+          if (event.key === 'Escape' && !localPending) { event.preventDefault(); onClose(); }
+          if (event.key === 'Tab') {
+            const nodes = [...modal.current.querySelectorAll('input:not(:disabled), select:not(:disabled), button:not(:disabled)')];
+            const first = nodes[0], last = nodes.at(-1);
+            if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+            else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+          }
+        }} style={{
         width: "100%", maxWidth: 480, background: "#1a2a3a",
+        ...(account?.durable ? { maxHeight: '90dvh', overflowY: 'auto' } : {}),
         borderTop: "1px solid rgba(255,255,255,.08)",
         borderRadius: "14px 14px 0 0", padding: "20px 16px 28px"
       }} onClick={e => e.stopPropagation()}>
@@ -78,18 +103,18 @@ function EditModal({ milestone, onSave, onClose, initialReadPending }) {
         </h3>
         <div style={{ marginBottom: 10 }}>
           <label style={S.lbl}>名称</label>
-          <input style={S.inp} placeholder="里程碑名称" value={f.name} autoFocus
+          <input disabled={fieldsLocked} style={S.inp} aria-label="名称" placeholder="里程碑名称" value={f.name} autoFocus
             onChange={e => setF({ ...f, name: e.target.value })} />
         </div>
         <div style={{ display: "flex", gap: 8, marginBottom: 10 }}>
           <div style={{ flex: 1 }}>
             <label style={S.lbl}>目标日期</label>
-            <input style={S.inp} type="date" value={f.date}
+            <input disabled={fieldsLocked} style={S.inp} type="date" aria-label="目标日期" value={f.date}
               onChange={e => setF({ ...f, date: e.target.value })} />
           </div>
           <div style={{ flex: 1 }}>
             <label style={S.lbl}>状态</label>
-            <select style={{ ...S.inp, cursor: "pointer" }} value={f.status}
+            <select disabled={fieldsLocked} aria-label="状态" style={{ ...S.inp, cursor: "pointer" }} value={f.status}
               onChange={e => setF({ ...f, status: e.target.value })}>
               <option value="upcoming">⏳ 待完成</option>
               <option value="active">🔥 进行中</option>
@@ -99,29 +124,34 @@ function EditModal({ milestone, onSave, onClose, initialReadPending }) {
         </div>
         <div style={{ marginBottom: 14 }}>
           <label style={S.lbl}>备注</label>
-          <input style={S.inp} placeholder="可选备注" value={f.note}
+          <input disabled={fieldsLocked} style={S.inp} aria-label="备注" placeholder="可选备注" value={f.note}
             onChange={e => setF({ ...f, note: e.target.value })} />
         </div>
+        {recovery && <p role="status" style={{ color: '#f1c16b', fontSize: 12 }}>
+          {localPending ? '正在保存到本机…' : '本机保存失败。以上原提交内容已锁定保留，请重试同一提交。'}
+        </p>}
         <div style={{ display: "flex", gap: 8 }}>
           <button style={{
             flex: 1, padding: "8px", background: "rgba(255,255,255,.05)",
             border: "1px solid rgba(255,255,255,.08)", borderRadius: 7,
             color: "rgba(232,230,225,.55)", fontSize: 12, cursor: "pointer"
-          }} onClick={onClose}>取消</button>
-          <button style={S.saveBtn} disabled={initialReadPending} onClick={() => {
+          }} disabled={localPending} onClick={onClose}>取消</button>
+          {recovery ? <button data-local-retry style={S.saveBtn} disabled={localPending} onClick={() => {
+            if (isCurrent()) void onRetryLocal();
+          }}>重试本机保存（原提交）</button> : <button style={S.saveBtn} disabled={initialReadPending} onClick={() => {
             if (initialReadPending || !isCurrent()) return;
             if (f.name.trim() && f.date) onSave({ ...f, name: f.name.trim() });
-          }}>保存</button>
+          }}>保存</button>}
         </div>
       </div>
     </div>
   );
 }
 
-export default function MilestoneView({ accountScoped = process.env.NEXT_PUBLIC_APP_STATE_ACCOUNT_SCOPED === 'on' } = {}) {
+export default function MilestoneView({ accountScoped = process.env.NEXT_PUBLIC_APP_STATE_ACCOUNT_SCOPED === 'on', durable = process.env.NEXT_PUBLIC_APP_STATE_DURABLE === 'on' } = {}) {
   const account = useAppStateAccount();
   if (account) return <MilestoneViewInner account={account} />;
-  if (accountScoped) return <AppStateAccountBoundary><MilestoneViewScoped /></AppStateAccountBoundary>;
+  if (accountScoped || durable) return <AppStateAccountBoundary durable={durable}><MilestoneViewScoped /></AppStateAccountBoundary>;
   return <MilestoneViewInner />;
 }
 
@@ -131,16 +161,26 @@ function MilestoneViewScoped() {
 
 function MilestoneViewInner({ account = null }) {
   const isCurrent = () => !account || account.isCurrent();
-  const [milestones, setMilestones] = useState([]);
+  const durable = useDurableAppState(account, MILESTONES_CLOUD_KEY);
+  const [legacyMilestones, setMilestones] = useState([]);
+  const milestones = durable.enabled ? durable.state.value : legacyMilestones;
+  const editingObserved = useRef(null), submitted = useRef(null), editingFocus = useRef(null);
   const [editing, setEditing] = useState(null); // null | "new" | milestone object
   const [filter, setFilter] = useState("all"); // "all" | "upcoming" | "active" | "done"
   const { syncStatus, syncMessage, beginSync } = useAppStateSyncStatus();
-  const [initialReadPending, setInitialReadPending] = useState(true);
+  const [legacyReadPending, setInitialReadPending] = useState(true);
+  const initialReadPending = durable.enabled ? durable.locked : legacyReadPending;
+  useEffect(() => {
+    if (!durable.state.busy && submitted.current && submitted.current === durable.state.lastCommittedOperationId) {
+      setEditing(null); submitted.current = null;
+    }
+  }, [durable.state.lastCommittedOperationId, durable.state.busy]);
 
   // Cloud-backed load: shared across domains/devices, consolidating any
   // legacy per-origin localStorage on first load (non-destructive).
   const cloudReadRef = useRef(false);
   useEffect(() => {
+    if (durable.enabled) return;
     let mounted = true;
     cloudReadRef.current = false;
     setInitialReadPending(true);
@@ -160,8 +200,9 @@ function MilestoneViewInner({ account = null }) {
   }, [beginSync, account]);
 
   // Write-through to cloud + localStorage.
-  const save = (list) => {
+  const save = (list, observed = durable.state) => {
     if (initialReadPending || !isCurrent()) return;
+    if (durable.enabled) return durable.submit(list, observed);
     const complete = beginSync();
     setMilestones(list);
     const finish = ok => { if (isCurrent()) complete(ok); };
@@ -169,8 +210,16 @@ function MilestoneViewInner({ account = null }) {
       : saveSyncedList(MILESTONES_CLOUD_KEY, STORAGE_KEY, list, { cloudRead: cloudReadRef.current })).then(finish, () => finish(false));
   };
 
-  const handleSave = (data) => {
+  const handleSave = async (data) => {
     if (initialReadPending || !isCurrent()) return;
+    if (durable.enabled) {
+      const list = editing === 'new' ? [...milestones, { ...data, id: crypto.randomUUID() }]
+        : milestones.map(m => m.id === editing.id ? { ...m, ...data } : m);
+      const saving = save(list, editingObserved.current || durable.state);
+      submitted.current = durable.controller.getSnapshot().recovery?.operationId;
+      if (await saving && isCurrent()) { setEditing(null); submitted.current = null; }
+      return;
+    }
     if (editing === "new") {
       save([...milestones, { ...data, id: "m" + Date.now() }]);
     } else {
@@ -212,17 +261,19 @@ function MilestoneViewInner({ account = null }) {
     <div style={{ padding: "0 4px" }}>
       <div style={S.secHead}>
         <h2 style={S.secTitle}>项目里程碑 · {milestones.length} 个</h2>
-        <button style={S.addBtn2} disabled={initialReadPending} onClick={() => {
+        <button style={S.addBtn2} disabled={initialReadPending} onClick={event => {
           if (initialReadPending || !isCurrent()) return;
+          editingObserved.current = durable.state;
+          editingFocus.current = event.currentTarget;
           setEditing("new");
         }}>
           <I.Plus /> 新建
         </button>
       </div>
 
-      <p role="status" aria-live="polite" aria-atomic="true" style={{ margin: "0 12px 12px", fontSize: 12, color: syncStatus === "failed" ? "#e8a93e" : "#8b95a1" }}>
+      {durable.enabled ? <AppStateDurableStatus durable={durable} /> : <p role="status" aria-live="polite" aria-atomic="true" style={{ margin: "0 12px 12px", fontSize: 12, color: syncStatus === "failed" ? "#e8a93e" : "#8b95a1" }}>
         {syncMessage}
-      </p>
+      </p>}
 
       {/* 状态过滤 */}
       <div style={{ display: "flex", gap: 6, padding: "0 12px 12px" }}>
@@ -272,19 +323,19 @@ function MilestoneViewInner({ account = null }) {
                 <CountdownBadge dateStr={m.date} status={m.status} />
                 <div style={{ display: "flex", gap: 4 }}>
                   {/* 切换状态 */}
-                  <button onClick={() => toggleStatus(m.id)} title="切换状态" style={{
+                  <button disabled={initialReadPending} onClick={() => toggleStatus(m.id)} title="切换状态" style={{
                     padding: "2px 6px", fontSize: 10, cursor: "pointer",
                     background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,.08)",
                     borderRadius: 4, color: "rgba(232,230,225,.5)"
                   }}>{cfg.label}</button>
                   {/* 编辑 */}
-                  <button onClick={() => setEditing(m)} title="编辑" style={{
+                  <button disabled={initialReadPending} onClick={event => { editingObserved.current = durable.state; editingFocus.current = event.currentTarget; setEditing(m); }} title="编辑" style={{
                     padding: "2px 6px", fontSize: 10, cursor: "pointer",
                     background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,.08)",
                     borderRadius: 4, color: "rgba(232,230,225,.5)"
                   }}>✏️</button>
                   {/* 删除 */}
-                  <button onClick={() => handleDelete(m.id)} title="删除" style={{
+                  <button disabled={initialReadPending} onClick={() => handleDelete(m.id)} title="删除" style={{
                     padding: "2px 6px", fontSize: 10, cursor: "pointer",
                     background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,.08)",
                     borderRadius: 4, color: "rgba(232,93,93,.6)"
@@ -300,6 +351,10 @@ function MilestoneViewInner({ account = null }) {
         <EditModal
           milestone={editing === "new" ? null : editing}
           initialReadPending={initialReadPending}
+          localPending={durable.enabled && durable.state.busy}
+          recovery={durable.enabled && durable.state.recovery}
+          onRetryLocal={() => durable.controller.retryLocal()}
+          returnFocus={editingFocus.current}
           onSave={handleSave}
           onClose={() => setEditing(null)}
         />
