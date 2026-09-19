@@ -16,3 +16,7 @@
 .fields { color:#b7c7d0; font-size:12px; line-height:1.6; }
 .warning { color:#f1c16b; }
 @media(max-width:700px) { .compare { grid-template-columns:1fr; } .matrixLayout { grid-template-columns:1fr !important; gap:12px !important; } .matrixLayout > button { display:none !important; } }
+
+.status > .candidate { flex-basis:100%; min-width:0; max-width:100%; box-sizing:border-box; }
+.status { min-width:0; overflow-wrap:anywhere; }
+.compare > section { min-width:0; }

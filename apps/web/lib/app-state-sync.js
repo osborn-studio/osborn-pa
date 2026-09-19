@@ -136,7 +136,7 @@ function putFailed(category, status) {
   return false;
 }
 
-async function cloudPut(cloudKey, value, { fetchImpl, token }) {
+async function cloudPut(cloudKey, value, { fetchImpl, token, onPutResult }) {
   const f = fetchImpl || defaultFetch();
   if (!f) return putFailed("unavailable");
   if (typeof f !== "function") return putFailed("invalid_transport");
@@ -164,6 +164,11 @@ async function cloudPut(cloudKey, value, { fetchImpl, token }) {
     const ok = res.ok;
     if (typeof ok !== "boolean" || (rawStatus !== undefined && status === undefined)) {
       return putFailed("invalid_transport", status);
+    }
+    // Scoped transport consumes the bound error body INSIDE the deadline above.
+    // Only a settled fixed rejection can notify; late bodies have no effects.
+    if (!ok && status === 409 && res.upgradeRequired === true) {
+      try { onPutResult?.('upgrade_required', value); } catch { /* observation only */ }
     }
     // Preserve the existing injected transport contract: { ok: true } works.
     // If a status is supplied, it must agree with the boolean success signal.
@@ -207,7 +212,7 @@ export async function loadSyncedList(cloudKey, localKey, opts = {}) {
   if (!alreadyMerged && localArr.length) {
     // One-time consolidation: cloud wins on shared ids, local-only added.
     result = unionById(cloudArr, localArr);
-    const saved = await cloudPut(cloudKey, result, { fetchImpl, token });
+    const saved = await cloudPut(cloudKey, result, { fetchImpl, token, onPutResult: opts.onPutResult });
     if (!saved) {
       // Keep the full union visible, but leave storage untouched for next load.
       // Do not restore snapshots: another concurrent call may have saved since.
@@ -233,5 +238,5 @@ export async function saveSyncedList(cloudKey, localKey, list, opts = {}) {
   const token = opts.token;
   lsSet(storage, localKey, list);
   if (opts.cloudRead === false) return putFailed("read_unverified");
-  return cloudPut(cloudKey, list, { fetchImpl: opts.fetchImpl, token });
+  return cloudPut(cloudKey, list, { fetchImpl: opts.fetchImpl, token, onPutResult: opts.onPutResult });
 }

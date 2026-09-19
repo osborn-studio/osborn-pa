@@ -404,3 +404,69 @@ for (const [name, Component, key, , item] of cases) it(name + ' bounds scoped PU
   expect(stored(key)).toEqual(cached); expect(host.textContent).toContain('云同步未完成');
   expect(JSON.stringify(warn.mock.calls)).not.toContain('private');
 });
+
+for (const [name, Component, key, legacy, item] of cases) it(`${name} upgrade shows initial union and current edited candidate, copy failure preserves data and account revokes copy`, async () => {
+  const local = { ...item, id:'local-only', name:'Local candidate', title:'Local candidate' };
+  localStorage.setItem(`pa:app-state:v1:${A}:${key}`, JSON.stringify([local]));
+  localStorage.setItem.mockImplementation(() => { throw Error('quota'); });
+  await render(<Component accountScoped />); await tick(); await verify(A); await settle(reads().at(-1), [item]);
+  const rejection = writes().at(-1);
+  await act(async () => rejection.resolve({ ok:false, status:409,
+    headers:new Headers({'X-PA-Principal':A}), json:async()=>({error:'upgrade_required',required_protocol:'cas-v2'}) }));
+  expect(writes()).toHaveLength(1);
+  expect(host.textContent).toContain('云端保存被拒绝'); expect(host.textContent).toContain('Local candidate');
+  expect(host.textContent).toContain('新版保存功能');
+  expect(host.textContent).not.toContain('cas-v2');
+  expect(host.textContent).not.toContain('云同步已完成');
+  const clipboard = vi.fn().mockRejectedValue(Error('clipboard denied'));
+  Object.defineProperty(navigator, 'clipboard', { configurable:true, value:{writeText:clipboard} });
+  await click(button('复制此候选')); expect(host.textContent).toContain('复制失败');
+  expect(JSON.parse(clipboard.mock.calls[0][0])).toEqual(expect.arrayContaining([item, local]));
+  if (name === 'matrix') { await fill('[placeholder="输入项目名称"]', 'new edit'); await click(button('添加')); }
+  else { await click(host.querySelector('[title="切换状态"]')); }
+  clipboard.mockResolvedValue(undefined); await click(button('复制此候选'));
+  const copied = JSON.parse(clipboard.mock.calls.at(-1)[0]);
+  if (name === 'matrix') expect(copied.some(x=>x.title==='new edit')).toBe(true);
+  else expect(copied.some(x=>x.status !== item.status)).toBe(true);
+  expect(writes()).toHaveLength(1);
+  // A still-editing form survives the rejection guidance and remains usable.
+  if (name === 'milestone') await click(button('新建'));
+  const selector = name === 'matrix' ? '[placeholder="输入项目名称"]' : '[placeholder="里程碑名称"]';
+  await fill(selector, 'unfinished'); expect(host.querySelector(selector).value).toBe('unfinished');
+  if (name === 'matrix') {
+    await click(button('Landscape'));
+    expect(host.textContent).toContain('Local candidate');
+    await click([...host.querySelectorAll('button')].find(n => n.textContent.includes('返回')));
+  }
+  const retainedCopy = button('复制此候选');
+  const lateCopy = deferred(); clipboard.mockReturnValue(lateCopy.promise);
+  await click(retainedCopy);
+  const count = clipboard.mock.calls.length, oldDOM = host.querySelector('[data-app-state-private]');
+  act(() => {
+    cb('SIGNED_IN', { user: { id: B } });
+    // Before React commits, the old subtree is hidden/inert and even a retained
+    // programmatic click must have no clipboard authority.
+    expect(oldDOM.hidden).toBe(true); expect(oldDOM.inert).toBe(true);
+    retainedCopy.click();
+  });
+  await tick(); await verify(B);
+  await settle(reads().at(-1), [{ ...item, title:'B content', name:'B content', note:'' }]);
+  await act(async () => lateCopy.resolve());
+  expect(oldDOM.isConnected).toBe(false);
+  expect(host.textContent).toContain('B content');
+  expect(host.textContent).not.toContain('已复制此候选');
+  expect(clipboard).toHaveBeenCalledTimes(count); expect(host.textContent).not.toContain('Local candidate');
+});
+
+for (const [name, Component, key, legacy, item] of cases) it(`${name} keeps unfinished input through a late exact rejection`, async()=>{
+  await hydrate(Component,item);
+  if(name==='matrix') {await fill('[placeholder="输入项目名称"]','submitted edit');await click(button('添加'));}
+  else await click(host.querySelector('[title="切换状态"]'));
+  const pending=writes().at(-1);
+  if(name==='milestone')await click(button('新建'));
+  const selector=name==='matrix'?'[placeholder="输入项目名称"]':'[placeholder="里程碑名称"]';
+  await fill(selector,'unfinished during request');const input=host.querySelector(selector);
+  await act(async()=>pending.resolve({ok:false,status:409,headers:new Headers({'X-PA-Principal':A}),json:async()=>({error:'upgrade_required',required_protocol:'cas-v2'})}));
+  expect(host.querySelector(selector)).toBe(input);expect(input.value).toBe('unfinished during request');
+  expect(host.textContent).toContain('云端保存被拒绝');
+});
