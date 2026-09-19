@@ -7,10 +7,10 @@ export const APP_STATE_REFRESH_HINT = 'refresh';
 export function createDurableAppStateController({ outbox, key, isCurrent,
   schedule = true, channelFactory = typeof window !== 'undefined' && typeof BroadcastChannel === 'function'
     ? () => new BroadcastChannel('pa-app-state-refresh') : null,
-  eventTarget = globalThis.window,
+  eventTarget = globalThis.window, initialRecovery = null,
 } = {}) {
   let state = { value: [], cloud: null, generation: 0, operations: [], ready: false,
-    status: 'loading', busy: false, recovery: null, preview: null, decisionInput: null,
+    status: 'loading', busy: false, recovery: initialRecovery ? copy(initialRecovery) : null, preview: null, decisionInput: null,
     resolutionError: null, history: [], updateVersion: 0, lastCommittedOperationId: null };
   let disposed = false, started = false, startPromise, timer, replaying = false, attempts = 0, leaseWaits = 0;
   let channel, localBusy = false, readSerial = 0, freshCloud = null, hasRead = false;
@@ -36,6 +36,8 @@ export function createDurableAppStateController({ outbox, key, isCurrent,
     const snap = await outbox.snapshot(key);
     if (!live() || serial !== readSerial || snap.generation < state.generation) return;
     if (JSON.stringify(snap.cloud) !== JSON.stringify(freshCloud)) freshCloud = null;
+    const committed = state.recovery && snap.operations.find(row => row.operationId === state.recovery.operationId);
+    if (committed) publish({ recovery: null, lastCommittedOperationId: committed.operationId });
     const pending = snap.operations.filter(unresolved);
     // Never project a historical receipt as current cloud. Retained unresolved
     // candidates take precedence even after a newer/failing GET.
@@ -187,6 +189,7 @@ export function createDurableAppStateController({ outbox, key, isCurrent,
   const online = () => { if (live()) { attempts = 0; leaseWaits = 0; publish({ retryExhausted: false }); arm(); } };
   return {
     getSnapshot: () => state,
+    exportRecovery: () => live() && state.recovery ? copy(state.recovery) : null,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     start() {
       if (started || !live()) return startPromise;
@@ -210,6 +213,7 @@ export function createDurableAppStateController({ outbox, key, isCurrent,
     retry() { attempts = 0; leaseWaits = 0; publish({ retryExhausted: false }); void refresh().then(() => arm()); },
     dispose() {
       disposed = true; clearTimeout(timer); timer = null; listeners.clear();
+      state = { ...state, recovery: null, preview: null, decisionInput: null };
       eventTarget?.removeEventListener('online', online);
       if (channel) { channel.onmessage = null; channel.close(); }
     },

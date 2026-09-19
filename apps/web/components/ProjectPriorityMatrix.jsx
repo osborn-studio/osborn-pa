@@ -6,6 +6,8 @@ import { loadSyncedList, saveSyncedList } from "../lib/app-state-sync";
 import AppStateAccountBoundary, { useAppStateAccount, useAccountState as useState } from "./AppStateAccountBoundary";
 import { useAppStateSyncStatus } from "../lib/use-app-state-sync-status";
 import { useDurableAppState } from '../lib/use-durable-app-state';
+import { useAppStateDraft } from '../lib/use-app-state-draft';
+import { draftObservation } from '../lib/app-state-draft-memory';
 import AppStateDurableStatus from './AppStateDurableStatus';
 import durableStyles from './AppStateDurable.module.css';
 import GanttView from "./GanttView";
@@ -61,7 +63,78 @@ function positionFor(item) {
   };
 }
 
-function InlineNameEditor({ value, ariaLabel, onSave, compact = false }) {
+// Durable editors retain data, never the onSave closure from an old epoch.
+function DurableProjectEditor({ value, ariaLabel, itemId, field = 'title', surface = 'table', type = 'text', style, compact }) {
+  const account = useAppStateAccount();
+  const durable = useDurableAppState(account, PROJECT_PRIORITY_CLOUD_KEY);
+  const draftKey = `project/edit/${surface}/${itemId}/${field}`;
+  const draft = useAppStateDraft(draftKey);
+  const data = draft.value;
+  const input = useRef(null), hadDraft = useRef(!!data);
+  useEffect(() => {
+    if (field === 'title' && data && !hadDraft.current && account.isCurrent() && document.visibilityState !== 'hidden') {
+      input.current?.focus(); input.current?.select();
+    }
+    hadDraft.current = !!data;
+  }, [!!data]);
+  const busy = useRef(false), windowBlurred = useRef(false);
+  useEffect(() => {
+    const blur = () => { windowBlurred.current = true; };
+    const focus = () => { windowBlurred.current = false; };
+    window.addEventListener('blur', blur); window.addEventListener('focus', focus);
+    return () => { window.removeEventListener('blur', blur); window.removeEventListener('focus', focus); };
+  }, []);
+  useEffect(() => {
+    if (data?.operationId && durable.state.lastCommittedOperationId === data.operationId) draft.clear();
+  }, [durable.state.lastCommittedOperationId, data?.operationId]);
+  const begin = text => {
+    if (!account.isCurrent() || durable.locked) return;
+    draft.set({ ...(data || { draftId: crypto.randomUUID(), itemId, field, observed: draftObservation(durable.state) }), text });
+  };
+  const commit = async () => {
+    if (!data || !account.isCurrent() || durable.locked || busy.current) return;
+    const currentDraft = draft.memory.get(draftKey), currentState = durable.controller.getSnapshot();
+    if (!currentDraft || currentDraft.draftId !== data.draftId || currentDraft.text !== data.text ||
+      currentState.busy || currentState.recovery || currentState.decisionInput || !currentState.ready) return;
+    const next = field === 'title' ? data.text.trim() : type === 'number' ? clampPriorityValue(data.text) : data.text;
+    if (field === 'title' && !next) return;
+    const original = data.observed.value.find(item => item.id === itemId);
+    if (next === (original?.[field] ?? '')) { draft.clear(); return; }
+    busy.current = true;
+    const saving = durable.submit(data.observed.value.map(item => item.id === itemId ? { ...item, [field]: next } : item), data.observed);
+    const operationId = durable.controller.getSnapshot().recovery?.operationId;
+    draft.set({ ...data, operationId });
+    try { if (await saving && account.isCurrent()) draft.clear(); }
+    finally { busy.current = false; }
+  };
+  if (field === 'title' && !data) return <button type="button" aria-label={ariaLabel} title="点击改名"
+    onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); begin(value || ''); }}
+    style={compact ? styles.chipNameButton : styles.nameButton}>{value}</button>;
+  const props = { ref: input, value: data?.text ?? String(value ?? ''), 'aria-label': ariaLabel,
+    disabled: durable.locked, onChange: e => begin(e.target.value),
+    onPointerDown: e => e.stopPropagation(), onClick: e => e.stopPropagation(),
+    // Defer blur until native window/visibility revocation has run. The old
+    // epoch and draft identity are checked again before any submission.
+    onBlur: e => {
+      const element = e.currentTarget;
+      setTimeout(() => {
+        if (account.isCurrent() && element.isConnected && !windowBlurred.current &&
+          document.visibilityState !== 'hidden' && document.activeElement !== element) void commit();
+      }, 0);
+    },
+    onKeyDown: e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); draft.clear(); }
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void commit(); } },
+    style: style || (compact ? styles.chipNameInput : styles.nameInput),
+  };
+  return field === 'title' ? <textarea {...props} rows={1} /> : <input {...props} type={type} min={type === 'number' ? 0 : undefined} max={type === 'number' ? 100 : undefined} />;
+}
+
+function InlineNameEditor(props) {
+  const account = useAppStateAccount();
+  return account?.durable ? <DurableProjectEditor {...props} /> : <LegacyInlineNameEditor {...props} />;
+}
+
+function LegacyInlineNameEditor({ value, ariaLabel, onSave, compact = false }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value || "");
   const ref = useRef(null);
@@ -163,7 +236,7 @@ function ProjectChip({ item, selected, onSelect, onPointerDown, onRename }) {
       <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
         <span style={{ width: 7, height: 7, borderRadius: 2, background: tierColor(item.priorityTier), flexShrink: 0 }} />
         <InlineNameEditor
-          compact
+          compact itemId={item.id} surface="canvas"
           value={item.title}
           ariaLabel={`改名项目 ${item.title}`}
           onSave={title => onRename(item.id, title)}
@@ -177,36 +250,11 @@ function ProjectChip({ item, selected, onSelect, onPointerDown, onRename }) {
   );
 }
 
-// Durable numeric/date typing is a draft, committed once on blur/Enter.
-// Capture the parent callback at first edit so peer refreshes cannot silently
-// rebase a draft onto a generation the editor never confirmed.
-function DurableValueEditor({ value, onChange, ariaLabel, type, style }) {
-  const [draft, setDraft] = useState(String(value ?? ''));
-  const [pending, setPending] = useState(false);
-  const dirty = useRef(false), submit = useRef(null), busy = useRef(false);
-  useEffect(() => { if (!dirty.current) setDraft(String(value ?? '')); }, [value]);
-  const commit = async () => {
-    if (!dirty.current || busy.current) return;
-    busy.current = true; setPending(true);
-    const next = type === 'number' ? clampPriorityValue(draft) : draft;
-    try {
-      if (await submit.current(next)) { dirty.current = false; setDraft(String(next)); }
-    } finally { busy.current = false; setPending(false); }
-  };
-  return <input type={type} min={type === 'number' ? 0 : undefined} max={type === 'number' ? 100 : undefined}
-    value={draft} aria-label={ariaLabel} disabled={pending} style={style}
-    onChange={event => {
-      if (!dirty.current) submit.current = onChange;
-      dirty.current = true; setDraft(event.target.value);
-    }} onBlur={commit} onKeyDown={event => {
-      if (event.key === 'Enter') { event.preventDefault(); void commit(); }
-      if (event.key === 'Escape') { dirty.current = false; setDraft(String(value ?? '')); }
-    }} />;
-}
+function DurableValueEditor(props) { return <DurableProjectEditor {...props} />; }
 
-function EditableNumber({ value, onChange, ariaLabel }) {
+function EditableNumber({ value, onChange, ariaLabel, itemId, field }) {
   const account = useAppStateAccount();
-  if (account?.durable) return <DurableValueEditor value={value} onChange={onChange} ariaLabel={ariaLabel} type="number" style={styles.numberInput} />;
+  if (account?.durable) return <DurableValueEditor itemId={itemId} field={field} value={value} onChange={onChange} ariaLabel={ariaLabel} type="number" style={styles.numberInput} />;
   return (
     <input
       type="number"
@@ -289,17 +337,17 @@ function ProjectPriorityTable({ items, selectedId, sortMode, quadrantFilter, onS
                   }}
                 >
                   <td style={styles.td}>
-                    <InlineNameEditor
+                    <InlineNameEditor itemId={item.id} surface="table"
                       value={item.title}
                       ariaLabel={`改名项目 ${item.title}`}
                       onSave={title => onUpdate(item.id, { title })}
                     />
                   </td>
                   <td style={styles.td} onClick={e => e.stopPropagation()}>
-                    <EditableNumber value={item.importanceManual} ariaLabel={`${item.title} 重要性`} onChange={value => onUpdate(item.id, { importanceManual: value })} />
+                    <EditableNumber itemId={item.id} field="importanceManual" value={item.importanceManual} ariaLabel={`${item.title} 重要性`} onChange={value => onUpdate(item.id, { importanceManual: value })} />
                   </td>
                   <td style={styles.td} onClick={e => e.stopPropagation()}>
-                    <EditableNumber value={item.urgencyManual} ariaLabel={`${item.title} 紧急性`} onChange={value => onUpdate(item.id, { urgencyManual: value })} />
+                    <EditableNumber itemId={item.id} field="urgencyManual" value={item.urgencyManual} ariaLabel={`${item.title} 紧急性`} onChange={value => onUpdate(item.id, { urgencyManual: value })} />
                     {item.dynamicUrgency !== item.urgencyManual && (
                       <span style={styles.dynamicBadge}>动态 {item.dynamicUrgency}</span>
                     )}
@@ -309,7 +357,7 @@ function ProjectPriorityTable({ items, selectedId, sortMode, quadrantFilter, onS
                   </td>
                   <td style={{ ...styles.td, color: quadrant.color }}>{quadrant.label}</td>
                   <td style={styles.td} onClick={e => e.stopPropagation()}>
-                    {account?.durable ? <DurableValueEditor type="date" value={item.nextReviewAt || ''}
+                    {account?.durable ? <DurableValueEditor itemId={item.id} field="nextReviewAt" type="date" value={item.nextReviewAt || ''}
                       ariaLabel={`${item.title} 下次复盘`} style={styles.dateInput}
                       onChange={nextReviewAt => onUpdate(item.id, { nextReviewAt })} /> : <input
                       type="date"
@@ -351,7 +399,7 @@ function PriorityCanvas({ items, selectedId, onSelect, onDragStart, onRename, ma
       <div style={styles.quadrantBottomRight}><strong>控制噪音</strong><span>不重要 / 紧急</span></div>
       <div style={styles.axisY}>重要性</div>
       <div style={styles.axisX}>紧急性</div>
-      {items.filter(item => item.status !== "archived").map(item => (
+      {items.filter(item => item.status !== "archived" || item.__draftRetained).map(item => (
         <ProjectChip
           key={item.id}
           item={item}
@@ -400,10 +448,16 @@ function ProjectPriorityMatrixInner({ account = null }) {
   const [legacyItems, setItems] = useState([]);
   const [dragItems, setDragItems] = useState(null);
   const items = durable.enabled ? dragItems ?? durable.state.value : legacyItems;
-  const titleObserved = useRef(null), submittedTitle = useRef(null);
-  const [title, setTitle] = useState("");
+  const titleDraft = useAppStateDraft('project/add');
+  const landscapeDraft = useAppStateDraft('project/landscape');
+  const submittedTitle = useRef(titleDraft.value?.submitted ?? null);
+  const [legacyTitle, setLegacyTitle] = useState("");
+  const title = durable.enabled ? titleDraft.value?.text || '' : legacyTitle;
+  const setTitle = text => { if (durable.enabled) { if (!text) titleDraft.clear(); else titleDraft.set({ ...titleDraft.value, text, observed: titleDraft.value?.observed || draftObservation(durable.state) }); } else setLegacyTitle(text); };
   const [selectedId, setSelectedId] = useState(null);
-  const [landscapeProjectId, setLandscapeProjectId] = useState(null);
+  const [legacyLandscape, setLegacyLandscape] = useState(null);
+  const landscapeProjectId = durable.enabled ? landscapeDraft.value?.id : legacyLandscape;
+  const setLandscapeProjectId = id => { if (durable.enabled) { if (id) landscapeDraft.set({ id }); else landscapeDraft.clear(); } else setLegacyLandscape(id); };
   const [splitRatio, setSplitRatio] = useState(45);
   const [notice, setNotice] = useState("");
   const [sortMode, setSortMode] = useState("priority");
@@ -419,7 +473,7 @@ function ProjectPriorityMatrixInner({ account = null }) {
   useEffect(() => {
     const submitted = submittedTitle.current;
     if (submitted && durable.state.lastCommittedOperationId === submitted.id) {
-      if (title === submitted.title) { setTitle(''); titleObserved.current = null; }
+      if (title === submitted.title) { setTitle(''); }
       submittedTitle.current = null;
     }
   }, [durable.state.lastCommittedOperationId]);
@@ -485,11 +539,14 @@ function ProjectPriorityMatrixInner({ account = null }) {
     if (!account) sv(SPLIT_STORAGE_KEY, splitRatio);
   }, [splitRatio]);
 
-  const allEnriched = useMemo(() => sortProjectPriorityItems(items), [items]);
+  // Retain missing/filtered draft targets visibly using their original row.
+  const retained = (titleDraft.memory?.entries() || []).filter(([key]) => key.startsWith('project/edit/')).map(([, d]) => d.observed.value.find(row => row.id === d.itemId)).filter(Boolean);
+  const retainedIds = new Set(retained.map(row => row.id));
+  const allEnriched = sortProjectPriorityItems([...items.filter(row => !retainedIds.has(row.id)), ...retained.filter((row, index) => retained.findIndex(other => other.id === row.id) === index).map(row => ({ ...row, __draftRetained: true }))]);
   const tableItems = useMemo(() => {
     const filtered = quadrantFilter === "all"
       ? allEnriched
-      : allEnriched.filter(item => item.quadrant === quadrantFilter);
+      : allEnriched.filter(item => item.quadrant === quadrantFilter || retainedIds.has(item.id));
     return [...filtered].sort((a, b) => compareProjectItems(a, b, sortMode));
   }, [allEnriched, quadrantFilter, sortMode]);
   const selected = allEnriched.find(item => item.id === selectedId) || allEnriched[0];
@@ -497,6 +554,7 @@ function ProjectPriorityMatrixInner({ account = null }) {
   const addProject = async event => {
     event.preventDefault();
     if (initialReadPending || !isCurrent()) return;
+    if (durable.enabled && (durable.controller.getSnapshot().busy || durable.controller.getSnapshot().recovery)) return;
     const clean = title.trim();
     if (!clean) return;
     const next = {
@@ -512,11 +570,12 @@ function ProjectPriorityMatrixInner({ account = null }) {
       urgencyRationale: "默认不让新项目自动变成紧急事项。",
     };
     if (durable.enabled) {
-      const saving = durable.submit([next, ...items], titleObserved.current || durable.state);
+      const saving = durable.submit([next, ...(titleDraft.value?.observed?.value || items)], titleDraft.value?.observed || durable.state);
       submittedTitle.current = { id: durable.controller.getSnapshot().recovery?.operationId, title };
+      titleDraft.set({ ...titleDraft.value, submitted: submittedTitle.current });
       if (await saving) {
         setSelectedId(next.id);
-        if (isCurrent()) { setTitle(''); titleObserved.current = null; submittedTitle.current = null; }
+        if (isCurrent()) { setTitle(''); submittedTitle.current = null; }
       }
       return;
     }
@@ -669,7 +728,7 @@ function ProjectPriorityMatrixInner({ account = null }) {
             onOpenLandscape={setLandscapeProjectId}
           />
           <form onSubmit={addProject} style={styles.addForm} aria-label="新增要事矩阵项目">
-            <input value={title} disabled={durable.enabled && durable.state.busy} onChange={e => { if (!titleObserved.current) titleObserved.current = durable.state; setTitle(e.target.value); }} placeholder="输入项目名称" style={styles.addInput} />
+            <input value={title} disabled={durable.enabled && durable.locked} onKeyDown={e => { if (durable.enabled && e.key === 'Escape') setTitle(''); }} onChange={e => { setTitle(e.target.value); }} placeholder="输入项目名称" style={styles.addInput} />
             <button type="submit" disabled={initialReadPending} style={styles.addButton}><I.Plus /> 添加</button>
           </form>
         </section>
