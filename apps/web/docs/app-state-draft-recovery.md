@@ -114,3 +114,26 @@ new regressions); `git diff --check` and native script syntax checking passed.
 All four requested browser scripts were attempted; each was blocked at localhost
 listening by the sandbox. The complete shell verifier therefore remains pending
 unrestricted browser execution.
+
+
+## Native Chromium cleanup regression (2026-09-19)
+
+Main f91a190 Node22 completed all native visibility/pagehide/BFcache assertions,
+then failed deleting its owned temporary profile with ENOTEMPTY. This is a
+fixture shutdown failure, not evidence of a business assertion failure. The
+failed CI result remains failed; it is not replaced by the preceding passed JSON.
+
+The fixture now registers its process `close` promise immediately after spawn,
+waits for process/stdio closure before profile removal, and uses Node rm's
+bounded transient-error retry (five retries, 100ms linear delay). Sending a kill
+is not treated as completed shutdown, and exhausting removal retries still
+fails the run. It only removes the profile created by this run's mkdtemp.
+
+`node apps/web/scripts/test-app-state-browser-cleanup.mjs` runs every original
+native business assertion and injects the observed ENOTEMPTY into the real Node
+rmdir path twice. Both injections must occur, the original assertions must pass,
+and final removal must succeed. CI uses this wrapper on Node22/24. No product
+code, browser focus/visibility emulation or business assertion is changed.
+
+Node contracts: [child close versus exit](https://nodejs.org/docs/latest-v22.x/api/child_process.html#event-close),
+[rm retries](https://nodejs.org/docs/latest-v22.x/api/fs.html#fspromisesrmpath-options).
