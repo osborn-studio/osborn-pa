@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 const MESSAGES = {
   loading: "正在加载云端数据…",
@@ -10,7 +10,10 @@ const MESSAGES = {
 };
 
 // Observes outcomes only; it neither changes lists nor retries/serializes writes.
-export function useAppStateSyncStatus() {
+export function useAppStateSyncStatus(account = null, key = null) {
+  const subscribe = useCallback(fn => account?.session?.subscribe(key, fn) ?? (() => {}), [account, key]);
+  const snapshot = useCallback(() => account?.isCurrent() ? account.session?.getStatus(key) ?? null : null, [account, key]);
+  const upgrade = useSyncExternalStore(subscribe, snapshot, () => null);
   const [syncStatus, setSyncStatus] = useState("loading");
   const generation = useRef(0);
   const mounted = useRef(false);
@@ -35,5 +38,5 @@ export function useAppStateSyncStatus() {
     };
   }, []);
 
-  return { syncStatus, syncMessage: MESSAGES[syncStatus], beginSync };
+  return { syncStatus: upgrade || syncStatus, syncMessage: upgrade ? '云端保存被拒绝，需要兼容版本' : MESSAGES[syncStatus], beginSync };
 }

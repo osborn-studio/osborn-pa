@@ -255,3 +255,27 @@ it('inline matrix rename fences typing while its local transaction is pending', 
   await act(async () => release()); await settle(() => !host.querySelector('textarea'));
   expect((await readRows('project-priority-v2'))[0].value[0].title).toBe('完整新名称');
 });
+
+for (const [kind, Component, key] of cases) it(`${kind}: exact upgrade block selects and copies one durable candidate in status and history`, async () => {
+  await mount(Component, key, [item(kind)]);
+  const real = fetch;
+  vi.stubGlobal('fetch', vi.fn(async (url, options) => options.method === 'PUT'
+    ? { status:409, headers:new Headers({'X-PA-Principal':user}), json:async()=>({error:'upgrade_required',required_protocol:'cas-v2'}) }
+    : real(url, options)));
+  await add(kind, 'blocked candidate');
+  await settle(()=>capability.getController(key).getSnapshot().status==='blocked');
+  expect(host.textContent).toContain('云端保存被拒绝');
+  const radios = host.querySelectorAll('input[type=radio]'); expect(radios.length).toBe(1); await click(radios[0]);
+  const clipboard = vi.fn().mockRejectedValue(Error('denied'));
+  Object.defineProperty(navigator, 'clipboard', { configurable:true, value:{writeText:clipboard} });
+  await click(button('复制此候选')); expect(host.textContent).toContain('复制失败');
+  expect(JSON.parse(clipboard.mock.calls[0][0])).toEqual((await readRows(key))[0].value);
+  await click(button('处理历史')); expect(host.querySelector('dialog').textContent).toContain('需要兼容版本');
+  await click(host.querySelector('dialog input[type=radio]'));
+  clipboard.mockResolvedValue(undefined); await click([...host.querySelectorAll('dialog button')].find(b=>b.textContent==='复制此候选'));
+  expect(JSON.parse(clipboard.mock.calls.at(-1)[0])).toEqual((await readRows(key))[0].value);
+  const old = capability.getController(key); user=B;
+  await act(async()=>callback('SIGNED_IN',{user:{id:B}}));
+  expect(old.isCurrent()).toBe(false); expect(host.textContent).not.toContain('blocked candidate');
+  await settle(()=>capability?.principal === B && capability.getController(key)?.getSnapshot().ready);
+});
