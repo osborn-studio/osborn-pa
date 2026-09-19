@@ -68,7 +68,7 @@ const server = createServer(async (req,res) => {
     return send(409,{error:'upgrade_required',required_protocol:'cas-v2'},headers);
   }
   res.writeHead(200,{'Content-Type':'text/html'});
-  res.end(`<!doctype html><html lang="zh"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Upgrade guidance — synthetic auth/HTTP</title><link rel="stylesheet" href="/fixture.css"><style>:root{--primary:#5dafb8;--text:#e8e6e1;--border:#334455;--font-display:system-ui}*{box-sizing:border-box}body{margin:0;background:#0c1521;color:#e8e6e1;font-family:system-ui}button,input,select,textarea{font:inherit}</style><header>SYNTHETIC auth/HTTP · real retained panels/native IndexedDB</header><div id="root"></div><script src="/fixture.js"></script></html>`);
+  res.end(`<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Upgrade guidance — synthetic auth/HTTP</title><link rel="stylesheet" href="/fixture.css"><style>:root{--primary:#5dafb8;--text:#e8e6e1;--border:#334455;--font-display:system-ui}*{box-sizing:border-box}body{margin:0;background:#0c1521;color:#e8e6e1;font-family:system-ui}button,input,select,textarea{font:inherit}</style><header>SYNTHETIC auth/HTTP · real retained panels/native IndexedDB</header><div id="root"></div><script src="/fixture.js"></script></html>`);
 });
 let browser;
 const reports=[];
