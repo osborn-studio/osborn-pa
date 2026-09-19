@@ -119,7 +119,10 @@ for (const [kind, Component, key] of cases) {
     act(() => { window.dispatchEvent(new Event('pagehide')); expect(privateDOM.hidden).toBe(true); expect(old.isCurrent()).toBe(false); submit.click(); });
     expect(host.querySelector('input')).toBeNull(); expect(await readRows(key)).toEqual([]);
     await act(async () => window.dispatchEvent(new Event('pageshow'))); await settle(() => capability !== old && capability?.isCurrent() && capability.getController(key).getSnapshot().ready);
-    expect(host.querySelector(selector)?.value ?? '').not.toBe('尚未提交');
+    expect(host.querySelector(selector)?.value ?? '').toBe('尚未提交');
+    expect(old.isCurrent()).toBe(false);
+    expect(await readRows(key)).toEqual([]);
+    expect(requests.filter(request => request.method === 'PUT')).toEqual([]);
   });
 }
 it('milestone delete last commits [] and reload remains empty', async () => {
