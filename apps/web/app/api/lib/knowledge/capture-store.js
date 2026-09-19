@@ -12,7 +12,7 @@ function trustedOrigin(provenance, intent) {
 }
 
 /**
- * Server-only persistence foundation; no route imports this module.
+ * Server-only persistence foundation, shared by trusted capture adapters.
  * The caller MUST authenticate userId and construct provenance from its trusted
  * adapter context (never spread request JSON into these arguments). The db must
  * be a server service-role client. No network extraction or materializer runs here.
@@ -41,4 +41,16 @@ export async function persistCapture({ db, userId, input, provenance, parseOptio
       !UUID.test(data.canonical?.canonical_id || '') || !UUID.test(data.canonical?.id || '') ||
       !UUID.test(data.materialization?.pending_queue_id || '')) fail('CAPTURE_PERSISTENCE_FAILED', 500);
   return data;
+}
+
+/** Read-only metadata: a missing account has the schema default epoch, not a write. */
+export async function readCaptureEpoch(db, userId) {
+  if (typeof window !== 'undefined') fail('SERVER_ONLY', 500);
+  if (typeof userId !== 'string' || !UUID.test(userId)) fail('UNAUTHENTICATED', 401);
+  const result = await db.from('knowledge_capture_account').select('capture_epoch').eq('user_id', userId).maybeSingle();
+  if (!result || result.error !== null || result.data === undefined) fail('CAPTURE_METADATA_FAILED', 503);
+  if (result.data === null) return 1;
+  const epoch = result.data.capture_epoch;
+  if (!Number.isSafeInteger(epoch) || epoch < 0) fail('CAPTURE_METADATA_FAILED', 503);
+  return epoch;
 }

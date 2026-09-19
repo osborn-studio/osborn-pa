@@ -69,6 +69,8 @@ jobs:
         run: node apps/web/scripts/test-knowledge-policy-db.mjs
       - name: PostgreSQL atomic capture and compatibility
         run: node apps/web/scripts/test-knowledge-capture-db.mjs
+      - name: Local HTTP capture entry with PostgreSQL
+        run: node apps/web/scripts/test-knowledge-capture-entry-http.mjs
       - name: PostgreSQL life completion commands
         run: node apps/web/scripts/test-life-completion-db.mjs
       - name: PostgreSQL life completion v1 after v2 upgrade
