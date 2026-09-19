@@ -98,11 +98,24 @@ try {
   const base = `http://127.0.0.1:${server.address().port}`;
   profile = await mkdtemp(join(tmpdir(), 'pa-draft-native-'));
   // Owned native Chromium: no Playwright launch defaults or forced focus emulation.
-  child = spawn(chromium.executablePath(), ['--headless=new', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
-    '--user-data-dir=' + profile, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio:'ignore' });
-  child.on('error', error => errors.push(error.message));
+  // Match Playwright's default sandbox policy only on ephemeral Linux CI.
+  // All pages here are our loopback synthetic fixture, with a fresh owned profile.
+  // Do not import Playwright launch defaults: focus emulation masks real hiding.
+  const ciSandboxArgs = process.platform === 'linux' && process.env.CI === 'true' ? ['--no-sandbox'] : [];
+  let startupError = null, browserStderr = '';
+  child = spawn(chromium.executablePath(), ['--headless=new', ...ciSandboxArgs, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
+    '--user-data-dir=' + profile, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio:['ignore', 'ignore', 'pipe'] });
+  child.stderr.on('data', data => { browserStderr = (browserStderr + data.toString()).slice(-8192); });
+  child.on('error', error => { startupError = error; });
   let port;
-  await wait(async () => { try { port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]; return /^\d+$/.test(port); } catch { return false; } }, 'owned Chromium DevToolsActivePort');
+  await wait(async () => {
+    if (startupError) throw startupError;
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error('Owned Chromium exited before DevTools startup: ' + (child.signalCode || child.exitCode) + '\n' + browserStderr);
+    }
+    try { port = (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]; return /^\d+$/.test(port); }
+    catch { return false; }
+  }, 'owned Chromium DevToolsActivePort');
   browser = await chromium.connectOverCDP('http://127.0.0.1:' + port, { noDefaults:true });
   const context = browser.contexts()[0];
   const page = await context.newPage();
