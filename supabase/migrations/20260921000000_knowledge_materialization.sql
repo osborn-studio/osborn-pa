@@ -3,6 +3,17 @@
 begin;
 set local lock_timeout='5s';
 set local statement_timeout='30s';
+do $$ begin
+  if to_regprocedure('public.knowledge_extract_job_complete(uuid,uuid,jsonb)') is null
+    or not exists(select 1 from pg_catalog.pg_index x where x.indrelid='public.articles_queue'::regclass
+      and x.indisunique and x.indisvalid and x.indexprs is null and x.indnkeyatts=3
+      and pg_catalog.pg_get_expr(x.indpred,x.indrelid)='(canonical_item_id IS NOT NULL)'
+      and (select array_agg(a.attname order by a.attname) from unnest(x.indkey::smallint[]) k
+        join pg_catalog.pg_attribute a on a.attrelid=x.indrelid and a.attnum=k)=array['canonical_item_id','canonical_row_version','user_id']::name[])
+    or not exists(select 1 from pg_catalog.pg_attribute where attrelid='public.articles_queue'::regclass
+      and attname='synced_at' and atttypid='timestamptz'::regtype and not attisdropped)
+  then raise exception 'MATERIALIZATION_SCHEMA_REQUIRED'; end if;
+end $$;
 create table if not exists public.knowledge_materialization_receipt (
   user_id uuid not null, device_id uuid not null, item_id uuid not null,
   revision_id uuid not null, capture_epoch bigint not null, row_version bigint not null,
@@ -23,10 +34,10 @@ begin
   select capture_epoch into epoch from public.knowledge_capture_account where user_id=p_user for share;
   if epoch is null or p_epoch is distinct from epoch then raise exception 'MATERIALIZATION_EPOCH_CHANGED' using errcode='P0002'; end if;
   select * into i from public.content_item where user_id=p_user and id=p_item and removed_at is null for share;
-  if not found or i.identity_state<>'resolved' or i.canonical_path is null then
+  if not found or i.identity_state<>'resolved' or i.canonical_path is null or i.canonical_id is null or i.first_seen_at is null then
     raise exception 'MATERIALIZATION_UNAVAILABLE' using errcode='P0002'; end if;
   select * into r from public.knowledge_content_revision where user_id=p_user and item_id=p_item and id=i.current_revision_id;
-  if not found or r.extractor_version<>'public-web-extractor-v1' or r.extraction_state<>'complete'
+  if not found or r.body_hash is null or r.body_text is null or r.format is null or r.extractor_version<>'public-web-extractor-v1' or r.extraction_state<>'complete'
     or r.format not in ('markdown','text') or octet_length(r.body_text)>2097152 or btrim(r.body_text)=''
     or r.body_hash<>encode(sha256(convert_to(r.body_text,'UTF8')),'hex') then
     raise exception 'MATERIALIZATION_UNAVAILABLE' using errcode='P0002'; end if;
@@ -39,8 +50,8 @@ begin
       and lower(normalize(other.canonical_path,NFC))=lower(i.canonical_path)) then
     raise exception 'MATERIALIZATION_PATH_CONFLICT' using errcode='P0002'; end if;
   if exists(select 1 from public.articles_queue q where q.user_id=p_user
-      and (q.canonical_item_id=p_item or q.folder||'/'||q.filename=i.canonical_path)
-      and q.status not in ('waiting_for_body','synced')) then
+      and (q.canonical_item_id=p_item or (case when q.folder='.' then q.filename else q.folder||'/'||q.filename end)=i.canonical_path)
+      and (q.status is null or q.status not in ('waiting_for_body','synced'))) then
     raise exception 'MATERIALIZATION_LEGACY_WRITER_ACTIVE' using errcode='P0002'; end if;
   title:=coalesce(nullif(r.source_metadata->>'original_title',''),i.title_norm,'Untitled');
   -- JSON string scalars are also valid YAML; quote every external value. Raw

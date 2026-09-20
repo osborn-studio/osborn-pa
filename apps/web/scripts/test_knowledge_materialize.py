@@ -1,4 +1,7 @@
 import importlib.util
+import http.client
+import io
+import urllib.error
 import json
 import os
 from pathlib import Path
@@ -92,7 +95,7 @@ class MaterializerTests(unittest.TestCase):
         self.assertEqual((Path(self.root) / self.snapshot['canonical_path']).read_bytes(), old)
 
     def test_scope_tamper_and_hash_tamper_before_note_write(self):
-        for key, value in [('user_id', str(uuid.uuid4())), ('capture_epoch', 2), ('item_id', str(uuid.uuid4())), ('document_hash', 'f'*64), ('snapshot_token', 'bad'), ('extraction_state', 'partial')]:
+        for key, value in [('user_id', str(uuid.uuid4())), ('capture_epoch', 2), ('capture_epoch', True), ('item_id', str(uuid.uuid4())), ('document_hash', 'f'*64), ('snapshot_token', 'bad'), ('extraction_state', 'partial')]:
             with self.subTest(key=key):
                 old = self.snapshot[key]
                 self.snapshot[key] = value
@@ -211,6 +214,32 @@ class MaterializerTests(unittest.TestCase):
         for url in ['http://project.example', 'https://user:secret@project.example', 'https://project.example/path', 'https://project.example?q=secret']:
             with self.subTest(url=url), self.assertRaises(m.MaterializationError):
                 m.rpc_client(url, 'key')
+
+    def test_epoch_list_failure_returns_fixed_code_and_resume_cursor(self):
+        def revoked(name, args):
+            raise m.MaterializationError('MATERIALIZATION_EPOCH_CHANGED')
+        self.rpc = revoked
+        report = self.run_batch()
+        self.assertEqual(report['attempted'], 0)
+        self.assertEqual(report['errors'], [{'code': 'MATERIALIZATION_EPOCH_CHANGED'}])
+        self.assertTrue(report['more'])
+        self.assertIsNone(report['next_after'])
+
+    def test_unknown_http_error_and_truncated_body_never_escape(self):
+        samples = [
+            (urllib.error.HTTPError('https://project.example', 409, 'SECRET', {}, io.BytesIO(b'{"message":"MATERIALIZATION_EPOCH_CHANGED"}')), 'MATERIALIZATION_EPOCH_CHANGED'),
+            (urllib.error.HTTPError('https://project.example', 409, 'SECRET', {}, io.BytesIO(b'{"message":"secret body"}')), 'MATERIALIZATION_RPC_FAILED'),
+            (urllib.error.HTTPError('https://project.example', 409, 'SECRET', {}, io.BytesIO(b'{"message":{}}')), 'MATERIALIZATION_RPC_FAILED'),
+            (http.client.IncompleteRead(b'secret body'), 'MATERIALIZATION_RPC_FAILED'),
+        ]
+        for failure, code in samples:
+            with self.subTest(code=code), patch.object(m.urllib.request, 'build_opener') as make:
+                make.return_value.open.side_effect = failure
+                rpc = m.rpc_client('https://project.example', 'secret-key')
+                with self.assertRaises(m.MaterializationError) as caught:
+                    rpc('knowledge_materialization_list', {})
+                self.assertEqual(str(caught.exception), code)
+                self.assertNotIn('secret', str(caught.exception))
 
 if __name__ == '__main__':
     unittest.main()
