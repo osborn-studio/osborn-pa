@@ -43,8 +43,14 @@ begin
     select * into saved from public.saved_urls where user_id=p_user and channel=c->>'channel' and external_id=ext->>'id' for update;
     external_hit:=found;
     if external_hit then
+      if (select count(*) from public.content_item where user_id=p_user and saved_url_id=saved.id)>1 then
+        return jsonb_build_object('ok',false,'status',409,'code','IDENTITY_REVIEW_REQUIRED');
+      end if;
       select * into item from public.content_item where user_id=p_user and saved_url_id=saved.id for update;
       if not found then return jsonb_build_object('ok',false,'status',409,'code','LEGACY_PROJECTION_BACKFILL_REQUIRED'); end if;
+      if item.canonical_path is null or not exists(select 1 from public.knowledge_identity_alias where user_id=p_user and item_id=item.id) then
+        return jsonb_build_object('ok',false,'status',409,'code','LEGACY_IDENTITY_BACKFILL_REQUIRED');
+      end if;
     end if;
   end if;
   if not external_hit then

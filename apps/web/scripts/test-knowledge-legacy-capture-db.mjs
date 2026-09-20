@@ -222,6 +222,15 @@ try {
   frozen=fullSnapshot();assert.equal((await legacy(request('https://example.org/new'))).code,'ITEM_REMOVED');assert.equal(fullSnapshot(),frozen);
   const unmapped=randomUUID();sql(`INSERT INTO saved_urls(id,user_id,url,title,content,obsidian_path) VALUES(${quote(unmapped)},${quote(users[0])},'https://example.org/unmapped','Held','Original','deep/collision.md')`);
   frozen=fullSnapshot();assert.equal((await legacy(request('https://example.org/unmapped'))).code,'LEGACY_PROJECTION_BACKFILL_REQUIRED');assert.equal(fullSnapshot(),frozen);
+  // Old fail-soft canonical writes can leave more than one soft pointer, or
+  // a single M1 row without its canonical alias. Never adopt either by guess.
+  const ambiguity=await legacy({...request('https://example.org/ambiguous'),external:{id:'ambiguous'}});
+  const ambiguityItem=ambiguity.result.canonical.content_item_id,ambiguitySaved=ambiguity.result.canonical.id;
+  const extra=randomUUID();
+  sql(`INSERT INTO content_item(id,user_id,canonical_id,title_norm,saved_url_id) VALUES(${quote(extra)},${quote(users[0])},gen_random_uuid(),'Old M1',${quote(ambiguitySaved)})`);
+  frozen=fullSnapshot();assert.equal((await legacy({...request('https://example.org/another'),external:{id:'ambiguous'}})).code,'IDENTITY_REVIEW_REQUIRED');assert.equal(fullSnapshot(),frozen);
+  sql(`DELETE FROM content_item WHERE id=${quote(extra)};DELETE FROM knowledge_identity_alias WHERE item_id=${quote(ambiguityItem)}`);
+  frozen=fullSnapshot();assert.equal((await legacy({...request('https://example.org/another'),external:{id:'ambiguous'}})).code,'LEGACY_IDENTITY_BACKFILL_REQUIRED');assert.equal(fullSnapshot(),frozen);
   assert.equal(count('knowledge_collection_event'),0);
   console.log('PASS: real PostgreSQL legacy adapter, preserved titles/external IDs/short bytes, atomic strategy and external races, immutable originals, explicit refresh, epoch/revocation/ownership/held-row denial, no heatmap or scores. Synthetic fixtures only.');
 
