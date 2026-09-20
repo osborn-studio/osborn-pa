@@ -7,6 +7,7 @@ acks are historical observations, not a promise of perpetual filesystem sync.
 import contextlib
 import fcntl
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -115,7 +116,7 @@ def vault_session(root, binding):
 
 def validate_snapshot(snapshot, user, epoch, item):
     require(isinstance(snapshot, dict) and snapshot.get('version') == 'canonical-markdown-v1', 'SNAPSHOT_INVALID')
-    require(snapshot.get('user_id') == user and snapshot.get('capture_epoch') == epoch and snapshot.get('item_id') == item, 'SNAPSHOT_SCOPE_INVALID')
+    require(snapshot.get('user_id') == user and type(snapshot.get('capture_epoch')) is int and snapshot.get('capture_epoch') == epoch and snapshot.get('item_id') == item, 'SNAPSHOT_SCOPE_INVALID')
     require(all(UUID.fullmatch(str(snapshot.get(k, ''))) for k in ('item_id', 'canonical_id', 'revision_id')), 'SNAPSHOT_INVALID')
     require(type(snapshot.get('row_version')) is int and snapshot['row_version'] > 0 and snapshot.get('extraction_state') == 'complete', 'SNAPSHOT_INVALID')
     require(all(HASH.fullmatch(str(snapshot.get(k, ''))) for k in ('document_hash', 'snapshot_token')), 'SNAPSHOT_INVALID')
@@ -155,7 +156,12 @@ def run_batch(rpc, root, user, epoch, device, project, max_items=100, start_afte
     with vault_session(root, {'user_id': user, 'device_id': device, 'project': project}) as root_fd:
         while report['attempted'] < max_items:
             limit = min(25, max_items - report['attempted'])
-            items = rpc('knowledge_materialization_list', {**scope, 'p_after': after, 'p_limit': limit})
+            try:
+                items = rpc('knowledge_materialization_list', {**scope, 'p_after': after, 'p_limit': limit})
+            except MaterializationError as error:
+                report['errors'].append({'code': str(error)})
+                report.update(more=True, next_after=after)
+                return report
             require(isinstance(items, list) and len(items) <= limit and all(isinstance(x, str) and UUID.fullmatch(x) for x in items)
                     and items == sorted(set(items)) and all(after is None or x > after for x in items), 'LIST_INVALID')
             if not items:
@@ -174,6 +180,11 @@ def run_batch(rpc, root, user, epoch, device, project, max_items=100, start_afte
                 except (MaterializationError, OSError, UnicodeError) as error:
                     code = str(error) if isinstance(error, MaterializationError) else 'LOCAL_IO_FAILED'
                     report['errors'].append({'item_id': item, 'code': code})
+                    if code in ('MATERIALIZATION_EPOCH_CHANGED', 'MATERIALIZATION_RPC_FAILED'):
+                        # Keep the last completed cursor so uncertain writes/ACKs
+                        # are retried with identical bytes, never skipped.
+                        report.update(more=True, next_after=after)
+                        return report
                 after = item
             if len(items) < limit:
                 break
@@ -201,7 +212,26 @@ def rpc_client(url, key):
                 data = response.read(16 * 1024 * 1024 + 1)
             require(len(data) <= 16 * 1024 * 1024, 'RPC_RESPONSE_TOO_LARGE')
             return json.loads(data)
-        except (urllib.error.URLError, ValueError, TimeoutError):
+        except urllib.error.HTTPError as error:
+            # PostgREST's SQLSTATE is shared by these errors. Accept only an
+            # exact server-owned message from a small bounded JSON response.
+            allowed = {'MATERIALIZATION_EPOCH_CHANGED', 'MATERIALIZATION_UNAVAILABLE',
+                       'MATERIALIZATION_PATH_CONFLICT', 'MATERIALIZATION_LEGACY_WRITER_ACTIVE',
+                       'MATERIALIZATION_DEVICE_REQUIRED', 'MATERIALIZATION_SNAPSHOT_CHANGED',
+                       'MATERIALIZATION_QUEUE_CONFLICT'}
+            code = 'MATERIALIZATION_RPC_FAILED'
+            try:
+                raw = error.read(4097)
+                if len(raw) <= 4096:
+                    payload = json.loads(raw)
+                    if isinstance(payload, dict) and isinstance(payload.get('message'), str) and payload['message'] in allowed:
+                        code = payload['message']
+            except (ValueError, OSError, http.client.HTTPException):
+                pass
+            finally:
+                error.close()
+            raise MaterializationError(code) from None
+        except (urllib.error.URLError, ValueError, TimeoutError, OSError, http.client.HTTPException):
             raise MaterializationError('MATERIALIZATION_RPC_FAILED') from None
     return rpc
 

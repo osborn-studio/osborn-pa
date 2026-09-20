@@ -186,7 +186,13 @@ try {
   assert.equal(snapshot(), before); // receipts, collection events, saved_urls and queue projection untouched
   // Dedicated materialization migration is additive and repeatable.
   const materialMigration='../../../supabase/migrations/20260921000000_knowledge_materialization.sql';
+  sql('ALTER INDEX uq_capture_queue_item_version RENAME TO materialization_test_old_index');
+  // Predicate/columns, not index name, are the real prerequisite.
   sql(file(materialMigration)); sql(file(materialMigration));
+  sql('DROP INDEX materialization_test_old_index');
+  fails(file(materialMigration),/MATERIALIZATION_SCHEMA_REQUIRED/);
+  sql('CREATE UNIQUE INDEX uq_capture_queue_item_version ON articles_queue(user_id,canonical_item_id,canonical_row_version) WHERE canonical_item_id IS NOT NULL');
+  sql(file(materialMigration));
   for(const role of ['anon','authenticated']) {
     for(const name of JSON.parse(sql(`SELECT jsonb_agg(p.oid::regprocedure::text) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='public' AND p.proname LIKE 'knowledge_materialization_%'`))) {
       assert.equal(sql(`SELECT has_function_privilege('${role}',${quote(name)},'EXECUTE')`),'f');
@@ -198,6 +204,10 @@ try {
   const snap=(target=item,more={})=>rpcNow('knowledge_materialization_snapshot',{...scope,p_item:target,...more});
   assert.deepEqual(list(),[item]);
   assert.deepEqual(list({p_after:item}),[]);
+  const queueBeforeRecapture=sql('SELECT jsonb_agg(to_jsonb(q) ORDER BY id) FROM articles_queue q');
+  const recaptureComplete=capture(input(publicUrl('complete')));
+  assert.equal(recaptureComplete.status,'duplicate');
+  assert.equal(sql('SELECT jsonb_agg(to_jsonb(q) ORDER BY id) FROM articles_queue q'),queueBeforeRecapture);
   const document=snap();
   assert.deepEqual(snap(),document);
   assert.equal(document.document_hash,hashText(document.markdown));
@@ -240,6 +250,20 @@ try {
     rpcFails('knowledge_materialization_snapshot',{...scope,p_item:item},/MATERIALIZATION_LEGACY_WRITER_ACTIVE/);
     sql(`UPDATE articles_queue SET status='waiting_for_body' WHERE id=${quote(first.materialization.queue_id)}`);
   }
+  // An unexpected current-version waiting row is refused rather than destroying
+  // its bytes; operator reconciliation is explicit, not an infinite blind retry.
+  const unexpectedQueue=randomUUID();
+  sql(`INSERT INTO articles_queue(id,user_id,title,content,folder,filename,status,canonical_item_id,canonical_revision_id,canonical_row_version,available_after)
+    VALUES(${quote(unexpectedQueue)},${quote(users[0])},'unexpected','KEEP ORIGINAL','00-inbox','unexpected.md','waiting_for_body',${quote(item)},${quote(published.id)},${current.row_version},now())`);
+  rpcFails('knowledge_materialization_ack',ackArgs,/MATERIALIZATION_QUEUE_CONFLICT/);
+  assert.equal(sql(`SELECT content FROM articles_queue WHERE id=${quote(unexpectedQueue)}`),'KEEP ORIGINAL');
+  sql(`DELETE FROM articles_queue WHERE id=${quote(unexpectedQueue)}`); // Disposable test fixture only.
+  // Top-level canonical path must also fence a legacy queue with folder '.'.
+  sql(`UPDATE content_item SET canonical_path='root-note.md' WHERE id=${quote(item)};
+    INSERT INTO articles_queue(id,user_id,title,content,folder,filename,status)
+    VALUES(${quote(unexpectedQueue)},${quote(users[0])},'legacy','KEEP ORIGINAL','.','root-note.md','pending')`);
+  rpcFails('knowledge_materialization_snapshot',{...scope,p_item:item},/MATERIALIZATION_LEGACY_WRITER_ACTIVE/);
+  sql(`DELETE FROM articles_queue WHERE id=${quote(unexpectedQueue)}; UPDATE content_item SET canonical_path=${quote(current.canonical_path)} WHERE id=${quote(item)}`);
   // Exact bytes from REAL database rendering are written by the actual Python
   // local writer in an isolated temporary vault, never a user's real vault.
   const localWriter=`import importlib.util,json,sys,tempfile,pathlib
