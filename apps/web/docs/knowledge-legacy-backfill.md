@@ -100,3 +100,8 @@ duplicates are held for review. A future manual text capture reuses the same
 canonical identity. Notes enqueue no webpage extraction or article score.
 The source asset retains the original note URI and path. Other unsupported
 schemes continue to be held rather than guessed into articles.
+
+The final note-identity regression includes leading/trailing whitespace and
+CRLF: original bytes are retained and manual capture still resolves the same
+item. The null URI guard is explicit even though the audited production
+saved_urls.url column is NOT NULL. Repeated body validation was removed.
