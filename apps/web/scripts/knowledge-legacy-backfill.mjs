@@ -83,7 +83,9 @@ export async function applyLegacyImport({ rpc, manifest, project, now = Date.now
     if (result.ok === true && ['imported', 'already_imported'].includes(result.status) && UUID.test(result.item_id)) {
       summary[result.status]++; await onResult({ id: row.id, status: result.status, item_id: result.item_id });
     } else if (result.ok === false && typeof result.code === 'string' && /^[A-Z_]{1,80}$/.test(result.code)) {
-      summary.conflict++; await onResult({ id: row.id, status: 'conflict', code: result.code });
+      const needsReview = result.code.endsWith('_REVIEW_REQUIRED');
+      summary[needsReview ? 'review' : 'conflict']++;
+      await onResult({ id: row.id, status: needsReview ? 'review' : 'conflict', code: result.code });
       if (result.code === 'CAPTURE_EPOCH_CHANGED') break;
     } else throw new Error('INVALID_IMPORT_APPLY_RESPONSE');
   }

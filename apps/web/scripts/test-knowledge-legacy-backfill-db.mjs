@@ -217,10 +217,18 @@ try {
   fails(`DELETE FROM content_item WHERE id=${quote(item.id)}`,/violates foreign key constraint/);
   assert.equal(count('knowledge_legacy_import',`item_id=${quote(item.id)}`),1);
 
+  // Common APFS collisions: case and canonically equivalent Unicode names.
+  const composedId=add('https://example.org/composed');
+  sql(`UPDATE saved_urls SET obsidian_path='Deep/Café.md' WHERE id=${quote(composedId)}`);
+  assert.equal(applyRow(composedId,'https://example.org/composed').status,'imported');
+  const decomposedId=add('https://example.org/decomposed');
+  sql(`UPDATE saved_urls SET obsidian_path=${quote('deep/Cafe\u0301.md')} WHERE id=${quote(decomposedId)}`);
+  assert.equal(applyRow(decomposedId,'https://example.org/decomposed').code,'LEGACY_PATH_REVIEW_REQUIRED');
+
   // A real future manual capture can resolve the same canonical identity.
   const captured=capture(input(firstRow.url_norm));
   assert.equal(captured.status,'duplicate'); assert.equal(captured.canonical.content_item_id,item.id);
-  assert.equal(count('knowledge_collection_event'),1); assert.equal(count('content_item'),5);
+  assert.equal(count('knowledge_collection_event'),1); assert.equal(count('content_item'),6);
   sql(`UPDATE knowledge_capture_account SET capture_epoch=2 WHERE user_id=${quote(users[0])}`);
   assert.equal(rpcNow('knowledge_legacy_import_apply',params(firstRow)).code,'CAPTURE_EPOCH_CHANGED');
   fails(file(rollback),/nonempty legacy import/);
@@ -229,6 +237,6 @@ try {
     'byte-exact old body/path/date preservation','no fabricated completeness/score/heatmap','reader ownership/read history',
     'idempotent replay','concurrent import one canonical identity','cross-user soft pointer refused','old writer change rejected',
     'atomic rollback on injected failure','normalized collision held for review','non-web URLs held','real recapture same identity',
-    'epoch change rejects stale plan','path collision refuses import','schema drift fails closed','timezone-independent fingerprint','null/oversize/unsafe/short-link cases','receipt blocks item deletion','nonempty rollback preserves data'
+    'epoch change rejects stale plan','path collision refuses import','case/NFC path collision','schema drift fails closed','timezone-independent fingerprint','null/oversize/unsafe/short-link cases','receipt blocks item deletion','nonempty rollback preserves data'
   ]}));
 } finally { if(created) call('postgres',`DROP DATABASE ${database} WITH (FORCE)`); }
