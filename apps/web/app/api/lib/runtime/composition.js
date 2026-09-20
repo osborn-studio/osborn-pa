@@ -1,3 +1,4 @@
+import { legacyCanonicalIngestEnabled, saveLegacyCapture } from "../knowledge/legacy-capture-adapter.js";
 import { generateDigestOnSave, getServiceSupabase } from "../knowledge/supabase.js";
 import { createActivityRepository } from "../repositories/activity-supabase.js";
 import { persistCanonical } from "../knowledge/canonical-store.js";
@@ -78,6 +79,9 @@ export function createKnowledgeService(scope = {}) {
       // repository still stamps user_id and applies scope on every write.
       const userId = context.userId || scope.userId || null;
       const sb = userId ? getServiceSupabase() : null;
+      if (legacyCanonicalIngestEnabled(userId)) {
+        return saveLegacyCapture(payload, { db: sb, userId });
+      }
       const effScope = userId ? { userId, scopeReads: true } : scope;
       const repo = createKnowledgeRepository(effScope, { supabase: sb });
       const reviewRepo = sb ? createReviewRepository(sb) : null;
