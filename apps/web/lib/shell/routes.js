@@ -30,6 +30,7 @@ export const NAVIGATION_GROUPS = Object.freeze([
     item('radar', '战略雷达', '/strategic-radar'),
     item('health', '健康工作台', '/today/health'),
     item('account', '账户设置', '/settings/account'),
+    item('sources', '来源授权与费用', '/settings/sources', [], { requiresCapability: 'knowledge-source-settings' }),
     item('clipper', '剪藏设置', '/settings/clipper'),
     item('portal', 'Agent 文档门户', '/portal'),
     item('clip', '快速剪藏', '/clip'),

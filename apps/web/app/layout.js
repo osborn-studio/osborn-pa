@@ -1,4 +1,5 @@
 import "./globals.css";
+import { knowledgeSourceSettingsEnabled } from "./api/lib/knowledge/source-policy-rollout.js";
 import { Suspense } from "react";
 import AppShell from "../components/shell/AppShell";
 import { getServerSupabase } from "../lib/supabase/server";
@@ -62,7 +63,7 @@ export default async function RootLayout({ children }) {
         <NextIntlClientProvider locale={locale} messages={messages}>
           {shellEnabled ? (
             <Suspense fallback={legacy}>
-              <AppShell enabled={shellEnabled} serverIdentity={shellIdentity} controls={controls}>{children}</AppShell>
+              <AppShell enabled={shellEnabled} serverIdentity={shellIdentity} capabilities={{ 'knowledge-source-settings': knowledgeSourceSettingsEnabled(shellIdentity) }} controls={controls}>{children}</AppShell>
             </Suspense>
           ) : legacy}
           <SwRegister />
