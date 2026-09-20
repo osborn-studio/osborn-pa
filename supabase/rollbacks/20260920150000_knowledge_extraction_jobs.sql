@@ -20,5 +20,5 @@ drop function public.knowledge_extract_job_lock(uuid,uuid,boolean,boolean);
 drop function public.knowledge_extract_jobs_claim(integer,integer);
 drop index public.idx_knowledge_extract_job_due;
 alter table public.knowledge_job drop column extract_result,drop column extract_published_revision_id,
-  drop column extract_completed_until,drop column extract_completed_token,drop column extract_input_row_version;
+  drop column extract_completed_until,drop column extract_completed_token,drop column extract_input_row_version,drop column extract_deadline;
 commit;
