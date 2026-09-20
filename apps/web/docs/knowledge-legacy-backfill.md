@@ -1,0 +1,71 @@
+# Legacy saved collection import
+
+This bounded migration attaches old `saved_urls` records to PA Cloud identity and
+makes their existing body available to the new reader. It preserves the original
+row, ID, title, body, date, tags, star/archive metadata and local Markdown path.
+It does not rewrite or delete the Obsidian vault or the old queue.
+
+The production read-only preflight on 2026-09-20 found 215 saved rows, 253 queue
+rows and zero canonical items. These counts overlap and are not 468 articles.
+The new knowledge foundation tables were absent. Applying this file alone is
+therefore not an activation procedure: deploy the audited prerequisite schema
+and inspect the actual schema before running the import.
+
+## Protocol
+
+1. `knowledge_legacy_import_plan(user, after, limit)` is service-only and read-only.
+   It returns row IDs, original URLs, whole-row PostgreSQL SHA-256 fingerprints,
+   import status and account capture epoch, at most 100 rows per call. No article
+   body or title leaves the database through this RPC.
+2. The CLI uses the exact `normalizeCaptureUrl` shared by capture-v2. It marks
+   every member of a normalized URL collision and every unsupported non-web URL
+   for review. It never chooses one old article and drops another.
+3. `knowledge_legacy_import_apply` locks the account and original saved row,
+   checks epoch and the whole-row fingerprint, then creates identity, alias,
+   optional immutable unverified revision, source provenance and import receipt
+   in one transaction. Existing ambiguous mappings are refused.
+4. An uncertain network response stops the batch. Replaying the same manifest
+   returns `already_imported`; it never creates a second identity. A changed
+   original requires a new plan/review and cannot silently overwrite an import.
+
+The original body is `partial`/`unverified`, represented as inert text, never
+scored as verified full text. `read_at` maps to opened time, not completion.
+No manual capture receipts, heatmap events, network, paid calls, scoring or
+materialization jobs are fabricated. Safe existing relative `.md` paths are
+retained; unsafe/absolute paths are preserved in provenance while the canonical
+path uses the server's `00-inbox/<canonical-id>.md` policy.
+
+## Operator run
+
+Run with explicit server process credentials, not a browser key. No `.env`
+loader or implicit owner identity. The target user is mandatory.
+
+```
+node apps/web/scripts/knowledge-legacy-backfill.mjs plan --user=<uuid> --out=<new-private-manifest.json>
+KNOWLEDGE_LEGACY_BACKFILL=apply node apps/web/scripts/knowledge-legacy-backfill.mjs apply --manifest=<manifest.json> --out=<new-private-results.json>
+```
+
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` must already be in the process
+environment. Plans expire after 24 hours and bind to the exact project URL.
+Files are created exclusively with mode 0600; result files contain IDs/statuses,
+never bodies or credentials. Stdout reports aggregate counts only. Exit 2 means
+review/conflict/uncertain rows remain. Never advertise those rows as migrated.
+
+The structural rollback works only when the import ledger is empty. After any
+import, stop the operator and retain data; do not delete history to allow rollback.
+
+## Still required before capture-v2 rollout
+
+- Review held collisions/non-web records and reconcile changed old writers.
+- Match old `articles_queue` records and upgrade materialization to use trusted
+  revisions; this importer deliberately leaves the old queue byte-for-byte intact.
+- Coordinate old direct writers before final cutover; whole-row CAS detects
+  changes during import but is not a permanent writer fence.
+- Enable trusted extraction as a separate operation after explicit source policy;
+  importing old content does not authorize a burst of network or paid activity.
+- Real owner login/data ownership, multi-device and invited-user acceptance.
+
+Verification uses disposable PostgreSQL 17 and synthetic legacy rows, including
+concurrent replay, old-writer conflict, transaction rollback, raw-body/path/date
+preservation, reader isolation, capture identity reuse and epoch fencing. It
+makes no claim that production data has already been migrated.
