@@ -74,9 +74,9 @@ export async function POST(request) {
   const service = createKnowledgeService(buildScope({ userId }));
 
   try {
-    const { result, error, statusCode = 500 } = await service.save(payload, { userId });
+    const { result, error, code, statusCode = 500 } = await service.save(payload, { userId });
     if (error) {
-      return withCors(NextResponse.json({ error }, { status: statusCode }));
+      return withCors(NextResponse.json({ error, ...(code ? { code } : {}) }, { status: statusCode }));
     }
     return withCors(NextResponse.json(result));
   } catch (err) {
