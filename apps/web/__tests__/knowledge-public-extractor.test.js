@@ -6,9 +6,9 @@ import { Readable } from 'node:stream';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
-  EXTRACTOR_VERSION, ExtractionTransientError, LIMITS, articleToMarkdown, classifyAddress, comparableText, createHttpsTransport,
-  createStaticTransport, declaredBodySegments, extractArticleFromHtml, extractPublicArticle, fetchPublicPage, hasContinuationText, hashText,
-  normalizeLanguage, parseIPv6, protectedChannel, resolveContentType, resolvePinnedAddress, validatePublicUrl,
+  EXTRACTOR_VERSION, ExtractionTransientError, LIMITS, articleToMarkdown, classifyAddress, comparableText, containerEvidence, coverageReport,
+  createHttpsTransport, createStaticTransport, declaredBodySegments, extractArticleFromHtml, extractPublicArticle, fetchPublicPage, hasContinuationText,
+  hashText, normalizeLanguage, parseIPv6, protectedChannel, resolveContentType, resolvePinnedAddress, sequenceCoverage, validatePublicUrl,
 } from '../app/api/lib/knowledge/public-extractor.js';
 
 const paragraph = (seed, length = 220) => `第${seed}段：本段用于合成测试，讨论技术研究、实验证据与方法论。`.repeat(Math.ceil(length / 30)).slice(0, length);
@@ -406,7 +406,7 @@ describe('article extraction contract (synthetic fixtures)', () => {
     expect(comparableText('标题 甲链接，粗斜 c a|b')).toBe('标题甲链接粗斜cab');
     expect(hasContinuationText('  Continue\n reading ')).toBe(true); expect(hasContinuationText('阅 读 全 文')).toBe(true);
     expect(hasContinuationText('readmore')).toBe(false); expect(hasContinuationText('更多研究')).toBe(false);
-    expect(declaredBodySegments('第一句话足够长。第二句很长很长很长！短。\n第三行也够长了')).toEqual(['第一句话足够长', '第二句很长很长很长', '第三行也够长了']);
+    expect(declaredBodySegments('第一句话足够长。第二句很长很长很长！短。\n第三行也够长了')).toEqual(['第一句话足够长', '第二句很长很长很长', '短', '第三行也够长了']);
   });
   it('articleToMarkdown counts only substantial paragraphs', async () => {
     const { JSDOM } = await import('jsdom');
@@ -415,6 +415,67 @@ describe('article extraction contract (synthetic fixtures)', () => {
   });
   it.each([['zh-cn', 'zh-CN'], ['ZH-HANS', 'zh-Hans'], ['zh-hans-cn', 'zh-Hans-CN'], ['en', 'en'], ['en-US', 'en-US'], ['x-klingon', null], ['zh_CN', null], ['', null], [null, null]])(
     'normalizes declared language %s → %s', (input, expected) => { expect(normalizeLanguage(input)).toBe(expected); });
+});
+
+describe('source coverage is order- and multiplicity-aware over ALL visible container text', () => {
+  const url = 'https://a-synthetic.com/post';
+  const disclaimer = '免责声明：本文内容仅供合成测试参考，不构成任何建议。';
+  it('a byline inside the article header that Readability removes makes the page partial, not complete', async () => {
+    const html = article().replace('<article>', '<article><header><p class="byline">作者：合成作者，发布于二〇二六年九月二十日</p></header>');
+    const result = await extractArticleFromHtml(Buffer.from(html), url);
+    expect(result.body_text).not.toContain('合成作者');
+    expect(result).toMatchObject({ outcome: 'partial', reason: 'container_text_not_covered', checks: { uncovered_container_blocks: 1, container_blocks: 8 } });
+  });
+  it('an aside inside the article that Readability prunes as a sidebar makes the page partial', async () => {
+    const html = article({ extra: '<aside class="sidebar"><p>编者注：本段为合成侧栏说明，是正文之外的补充解释文字，读者应当能看到它。</p></aside>' });
+    const result = await extractArticleFromHtml(Buffer.from(html), url);
+    expect(result.body_text).not.toContain('编者注');
+    expect(result).toMatchObject({ outcome: 'partial', reason: 'container_text_not_covered' });
+  });
+  it('a disclaimer repeated in a pruned footer must appear twice: one copy is not full coverage', async () => {
+    const html = article({ extra: `<p>${disclaimer}</p><footer class="share social"><p>${disclaimer}</p></footer>` });
+    const result = await extractArticleFromHtml(Buffer.from(html), url);
+    expect(result.body_text.split(disclaimer).length - 1).toBe(1);
+    expect(result).toMatchObject({ outcome: 'partial', reason: 'container_text_not_covered', checks: { uncovered_container_blocks: 1 } });
+    // Same page with the footer copy kept as body text is covered in both directions.
+    const kept = article({ extra: `<p>${disclaimer}</p><p>${disclaimer}</p>` });
+    expect(await extractArticleFromHtml(Buffer.from(kept), url)).toMatchObject({ outcome: 'complete', checks: { uncovered_container_blocks: 0, extracted_blocks_outside_container: 0 } });
+  });
+  it('a short pruned block whose text also occurs inside a longer paragraph is still uncovered', async () => {
+    // Every synthetic paragraph contains 方法论; a plain substring check would call this complete.
+    const trailing = article({ extra: '<div class="social share"><span>方法论</span></div>' });
+    expect(await extractArticleFromHtml(Buffer.from(trailing), url)).toMatchObject({ outcome: 'partial', reason: 'container_text_not_covered' });
+    const leading = article().replace('<h1>', '<div class="social share"><span>方法论</span></div><h1>');
+    expect(await extractArticleFromHtml(Buffer.from(leading), url)).toMatchObject({ outcome: 'partial', reason: 'container_text_not_covered' });
+  });
+  it('containerEvidence keeps header/aside/footer/nav/button text and single characters; only non-content and unrendered subtrees are skipped', async () => {
+    const { JSDOM } = await import('jsdom');
+    const doc = new JSDOM('<article><header><p>ab</p></header><aside><p>cd</p></aside><footer>ef</footer><nav>gh</nav><p><button>ij</button></p><form>kl</form>'
+      + '<script>mn</script><style>.op{}</style><template>qr</template><noscript>st</noscript><svg><text>uv</text></svg><select><option>wx</option></select><textarea>yz</textarea>'
+      + '<div hidden>h1</div><div style="display:none">h2</div><div style="color:red; visibility: hidden">h3</div><span aria-hidden="true">vis</span><p>不</p><p>0</p><div>a<p>b</p>c</div></article>').window.document;
+    const evidence = containerEvidence(doc.querySelector('article'));
+    expect(evidence.blocks).toEqual(['ab', 'cd', 'ef', 'gh', 'ij', 'kl', 'vis', '不', '0', 'a', 'b', 'c']);
+    expect(evidence.images).toBe(1); // the svg is drawn content, counted as an image
+  });
+  it('sequenceCoverage: merging is fine; reordering, dropped duplicates, substring-only and dropped single characters are not', () => {
+    expect(sequenceCoverage(['ab', 'cd'], 'abcd')).toBe(0);
+    expect(sequenceCoverage(['ab', 'cd'], 'cdab')).toBe(1);
+    expect(sequenceCoverage(['xy', 'axyb'], 'axyb')).toBe(1);
+    expect(sequenceCoverage(['axyb', 'xy'], 'axyb')).toBe(1);
+    expect(sequenceCoverage(['dup', 'body', 'dup'], 'dupbody')).toBe(1);
+    expect(sequenceCoverage(['dup', 'body', 'dup'], 'dupbodydup')).toBe(0);
+    expect(coverageReport(['不', 'body'], ['body']).uncovered_container_blocks).toBe(1);
+    expect(coverageReport(['', 'body'], ['body', ''])).toEqual({ uncovered_container_blocks: 0, extracted_blocks_outside_container: 0 });
+  });
+  it('title preservation stands in for exactly one pruned title block and never for a present one', () => {
+    expect(coverageReport(['UniqueTitle', 'RestOfTheArticle'], ['RestOfTheArticle'], 'UniqueTitle').uncovered_container_blocks).toBe(0);
+    expect(coverageReport(['UniqueTitle', 'RestOfTheArticle'], ['UniqueTitle', 'RestOfTheArticle'], 'UniqueTitle')).toEqual({ uncovered_container_blocks: 0, extracted_blocks_outside_container: 0 });
+    expect(coverageReport(['UniqueTitle', 'RestOfTheArticle', 'UniqueTitle'], ['RestOfTheArticle'], 'UniqueTitle').uncovered_container_blocks).toBe(1);
+    // Extraction kept one title block: the second source title block is a real omission, not a preserved title.
+    expect(coverageReport(['UniqueTitle', 'RestOfTheArticle', 'UniqueTitle'], ['UniqueTitle', 'RestOfTheArticle'], 'UniqueTitle').uncovered_container_blocks).toBe(1);
+    expect(coverageReport(['UniqueTitle', 'RestOfTheArticle'], ['RestOfTheArticle'], 'Other').uncovered_container_blocks).toBe(1);
+    expect(coverageReport(['RestOfTheArticle'], ['UniqueTitle', 'RestOfTheArticle'], 'UniqueTitle').extracted_blocks_outside_container).toBe(1);
+  });
 });
 
 describe('extractPublicArticle result contract', () => {
@@ -439,5 +500,18 @@ describe('extractPublicArticle result contract', () => {
     await expect(extractPublicArticle('https://a-synthetic.com/down', { lookup, transport })).rejects.toBeInstanceOf(ExtractionTransientError);
     const partial = await extractPublicArticle('https://a-synthetic.com/pay', { lookup, transport: createStaticTransport({ 'https://a-synthetic.com/pay': { body: article({ extra: '<div id="paywall"></div>' }) } }) });
     expect(partial).toMatchObject({ outcome: 'partial', reason_code: 'paywall_markup', domain: null }); expect(partial).not.toHaveProperty('article_format');
+  });
+});
+
+
+describe('declared full body preserves order, multiplicity and single-character content', () => {
+  it.each(['duplicate', 'reordered', 'missing single character'])('%s in JSON-LD cannot be silently lost while claiming complete', async kind => {
+    const original = Array.from({ length: 6 }, (_, i) => paragraph(i + 1));
+    const declared = kind === 'duplicate' ? [...original, original[0]].join('\n')
+      : kind === 'reordered' ? [...original].reverse().join('\n') : original.join('\n') + '\n不。';
+    const head = '<script type="application/ld+json">' + JSON.stringify({ '@type': 'Article', articleBody: declared }) + '</script>';
+    const result = await extractArticleFromHtml(Buffer.from(article({ head })), 'https://a-synthetic.com/post');
+    expect(result).toMatchObject({ outcome: 'partial', reason: 'declared_body_not_covered' });
+    expect(result.checks.uncovered_declared_segments).toBeGreaterThan(0);
   });
 });

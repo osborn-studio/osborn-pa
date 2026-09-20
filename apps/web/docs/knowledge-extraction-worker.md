@@ -8,9 +8,12 @@ route, GUI change, package, flag default or production activation is included.
 
 Files: migration `supabase/migrations/20260920150000_knowledge_extraction_jobs.sql`
 (+ rollback), extractor `apps/web/app/api/lib/knowledge/public-extractor.js`,
-worker `apps/web/scripts/knowledge-extract-worker.mjs`, unit tests
-`knowledge-public-extractor.test.js` / `knowledge-extract-worker.test.js`, and
-the PostgreSQL harness `apps/web/scripts/test-knowledge-extraction-db.mjs`.
+parser isolation `public-extractor-isolation.js` + thread entry
+`public-extractor-parser-thread.js` (same directory), worker
+`apps/web/scripts/knowledge-extract-worker.mjs`, unit tests
+`knowledge-public-extractor.test.js` / `knowledge-parser-isolation.test.js` /
+`knowledge-extract-worker.test.js`, and the PostgreSQL harness
+`apps/web/scripts/test-knowledge-extraction-db.mjs`.
 
 ## What this does and does not claim
 
@@ -93,12 +96,25 @@ evidence of a full article.
    markers on whitespace-stripped text.
 5. `og:type`, when present, names an article/news/blog/post page.
 6. Full text coverage in both directions on a whitespace-, punctuation- and
-   Markdown-insensitive alphabet: every text block of the source container is
-   present in the extracted text (plus the preserved title), and every
-   extracted block is present in the container. Markdown syntax cannot inflate
-   coverage; a dropped final paragraph is detected.
-7. If JSON-LD declares `articleBody`, every sentence segment of it (≥6 comparable
-   characters) is present. Length ratios are not used.
+   Markdown-insensitive alphabet, **order- and multiplicity-aware**: the source
+   container's visible text blocks, in document order, must each be found in
+   the extracted text at or after where the previous block ended, and every
+   extracted block must be found in the container the same way. Merging
+   adjacent blocks is fine; reordering, dropping one copy of a repeated block
+   (e.g. a disclaimer shown twice), or dropping a short block whose text also
+   occurs inside a longer paragraph all make the page `partial`
+   (`container_text_not_covered`). Every non-empty visible block participates,
+   including text inside `header`, `aside`, `footer`, `nav`, `button` and
+   `form` **of the selected container** and single characters such as a
+   standalone `不` or `0`; only `script`/`style`/`template`/`noscript`,
+   drawn or embedded media, form-control values and unrendered (`hidden`,
+   inline `display:none`/`visibility:hidden`) subtrees are excluded.
+   `aria-hidden` text is still visible and is not excluded. Readability
+   normally removes an `h1` equal to the page title; that title is preserved
+   in `original_title`, so exactly ONE missing title block is accepted, and
+   only when the title occurs nowhere in the extracted text. Markdown syntax
+   cannot inflate coverage; a dropped final paragraph is detected.
+7. If JSON-LD declares `articleBody`, every non-empty comparable sentence segment is present in order and with its full multiplicity, including single-character content. Length ratios are not used.
 8. The container has no `img/picture/svg/canvas` or embedded media. A text
    placeholder is not the original image, so such pages are `partial` with
    `images_omitted` / `media_omitted` and the text is still kept.
@@ -117,6 +133,55 @@ Provenance is explicit: `language` comes only from `<html lang>` (or the
 operator `--language` override); `domain` is `null` (`not_applicable` for the
 scorer) unless the operator passes one of the six enum values. Nothing is
 silently labelled finance or high quality.
+
+`extractor_version` stays `public-web-extractor-v1`: the result shape, reason
+code grammar and every existing reason code are unchanged, and the coverage
+rule now checks visible and declared text more carefully. Explicitly hidden markup is excluded from visible-source evidence; this can also remove prior false negatives. Because activation has been OFF throughout, no
+production revision was produced by the earlier rule; if any pre-existing
+`complete` revisions exist in a staging copy they remain valid rows and are
+simply not re-evaluated. A version bump would force a schema-side allowlist
+change for no contract change, so it is deliberately not done.
+
+## Parser isolation (jsdom + Readability off the worker event loop)
+
+`extractPublicArticle` never parses HTML in-process. After the bounded fetch it
+calls `extractArticleIsolated`, which runs the pure `extractArticleFromHtml`
+contract inside a fresh `node:worker_threads` Worker
+(`public-extractor-parser-thread.js`) and there is **no in-process fallback**:
+
+| Bound | Value | Enforced by |
+| --- | --- | --- |
+| Input | ≤ 4 MiB HTML (`LIMITS.maxHtmlBytes`) | parent, before any thread is spawned (`blocked: oversize`) |
+| Wall clock | 20 s spawn + module load + parse (`PARSER_ISOLATION.timeoutMs`) | parent timer → `worker.terminate()` → `failed: parser_timeout` |
+| Heap | 768 MiB old generation, 64 MiB young, 8 MiB stack (`resourceLimits`) | V8; `ERR_WORKER_OUT_OF_MEMORY` → `blocked: parser_resource_exceeded` |
+| Environment | `env: {}`, `execArgv: []`, `argv: []` | Worker options; the thread has no `process.env`, no service key, no exec flags |
+| Scripts / network | disabled | jsdom defaults (no `runScripts`, no `resources`); thread has no transport |
+| Output | validated shape, `body_text` ≤ 2 MiB, ≤ 48 primitive `checks`, title ≤ 1024 chars, BCP-47 language, fixed reason grammar | parent `sanitizeParserResult` → otherwise `failed: parser_result_invalid` |
+| Logs | thread stdout/stderr captured and discarded; jsdom uses a listener-less VirtualConsole | no page-derived text reaches worker logs |
+| Cleanup | every terminal path clears timers, terminates the thread and waits (≤ 2 s) for its exit | `checks.parser_exit_code` records 0 (exited by itself) or 1 (terminated) |
+
+The thread reports `ready` only after `public-extractor.js`, `jsdom` and
+`@mozilla/readability` are loaded (a shared atomic flag the parent reads
+synchronously, plus a message), then posts exactly one `result`. Failures
+before `ready` (missing module, heap too small to load jsdom, wrong entry) are
+an environment problem and are thrown as a retryable
+`ExtractionTransientError('parser_unavailable')`, never published as a page
+outcome. Failures after `ready` are attributed to the page and published with
+no text: `parser_timeout`, `parser_error` (parser exception caught in the
+thread), `parser_crashed` (uncaught), `parser_exited` (no result),
+`parser_result_invalid` → `failed`; `parser_resource_exceeded` → `blocked`,
+like `oversize`. Exception messages never leave the thread. The thread entry
+module refuses to run on the main thread or without the isolation module's
+`workerData.kind`, and it imports only the pure parser, so a thread can never
+spawn threads. The pure `extractArticleFromHtml` stays exported for tests and
+harnesses; production callers must not use it directly.
+
+Cost: one thread per parse (~0.3–0.5 s of module load on a laptop). Deeply
+nested markup makes Readability superlinear; a synthetic 4 000-level nesting
+that would block an in-process loop for minutes returns `failed:
+parser_timeout` within the deadline plus grace. Tests inject only the thread
+entry (`isolation.workerUrl`) or limits; the spawn path, options and
+validation are always the production ones.
 
 ## Network safety
 
@@ -184,6 +249,8 @@ database enforces real expiry. `KNOWLEDGE_EXTRACT_WORKER` must equal
 | --- | --- | --- |
 | Job `retry_wait`, `EXTRACT_FETCH_FAILED` | 5xx/429/408, DNS or transport timeout | Automatic backoff (1/5/30/120 min), dead after 5 attempts. |
 | Job `retry_wait`, `EXTRACT_WORKER_FAILED` | Extractor crash, invalid result shape, RPC failure | Same backoff. Inspect worker logs (counts only) and unit tests. |
+| Job `retry_wait`, `EXTRACT_FETCH_FAILED` with every job affected | Parser thread cannot start (`parser_unavailable`: module missing, heap limit too small to load jsdom) | Deployment problem, not page content. Fix the install/limits; jobs retry automatically. |
+| Revision `failed: parser_timeout` / `blocked: parser_resource_exceeded` | Page exceeded the finite parse deadline or heap | Truthful terminal result for hostile or pathological markup; do not raise limits per page. |
 | Job `cancelled`, `EXTRACT_TARGET_UNAVAILABLE` | Item removed or candidate deleted | Intentional; restore via capture creates a new job. |
 | Job `cancelled`, `EXTRACT_EPOCH_CHANGED` | Account epoch moved (erase/revocation) | Intentional; a new capture under the new epoch re-enqueues. |
 | Job `dead`, `EXTRACT_PAYLOAD_UNSUPPORTED` | Payload version/shape not v1 | Requires a reviewed migration; do not edit rows by hand. |
@@ -244,6 +311,38 @@ original needs no refresh. Both paths have real database regressions.
 
 The JSON envelope allows the worst-case escaping expansion of the separately
 bounded 2 MiB body. Operator domain/language overrides apply to every claimed
-job across users; do not use them on mixed-domain queues. HTML parsing remains
-in-process; pathological parse CPU/memory and real-publisher completeness
-validation remain explicit activation concerns, with flags still OFF.
+job across users; do not use them on mixed-domain queues.
+
+## Parser isolation and coverage follow-up (2026-09-20, activation still OFF)
+
+Two activation blockers from the Fable audit are closed in code:
+
+1. HTML parsing moved off the worker event loop into a per-parse
+   `worker_threads` thread with an empty environment, finite heap/stack, a
+   parent-enforced 20 s deadline, bounded input/output and termination on
+   every path (section above). There is no in-process fallback.
+2. Source coverage now counts every visible block of the selected container
+   (header/aside/footer/nav/button/form text and single characters included)
+   and compares order- and multiplicity-aware. A pruned byline, a pruned
+   sidebar note, a disclaimer shown twice but extracted once, and a short
+   pruned block whose text is a substring of a paragraph are all `partial`.
+   Title preservation is consumed at most once and only when the title was
+   actually pruned.
+
+Verification (this checkout, synthetic fixtures only): `knowledge-public-
+extractor.test.js` 160 tests and `knowledge-parser-isolation.test.js` 17 tests
+pass, including a real-thread normal extraction whose result equals the pure
+parser's, a 4 000-level nested page ending in `parser_timeout` inside the
+bound, a busy-loop thread terminated at the deadline, a heap bomb ending in
+`parser_resource_exceeded`, thread crash/exit/invalid-output paths with no
+exception text in the result, an empty thread environment while the parent
+holds a test secret, and clean exit (code 0) of a finished thread. The parent
+completeness check (single-character evidence, one-use title preservation)
+passes. No real publisher page or protected channel was fetched; capture and
+worker activation remain OFF pending the separate real-page acceptance run.
+
+### Final parent completeness correction
+
+JSON-LD articleBody coverage also uses the ordered, multiplicity-aware sequence check over every non-empty normalized segment. Missing repeated paragraphs, reordering, and a missing single-character sentence no longer pass. These have actual synthetic parser regressions.
+
+V8 heap limits are not total process RSS limits. A Worker shares its process and filesystem; an empty environment is not an OS security sandbox. Before activation, set host/container memory and concurrency limits as well as completing real-publisher acceptance. The natural deeply nested fixture verifies bounded execution without depending on which valid failure happens first on a particular CPU; the busy-loop fixture still verifies the exact timeout/termination path.
