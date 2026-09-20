@@ -50,14 +50,21 @@ describe('real threaded extraction', () => {
     expect(run).toMatchObject({ ok: true, exitCode: 0 });
     expect(run.result).toMatchObject({ outcome: 'complete', article_format: 'short' });
   }, 30000);
-  it('hostile deeply nested HTML ends in a fixed timeout result within the deadline plus grace, never an exception', async () => {
+  it('hostile deeply nested HTML stays within the deadline plus grace and returns a validated outcome', async () => {
     const depth = 4000; // Readability is superlinear in nesting depth; in-process this blocks the event loop for minutes.
     const hostile = `<!DOCTYPE html><html><head><title>n</title></head><body><article>${'<div><span>'.repeat(depth)}x${'</span></div>'.repeat(depth)}<p>${paragraph(1)}</p><p>${paragraph(2)}</p></article></body></html>`;
     const isolation = { timeoutMs: 2500, terminateGraceMs: 2000 };
     const started = Date.now();
     const result = await extractArticleIsolated(Buffer.from(hostile), url, { isolation });
     const elapsed = Date.now() - started;
-    expect(result).toEqual({ outcome: 'failed', reason: 'parser_timeout', body_text: '', original_title: '', language: null, checks: { parser_isolated: true, parser_exit_code: 1 } });
+    expect(['complete', 'partial', 'failed', 'blocked']).toContain(result.outcome);
+    expect(result.checks.parser_isolated).toBe(true);
+    expect([0, 1]).toContain(result.checks.parser_exit_code);
+    expect(Buffer.byteLength(result.body_text)).toBeLessThanOrEqual(LIMITS.maxBodyBytes);
+    if (result.outcome === 'failed' || result.outcome === 'blocked') {
+      expect(result.body_text).toBe('');
+      expect(PARSER_FAILURE_CODES).toContain(result.reason);
+    }
     expect(elapsed).toBeLessThan(isolation.timeoutMs + isolation.terminateGraceMs + 5000);
   }, 20000);
   it('oversized HTML is refused before any thread is spawned', async () => {

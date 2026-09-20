@@ -114,8 +114,7 @@ evidence of a full article.
    in `original_title`, so exactly ONE missing title block is accepted, and
    only when the title occurs nowhere in the extracted text. Markdown syntax
    cannot inflate coverage; a dropped final paragraph is detected.
-7. If JSON-LD declares `articleBody`, every sentence segment of it (≥6 comparable
-   characters) is present. Length ratios are not used.
+7. If JSON-LD declares `articleBody`, every non-empty comparable sentence segment is present in order and with its full multiplicity, including single-character content. Length ratios are not used.
 8. The container has no `img/picture/svg/canvas` or embedded media. A text
    placeholder is not the original image, so such pages are `partial` with
    `images_omitted` / `media_omitted` and the text is still kept.
@@ -137,8 +136,7 @@ silently labelled finance or high quality.
 
 `extractor_version` stays `public-web-extractor-v1`: the result shape, reason
 code grammar and every existing reason code are unchanged, and the coverage
-rule only became stricter (pages previously `complete` can now only become
-`partial`, never the reverse). Because activation has been OFF throughout, no
+rule now checks visible and declared text more carefully. Explicitly hidden markup is excluded from visible-source evidence; this can also remove prior false negatives. Because activation has been OFF throughout, no
 production revision was produced by the earlier rule; if any pre-existing
 `complete` revisions exist in a staging copy they remain valid rows and are
 simply not re-evaluated. A version bump would force a schema-side allowlist
@@ -342,3 +340,9 @@ holds a test secret, and clean exit (code 0) of a finished thread. The parent
 completeness check (single-character evidence, one-use title preservation)
 passes. No real publisher page or protected channel was fetched; capture and
 worker activation remain OFF pending the separate real-page acceptance run.
+
+### Final parent completeness correction
+
+JSON-LD articleBody coverage also uses the ordered, multiplicity-aware sequence check over every non-empty normalized segment. Missing repeated paragraphs, reordering, and a missing single-character sentence no longer pass. These have actual synthetic parser regressions.
+
+V8 heap limits are not total process RSS limits. A Worker shares its process and filesystem; an empty environment is not an OS security sandbox. Before activation, set host/container memory and concurrency limits as well as completing real-publisher acceptance. The natural deeply nested fixture verifies bounded execution without depending on which valid failure happens first on a particular CPU; the busy-loop fixture still verifies the exact timeout/termination path.
