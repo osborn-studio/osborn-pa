@@ -10,7 +10,8 @@ const required = (ok, message) => { if (!ok) throw new Error(message); };
 async function invoke(rpc, name, args) {
   let response;
   try { response = await rpc(name, args); } catch { throw new Error('LEGACY_IMPORT_RPC_FAILED'); }
-  required(response && !response.error && response.data, 'LEGACY_IMPORT_RPC_FAILED');
+  if (response?.error) throw new Error('LEGACY_IMPORT_SERVER_REJECTED');
+  required(response && response.data, 'LEGACY_IMPORT_RPC_FAILED');
   return response.data;
 }
 
@@ -68,7 +69,10 @@ export async function applyLegacyImport({ rpc, manifest, project, now = Date.now
     try {
       result = await invoke(rpc, 'knowledge_legacy_import_apply', { p_user: manifest.user_id,
         p_saved_id: row.id, p_source_hash: row.source_hash, p_url_norm: row.url_norm, p_capture_epoch: manifest.capture_epoch });
-    } catch {
+    } catch (error) {
+      if (error.message === 'LEGACY_IMPORT_SERVER_REJECTED') {
+        summary.conflict++; await onResult({ id: row.id, status: 'conflict', code: error.message }); break;
+      }
       // An HTTP timeout may follow a successful commit. Stop; rerun the SAME
       // manifest to reconcile the immutable server receipt, never mint identity.
       summary.uncertain++; await onResult({ id: row.id, status: 'uncertain', code: 'LEGACY_IMPORT_RPC_FAILED' }); break;
@@ -118,5 +122,5 @@ async function main() {
   }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch(() => { console.error('LEGACY_IMPORT_STOPPED; inspect the private result manifest; no automatic retry'); process.exitCode = 1; });
+  main().catch(error => { const code = /^[A-Z_]{1,80}$/.test(error?.message ?? '') ? error.message : 'LEGACY_IMPORT_STOPPED'; console.error(code + '; inspect the private result manifest; no automatic retry'); process.exitCode = 1; });
 }
