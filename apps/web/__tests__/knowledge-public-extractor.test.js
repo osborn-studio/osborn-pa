@@ -406,7 +406,7 @@ describe('article extraction contract (synthetic fixtures)', () => {
     expect(comparableText('标题 甲链接，粗斜 c a|b')).toBe('标题甲链接粗斜cab');
     expect(hasContinuationText('  Continue\n reading ')).toBe(true); expect(hasContinuationText('阅 读 全 文')).toBe(true);
     expect(hasContinuationText('readmore')).toBe(false); expect(hasContinuationText('更多研究')).toBe(false);
-    expect(declaredBodySegments('第一句话足够长。第二句很长很长很长！短。\n第三行也够长了')).toEqual(['第一句话足够长', '第二句很长很长很长', '第三行也够长了']);
+    expect(declaredBodySegments('第一句话足够长。第二句很长很长很长！短。\n第三行也够长了')).toEqual(['第一句话足够长', '第二句很长很长很长', '短', '第三行也够长了']);
   });
   it('articleToMarkdown counts only substantial paragraphs', async () => {
     const { JSDOM } = await import('jsdom');
@@ -500,5 +500,18 @@ describe('extractPublicArticle result contract', () => {
     await expect(extractPublicArticle('https://a-synthetic.com/down', { lookup, transport })).rejects.toBeInstanceOf(ExtractionTransientError);
     const partial = await extractPublicArticle('https://a-synthetic.com/pay', { lookup, transport: createStaticTransport({ 'https://a-synthetic.com/pay': { body: article({ extra: '<div id="paywall"></div>' }) } }) });
     expect(partial).toMatchObject({ outcome: 'partial', reason_code: 'paywall_markup', domain: null }); expect(partial).not.toHaveProperty('article_format');
+  });
+});
+
+
+describe('declared full body preserves order, multiplicity and single-character content', () => {
+  it.each(['duplicate', 'reordered', 'missing single character'])('%s in JSON-LD cannot be silently lost while claiming complete', async kind => {
+    const original = Array.from({ length: 6 }, (_, i) => paragraph(i + 1));
+    const declared = kind === 'duplicate' ? [...original, original[0]].join('\n')
+      : kind === 'reordered' ? [...original].reverse().join('\n') : original.join('\n') + '\n不。';
+    const head = '<script type="application/ld+json">' + JSON.stringify({ '@type': 'Article', articleBody: declared }) + '</script>';
+    const result = await extractArticleFromHtml(Buffer.from(article({ head })), 'https://a-synthetic.com/post');
+    expect(result).toMatchObject({ outcome: 'partial', reason: 'declared_body_not_covered' });
+    expect(result.checks.uncovered_declared_segments).toBeGreaterThan(0);
   });
 });

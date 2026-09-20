@@ -468,7 +468,7 @@ export function coverageReport(sourceBlocks, extractedBlocks, extractedTitle = '
 
 /** Segments of a publisher-declared articleBody that must all be present in the extracted text. */
 export function declaredBodySegments(articleBody) {
-  return String(articleBody ?? '').split(/[\n\r。！？!?]+/).map(comparableText).filter(segment => segment.length >= 6);
+  return String(articleBody ?? '').split(/[\n\r。！？!?]+/).map(comparableText).filter(segment => segment.length > 0);
 }
 
 function collectJsonLd(doc) {
@@ -678,7 +678,7 @@ function parseDocument(bytes, url, { limits, contentType, JSDOM, VirtualConsole,
     // heading that duplicates the page title; that title is preserved verbatim
     // in original_title, so exactly that block counts as covered original text.
     const coverage = coverageReport(source.blocks, extractedBlocks, original_title);
-    const uncoveredDeclared = declaredSegments.filter(segment => !extractedText.includes(segment)).length;
+    const uncoveredDeclared = sequenceCoverage(declaredSegments, extractedText);
     Object.assign(checks, { ...coverage, uncovered_declared_segments: uncoveredDeclared });
     if (coverage.uncovered_container_blocks) reason = 'container_text_not_covered';
     else if (uncoveredDeclared) reason = 'declared_body_not_covered';
