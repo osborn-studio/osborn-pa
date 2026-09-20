@@ -77,6 +77,10 @@ jobs:
         run: node apps/web/scripts/test-knowledge-legacy-backfill-db.mjs
       - name: PostgreSQL atomic legacy capture compatibility
         run: node apps/web/scripts/test-knowledge-legacy-capture-db.mjs
+      - name: Canonical local materializer filesystem and recovery
+        run: python3 apps/web/scripts/test_knowledge_materialize.py
+      - name: PostgreSQL canonical Markdown materialization
+        run: node apps/web/scripts/test-knowledge-materialization-db.mjs
       - name: PostgreSQL source authorization and budget concurrency
         run: node apps/web/scripts/test-knowledge-source-budgets-db.mjs
       - name: Source settings responsive UI and account changes
