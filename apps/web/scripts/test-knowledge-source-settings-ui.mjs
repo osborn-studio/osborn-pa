@@ -37,6 +37,7 @@ try{
   await page.setViewportSize({width,height:1000});await page.goto(url);await page.getByRole('button',{name:'保存微信配置'}).waitFor();
   assert.equal(await page.locator('form').count(),3);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   assert.ok(await page.getByText('来源处理授权',{exact:true}).isVisible());
+  assert.ok(await page.locator('input[inputmode=decimal]').first().evaluate(input => input.offsetHeight >= 40 && Math.abs(input.offsetWidth - input.closest('fieldset').clientWidth) <= 2));
   await page.screenshot({path:join(out,`sources-${width}.png`),fullPage:true});checks.push(`layout ${width}: three cards, no overflow`);
  }
  await page.setViewportSize({width:390,height:1000});const card=page.locator('form').first();
