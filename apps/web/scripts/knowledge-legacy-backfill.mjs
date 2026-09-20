@@ -10,7 +10,10 @@ const required = (ok, message) => { if (!ok) throw new Error(message); };
 async function invoke(rpc, name, args) {
   let response;
   try { response = await rpc(name, args); } catch { throw new Error('LEGACY_IMPORT_RPC_FAILED'); }
-  if (response?.error) throw new Error('LEGACY_IMPORT_SERVER_REJECTED');
+  // Only definite PostgreSQL input/constraint/permission failures prove rollback.
+  // Proxy errors and response timeouts may follow a commit and stay uncertain.
+  if (response?.error) throw new Error(/^(?:22[0-9A-Z]{3}|23[0-9A-Z]{3}|42501|P000[12])$/.test(response.error.code ?? '')
+    ? 'LEGACY_IMPORT_SERVER_REJECTED' : 'LEGACY_IMPORT_RPC_FAILED');
   required(response && response.data, 'LEGACY_IMPORT_RPC_FAILED');
   return response.data;
 }

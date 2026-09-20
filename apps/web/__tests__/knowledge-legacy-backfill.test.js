@@ -19,6 +19,13 @@ describe('legacy import operator contract',()=>{
   expect(await applyLegacyImport({rpc,manifest:manifest(),project,now,onResult:async x=>events.push(x)})).toMatchObject({uncertain:1,imported:0});
   expect(rpc).toHaveBeenCalledTimes(1);expect(events).toEqual([{id,status:'uncertain',code:'LEGACY_IMPORT_RPC_FAILED'}]);
  });
+ it('distinguishes a proven SQL rollback from an uncertain gateway response',async()=>{
+  for(const [error,field] of [[{code:'23503'},'conflict'],[{code:'504',message:'gateway timeout'},'uncertain']]){
+   const rpc=vi.fn().mockResolvedValue({error});
+   expect(await applyLegacyImport({rpc,manifest:manifest(),project,now})).toMatchObject({[field]:1});
+   expect(rpc).toHaveBeenCalledTimes(1);
+  }
+ });
  it('stops an erased/revoked epoch and never applies the rest',async()=>{
   const rpc=vi.fn().mockResolvedValue({data:{ok:false,code:'CAPTURE_EPOCH_CHANGED'}});
   expect(await applyLegacyImport({rpc,manifest:manifest(),project,now})).toMatchObject({conflict:1});expect(rpc).toHaveBeenCalledTimes(1);
