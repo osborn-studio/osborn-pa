@@ -74,8 +74,8 @@ begin
   end if;
   path:=s.obsidian_path;
   if path is null or path='' or length(path)>2048 or path ~ '(^/|\\|(^|/)\.\.(/|$)|[[:cntrl:]])'
-    or path !~ '\.md$' then path:='00-inbox/'||canonical::text||'.md'; end if;
-  if exists(select 1 from public.content_item i where i.user_id=p_user and i.canonical_path=path) then
+    or path ~ '(^\./|/\./|//)' or path !~ '\.md$' then path:='00-inbox/'||canonical::text||'.md'; end if;
+  if exists(select 1 from public.content_item i where i.user_id=p_user and lower(normalize(i.canonical_path,NFC))=lower(normalize(path,NFC))) then
     return jsonb_build_object('ok',false,'code','LEGACY_PATH_REVIEW_REQUIRED');
   end if;
   identity_state:=case when p_url_norm ~ '^https?://(xhslink\.com|www\.xhslink\.com|xhslink\.cn|t\.cn|url\.cn)(:[0-9]+)?/'

@@ -26,6 +26,13 @@ describe('legacy import operator contract',()=>{
    expect(rpc).toHaveBeenCalledTimes(1);
   }
  });
+ it('reports path-review holds and continues the next independent row',async()=>{
+  const rpc=vi.fn().mockResolvedValueOnce({data:{ok:false,code:'LEGACY_PATH_REVIEW_REQUIRED'}})
+   .mockResolvedValueOnce({data:{ok:true,status:'imported',item_id:item}});
+  const events=[];expect(await applyLegacyImport({rpc,manifest:manifest(),project,now,onResult:async x=>events.push(x)}))
+   .toMatchObject({review:1,imported:1,conflict:0});
+  expect(events[0]).toEqual({id,status:'review',code:'LEGACY_PATH_REVIEW_REQUIRED'});expect(rpc).toHaveBeenCalledTimes(2);
+ });
  it('stops an erased/revoked epoch and never applies the rest',async()=>{
   const rpc=vi.fn().mockResolvedValue({data:{ok:false,code:'CAPTURE_EPOCH_CHANGED'}});
   expect(await applyLegacyImport({rpc,manifest:manifest(),project,now})).toMatchObject({conflict:1});expect(rpc).toHaveBeenCalledTimes(1);

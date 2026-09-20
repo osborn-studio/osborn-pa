@@ -82,3 +82,9 @@ ledger reference prevents a hard item deletion from silently enabling reimport;
 account deletion can still cascade both rows in the same transaction. A future
 whole-library erase must explicitly delete import receipts as part of its epoch
 transaction. Synthetic null/oversize/path/collision/schema/epoch cases are tested.
+
+Path comparison also checks lower-case NFC equivalence, including common APFS
+case/decomposed-Unicode collisions; dot/repeated-separator paths fall back to
+the UUID path. The eventual materializer must still verify a destination file's
+canonical ID before any overwrite. Server review codes appear as review holds
+in the operator report and do not stop unrelated rows.
