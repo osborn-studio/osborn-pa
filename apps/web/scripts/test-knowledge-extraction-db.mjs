@@ -318,6 +318,26 @@ try {
   rpcFails('knowledge_extract_job_complete',{...fence(capped),p_result:sameResult});
   sql(`UPDATE knowledge_job SET state='cancelled',lease_token=null,lease_until=null WHERE id=${quote(capped.job_id)}`);
 
+  // First fetch has NO current/candidate revision. The nullable refresh job
+  // must still be claimable, readable, renewable, publishable and scoreable.
+  const emptyCapture = capture(input(publicUrl('first-fetch-race')));
+  const emptyItem = emptyCapture.canonical.content_item_id;
+  const emptyFetch = claim()[0];
+  assert.equal(itemRow(emptyItem).current_revision_id,null);
+  sql(`UPDATE content_item SET row_version=row_version+1 WHERE id=${quote(emptyItem)}`);
+  const lostEmpty = rpcNow('knowledge_extract_job_complete',{...fence(emptyFetch),p_result:sameResult});
+  assert.equal(lostEmpty.stale,true); assert.equal(itemRow(emptyItem).current_revision_id,null);
+  const emptyRetry = claim(); assert.equal(emptyRetry.length,1);
+  assert.equal(jobRow(emptyRetry[0].job_id).revision_id,null);
+  assert.equal(jobRow(emptyRetry[0].job_id).payload.candidate_revision_id,null);
+  assert.equal(rpcNow('knowledge_extract_job_input',fence(emptyRetry[0])).current,null);
+  assert.equal(rpcNow('knowledge_extract_job_renew',fence(emptyRetry[0])),true);
+  const healedEmpty = rpcNow('knowledge_extract_job_complete',{...fence(emptyRetry[0]),p_result:sameResult});
+  assert.equal(healedEmpty.stale,false); assert.equal(healedEmpty.current_updated,true);
+  const beforeScoring = itemRow(emptyItem).row_version;
+  await runScoreBatch({rpc,concurrency:1});
+  assert.equal(itemRow(emptyItem).row_version,beforeScoring); // scoring cannot trigger a refresh loop
+
   // ── Invalid results are rejected atomically; the lease survives ──
   const badJobId = enqueueExtract(item); const badJob = claim()[0]; assert.equal(badJob.job_id, badJobId);
   const revisionsBefore = count('knowledge_content_revision');
@@ -387,7 +407,7 @@ try {
   fails(`UPDATE knowledge_content_revision SET body_text='changed' WHERE id=${quote(published.id)}`, /immutable/);
   // Extraction never counts a collection event: exactly one first-manual event per resolved captured item
   // (item, text note, partial link item, other user's item); the pending short link has none.
-  assert.equal(count('knowledge_collection_event'), 5);
+  assert.equal(count('knowledge_collection_event'), 6);
   assert.equal(count('knowledge_collection_event', `item_id=${quote(item)}`), 1);
   const beforeOtherCapture = JSON.parse(before);
   for (const receipt of beforeOtherCapture.receipts) assert.deepEqual(JSON.parse(sql(`SELECT row_to_json(r) FROM knowledge_capture_receipt r WHERE id=${quote(receipt.id)}`)), receipt);
@@ -412,7 +432,7 @@ try {
     'real worker + real extractor publication', 'trusted complete revision + current pointer + exactly one pinned score job', 'receipts/events/projection untouched',
     'real pinned scorer consumes job', 'reader sees original body and valid score', 'cross-user isolation', 'same-item duplicate reuse', 'idempotent completion receipt and fence expiry',
     'unverified full_page candidate never promoted', 'partial/blocked never displace complete', 'stale complete records only', 'recapture raw candidate CAS fence', 'same-pointer version change fence', 'fresh post-recapture claim publishes', 'link-only partial becomes current',
-    'invalid results rejected with lease intact', 'injected failure atomic rollback', 'expiry during final write', 'expired/superseded fencing', 'retry/dead', 'absolute claim renewal deadline', 'stale unfinished item self-recovers', 'concurrent claimers',
+    'invalid results rejected with lease intact', 'injected failure atomic rollback', 'expiry during final write', 'expired/superseded fencing', 'retry/dead', 'absolute claim renewal deadline', 'stale unfinished item self-recovers', 'null-candidate first-fetch recovery', 'scorer leaves item version unchanged', 'concurrent claimers',
     'removed item cancellation', 'epoch change cancellation', 'immutable originals', 'transient fetch retry', 'protected channel honest blocked', 'nonempty rollback refused',
   ] }));
 } catch (error) {
