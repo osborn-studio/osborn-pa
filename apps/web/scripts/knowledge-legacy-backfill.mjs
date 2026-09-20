@@ -28,8 +28,12 @@ export function validateManifest(manifest, { project, now = Date.now() }) {
   for (const row of manifest.rows) {
     required(UUID.test(row.id) && HASH.test(row.source_hash) && !ids.has(row.id), 'INVALID_IMPORT_MANIFEST'); ids.add(row.id);
     required(['ready', 'review'].includes(row.state), 'INVALID_IMPORT_MANIFEST');
-    if (row.state === 'ready') required(typeof row.url === 'string' && row.url.length <= 8192
-      && row.url_norm === normalizeCaptureUrl(row.url), 'INVALID_IMPORT_MANIFEST');
+    if (row.state === 'ready') {
+      if (row.identity_kind === 'body') required(row.source_type === 'note_clip' && typeof row.url === 'string'
+        && row.url.startsWith('note:') && row.url_norm === null && HASH.test(row.body_hash), 'INVALID_IMPORT_MANIFEST');
+      else required((row.identity_kind === undefined || row.identity_kind === 'url') && typeof row.url === 'string' && row.url.length <= 8192
+        && row.url_norm === normalizeCaptureUrl(row.url), 'INVALID_IMPORT_MANIFEST');
+    }
   }
   return manifest;
 }
@@ -46,18 +50,26 @@ export async function planLegacyImport({ rpc, userId, project, now = Date.now() 
       required(UUID.test(row.id) && HASH.test(row.source_hash) && (!after || row.id > after), 'INVALID_IMPORT_PLAN_RESPONSE');
       after = row.id;
       let urlNorm = null; let reason = null;
-      try { if (typeof row.url !== 'string' || row.url.length > 8192) throw new Error(); urlNorm = normalizeCaptureUrl(row.url); }
-      catch { reason = 'unsupported_legacy_url'; }
+      const isNote = row.source_type === 'note_clip' && typeof row.url === 'string' && row.url.startsWith('note:');
+      if (isNote) { if (!HASH.test(row.body_hash ?? '')) reason = 'legacy_note_body_missing'; }
+      else {
+        try { if (typeof row.url !== 'string' || row.url.length > 8192) throw new Error(); urlNorm = normalizeCaptureUrl(row.url); }
+        catch { reason = 'unsupported_legacy_url'; }
+      }
       rows.push({ id: row.id, source_hash: row.source_hash, url: row.url, url_norm: urlNorm,
+        identity_kind: isNote ? 'body' : 'url', source_type: row.source_type ?? null, body_hash: isNote ? row.body_hash : null,
         already_imported: row.imported === true, state: reason ? 'review' : 'ready', reason });
     }
     required(rows.length <= 10000, 'IMPORT_PLAN_TOO_LARGE');
     if (page.rows.length < 100) break;
   }
   const groups = new Map();
-  for (const row of rows) if (row.url_norm) groups.set(row.url_norm, [...(groups.get(row.url_norm) ?? []), row]);
+  for (const row of rows) {
+    const identity = row.identity_kind === 'body' && row.body_hash ? 'body:' + row.body_hash : row.url_norm ? 'url:' + row.url_norm : null;
+    if (identity) groups.set(identity, [...(groups.get(identity) ?? []), row]);
+  }
   for (const group of groups.values()) if (group.length > 1) for (const row of group) {
-    row.state = 'review'; row.reason = 'normalized_url_collision';
+    row.state = 'review'; row.reason = row.identity_kind === 'body' ? 'exact_body_collision' : 'normalized_url_collision';
   }
   return validateManifest({ version: VERSION, project, user_id: userId, capture_epoch: epoch,
     created_at: new Date(now).toISOString(), rows }, { project, now });

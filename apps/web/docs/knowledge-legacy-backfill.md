@@ -88,3 +88,15 @@ case/decomposed-Unicode collisions; dot/repeated-separator paths fall back to
 the UUID path. The eventual materializer must still verify a destination file's
 canonical ID before any overwrite. Server review codes appear as review holds
 in the operator report and do not stop unrelated rows.
+
+## Legacy note clips
+
+The owner preflight found 20 existing `note_clip` records with `note:` URLs.
+These are imported using the existing `body-exact-v1` identity, with their full
+original text preserved as an unverified text revision. Metadata-only planning
+returns the body hash, never the body itself; the SQL imports the locked row.
+Only that explicit source type and scheme qualify. Blank notes and exact-body
+duplicates are held for review. A future manual text capture reuses the same
+canonical identity. Notes enqueue no webpage extraction or article score.
+The source asset retains the original note URI and path. Other unsupported
+schemes continue to be held rather than guessed into articles.

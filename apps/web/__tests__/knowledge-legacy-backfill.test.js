@@ -55,6 +55,13 @@ describe('legacy import operator contract',()=>{
   const rpc=vi.fn().mockResolvedValue({data:{capture_epoch:1,rows:[{id:id2,source_hash:row.source_hash,url:row.url},{id,source_hash:row.source_hash,url:row.url}]}});
   await expect(planLegacyImport({rpc,userId:user,project,now})).rejects.toThrow('INVALID_IMPORT_PLAN_RESPONSE');
  });
+ it('plans known note clips by body hash without sending the original body to apply',async()=>{
+  const rpc=vi.fn().mockResolvedValue({data:{capture_epoch:1,rows:[{id,source_hash:row.source_hash,url:'note:old',source_type:'note_clip',body_hash:'b'.repeat(64)}]}});
+  const plan=await planLegacyImport({rpc,userId:user,project,now});expect(plan.rows[0]).toMatchObject({identity_kind:'body',url_norm:null,state:'ready'});
+  const writer=vi.fn().mockResolvedValue({data:{ok:true,status:'imported',item_id:item}});
+  expect(await applyLegacyImport({rpc:writer,manifest:plan,project,now})).toMatchObject({imported:1});
+  expect(writer.mock.calls[0][1]).toMatchObject({p_saved_id:id,p_url_norm:null});expect(writer.mock.calls[0][1]).not.toHaveProperty('body_text');
+ });
  it('validates a fresh manifest without transforming original URLs',()=>{
   const value=manifest();expect(validateManifest(value,{project,now})).toBe(value);expect(value.rows[0].url).toContain('#fragment');
  });
