@@ -23,7 +23,10 @@ create or replace function public.knowledge_legacy_import_plan(p_user uuid,p_aft
 returns jsonb language sql stable security definer set search_path='' set timezone='UTC' as $$
   select jsonb_build_object('capture_epoch',coalesce((select capture_epoch from public.knowledge_capture_account where user_id=p_user),1),
     'rows',coalesce((select jsonb_agg(x order by x.id) from (
-      select s.id,s.url,encode(sha256(convert_to(to_jsonb(s)::text,'UTF8')),'hex') as source_hash,
+      select s.id,s.url,s.source_type,
+        case when s.source_type='note_clip' and s.url like 'note:%' and btrim(coalesce(s.content,''))<>''
+          then encode(sha256(convert_to(s.content,'UTF8')),'hex') end as body_hash,
+        encode(sha256(convert_to(to_jsonb(s)::text,'UTF8')),'hex') as source_hash,
         exists(select 1 from public.knowledge_legacy_import m where m.user_id=p_user and m.saved_url_id=s.id) as imported
       from public.saved_urls s where s.user_id=p_user and (p_after is null or s.id>p_after)
       order by s.id limit least(100,greatest(1,coalesce(p_limit,100)))
@@ -36,11 +39,12 @@ create or replace function public.knowledge_legacy_import_apply(
 declare
   s public.saved_urls; item public.content_item; prior public.knowledge_legacy_import;
   epoch bigint; source jsonb; actual_hash text; v_alias_hash text; revision_id uuid;
-  raw_body text; body_hash text; path text; identity_state text; canonical uuid:=gen_random_uuid();
+  raw_body text; body_hash text; v_alias_kind text; v_alias_version text; path text; identity_state text; canonical uuid:=gen_random_uuid();
 begin
   if p_user is null or p_saved_id is null or p_source_hash is null or p_source_hash !~ '^[0-9a-f]{64}$'
-    or p_capture_epoch is null or p_capture_epoch<0 or p_url_norm is null or length(p_url_norm)>8192
-    or p_url_norm !~ '^https?://[^/@[:space:]?#]+(/[^#[:space:]]*)?$' then
+    or p_capture_epoch is null or p_capture_epoch<0
+    or (p_url_norm is not null and (length(p_url_norm)>8192
+      or p_url_norm !~ '^https?://[^/@[:space:]?#]+(/[^#[:space:]]*)?$')) then
     raise exception 'INVALID_LEGACY_IMPORT' using errcode='22023';
   end if;
   insert into public.knowledge_capture_account(user_id) values(p_user) on conflict do nothing;
@@ -59,13 +63,29 @@ begin
     end if;
     return jsonb_build_object('ok',true,'status','already_imported','item_id',prior.item_id);
   end if;
-  v_alias_hash:=encode(sha256(convert_to(p_url_norm,'UTF8')),'hex');
+  raw_body:=s.content;
+  if octet_length(coalesce(raw_body,''))>2*1024*1024 then
+    return jsonb_build_object('ok',false,'code','LEGACY_BODY_TOO_LARGE');
+  end if;
+  if p_url_norm is null then
+    -- Only the audited note_clip / note: legacy representation gets exact
+    -- body identity. Never infer notes from arbitrary unsupported URLs.
+    if s.source_type is distinct from 'note_clip' or s.url not like 'note:%'
+      or btrim(coalesce(raw_body,''))='' then
+      return jsonb_build_object('ok',false,'code','LEGACY_NOTE_REVIEW_REQUIRED');
+    end if;
+    v_alias_kind:='body'; v_alias_version:='body-exact-v1';
+    v_alias_hash:=encode(sha256(convert_to(raw_body,'UTF8')),'hex');
+  else
+    v_alias_kind:='url'; v_alias_version:='url-conservative-v1';
+    v_alias_hash:=encode(sha256(convert_to(p_url_norm,'UTF8')),'hex');
+  end if;
   -- Never merge two old notes by guessing from URLs, nor adopt somebody else's
   -- soft pointer. Ambiguities are review records, not overwrites.
   if exists(select 1 from public.content_item where saved_url_id=s.id)
     or exists(select 1 from public.content_item where user_id=p_user and url_norm=p_url_norm)
-    or exists(select 1 from public.knowledge_identity_alias a where a.user_id=p_user and a.kind='url'
-      and a.alias_hash=v_alias_hash and a.normalization_version='url-conservative-v1') then
+    or exists(select 1 from public.knowledge_identity_alias a where a.user_id=p_user and a.kind=v_alias_kind
+      and a.alias_hash=v_alias_hash and a.normalization_version=v_alias_version) then
     return jsonb_build_object('ok',false,'code','LEGACY_IDENTITY_REVIEW_REQUIRED');
   end if;
   raw_body:=s.content;
@@ -82,10 +102,10 @@ begin
     then 'pending_resolution' else 'resolved' end;
   insert into public.content_item(user_id,canonical_id,title_norm,url_norm,channel,identity_signal,
     identity_version,identity_state,saved_url_id,canonical_path,first_seen_at,last_seen_at)
-    values(p_user,canonical,coalesce(s.title,''),p_url_norm,s.channel,'url',
+    values(p_user,canonical,coalesce(s.title,''),p_url_norm,s.channel,v_alias_kind,
       'capture-v1',identity_state,s.id,path,coalesce(s.created_at,now()),coalesce(s.created_at,now())) returning * into item;
   insert into public.knowledge_identity_alias(user_id,item_id,kind,alias_hash,normalization_version)
-    values(p_user,item.id,'url',v_alias_hash,'url-conservative-v1');
+    values(p_user,item.id,v_alias_kind,v_alias_hash,v_alias_version);
   if raw_body is not null and btrim(raw_body)<>'' then
     body_hash:=encode(sha256(convert_to(raw_body,'UTF8')),'hex');
     insert into public.knowledge_content_revision(user_id,item_id,body_text,body_hash,format,extraction_state,extractor_version,source_metadata)
@@ -101,7 +121,7 @@ begin
     insert into public.knowledge_reader_state(user_id,item_id,opened_at) values(p_user,item.id,(s.read_at)::timestamptz);
   end if;
   insert into public.source_asset(content_item_id,user_id,kind,uri,byte_hash,metadata)
-    values(item.id,p_user,'url',s.url,body_hash,jsonb_build_object('origin_kind','legacy_unknown','saved_url_id',s.id,'source_hash',actual_hash,
+    values(item.id,p_user,case when v_alias_kind='body' then 'text' else 'url' end,s.url,body_hash,jsonb_build_object('origin_kind','legacy_unknown','saved_url_id',s.id,'source_hash',actual_hash,
       'legacy_obsidian_path',s.obsidian_path,'legacy_title',s.title,'legacy_source_type',s.source_type));
   insert into public.knowledge_legacy_import(user_id,saved_url_id,item_id,source_hash,capture_epoch)
     values(p_user,s.id,item.id,actual_hash,epoch);

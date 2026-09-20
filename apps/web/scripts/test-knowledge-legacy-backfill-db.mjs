@@ -190,7 +190,9 @@ try {
   assert.equal(count('content_item',`saved_url_id=${quote(pathId)}`),0);
   // Typed columns must fail closed on schema drift, never silently lose a body.
   sql('ALTER TABLE saved_urls RENAME COLUMN content TO content_unexpected');
-  fails(rpcSql('knowledge_legacy_import_apply',params({...plannedRow(pathId),url_norm:'https://example.org/path-collision'})),/has no field|does not exist/);
+  fails(rpcSql('knowledge_legacy_import_plan',{p_user:users[0]}),/does not exist/);
+  const driftHash=sql(`SET timezone='UTC'; SELECT encode(sha256(convert_to(to_jsonb(s)::text,'UTF8')),'hex') FROM saved_urls s WHERE id=${quote(pathId)}`);
+  fails(rpcSql('knowledge_legacy_import_apply',params({id:pathId,source_hash:driftHash,url_norm:'https://example.org/path-collision'})),/has no field|does not exist/);
   sql('ALTER TABLE saved_urls RENAME COLUMN content_unexpected TO content');
   // Whole-row fingerprints are independent of the caller connection timezone.
   const utcPlan=planned();
@@ -225,10 +227,34 @@ try {
   sql(`UPDATE saved_urls SET obsidian_path=${quote('deep/Cafe\u0301.md')} WHERE id=${quote(decomposedId)}`);
   assert.equal(applyRow(decomposedId,'https://example.org/decomposed').code,'LEGACY_PATH_REVIEW_REQUIRED');
 
+  // The actual production note_clip / note: representation has exact-body
+  // identity without exporting the note body to the planning CLI.
+  const noteBody='用户自己的旧笔记，逐字保留。';
+  const noteId=add('note:legacy-one',noteBody);
+  sql(`UPDATE saved_urls SET source_type='note_clip' WHERE id=${quote(noteId)}`);
+  const notePlan=await planLegacyImport({rpc,userId:users[0],project});
+  const noteRow=notePlan.rows.find(x=>x.id===noteId);
+  assert.equal(noteRow.identity_kind,'body');assert.equal(noteRow.state,'ready');assert.equal(noteRow.url_norm,null);
+  assert.ok(!JSON.stringify(notePlan).includes(noteBody));
+  const note=rpcNow('knowledge_legacy_import_apply',params(noteRow));assert.equal(note.status,'imported');
+  assert.equal(itemRow(note.item_id).url_norm,null);assert.equal(itemRow(note.item_id).identity_signal,'body');
+  assert.equal(revisionRow(note.revision_id).body_text,noteBody);assert.equal(revisionRow(note.revision_id).extraction_state,'partial');
+  assert.equal(sql(`SELECT kind FROM source_asset WHERE content_item_id=${quote(note.item_id)}`),'text');
+  const sameNoteId=add('note:legacy-duplicate',noteBody);
+  sql(`UPDATE saved_urls SET source_type='note_clip' WHERE id=${quote(sameNoteId)}`);
+  const duplicateNotes=await planLegacyImport({rpc,userId:users[0],project});
+  assert.ok(duplicateNotes.rows.filter(x=>[noteId,sameNoteId].includes(x.id)).every(x=>x.reason==='exact_body_collision'));
+  assert.equal(applyRow(sameNoteId,null).code,'LEGACY_IDENTITY_REVIEW_REQUIRED');
+  const noBodyNote=add('note:empty','');sql(`UPDATE saved_urls SET source_type='note_clip' WHERE id=${quote(noBodyNote)}`);
+  assert.equal(applyRow(noBodyNote,null).code,'LEGACY_NOTE_REVIEW_REQUIRED');
+  assert.equal(rpcNow('knowledge_legacy_import_apply',{...params(plannedRow(pathId)),p_url_norm:null}).code,'LEGACY_NOTE_REVIEW_REQUIRED');
+  const noteRecapture=capture({...input('ignored'),type:'text',content:noteBody});
+  assert.equal(noteRecapture.canonical.content_item_id,note.item_id);assert.equal(noteRecapture.status,'duplicate');
+
   // A real future manual capture can resolve the same canonical identity.
   const captured=capture(input(firstRow.url_norm));
   assert.equal(captured.status,'duplicate'); assert.equal(captured.canonical.content_item_id,item.id);
-  assert.equal(count('knowledge_collection_event'),1); assert.equal(count('content_item'),6);
+  assert.equal(count('knowledge_collection_event'),2); assert.equal(count('content_item'),7);
   sql(`UPDATE knowledge_capture_account SET capture_epoch=2 WHERE user_id=${quote(users[0])}`);
   assert.equal(rpcNow('knowledge_legacy_import_apply',params(firstRow)).code,'CAPTURE_EPOCH_CHANGED');
   fails(file(rollback),/nonempty legacy import/);
@@ -237,6 +263,6 @@ try {
     'byte-exact old body/path/date preservation','no fabricated completeness/score/heatmap','reader ownership/read history',
     'idempotent replay','concurrent import one canonical identity','cross-user soft pointer refused','old writer change rejected',
     'atomic rollback on injected failure','normalized collision held for review','non-web URLs held','real recapture same identity',
-    'epoch change rejects stale plan','path collision refuses import','case/NFC path collision','schema drift fails closed','timezone-independent fingerprint','null/oversize/unsafe/short-link cases','receipt blocks item deletion','nonempty rollback preserves data'
+    'epoch change rejects stale plan','path collision refuses import','case/NFC path collision','note_clip exact body identity and recapture','duplicate/empty notes held','schema drift fails closed','timezone-independent fingerprint','null/oversize/unsafe/short-link cases','receipt blocks item deletion','nonempty rollback preserves data'
   ]}));
 } finally { if(created) call('postgres',`DROP DATABASE ${database} WITH (FORCE)`); }
