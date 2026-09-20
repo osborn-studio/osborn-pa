@@ -175,6 +175,8 @@ const layoutCode = compile('../app/layout.js');
 const policyModule = { exports: {} };
 new Function('require', 'module', 'exports', compile('../lib/shell/rollout.js'))(() => ({}), policyModule, policyModule.exports);
 const { paShellEnabled } = policyModule.exports;
+const sourcePolicyModule = { exports: {} };
+new Function('require', 'module', 'exports', compile('../app/api/lib/knowledge/source-policy-rollout.js'))(() => ({}), sourcePolicyModule, sourcePolicyModule.exports);
 const serverAuth = { getUser: vi.fn() };
 const getServerSupabase = vi.fn(async () => ({ auth: serverAuth }));
 const moduleExports = { exports: {} };
@@ -182,6 +184,7 @@ const serverComponents = new Map();
 const requireLayout = name => {
   if (name === 'react') return React;
   if (name === 'react/jsx-runtime') return { jsx: (type, props, key) => h(type, { ...props, key }), jsxs: (type, props, key) => h(type, { ...props, key }), Fragment: React.Fragment };
+  if (name === './api/lib/knowledge/source-policy-rollout.js') return sourcePolicyModule.exports;
   if (name === '../lib/shell/rollout') return { paShellEnabled };
   if (name === '../lib/supabase/server') return { getServerSupabase };
   if (name === 'next-intl/server') return { getLocale: async () => 'zh', getMessages: async () => ({}) };
@@ -211,8 +214,9 @@ it('sends only the approved boolean, opaque server identity and React slots', as
     const shellNode = findShell(await RootLayout({ children: '业务内容' }));
     expect(Boolean(shellNode)).toBe(enabled);
     if (enabled) {
-      expect(Object.keys(shellNode.props).sort()).toEqual(['children', 'controls', 'enabled', 'serverIdentity']);
+      expect(Object.keys(shellNode.props).sort()).toEqual(['capabilities', 'children', 'controls', 'enabled', 'serverIdentity']);
       expect(shellNode.props.enabled).toBe(true);
+      expect(shellNode.props.capabilities).toEqual({ 'knowledge-source-settings': false });
       expect(shellNode.props.serverIdentity).toBe(id);
     }
   }
@@ -421,4 +425,21 @@ it('allows the login page after an inconclusive client session', async () => {
   expect(host.querySelector('[aria-label="登录表单"]')).not.toBeNull();
   expect(host.querySelector('.pa-app-shell')).toBeNull();
   expect(host.querySelector('[role="status"]')).toBeNull();
+});
+
+it('shows source settings only when the server capability is enabled', async () => {
+  await render(shell()); await act(async () => resize(1024));
+  expect(host.querySelector('a[href="/settings/sources"]')).toBeNull();
+  await render(shell({ capabilities: { 'knowledge-source-settings': true } }));
+  expect(host.querySelector('a[href="/settings/sources"]')).not.toBeNull();
+  await render(shell({ capabilities: { 'knowledge-source-settings': false } }));
+  expect(host.querySelector('a[href="/settings/sources"]')).toBeNull();
+});
+it('derives source-settings navigation capability from the verified server identity', async () => {
+  vi.stubEnv('PA_SHELL_V3', 'owner'); vi.stubEnv('OWNER_USER_ID', OWNER);
+  vi.stubEnv('KNOWLEDGE_SOURCE_SETTINGS', 'allowlist'); vi.stubEnv('KNOWLEDGE_SOURCE_SETTINGS_ALLOWLIST', OWNER);
+  serverAuth.getUser.mockResolvedValue({ data: { user: { id: OWNER } }, error: null });
+  expect(findShell(await RootLayout({ children: '内容' })).props.capabilities).toEqual({ 'knowledge-source-settings': true });
+  vi.stubEnv('KNOWLEDGE_SOURCE_SETTINGS_ALLOWLIST', OTHER);
+  expect(findShell(await RootLayout({ children: '内容' })).props.capabilities).toEqual({ 'knowledge-source-settings': false });
 });
