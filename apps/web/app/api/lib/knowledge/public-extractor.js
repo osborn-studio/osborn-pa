@@ -217,12 +217,12 @@ export function createHttpsTransport({ request = https.request, limits = LIMITS 
       // Timers and stream handles are declared before any request is built so
       // every terminal path (including a synchronous request() throw) can run
       // the same teardown without touching an uninitialized binding.
-      let settled = false; let connectTimer; let bodyTimer; let req; let response; let decoder;
+      let settled = false; let connectTimer; let headersTimer; let bodyTimer; let req; let response; let decoder;
       const destroy = handle => { try { if (handle && !handle.destroyed && typeof handle.destroy === 'function') handle.destroy(); } catch { /* already torn down */ } };
       const teardown = () => { destroy(response); destroy(decoder); destroy(req); };
       const finish = (fn, value, keepAlive = false) => {
         if (settled) return;
-        settled = true; clearTimeout(connectTimer); clearTimeout(bodyTimer);
+        settled = true; clearTimeout(connectTimer); clearTimeout(headersTimer); clearTimeout(bodyTimer);
         if (!keepAlive) teardown();
         fn(value);
       };
@@ -239,12 +239,14 @@ export function createHttpsTransport({ request = https.request, limits = LIMITS 
       };
       try { req = request(options); } catch { return fail('request_failed'); }
       connectTimer = setTimeout(() => fail('connect_timeout'), limits.connectTimeoutMs);
+      // Absolute header deadline, unaffected by a slow stream of socket bytes.
+      headersTimer = setTimeout(() => fail('headers_timeout'), limits.headersTimeoutMs);
       req.on('socket', socket => { if (socket && typeof socket.once === 'function') socket.once('connect', () => clearTimeout(connectTimer)); });
       req.on('timeout', () => fail('headers_timeout'));
       req.on('error', () => fail('request_failed'));
       req.on('response', incoming => {
         response = incoming;
-        clearTimeout(connectTimer);
+        clearTimeout(connectTimer); clearTimeout(headersTimer);
         const status = Number(response.statusCode);
         const headers = response.headers || {};
         decoder = decoderFor(headers['content-encoding']);

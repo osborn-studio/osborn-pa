@@ -14,6 +14,7 @@ set local search_path = pg_catalog, public;
 -- Snapshot a monotonic item version on every claim/reclaim. A publication
 -- may record its immutable result after a recapture, but cannot move current.
 alter table public.knowledge_job add column if not exists extract_input_row_version bigint;
+alter table public.knowledge_job add column if not exists extract_deadline timestamptz;
 alter table public.knowledge_job add column if not exists extract_completed_token uuid;
 alter table public.knowledge_job add column if not exists extract_completed_until timestamptz;
 alter table public.knowledge_job add column if not exists extract_published_revision_id uuid
@@ -67,7 +68,7 @@ begin
       v_token:=gen_random_uuid();
       update public.knowledge_job set state='leased',attempts=attempts+1,
         lease_token=v_token,lease_until=clock_timestamp()+make_interval(secs=>v_lease),error_code=null,
-        extract_input_row_version=v_item.row_version,
+        extract_input_row_version=v_item.row_version,extract_deadline=clock_timestamp()+interval '5 minutes',
         extract_completed_token=null,extract_completed_until=null,extract_published_revision_id=null,extract_result=null
         where id=v_job.id;
       v_result:=v_result||jsonb_build_array(jsonb_build_object('job_id',v_job.id,'lease_token',v_token,'kind','extract'));
@@ -110,7 +111,7 @@ begin
       select 1 from public.knowledge_content_revision r where r.user_id=v_job.user_id and r.item_id=v_job.item_id
         and r.id::text=v_job.payload->>'candidate_revision_id'))
   then raise exception 'EXTRACT_LEASE_LOST' using errcode='P0002'; end if;
-  if v_job.state='leased' and v_job.lease_token=p_lease_token and v_job.lease_until>clock_timestamp() then return v_job; end if;
+  if v_job.state='leased' and v_job.lease_token=p_lease_token and v_job.lease_until>clock_timestamp() and v_job.extract_deadline>clock_timestamp() then return v_job; end if;
   if p_allow_completed and v_job.state='succeeded' and v_job.extract_completed_token=p_lease_token
     and v_job.extract_completed_until>clock_timestamp() and v_job.extract_published_revision_id is not null
     and v_job.extract_result is not null then return v_job; end if;
@@ -147,7 +148,7 @@ declare v_job public.knowledge_job;
 begin
   v_job:=public.knowledge_extract_job_lock(p_job_id,p_lease_token);
   update public.knowledge_job
-    set lease_until=clock_timestamp()+make_interval(secs=>least(300,greatest(1,coalesce(p_lease_seconds,120))))
+    set lease_until=least(extract_deadline,clock_timestamp()+make_interval(secs=>least(300,greatest(1,coalesce(p_lease_seconds,120)))))
     where id=v_job.id and lease_until>clock_timestamp();
   if not found then raise exception 'EXTRACT_LEASE_LOST' using errcode='P0002'; end if;
   return true;
@@ -201,7 +202,7 @@ begin
     end if;
     return v_job.extract_result;
   end if;
-  if p_result is null or jsonb_typeof(p_result)<>'object' or octet_length(p_result::text)>2*1024*1024+65536
+  if p_result is null or jsonb_typeof(p_result)<>'object' or octet_length(p_result::text)>12*1024*1024+131072
     or p_result ?| array['user_id','item_id','revision_id','job_id','target_id','target_kind','receipt_id','candidate_revision_id','capture_epoch']
     or not (p_result ?& array['extractor_version','outcome','reason_code','body_text','body_hash','format','language','domain','original_title','source_metadata'])
     or p_result->'extractor_version'<>'"public-web-extractor-v1"'::jsonb
@@ -291,6 +292,22 @@ begin
       select id into strict v_score_job from public.knowledge_job where user_id=v_job.user_id
         and dedupe_key='score:'||v_revision.id::text||':'||v_engine_hash||':'||v_config_hash||':'||v_normalization;
     end if;
+  end if;
+  -- A stale fetch of an unfinished item must not strand the user. Existing
+  -- pending/leased recapture work already provides recovery; otherwise schedule
+  -- one new fetch for this epoch/item version. Never retry an already-complete
+  -- current original, and never revive a removed item (fenced above).
+  if v_stale and not exists(select 1 from public.knowledge_content_revision r
+      where r.user_id=v_job.user_id and r.item_id=v_job.item_id and r.id=v_item.current_revision_id
+        and r.extraction_state='complete' and r.extractor_version<>'capture-unverified-v1')
+    and not exists(select 1 from public.knowledge_job j where j.user_id=v_job.user_id and j.item_id=v_job.item_id
+      and j.kind='extract' and j.id<>v_job.id and j.state in ('ready','retry_wait','leased')) then
+    insert into public.knowledge_job(user_id,item_id,revision_id,kind,dedupe_key,payload)
+      values(v_job.user_id,v_job.item_id,v_item.current_revision_id,'extract',
+        'extract-refresh:'||v_job.item_id::text||':'||(v_job.payload->>'capture_epoch')||':'||v_item.row_version::text,
+        jsonb_build_object('capture_epoch',v_job.payload->'capture_epoch','receipt_id',v_job.payload->'receipt_id',
+          'candidate_revision_id',v_item.current_revision_id,'revision_id',v_item.current_revision_id))
+      on conflict(user_id,dedupe_key) do nothing;
   end if;
   v_result:=jsonb_build_object('ok',true,'revision_id',v_revision.id,'extraction_state',v_outcome,'reason_code',v_reason,
     'reused_revision',v_reused,'current_revision_id',v_item.current_revision_id,'current_updated',v_update_current,

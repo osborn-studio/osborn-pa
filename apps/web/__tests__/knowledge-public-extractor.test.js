@@ -197,6 +197,12 @@ describe('https transport', () => {
     await expect(createHttpsTransport({ request: neverConnect.request, limits })(pinned)).rejects.toMatchObject({ code: 'connect_timeout' });
     expect(neverConnect.handles.req.destroyed).toBe(true);
   });
+  it('enforces an absolute header deadline even if the socket never emits idle timeout', async () => {
+    const peer = fakeRequest({ neverRespond: true });
+    await expect(createHttpsTransport({ request: peer.request, limits: { ...LIMITS, connectTimeoutMs: 100, headersTimeoutMs: 15 } })(pinned))
+      .rejects.toMatchObject({ code: 'headers_timeout' });
+    expect(peer.handles.req.destroyed).toBe(true);
+  });
   it('maps a synchronous request construction failure to the fixed transient code', async () => {
     const broken = { request: () => { throw new Error('boom SECRET'); } };
     const error = await createHttpsTransport(broken)(pinned).catch(e => e);

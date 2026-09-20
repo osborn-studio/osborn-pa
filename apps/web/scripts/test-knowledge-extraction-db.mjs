@@ -298,6 +298,26 @@ try {
   const linkReader = await createReaderQueries(readerDatabase(), users[0]).item(linkItem);
   assert.equal(linkReader.revision.extraction_state, 'partial'); assert.equal(linkReader.score, null);
 
+  // A same-item metadata/version change without a new capture self-recovers.
+  enqueueExtract(linkItem); const stalePartialFetch = claim()[0];
+  sql(`UPDATE content_item SET row_version=row_version+1 WHERE id=${quote(linkItem)}`);
+  const recoverable = rpcNow('knowledge_extract_job_complete', { ...fence(stalePartialFetch), p_result: sameResult });
+  assert.equal(recoverable.stale, true); assert.equal(recoverable.current_updated, false);
+  const refresh = claim(); assert.equal(refresh.length,1);
+  assert.ok(jobRow(refresh[0].job_id).dedupe_key.startsWith('extract-refresh:'));
+  const recovered = rpcNow('knowledge_extract_job_complete', { ...fence(refresh[0]), p_result: sameResult });
+  assert.equal(recovered.current_updated,true); assert.equal(recovered.stale,false);
+  assert.equal(itemRow(linkItem).current_revision_id,recovered.revision_id);
+  // Heartbeats cannot extend the lease beyond its fixed claim deadline.
+  enqueueExtract(linkItem); const capped = claim()[0];
+  sql(`UPDATE knowledge_job SET extract_deadline=clock_timestamp()+interval '10 seconds' WHERE id=${quote(capped.job_id)}`);
+  assert.equal(rpcNow('knowledge_extract_job_renew',{...fence(capped),p_lease_seconds:300}),true);
+  assert.equal(sql(`SELECT lease_until=extract_deadline FROM knowledge_job WHERE id=${quote(capped.job_id)}`),'t');
+  sql(`UPDATE knowledge_job SET extract_deadline=clock_timestamp()-interval '1 second' WHERE id=${quote(capped.job_id)}`);
+  rpcFails('knowledge_extract_job_renew',fence(capped));
+  rpcFails('knowledge_extract_job_complete',{...fence(capped),p_result:sameResult});
+  sql(`UPDATE knowledge_job SET state='cancelled',lease_token=null,lease_until=null WHERE id=${quote(capped.job_id)}`);
+
   // ── Invalid results are rejected atomically; the lease survives ──
   const badJobId = enqueueExtract(item); const badJob = claim()[0]; assert.equal(badJob.job_id, badJobId);
   const revisionsBefore = count('knowledge_content_revision');
@@ -392,7 +412,7 @@ try {
     'real worker + real extractor publication', 'trusted complete revision + current pointer + exactly one pinned score job', 'receipts/events/projection untouched',
     'real pinned scorer consumes job', 'reader sees original body and valid score', 'cross-user isolation', 'same-item duplicate reuse', 'idempotent completion receipt and fence expiry',
     'unverified full_page candidate never promoted', 'partial/blocked never displace complete', 'stale complete records only', 'recapture raw candidate CAS fence', 'same-pointer version change fence', 'fresh post-recapture claim publishes', 'link-only partial becomes current',
-    'invalid results rejected with lease intact', 'injected failure atomic rollback', 'expiry during final write', 'expired/superseded fencing', 'retry/dead', 'concurrent claimers',
+    'invalid results rejected with lease intact', 'injected failure atomic rollback', 'expiry during final write', 'expired/superseded fencing', 'retry/dead', 'absolute claim renewal deadline', 'stale unfinished item self-recovers', 'concurrent claimers',
     'removed item cancellation', 'epoch change cancellation', 'immutable originals', 'transient fetch retry', 'protected channel honest blocked', 'nonempty rollback refused',
   ] }));
 } catch (error) {

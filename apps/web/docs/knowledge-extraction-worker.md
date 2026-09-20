@@ -136,7 +136,7 @@ silently labelled finance or high quality.
 - Redirects: max 3, each hop re-validates the URL policy, re-checks protected
   channels and re-resolves/pins DNS. No cookies, headers or credentials travel
   between hops.
-- Timeouts: 5 s connect, 10 s headers, 15 s body. Caps: 4 MiB wire, 4 MiB
+- Timeouts: 5 s connect, 10 s absolute headers (including slow-drip peers), 15 s body. Caps: 4 MiB wire, 4 MiB
   decompressed, 2 MiB published text. Overshoot is `blocked: oversize`, never
   silent truncation. Unsupported `Content-Encoding` is refused and the socket is
   torn down immediately; every early terminal path destroys request, response
@@ -232,3 +232,18 @@ Never delete revisions, receipts or score rows to make rollback pass.
   was touched. osstack owns implementation commits after verification.
 
 Parent review correction: claim-time monotonic item-version fencing replaces timestamp ordering. The PostgreSQL harness covers a real recapture while an old fetch is leased, equal timestamps, same-pointer version changes, and a fresh claim after recapture. The GitHub Node 22/24 workflow runs the extraction harness.
+
+## Fable audit corrections
+
+Transport now enforces an absolute header deadline; socket idle time is not
+sufficient. PostgreSQL clamps every heartbeat to five minutes from its claim,
+so a stuck process cannot renew one lease indefinitely. An unfinished item
+whose publication loses the row-version fence gets one fresh epoch/version
+job unless another capture/extraction is already active. A complete current
+original needs no refresh. Both paths have real database regressions.
+
+The JSON envelope allows the worst-case escaping expansion of the separately
+bounded 2 MiB body. Operator domain/language overrides apply to every claimed
+job across users; do not use them on mixed-domain queues. HTML parsing remains
+in-process; pathological parse CPU/memory and real-publisher completeness
+validation remain explicit activation concerns, with flags still OFF.
