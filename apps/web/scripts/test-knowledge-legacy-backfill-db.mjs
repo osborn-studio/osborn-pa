@@ -229,7 +229,7 @@ try {
 
   // The actual production note_clip / note: representation has exact-body
   // identity without exporting the note body to the planning CLI.
-  const noteBody='用户自己的旧笔记，逐字保留。';
+  const noteBody='  \r\n用户自己的旧笔记，逐字保留。\r\n  '; // leading/trailing whitespace and CRLF identity parity
   const noteId=add('note:legacy-one',noteBody);
   sql(`UPDATE saved_urls SET source_type='note_clip' WHERE id=${quote(noteId)}`);
   const notePlan=await planLegacyImport({rpc,userId:users[0],project});

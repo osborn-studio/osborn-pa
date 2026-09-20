@@ -70,7 +70,7 @@ begin
   if p_url_norm is null then
     -- Only the audited note_clip / note: legacy representation gets exact
     -- body identity. Never infer notes from arbitrary unsupported URLs.
-    if s.source_type is distinct from 'note_clip' or s.url not like 'note:%'
+    if s.source_type is distinct from 'note_clip' or coalesce(s.url,'') not like 'note:%'
       or btrim(coalesce(raw_body,''))='' then
       return jsonb_build_object('ok',false,'code','LEGACY_NOTE_REVIEW_REQUIRED');
     end if;
@@ -87,10 +87,6 @@ begin
     or exists(select 1 from public.knowledge_identity_alias a where a.user_id=p_user and a.kind=v_alias_kind
       and a.alias_hash=v_alias_hash and a.normalization_version=v_alias_version) then
     return jsonb_build_object('ok',false,'code','LEGACY_IDENTITY_REVIEW_REQUIRED');
-  end if;
-  raw_body:=s.content;
-  if octet_length(coalesce(raw_body,''))>2*1024*1024 then
-    return jsonb_build_object('ok',false,'code','LEGACY_BODY_TOO_LARGE');
   end if;
   path:=s.obsidian_path;
   if path is null or path='' or length(path)>2048 or path ~ '(^/|\\|(^|/)\.\.(/|$)|[[:cntrl:]])'
