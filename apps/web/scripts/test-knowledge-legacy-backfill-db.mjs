@@ -123,7 +123,7 @@ try {
   const add = (url, body='原始字节 **保持不变**\n第二段', user=users[0]) => {
     const id=randomUUID();
     sql(`INSERT INTO saved_urls(id,user_id,url,title,content,source_type,channel,obsidian_path,created_at,read_at,starred_at,summary)
-      VALUES(${quote(id)},${quote(user)},${quote(url)},'Old title',${quote(body)},'legacy','web','deep/保留原路径.md','2023-04-01T01:02:03Z','2024-01-02T00:00:00Z','2024-02-03T00:00:00Z','Original summary')`);
+      VALUES(${quote(id)},${quote(user)},${quote(url)},'Old title',${quote(body)},'legacy','web',${quote('deep/'+id+'.md')},'2023-04-01T01:02:03Z','2024-01-02T00:00:00Z','2024-02-03T00:00:00Z','Original summary')`);
     return id;
   };
   const firstId=add('https://example.org/first?utm_source=legacy#anchor');
@@ -145,7 +145,7 @@ try {
   const params=row=>({p_user:users[0],p_saved_id:row.id,p_source_hash:row.source_hash,p_url_norm:row.url_norm,p_capture_epoch:manifest.capture_epoch});
   const result=rpcNow('knowledge_legacy_import_apply',params(firstRow));
   assert.equal(result.status,'imported'); const item=itemRow(result.item_id);
-  assert.equal(item.saved_url_id,firstId); assert.equal(item.canonical_path,'deep/保留原路径.md');
+  assert.equal(item.saved_url_id,firstId); assert.equal(item.canonical_path,'deep/'+firstId+'.md');
   assert.equal(item.row_version,1); assert.equal(item.identity_version,'capture-v1');
   assert.equal(Date.parse(item.first_seen_at),Date.parse('2023-04-01T01:02:03Z'));
   const reader=await createReaderQueries(readerDatabase(),users[0]).item(item.id);
@@ -180,10 +180,47 @@ try {
   const summary=await applyLegacyImport({rpc,manifest:refreshed,project,onResult:async value=>outcomes.push(value)});
   assert.deepEqual(summary,{imported:1,already_imported:2,review:3,conflict:0,uncertain:0});
   assert.equal(count('knowledge_collection_event'),0); assert.equal(count('knowledge_capture_receipt'),0); assert.equal(count('articles_queue'),0);
+  // Real path conflicts are held, never two canonical IDs for one Markdown.
+  const pathId=add('https://example.org/path-collision');
+  sql(`UPDATE saved_urls SET obsidian_path=${quote(item.canonical_path)} WHERE id=${quote(pathId)}`);
+  const planned=()=>rpcNow('knowledge_legacy_import_plan',{p_user:users[0],p_limit:100}).rows;
+  const plannedRow=id=>planned().find(x=>x.id===id);
+  const applyRow=(id,url)=>rpcNow('knowledge_legacy_import_apply',params({...plannedRow(id),url_norm:url}));
+  assert.equal(applyRow(pathId,'https://example.org/path-collision').code,'LEGACY_PATH_REVIEW_REQUIRED');
+  assert.equal(count('content_item',`saved_url_id=${quote(pathId)}`),0);
+  // Typed columns must fail closed on schema drift, never silently lose a body.
+  sql('ALTER TABLE saved_urls RENAME COLUMN content TO content_unexpected');
+  fails(rpcSql('knowledge_legacy_import_apply',params({...plannedRow(pathId),url_norm:'https://example.org/path-collision'})),/has no field|does not exist/);
+  sql('ALTER TABLE saved_urls RENAME COLUMN content_unexpected TO content');
+  // Whole-row fingerprints are independent of the caller connection timezone.
+  const utcPlan=planned();
+  const nzPlan=JSON.parse(sql(`SET timezone='Pacific/Auckland'; ${rpcSql('knowledge_legacy_import_plan',{p_user:users[0],p_limit:100})}`));
+  assert.deepEqual(nzPlan.rows,utcPlan);
+  // Blank/unread rows and unsafe paths preserve provenance without inventing a revision.
+  const blankId=add('https://example.org/blank','');
+  sql(`UPDATE saved_urls SET content=NULL,read_at=NULL,channel=NULL,obsidian_path='/unsafe/original.md' WHERE id=${quote(blankId)}`);
+  const blank=applyRow(blankId,'https://example.org/blank');assert.equal(blank.status,'imported');
+  assert.equal(itemRow(blank.item_id).current_revision_id,null);
+  assert.equal(count('knowledge_reader_state',`item_id=${quote(blank.item_id)}`),0);
+  assert.match(itemRow(blank.item_id).canonical_path,/^00-inbox\/[0-9a-f-]+\.md$/);
+  assert.equal(sql(`SELECT metadata->>'legacy_obsidian_path' FROM source_asset WHERE content_item_id=${quote(blank.item_id)}`),'/unsafe/original.md');
+  const bigId=add('https://example.org/oversize');
+  sql(`UPDATE saved_urls SET content=repeat('x',2*1024*1024+1) WHERE id=${quote(bigId)}`);
+  assert.equal(applyRow(bigId,'https://example.org/oversize').code,'LEGACY_BODY_TOO_LARGE');
+  const shortId=add('https://xhslink.com/a/import-fixture');
+  const short=applyRow(shortId,'https://xhslink.com/a/import-fixture');
+  assert.equal(itemRow(short.item_id).identity_state,'pending_resolution');assert.equal(count('knowledge_job'),0);
+  const aliasId=add('https://example.org/first?utm_source=another');
+  assert.equal(applyRow(aliasId,'https://example.org/first').code,'LEGACY_IDENTITY_REVIEW_REQUIRED');
+  sql(`UPDATE saved_urls SET summary='Later legacy edit' WHERE id=${quote(firstId)}`);
+  assert.equal(applyRow(firstId,'https://example.org/first').code,'LEGACY_REIMPORT_REVIEW_REQUIRED');
+  fails(`DELETE FROM content_item WHERE id=${quote(item.id)}`,/violates foreign key constraint/);
+  assert.equal(count('knowledge_legacy_import',`item_id=${quote(item.id)}`),1);
+
   // A real future manual capture can resolve the same canonical identity.
   const captured=capture(input(firstRow.url_norm));
   assert.equal(captured.status,'duplicate'); assert.equal(captured.canonical.content_item_id,item.id);
-  assert.equal(count('knowledge_collection_event'),1); assert.equal(count('content_item'),3);
+  assert.equal(count('knowledge_collection_event'),1); assert.equal(count('content_item'),5);
   sql(`UPDATE knowledge_capture_account SET capture_epoch=2 WHERE user_id=${quote(users[0])}`);
   assert.equal(rpcNow('knowledge_legacy_import_apply',params(firstRow)).code,'CAPTURE_EPOCH_CHANGED');
   fails(file(rollback),/nonempty legacy import/);
@@ -192,6 +229,6 @@ try {
     'byte-exact old body/path/date preservation','no fabricated completeness/score/heatmap','reader ownership/read history',
     'idempotent replay','concurrent import one canonical identity','cross-user soft pointer refused','old writer change rejected',
     'atomic rollback on injected failure','normalized collision held for review','non-web URLs held','real recapture same identity',
-    'epoch change rejects stale plan','nonempty rollback preserves data'
+    'epoch change rejects stale plan','path collision refuses import','schema drift fails closed','timezone-independent fingerprint','null/oversize/unsafe/short-link cases','receipt blocks item deletion','nonempty rollback preserves data'
   ]}));
 } finally { if(created) call('postgres',`DROP DATABASE ${database} WITH (FORCE)`); }

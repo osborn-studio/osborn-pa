@@ -12,7 +12,7 @@ create table if not exists public.knowledge_legacy_import (
   capture_epoch bigint not null,
   imported_at timestamptz not null default now(),
   primary key(user_id,saved_url_id),
-  foreign key(user_id,item_id) references public.content_item(user_id,id) on delete cascade
+  foreign key(user_id,item_id) references public.content_item(user_id,id) on delete no action deferrable initially deferred
 );
 alter table public.knowledge_legacy_import enable row level security;
 revoke all on public.knowledge_legacy_import from public,anon,authenticated,service_role;
@@ -20,7 +20,7 @@ revoke all on public.knowledge_legacy_import from public,anon,authenticated,serv
 -- Metadata only; originals never travel through the plan/apply RPCs. The hash
 -- covers the whole PostgreSQL row, including unknown additive legacy fields.
 create or replace function public.knowledge_legacy_import_plan(p_user uuid,p_after uuid default null,p_limit integer default 100)
-returns jsonb language sql stable security definer set search_path='' as $$
+returns jsonb language sql stable security definer set search_path='' set timezone='UTC' as $$
   select jsonb_build_object('capture_epoch',coalesce((select capture_epoch from public.knowledge_capture_account where user_id=p_user),1),
     'rows',coalesce((select jsonb_agg(x order by x.id) from (
       select s.id,s.url,encode(sha256(convert_to(to_jsonb(s)::text,'UTF8')),'hex') as source_hash,
@@ -32,7 +32,7 @@ $$;
 
 create or replace function public.knowledge_legacy_import_apply(
   p_user uuid,p_saved_id uuid,p_source_hash text,p_url_norm text,p_capture_epoch bigint
-) returns jsonb language plpgsql security definer set search_path='' as $$
+) returns jsonb language plpgsql security definer set search_path='' set timezone='UTC' as $$
 declare
   s public.saved_urls; item public.content_item; prior public.knowledge_legacy_import;
   epoch bigint; source jsonb; actual_hash text; v_alias_hash text; revision_id uuid;
@@ -68,18 +68,21 @@ begin
       and a.alias_hash=v_alias_hash and a.normalization_version='url-conservative-v1') then
     return jsonb_build_object('ok',false,'code','LEGACY_IDENTITY_REVIEW_REQUIRED');
   end if;
-  raw_body:=source->>'content';
+  raw_body:=s.content;
   if octet_length(coalesce(raw_body,''))>2*1024*1024 then
     return jsonb_build_object('ok',false,'code','LEGACY_BODY_TOO_LARGE');
   end if;
-  path:=source->>'obsidian_path';
+  path:=s.obsidian_path;
   if path is null or path='' or length(path)>2048 or path ~ '(^/|\\|(^|/)\.\.(/|$)|[[:cntrl:]])'
     or path !~ '\.md$' then path:='00-inbox/'||canonical::text||'.md'; end if;
+  if exists(select 1 from public.content_item i where i.user_id=p_user and i.canonical_path=path) then
+    return jsonb_build_object('ok',false,'code','LEGACY_PATH_REVIEW_REQUIRED');
+  end if;
   identity_state:=case when p_url_norm ~ '^https?://(xhslink\.com|www\.xhslink\.com|xhslink\.cn|t\.cn|url\.cn)(:[0-9]+)?/'
     then 'pending_resolution' else 'resolved' end;
   insert into public.content_item(user_id,canonical_id,title_norm,url_norm,channel,identity_signal,
     identity_version,identity_state,saved_url_id,canonical_path,first_seen_at,last_seen_at)
-    values(p_user,canonical,coalesce(source->>'title',''),p_url_norm,source->>'channel','url',
+    values(p_user,canonical,coalesce(s.title,''),p_url_norm,s.channel,'url',
       'capture-v1',identity_state,s.id,path,coalesce(s.created_at,now()),coalesce(s.created_at,now())) returning * into item;
   insert into public.knowledge_identity_alias(user_id,item_id,kind,alias_hash,normalization_version)
     values(p_user,item.id,'url',v_alias_hash,'url-conservative-v1');
@@ -88,17 +91,18 @@ begin
     insert into public.knowledge_content_revision(user_id,item_id,body_text,body_hash,format,extraction_state,extractor_version,source_metadata)
       values(p_user,item.id,raw_body,body_hash,'text','partial','capture-unverified-v1',
         jsonb_build_object('content_kind','unverified','claimed_coverage','unknown','capture_method','legacy-import',
-          'original_title',source->>'title','legacy_saved_url_id',s.id,'legacy_source_hash',actual_hash,
-          'legacy_source_type',source->>'source_type','legacy_obsidian_path',source->>'obsidian_path',
+          'original_title',s.title,'legacy_saved_url_id',s.id,'legacy_source_hash',actual_hash,
+          'legacy_source_type',s.source_type,'legacy_obsidian_path',s.obsidian_path,
           'legacy_created_at',s.created_at)) returning id into revision_id;
     update public.content_item set current_revision_id=revision_id,content_hash=body_hash where id=item.id;
   end if;
   -- read_at indicates prior opening, not proof of full reading/completion.
-  if source->>'read_at' is not null then
-    insert into public.knowledge_reader_state(user_id,item_id,opened_at) values(p_user,item.id,(source->>'read_at')::timestamptz);
+  if s.read_at is not null then
+    insert into public.knowledge_reader_state(user_id,item_id,opened_at) values(p_user,item.id,(s.read_at)::timestamptz);
   end if;
   insert into public.source_asset(content_item_id,user_id,kind,uri,byte_hash,metadata)
-    values(item.id,p_user,'url',s.url,body_hash,jsonb_build_object('origin_kind','legacy_unknown','saved_url_id',s.id,'source_hash',actual_hash));
+    values(item.id,p_user,'url',s.url,body_hash,jsonb_build_object('origin_kind','legacy_unknown','saved_url_id',s.id,'source_hash',actual_hash,
+      'legacy_obsidian_path',s.obsidian_path,'legacy_title',s.title,'legacy_source_type',s.source_type));
   insert into public.knowledge_legacy_import(user_id,saved_url_id,item_id,source_hash,capture_epoch)
     values(p_user,s.id,item.id,actual_hash,epoch);
   -- Import does not enqueue network, scoring or materialization. Activation

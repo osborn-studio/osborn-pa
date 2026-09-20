@@ -2,7 +2,8 @@
 
 This bounded migration attaches old `saved_urls` records to PA Cloud identity and
 makes their existing body available to the new reader. It preserves the original
-row, ID, title, body, date, tags, star/archive metadata and local Markdown path.
+row and ID. Body/date/path are copied into canonical records; tags, stars,
+archive metadata, summary and author remain intact on the linked legacy row.
 It does not rewrite or delete the Obsidian vault or the old queue.
 
 The production read-only preflight on 2026-09-20 found 215 saved rows, 253 queue
@@ -69,3 +70,15 @@ Verification uses disposable PostgreSQL 17 and synthetic legacy rows, including
 concurrent replay, old-writer conflict, transaction rollback, raw-body/path/date
 preservation, reader isolation, capture identity reuse and epoch fencing. It
 makes no claim that production data has already been migrated.
+
+## Audit corrections
+
+Canonical path collisions return `LEGACY_PATH_REVIEW_REQUIRED`; the operator
+never creates two canonical identities for one local file. Required legacy
+columns are typed record accesses so schema drift fails loudly. Both RPCs pin
+UTC for stable row fingerprints. Empty/unsafe-path records keep original path
+provenance in their source asset even without a revision. An imported item's
+ledger reference prevents a hard item deletion from silently enabling reimport;
+account deletion can still cascade both rows in the same transaction. A future
+whole-library erase must explicitly delete import receipts as part of its epoch
+transaction. Synthetic null/oversize/path/collision/schema/epoch cases are tested.
