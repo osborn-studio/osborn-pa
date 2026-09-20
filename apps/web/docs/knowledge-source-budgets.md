@@ -4,7 +4,7 @@ This is independent, default-OFF product infrastructure. **No OCR/ASR provider i
 
 ## Settings and rollout
 
-Stable direct route: `/settings/sources`. No existing shell/reader route is edited. The server page and GET/PUT `/api/knowledge/source-policies` both require the rollout gate and a verified Supabase **session** (`getUser`, not unverified `getSession`). INBOX, cron, private integration tokens and owner fallback cannot authorize this API. GET contains only source policies and usage, not articles or worker evidence. Responses and errors are private/no-store.
+Stable direct route: `/settings/sources`. The existing shell adds a server-gated navigation entry; its other routes and functions are retained. The server page and GET/PUT `/api/knowledge/source-policies` both require the rollout gate and a verified Supabase **session** (`getUser`, not unverified `getSession`). INBOX, cron, private integration tokens and owner fallback cannot authorize this API. GET contains only source policies and usage, not articles or worker evidence. Responses and errors are private/no-store.
 
 `KNOWLEDGE_SOURCE_SETTINGS` is unset/OFF by default. Only `owner` (valid `OWNER_USER_ID`) or `allowlist` (comma-separated UUIDs in `KNOWLEDGE_SOURCE_SETTINGS_ALLOWLIST`) enable it. Blanket `on` is rejected in every environment, including production. A page-shell check alone never authorizes private data.
 
@@ -42,22 +42,16 @@ The authorization cap is **not an external provider billing guarantee**. Provide
 
 ## Validation and safe rollback
 
-From the repo root (borrowed dependencies may be symlinked, never installed/modified):
+From the repo root after installing the lockfile dependencies:
 
 ```sh
 node_modules/.bin/vitest run --configLoader native --root apps/web __tests__/knowledge-source-budgets.test.js __tests__/knowledge-source-policy-api.test.js __tests__/knowledge-source-settings.test.jsx
 PATH="/opt/homebrew/opt/postgresql@17/bin:$PATH" node apps/web/scripts/test-knowledge-source-budgets-db.mjs
 ```
 
-The standalone harness accepts no arguments or database URL, permits only `127.0.0.1:55439`, verifies PG17, creates a random disposable UTF8 database, and drops only that database in `finally`. It tests exact migration replay/empty rollback, real multi-connection reservation/policy/start races, two users/sources, RLS/grants, disabled/provider checks, exact cap, frozen idempotency semantics, revoke/provider change, unknown held charges, opt-out settlement, immutable evidence, overrun freeze and UTC month accounting. Rollover is exercised by aging persisted rows to the previous month as the disposable fixture owner; production RPCs accept no caller-controlled clock/month. CI wiring is intentionally left to the parent lane.
+The standalone harness accepts no arguments or database URL, permits only `127.0.0.1:55439`, verifies PG17, creates a random disposable UTF8 database, and drops only that database in `finally`. It tests exact migration replay/empty rollback, real multi-connection reservation/policy/start races, two users/sources, RLS/grants, disabled/provider checks, exact cap, frozen idempotency semantics, revoke/provider change, unknown held charges, opt-out settlement, immutable evidence, overrun freeze and UTC month accounting. Rollover is exercised by aging persisted rows to the previous month as the disposable fixture owner; production RPCs accept no caller-controlled clock/month. The existing Knowledge Reader CI workflow runs this harness and native Chromium on Node 22 and 24.
 
-In this restricted worktree the real PG17 run was blocked before database creation:
-
-```text
-psql: error: connection to server at "127.0.0.1", port 55439 failed: Operation not permitted
-```
-
-Parent must run the real DB harness; no production, real-provider or physical-phone validation is claimed. UI tests mount React in jsdom; they are not a browser/device visual acceptance test.
+The parent ran the actual disposable PG17 harness successfully, alongside the full Web unit suite. Native Chromium runs the real component against explicitly synthetic HTTP/auth fixtures at 320/390/768/1440. These checks do not establish production, real-session, real-provider or physical-phone acceptance.
 
 Rollback file: `supabase/rollbacks/20260919080000_knowledge_source_budgets.sql`. Turn off the settings gate and stop workers first. It takes exclusive locks and **refuses any nonempty policy or ledger**, including disabled configurations, released reservations and settled bills. For nonempty systems roll back application exposure only and retain financial history/RPCs for reconciliation. Archive/audit under a separate reviewed plan; never force-drop evidence or release unknown holds to make rollback succeed.
 
@@ -66,3 +60,9 @@ Rollback file: `supabase/rollbacks/20260919080000_knowledge_source_budgets.sql`.
 The user enters and sees CNY yuan with at most two decimals; the API and ledger use exact integer fen. Empty is not consent. Maximum ¥100 per source/month is a configurable-product ceiling, not an approved personal budget. No provider or paid connector is enabled by this patch.
 
 Additional verification: `node apps/web/scripts/test-knowledge-source-settings-ui.mjs` runs actual Chromium at 320/390/768/1440 using synthetic HTTP/auth. It checks yuan conversion, failed saves, conflicts and account changes. It is not real-device, real-session or provider acceptance.
+
+## Known operator lifecycle limits
+
+Clearing a cap while a call is in flight conservatively treats that cap as zero at settlement and can freeze the source, even for an amount within the original reservation. Keep the cap when opting out (the form does this by default), reconcile any outstanding bill and review a deliberate unfreeze procedure before enabling paid connectors. No self-service unfreeze exists.
+
+User deletion currently cascades into this ledger through `auth.users`; it is not a durable external accounting archive. A paid-connector release must reconcile open reservations and define account-deletion retention before real charging. Both `settled/no_charge` and `released/no_charge` are terminal no-charge receipts; reconciliation must handle both.
