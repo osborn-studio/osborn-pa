@@ -1,0 +1,25 @@
+.page { max-width: 1160px; margin: 0 auto; padding: 40px 24px 64px; color: var(--text); font-family: var(--font-body); }
+.page header { max-width: 760px; margin-bottom: 24px; }
+.page h1, .page h2 { font-family: var(--font-display); }
+.page h1 { margin: 8px 0 16px; font-size: clamp(24px,4vw,34px); }
+.page h2 { margin: 0 0 10px; font-size: 20px; }
+.page p { line-height: 1.65; }
+.eyebrow { color: var(--primary); font-family: var(--font-mono); font-size: 12px; letter-spacing: .12em; }
+.muted, .month { color: var(--text-muted); font-size: 13px; }
+.month { margin: 24px 0 16px; overflow-wrap: anywhere; }
+.grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
+.card { background: var(--glass); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 22px; min-width: 0; }
+.card fieldset { padding: 0; margin: 0; border: 0; min-width: 0; }
+.card label { display: block; margin: 16px 0 8px; font-size: 13px; line-height: 1.6; }
+.card .check { display: flex; align-items: center; gap: 8px; }
+.card input[type=checkbox] { accent-color: var(--primary); width: 17px; height: 17px; flex-shrink: 0; }
+.card select, .card input[inputmode=decimal] { box-sizing: border-box; width: 100%; padding: 10px; margin-top: 6px; color: var(--text); background: var(--bg-0); border: 1px solid var(--border); border-radius: var(--radius-md); font: inherit; }
+.permissions { display: flex; flex-wrap: wrap; column-gap: 16px; }
+.card dl { display: flex; gap: 24px; margin: 22px 0; }
+.card dt { color: var(--text-muted); font-size: 12px; }
+.card dd { margin: 4px 0 0; font-family: var(--font-mono); }
+.page button { padding: 11px 16px; border: 1px solid var(--border-glow); border-radius: var(--radius-md); background: var(--primary); color: var(--bg-0); font: inherit; font-size: 13px; cursor: pointer; min-height: 44px; }
+.page button:disabled, .card fieldset:disabled { opacity: .6; cursor: wait; }
+.page :focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+.page [role=alert] { color: var(--red); }
+@media(max-width: 960px) { .grid { grid-template-columns: 1fr; } .page { max-width: 640px; padding: 24px 16px 48px; } }
