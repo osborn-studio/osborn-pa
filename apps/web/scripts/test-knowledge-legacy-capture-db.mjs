@@ -121,6 +121,7 @@ try {
     fails(`SET ROLE ${role}; SELECT public.knowledge_legacy_import_apply(${quote(users[0])}::uuid,gen_random_uuid(),repeat('a',64),'https://example.org/',1)`, /permission denied/);
   }
   fails('SET ROLE service_role; SELECT * FROM public.knowledge_legacy_import', /permission denied/);
+  fails(file('../../../supabase/migrations/20260920170000_knowledge_legacy_capture.sql'),/KNOWLEDGE_LEGACY_SCHEMA_REQUIRED/);
   sql(`ALTER TABLE saved_urls ADD COLUMN archived_at timestamptz, ADD COLUMN external_id text,
     ADD COLUMN source_path text, ADD COLUMN source_name text, ADD COLUMN imported_at timestamptz,
     ADD COLUMN corpus_state text DEFAULT 'pending', ADD COLUMN action_state text DEFAULT 'pending';
@@ -158,6 +159,9 @@ try {
   const external=await legacy({...request('https://example.org/DIFFERENT'),external:{id:'legacy-1'},strategy:'overwrite'});
   assert.equal(external.result.status,'duplicate');assert.equal(external.result.canonical.id,savedId);assert.equal(fullSnapshot(),before);
   sql(`UPDATE saved_urls SET archived_at=now() WHERE id=${quote(savedId)}`);
+  let archivedSnapshot=fullSnapshot();
+  assert.equal((await legacy({...request('https://example.org/new'),external:{id:'legacy-1'}})).result.status,'duplicate');
+  assert.equal(fullSnapshot(),archivedSnapshot,'external duplicate preserves old read-only semantics');
   const restored=await legacy(request('https://example.org/new'));
   assert.equal(restored.result.canonical.id,savedId);assert.equal(sql(`SELECT archived_at IS NULL FROM saved_urls WHERE id=${quote(savedId)}`),'t');
   assert.equal(count('saved_urls'),1);assert.equal(count('knowledge_content_revision'),1);
@@ -209,6 +213,16 @@ try {
   assert.ok(itemRow(itemId).row_version>claimedVersion,'explicit refresh fences earlier fetch');
   assert.equal(jobRow(leased.job_id).state,'leased','old lease is not reopened or mutated');
   assert.equal(count('knowledge_job'),beforeJobs+2,'new work cannot be satisfied by a pre-request lease');
+  cancelAll();const revisionsBeforeTrustedOverwrite=count('knowledge_content_revision'),jobsBeforeTrustedOverwrite=count('knowledge_job');
+  const supplied=await legacy({...request('https://example.org/new','Different unverified full-page claim'),strategy:'overwrite'});
+  assert.equal(supplied.result.status,'queued');assert.equal(itemRow(itemId).current_revision_id,trusted);assert.deepEqual(revisionRow(trusted),original);
+  assert.equal(count('knowledge_content_revision'),revisionsBeforeTrustedOverwrite+1);assert.equal(count('knowledge_job'),jobsBeforeTrustedOverwrite+1);
+  const waitingJob=sql(`SELECT id FROM knowledge_job WHERE item_id=${quote(itemId)} AND state='ready'`);
+  sql(`UPDATE knowledge_job SET state='retry_wait',next_run_at=now()+interval '1 hour' WHERE id=${quote(waitingJob)}`);
+  const retryTime=jobRow(waitingJob).next_run_at;
+  const delayed=await legacy({type:'url',content:'https://example.org/new',channel:'web',strategy:'overwrite'});
+  assert.equal(jobRow(waitingJob).next_run_at,retryTime,'explicit refresh must not bypass provider backoff');
+  assert.equal(Date.parse(delayed.result.overwrite.next_attempt_at),Date.parse(retryTime));
 
   // Revocation, stale epoch, removed and unmapped rows all fail closed. No
   // retry/rebase or old writer can turn them back into successful captures.
@@ -231,6 +245,16 @@ try {
   frozen=fullSnapshot();assert.equal((await legacy({...request('https://example.org/another'),external:{id:'ambiguous'}})).code,'IDENTITY_REVIEW_REQUIRED');assert.equal(fullSnapshot(),frozen);
   sql(`DELETE FROM content_item WHERE id=${quote(extra)};DELETE FROM knowledge_identity_alias WHERE item_id=${quote(ambiguityItem)}`);
   frozen=fullSnapshot();assert.equal((await legacy({...request('https://example.org/another'),external:{id:'ambiguous'}})).code,'LEGACY_IDENTITY_BACKFILL_REQUIRED');assert.equal(fullSnapshot(),frozen);
+  const assetsBefore=count('source_asset');
+  const bare=await legacy({type:'url',content:'https://example.org/bare-link',channel:'telegram'});
+  assert.equal(bare.result.status,'queued');assert.equal(itemRow(bare.result.canonical.content_item_id).current_revision_id,null);
+  assert.equal(count('source_asset'),assetsBefore+1);
+  const note=await legacy({type:'text',content:'真正的原始笔记\n不是摘要。',channel:'telegram'});
+  assert.equal(note.result.status,'queued');assert.equal(itemRow(note.result.canonical.content_item_id).url_norm,null);
+  assert.equal(revisionRow(itemRow(note.result.canonical.content_item_id).current_revision_id).body_text,'真正的原始笔记\n不是摘要。');
+  assert.equal(count('source_asset'),assetsBefore+2);
+  const noteDuplicate=await legacy({type:'text',content:'真正的原始笔记\n不是摘要。',channel:'telegram'});
+  assert.equal(noteDuplicate.result.status,'duplicate');assert.equal(noteDuplicate.result.canonical.id,note.result.canonical.id);
   assert.equal(count('knowledge_collection_event'),0);
   console.log('PASS: real PostgreSQL legacy adapter, preserved titles/external IDs/short bytes, atomic strategy and external races, immutable originals, explicit refresh, epoch/revocation/ownership/held-row denial, no heatmap or scores. Synthetic fixtures only.');
 

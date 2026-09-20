@@ -5,6 +5,7 @@ import { knowledgeCaptureEnabled } from './capture-rollout.js';
 import { isInternalUrl } from './extract.js';
 
 export function legacyCanonicalIngestEnabled(userId, env = process.env) {
+  if (!userId) return false;
   return knowledgeCaptureEnabled(userId, { ...env, KNOWLEDGE_CAPTURE_V2: env.KNOWLEDGE_LEGACY_INGEST_V2 });
 }
 
@@ -19,6 +20,23 @@ const STATUSES = new Set(['queued', 'duplicate', 'duplicate_skipped', 'duplicate
  */
 export async function saveLegacyCapture(payload, { db, userId, now = () => new Date(), eventId = randomUUID } = {}) {
   try {
+    if (!payload || !['url', 'text'].includes(payload.type) || typeof payload.content !== 'string' || !payload.content.trim()) {
+      return { error: 'INVALID_CAPTURE', code: 'INVALID_CAPTURE', statusCode: 400 };
+    }
+    if (payload.extracted?.content != null && typeof payload.extracted.content !== 'string') {
+      return { error: 'INVALID_CAPTURE', code: 'INVALID_CAPTURE', statusCode: 400 };
+    }
+    const options = { strategy: payload.strategy || 'auto', title: payload.extracted?.title ?? null, external: payload.external ?? null };
+    const text = (value, limit) => typeof value === 'string' && value.length <= limit && value.isWellFormed() && !value.includes('\0');
+    const ext = options.external;
+    const date = ext?.imported_at;
+    const validDate = date == null || (text(date, 100) && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(date)
+      && Number.isFinite(Date.parse(date)) && new Date(date.slice(0,10)+'T00:00:00Z').toISOString().slice(0,10) === date.slice(0,10));
+    if ((options.title !== null && !text(options.title, 1024)) || (ext !== null && (typeof ext !== 'object' || Array.isArray(ext)
+      || !text(ext.id, 1024) || !ext.id.trim() || ['source_path','source_name'].some(k => ext[k] != null && !text(ext[k], 4096))))
+      || !validDate || Buffer.byteLength(JSON.stringify(options)) > 16384) {
+      return { error: 'INVALID_LEGACY_OPTIONS', code: 'INVALID_LEGACY_OPTIONS', statusCode: 400 };
+    }
     if (payload.type === 'url' && isInternalUrl(payload.content)) {
       return { error: 'Invalid URL (internal address)', statusCode: 400 };
     }
@@ -34,9 +52,8 @@ export async function saveLegacyCapture(payload, { db, userId, now = () => new D
       } : {}),
     } };
     const capture = parseCapture(input, { now: instant });
-    const options = { strategy, title: payload.extracted?.title || null, external: payload.external || null };
-    if (Buffer.byteLength(JSON.stringify(options)) > 16384) return { error: 'INVALID_LEGACY_OPTIONS', statusCode: 400 };
     const { data, error } = await db.rpc('knowledge_capture_legacy', { p_user: userId, p_capture: capture, p_options: options });
+    if (['22023', '22007', '22008'].includes(error?.code)) return { error: 'INVALID_LEGACY_OPTIONS', code: 'INVALID_LEGACY_OPTIONS', statusCode: 400 };
     if (error) return { error: 'CAPTURE_UNAVAILABLE', code: 'CAPTURE_UNAVAILABLE', statusCode: 503 };
     if (data?.ok === false && CONFLICTS.has(data.code)) {
       return { error: data.code, code: data.code, statusCode: 409 };

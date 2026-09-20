@@ -6,6 +6,19 @@ begin;
 set local lock_timeout='5s';
 set local statement_timeout='30s';
 
+do $$
+begin
+  if exists(select 1 from unnest(array['archived_at','external_id','source_path','source_name','imported_at','corpus_state','action_state']) required(name)
+    where not exists(select 1 from pg_attribute a where a.attrelid='public.saved_urls'::regclass and a.attname=required.name and not a.attisdropped))
+    or to_regprocedure('public.knowledge_capture(uuid,jsonb,text)') is null
+    or not exists(select 1 from pg_index i where i.indrelid='public.saved_urls'::regclass and i.indisunique and i.indisvalid
+      and (i.indpred is null or pg_get_expr(i.indpred,i.indrelid) in ('(external_id IS NOT NULL)','external_id IS NOT NULL'))
+      and (select array_agg(a.attname::text order by k.ordinality) from unnest(i.indkey::smallint[]) with ordinality k(attnum,ordinality)
+        join pg_attribute a on a.attrelid=i.indrelid and a.attnum=k.attnum)=array['user_id','channel','external_id']) then
+    raise exception 'KNOWLEDGE_LEGACY_SCHEMA_REQUIRED';
+  end if;
+end $$;
+
 create or replace function public.knowledge_capture_legacy(p_user uuid,p_capture jsonb,p_options jsonb)
 returns jsonb language plpgsql security definer set search_path='' set timezone='UTC' as $$
 declare
@@ -32,7 +45,7 @@ begin
       or jsonb_typeof(ext->'id') is distinct from 'string' or length(ext->>'id') not between 1 and 1024)) then
     raise exception 'INVALID_LEGACY_OPTIONS' using errcode='22023';
   end if;
-  insert into public.knowledge_capture_account(user_id) values(p_user) on conflict do nothing;
+  insert into public.knowledge_capture_account(user_id,capture_epoch) values(p_user,1) on conflict do nothing;
   select capture_epoch,legacy_capture_enabled into epoch,enabled from public.knowledge_capture_account where user_id=p_user for update;
   if not enabled then return jsonb_build_object('ok',false,'status',409,'code','LEGACY_CAPTURE_DISABLED'); end if;
   if epoch<>(c->>'capture_epoch')::bigint then return jsonb_build_object('ok',false,'status',409,'code','CAPTURE_EPOCH_CHANGED'); end if;
@@ -130,7 +143,8 @@ begin
         values(p_user,item.id,coalesce(candidate_id,item.current_revision_id),'extract','legacy-refresh:'||receipt_id::text,
           jsonb_build_object('receipt_id',receipt_id,'capture_epoch',epoch,'revision_id',item.current_revision_id,'candidate_revision_id',candidate_id)) returning id into refresh_job;
     end if;
-    v_result:=v_result||jsonb_build_object('status','queued','overwrite',jsonb_build_object('applied',false,'state','refresh_queued'));
+    v_result:=v_result||jsonb_build_object('status','queued','overwrite',jsonb_build_object('applied',false,'state','refresh_queued',
+      'next_attempt_at',(select next_run_at from public.knowledge_job where user_id=p_user and id=refresh_job)));
   end if;
   v_result:=v_result||jsonb_build_object('title',saved.title,'duplicate',null,
     'lifecycle',jsonb_build_object('corpus_state',coalesce(saved.corpus_state,'pending'),'action_state',coalesce(saved.action_state,'pending'),'review_status','pending'));
