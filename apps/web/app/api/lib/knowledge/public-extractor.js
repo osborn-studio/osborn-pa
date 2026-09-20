@@ -7,6 +7,7 @@ import { lookup as defaultLookup } from 'node:dns';
 import https from 'node:https';
 import { isIP } from 'node:net';
 import zlib from 'node:zlib';
+import { PARSER_ISOLATION, runIsolatedParse } from './public-extractor-isolation.js';
 
 export const EXTRACTOR_VERSION = 'public-web-extractor-v1';
 
@@ -334,8 +335,13 @@ const CONTINUATION_SPACED = /\b(continue reading|read more|read the full|show mo
 const CONTINUATION_COMPACT = /(下一页|下页|继续阅读|阅读全文|展开全文|查看全文|查看更多|全文阅读|阅读更多|加载更多|展开更多|剩余[0-9]+%)/;
 const PAYWALL_SELECTOR = '[class*="paywall" i],[id*="paywall" i],[class*="regwall" i],[id*="regwall" i],[class*="subscribe-wall" i],[class*="metered" i],[data-paywall]';
 const PAGINATION_SELECTOR = 'a[rel="next"],link[rel="next"],[class*="pagination" i],[class*="pager" i],[class*="page-nav" i],[class*="load-more" i],[class*="read-more" i]';
-const SKIPPED_CONTAINER_TAGS = new Set(['nav', 'aside', 'footer', 'header', 'script', 'style', 'noscript', 'template', 'form', 'button',
-  'input', 'select', 'textarea', 'svg', 'canvas', 'iframe', 'object', 'embed', 'video', 'audio', 'picture', 'source']);
+// Only genuinely non-content subtrees are excluded from source coverage: code,
+// styles, inert templates, drawn/embedded media (counted separately as media)
+// and form-control values. Text inside header/aside/footer/nav/button/form of
+// the SELECTED container is visible page text and must be covered, otherwise a
+// dropped byline, editor's note, disclaimer or caption would go unnoticed.
+const NON_CONTENT_TAGS = new Set(['script', 'style', 'noscript', 'template', 'svg', 'canvas', 'iframe', 'object', 'embed', 'video', 'audio',
+  'picture', 'source', 'track', 'input', 'select', 'option', 'optgroup', 'datalist', 'textarea']);
 const CONTINUATION_TAGS = 'a,button,[role="button"],[class*="more" i],[class*="next" i],[class*="expand" i]';
 
 export function hasContinuationText(text) {
@@ -373,34 +379,91 @@ export function findArticleContainer(doc) {
   return { kind: null, node: null, reason: 'no_explicit_article_container' };
 }
 
+const INLINE_HIDDEN = /(?:^|;)\s*(?:display\s*:\s*none|visibility\s*:\s*hidden)\s*(?:;|$|!)/i;
+
+/** Non-content or not rendered at all. aria-hidden text is still visible on screen, so it is NOT skipped. */
 function isSkipped(element) {
   for (let node = element; node && node.nodeType === 1; node = node.parentElement) {
-    if (SKIPPED_CONTAINER_TAGS.has(node.tagName.toLowerCase())) return true;
-    if (node.hasAttribute('hidden') || node.getAttribute('aria-hidden') === 'true') return true;
+    if (NON_CONTENT_TAGS.has(node.tagName.toLowerCase())) return true;
+    if (node.hasAttribute('hidden') || INLINE_HIDDEN.test(node.getAttribute('style') || '')) return true;
   }
   return false;
 }
 
-/** Text blocks and media of the source container, before any Readability pruning. */
+// Block boundaries for source evidence: the Markdown block set plus table
+// structure, so a source block never spans more than one rendered block.
+const SOURCE_BLOCK_TAGS = new Set(['tr', 'td', 'th', 'caption', 'thead', 'tbody', 'tfoot', 'form', 'fieldset', 'address']);
+
+/**
+ * Text blocks (in document order) and media of the source container, before
+ * any Readability pruning. A new block starts whenever the nearest block-level
+ * ancestor changes, so `<div>a<p>b</p>c</div>` yields [a, b, c] like the
+ * rendered page, and the sequence can be compared order- and multiplicity-aware.
+ */
 export function containerEvidence(container) {
   const doc = container.ownerDocument;
   const walker = doc.createTreeWalker(container, 4); // NodeFilter.SHOW_TEXT
-  const groups = new Map();
+  const blocks = []; let currentBlock = null; let current = '';
+  const flush = () => { if (current) blocks.push(current); current = ''; };
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = node.parentElement;
     if (!parent || isSkipped(parent)) continue;
     const text = comparableText(node.nodeValue);
     if (!text) continue;
     let block = parent;
-    while (block !== container && block.parentElement && !BLOCK_TAGS.has(block.tagName.toLowerCase())) block = block.parentElement;
-    groups.set(block, (groups.get(block) || '') + text);
+    while (block !== container && block.parentElement) {
+      const tag = block.tagName.toLowerCase();
+      if (BLOCK_TAGS.has(tag) || SOURCE_BLOCK_TAGS.has(tag)) break;
+      block = block.parentElement;
+    }
+    if (block !== currentBlock) { flush(); currentBlock = block; }
+    current += text;
   }
-  const blocks = [...groups.values()].filter(text => text.length >= 2);
+  flush();
   const media = [...container.querySelectorAll('img,picture,video,audio,iframe,object,embed,canvas,svg')].filter(node => !isSkipped(node.parentElement) || ['video', 'audio', 'iframe', 'object', 'embed', 'picture'].includes(node.tagName.toLowerCase()));
   const images = media.filter(node => ['img', 'picture', 'svg', 'canvas'].includes(node.tagName.toLowerCase())).length;
   const continuation = [...container.querySelectorAll(CONTINUATION_TAGS)].some(node => hasContinuationText(node.textContent))
     || Boolean(container.querySelector(PAGINATION_SELECTOR));
   return { blocks, images, media: media.length - images, continuation, text: blocks.join('') };
+}
+
+/**
+ * Order- and multiplicity-aware sequence coverage: every block of `needles`
+ * must appear in `haystack` at or after the position where the previous block
+ * ended. Merging adjacent blocks is allowed (they are adjacent in the haystack);
+ * reordering, dropping one copy of a repeated block, or dropping a short block
+ * whose text also happens to occur inside a longer block all count as uncovered.
+ * At most ONE missing block exactly equal to `preserved` (the extracted title,
+ * kept verbatim in original_title) counts as covered without consuming haystack.
+ */
+export function sequenceCoverage(needles, haystack, preserved = '') {
+  let cursor = 0; let uncovered = 0; let preservedUsed = false;
+  for (const block of needles) {
+    const at = haystack.indexOf(block, cursor);
+    if (at !== -1) { cursor = at + block.length; continue; }
+    // The title is preserved exactly once, and only stands in for a title block
+    // that was actually pruned (the title occurs nowhere in the extracted text);
+    // when the extraction kept a title block, every other title-like block must
+    // be present itself.
+    if (preserved && !preservedUsed && block === preserved && !haystack.includes(preserved)) { preservedUsed = true; continue; }
+    uncovered += 1;
+  }
+  return uncovered;
+}
+
+/**
+ * Both directions of the text coverage check between the source container and
+ * the extracted Markdown, on the comparable alphabet. Both inputs are the full
+ * ordered block sequences: every non-empty comparable block participates (a
+ * standalone 不 or 0 is content), and the haystack is the concatenation of ALL
+ * blocks so a merged neighbour is still found.
+ */
+export function coverageReport(sourceBlocks, extractedBlocks, extractedTitle = '') {
+  const title = comparableText(extractedTitle);
+  const source = sourceBlocks.filter(Boolean); const extracted = extractedBlocks.filter(Boolean);
+  const uncovered_container_blocks = sequenceCoverage(source, extracted.join(''), title);
+  const extracted_blocks_outside_container = sequenceCoverage(extracted, source.join(''));
+  return { uncovered_container_blocks, extracted_blocks_outside_container };
 }
 
 /** Segments of a publisher-declared articleBody that must all be present in the extracted text. */
@@ -552,16 +615,27 @@ export function resolveContentType(bytes, headerContentType) {
  * matches the page's own single article container, not the publisher's intent.
  */
 export async function extractArticleFromHtml(html, url, { limits = LIMITS, contentType = null } = {}) {
-  const { JSDOM } = await import('jsdom');
+  const { JSDOM, VirtualConsole } = await import('jsdom');
   const { Readability } = await import('@mozilla/readability');
   const bytes = Buffer.isBuffer(html) ? html : Buffer.from(String(html), 'utf8');
   if (bytes.length > limits.maxHtmlBytes) return { outcome: 'blocked', reason: 'oversize', body_text: '', checks: {} };
+  const windows = [];
+  try {
+    return parseDocument(bytes, url, { limits, contentType, JSDOM, VirtualConsole, Readability, windows });
+  } finally {
+    for (const window of windows) { try { window.close(); } catch { /* already closed */ } }
+  }
+}
+
+function parseDocument(bytes, url, { limits, contentType, JSDOM, VirtualConsole, Readability, windows }) {
   // No scripts run and no subresources load: jsdom defaults leave both disabled.
-  const dom = new JSDOM(bytes, { url, contentType: resolveContentType(bytes, contentType) });
-  const doc = dom.window.document;
+  // A listener-less VirtualConsole keeps page-derived parse noise (CSS errors,
+  // etc.) out of process logs.
+  const parse = (input, type) => { const dom = new JSDOM(input, { url, contentType: type, virtualConsole: new VirtualConsole() }); windows.push(dom.window); return dom.window.document; };
+  const doc = parse(bytes, resolveContentType(bytes, contentType));
   const title = collapse(doc.title || '').replace(/\n/g, ' ').slice(0, 1024);
   const language = normalizeLanguage(doc.documentElement.getAttribute('lang'));
-  const ogType = (doc.querySelector('meta[property="og:type"]')?.getAttribute('content') || '').trim().toLowerCase() || null;
+  const ogType = (doc.querySelector('meta[property="og:type"]')?.getAttribute('content') || '').trim().toLowerCase().slice(0, 64) || null;
   const jsonLd = collectJsonLd(doc);
   const declaredPaywall = jsonLd.some(o => o.isAccessibleForFree === false || String(o.isAccessibleForFree).toLowerCase() === 'false');
   const declaredSegments = jsonLd.flatMap(o => (typeof o.articleBody === 'string' ? declaredBodySegments(o.articleBody) : []));
@@ -578,7 +652,7 @@ export async function extractArticleFromHtml(html, url, { limits = LIMITS, conte
   if (!article || !article.content) {
     return { outcome: loginForm ? 'blocked' : 'failed', reason: loginForm ? 'login_required' : 'no_article_found', body_text: '', original_title: title, language, checks };
   }
-  const fragment = new JSDOM(article.content, { url, contentType: 'text/html' }).window.document.body;
+  const fragment = parse(article.content, 'text/html').body;
   const extractedContinuation = [...fragment.querySelectorAll(CONTINUATION_TAGS)].some(node => hasContinuationText(node.textContent));
   const continuation = nextLink || extractedContinuation || Boolean(source?.continuation);
   const { markdown, paragraphs, images } = articleToMarkdown(fragment);
@@ -590,10 +664,8 @@ export async function extractArticleFromHtml(html, url, { limits = LIMITS, conte
   if (!markdown || chars < limits.minArticleChars) return { outcome: 'failed', reason: 'no_article_found', body_text: '', original_title: title, language, checks };
   if (Buffer.byteLength(markdown, 'utf8') > limits.maxBodyBytes) return { outcome: 'blocked', reason: 'oversize', body_text: '', original_title: title, language, checks };
   const original_title = collapse(article.title || title).replace(/\n/g, ' ').slice(0, 1024);
-  // Readability drops a heading that duplicates the page title; that title is
-  // preserved verbatim in original_title, so it counts as covered original text.
-  const extractedText = comparableText(markdown) + ' ' + comparableText(original_title);
-  const extractedBlocks = markdown.split(/\n{2,}/).map(comparableText).filter(block => block.length >= 2);
+  const extractedText = comparableText(markdown);
+  const extractedBlocks = markdown.split(/\n{2,}/).map(comparableText).filter(Boolean);
   let reason = null;
   if (declaredPaywall) reason = 'paywall_declared';
   else if (paywallMarkup) reason = 'paywall_markup';
@@ -602,13 +674,15 @@ export async function extractArticleFromHtml(html, url, { limits = LIMITS, conte
   else if (!readerable) reason = 'low_readability_confidence';
   else if (!source) reason = container.reason;
   else {
-    const uncoveredContainer = source.blocks.filter(block => !extractedText.includes(block)).length;
+    // Order- and multiplicity-aware in both directions. Readability drops a
+    // heading that duplicates the page title; that title is preserved verbatim
+    // in original_title, so exactly that block counts as covered original text.
+    const coverage = coverageReport(source.blocks, extractedBlocks, original_title);
     const uncoveredDeclared = declaredSegments.filter(segment => !extractedText.includes(segment)).length;
-    const outsideContainer = extractedBlocks.filter(block => !source.text.includes(block)).length;
-    Object.assign(checks, { uncovered_container_blocks: uncoveredContainer, uncovered_declared_segments: uncoveredDeclared, extracted_blocks_outside_container: outsideContainer });
-    if (uncoveredContainer) reason = 'container_text_not_covered';
+    Object.assign(checks, { ...coverage, uncovered_declared_segments: uncoveredDeclared });
+    if (coverage.uncovered_container_blocks) reason = 'container_text_not_covered';
     else if (uncoveredDeclared) reason = 'declared_body_not_covered';
-    else if (outsideContainer) reason = 'extracted_text_outside_container';
+    else if (coverage.extracted_blocks_outside_container) reason = 'extracted_text_outside_container';
     else if (source.images || images) reason = 'images_omitted';
     else if (source.media) reason = 'media_omitted';
   }
@@ -617,10 +691,39 @@ export async function extractArticleFromHtml(html, url, { limits = LIMITS, conte
   return { outcome: 'complete', reason: null, body_text: markdown, original_title, language, article_format, checks };
 }
 
+/** How each fixed parser-isolation failure code is published. Anything unknown is `failed`. */
+const PARSER_FAILURE_OUTCOMES = Object.freeze({
+  parser_resource_exceeded: 'blocked', // the page needs more than the finite heap we allow, like oversize
+  parser_timeout: 'failed', parser_error: 'failed', parser_crashed: 'failed', parser_exited: 'failed', parser_result_invalid: 'failed',
+});
+
+/**
+ * Production parse path: the same contract as extractArticleFromHtml, evaluated
+ * in a fresh isolated worker thread (empty env, finite heap/stack, parent-side
+ * deadline, validated output). There is deliberately no in-process fallback: if
+ * the thread cannot start or dies before it is ready, that is an environment
+ * problem and is thrown as a retryable ExtractionTransientError('parser_unavailable')
+ * instead of being published as a page result. Page-attributable parser
+ * failures (timeout, heap limit, parser exception) are published truthfully
+ * as `failed`/`blocked` with a fixed reason code and no text.
+ */
+export async function extractArticleIsolated(html, url, { limits = LIMITS, contentType = null, isolation = PARSER_ISOLATION } = {}) {
+  const bytes = Buffer.isBuffer(html) ? html : Buffer.from(String(html), 'utf8');
+  // Bounded input: nothing above the cap is ever handed to a thread.
+  if (bytes.length > limits.maxHtmlBytes) return { outcome: 'blocked', reason: 'oversize', body_text: '', checks: {} };
+  const run = await runIsolatedParse({ html: bytes, url, contentType, limits }, isolation);
+  const parserChecks = { parser_isolated: true, parser_exit_code: run.exitCode };
+  if (run.ok) return { ...run.result, checks: { ...run.result.checks, ...parserChecks } };
+  if (run.code === 'parser_unavailable') throw new ExtractionTransientError('parser_unavailable');
+  return { outcome: PARSER_FAILURE_OUTCOMES[run.code] ?? 'failed', reason: run.code, body_text: '', original_title: '', language: null, checks: parserChecks };
+}
+
 /**
  * End-to-end: fetch + extract, producing the exact result shape the
  * knowledge_extract_job_complete RPC validates. Domain is never inferred here;
- * language comes only from the page's declared <html lang>.
+ * language comes only from the page's declared <html lang>. HTML is always
+ * parsed through extractArticleIsolated; `deps.isolation` may tune its limits
+ * but cannot select an in-process parser.
  */
 export async function extractPublicArticle(input, deps = {}) {
   const fetched_at = new Date().toISOString();
@@ -634,7 +737,7 @@ export async function extractPublicArticle(input, deps = {}) {
     return finish({ outcome: page.outcome, reason_code: page.reason, body_text: '', language: null, original_title: '' },
       { final_url: null, redirect_count: page.redirects, http_status: null, protected_channel: page.channel ?? null });
   }
-  const extracted = await extractArticleFromHtml(page.body, page.url, { ...deps, contentType: page.contentType });
+  const extracted = await extractArticleIsolated(page.body, page.url, { limits: deps.limits, isolation: deps.isolation, contentType: page.contentType });
   const fields = { outcome: extracted.outcome, reason_code: extracted.reason, body_text: extracted.body_text,
     language: extracted.language ?? null, original_title: extracted.original_title ?? '' };
   if (extracted.outcome === 'complete') fields.article_format = extracted.article_format;
