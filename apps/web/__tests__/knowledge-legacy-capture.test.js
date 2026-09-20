@@ -47,4 +47,16 @@ describe('legacy canonical adapter',()=>{
     expect(legacyCanonicalIngestEnabled('22222222-2222-4222-8222-222222222222',{KNOWLEDGE_LEGACY_INGEST_V2:'owner',OWNER_USER_ID:userId})).toBe(false);
     expect(legacyCanonicalIngestEnabled(userId,{KNOWLEDGE_LEGACY_INGEST_V2:'on',VERCEL_ENV:'production',NODE_ENV:'production'})).toBe(false);
   });
+  it.each([
+    {extracted:{title:'x'.repeat(1025)}}, {external:{id:'x'.repeat(1025)}}, {external:{id:5}},
+    {external:{id:'valid',imported_at:'not a date'}}, {external:{id:'valid',imported_at:'2026-02-31T00:00:00Z'}},
+    {external:{id:'valid',source_path:'bad\0path'}},
+  ])('invalid options are a terminal 400, not a retryable service error: %j',async patch=>{
+    const db=dbWith();expect(await saveLegacyCapture({...payload,...patch},{db,userId})).toMatchObject({statusCode:400,code:'INVALID_LEGACY_OPTIONS'});
+    expect(db.rpc).not.toHaveBeenCalled();expect(db.from).not.toHaveBeenCalled();
+  });
+  it('invalid content types fail before URL inspection',async()=>{
+    const db=dbWith();expect(await saveLegacyCapture({...payload,content:42},{db,userId})).toMatchObject({statusCode:400,code:'INVALID_CAPTURE'});
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
 });
