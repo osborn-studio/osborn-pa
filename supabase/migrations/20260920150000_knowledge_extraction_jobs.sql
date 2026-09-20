@@ -11,6 +11,9 @@ set local search_path = pg_catalog, public;
 -- Completion receipt/fence columns mirror the score worker: the active lease is
 -- cleared on success by the foundation CHECK; the completed fence is retained
 -- separately for bounded, read-only replay of the same commit.
+-- Snapshot a monotonic item version on every claim/reclaim. A publication
+-- may record its immutable result after a recapture, but cannot move current.
+alter table public.knowledge_job add column if not exists extract_input_row_version bigint;
 alter table public.knowledge_job add column if not exists extract_completed_token uuid;
 alter table public.knowledge_job add column if not exists extract_completed_until timestamptz;
 alter table public.knowledge_job add column if not exists extract_published_revision_id uuid
@@ -64,6 +67,7 @@ begin
       v_token:=gen_random_uuid();
       update public.knowledge_job set state='leased',attempts=attempts+1,
         lease_token=v_token,lease_until=clock_timestamp()+make_interval(secs=>v_lease),error_code=null,
+        extract_input_row_version=v_item.row_version,
         extract_completed_token=null,extract_completed_until=null,extract_published_revision_id=null,extract_result=null
         where id=v_job.id;
       v_result:=v_result||jsonb_build_array(jsonb_build_object('job_id',v_job.id,'lease_token',v_token,'kind','extract'));
@@ -179,7 +183,7 @@ create or replace function public.knowledge_extract_job_complete(
   p_job_id uuid,p_lease_token uuid,p_result jsonb
 ) returns jsonb language plpgsql security definer set search_path='' as $$
 declare
-  v_job public.knowledge_job; v_item public.content_item; v_current public.knowledge_content_revision;
+  v_job public.knowledge_job; v_item public.content_item;
   v_revision public.knowledge_content_revision; v_outcome text; v_body text; v_hash text; v_format text;
   v_language text; v_domain text; v_title text; v_meta jsonb; v_article_format text; v_reason text;
   v_reused boolean:=false; v_update_current boolean:=false; v_stale boolean:=false; v_score_job uuid; v_result jsonb;
@@ -257,20 +261,14 @@ begin
       values(v_job.user_id,v_job.item_id,v_body,v_hash,v_format,v_language,v_domain,v_outcome,'public-web-extractor-v1',v_meta)
       returning * into v_revision;
   end if;
-  if v_item.current_revision_id is not null then
-    select * into v_current from public.knowledge_content_revision
-      where user_id=v_job.user_id and item_id=v_job.item_id and id=v_item.current_revision_id;
-  end if;
-  -- Current pointer policy (downgrade protection):
-  --  * complete replaces anything except a trusted complete revision published
-  --    after this job was scheduled (a stale worker records, never displaces);
-  --  * partial/blocked/failed become current only for a link-only item with no
-  --    current revision, so an unverified raw candidate is never hidden.
-  if v_item.current_revision_id is distinct from v_revision.id then
+  -- The item row is locked by knowledge_extract_job_lock. Timestamps do not
+  -- order concurrent commits; compare the claim-time row version instead.
+  -- This also protects a newer UNVERIFIED candidate, or a link-only update.
+  v_stale:=v_job.extract_input_row_version is null
+    or v_item.row_version is distinct from v_job.extract_input_row_version;
+  if not v_stale and v_item.current_revision_id is distinct from v_revision.id then
     if v_outcome='complete' then
-      v_stale:=v_current.id is not null and v_current.extraction_state='complete'
-        and v_current.extractor_version<>'capture-unverified-v1' and v_current.created_at>v_job.created_at;
-      v_update_current:=not v_stale;
+      v_update_current:=true;
     else
       v_update_current:=v_item.current_revision_id is null;
     end if;

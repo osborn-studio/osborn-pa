@@ -246,19 +246,48 @@ try {
   const blockedOutcome = rpcNow('knowledge_extract_job_complete', { ...fence(blockedJob), p_result: blockedResult });
   assert.equal(blockedOutcome.current_updated, false); assert.equal(revisionRow(blockedOutcome.revision_id).source_metadata.content_kind, 'none');
   assert.equal(itemRow(item).current_revision_id, published.id);
-  // A job scheduled BEFORE a newer trusted complete revision cannot move the pointer back.
+  // Two claims see the same version: the later publication loses the CAS fence.
   const staleJob = enqueueExtract(item);
   const v2 = { ...(await extract(publicUrl('complete-v2'))), domain: 'technology' };
   const newerJob = enqueueExtract(item);
-  sql(`UPDATE knowledge_job SET created_at=clock_timestamp()+interval '1 second' WHERE id=${quote(newerJob)}`);
   const both = claim(); const newer = both.find(j => j.job_id === newerJob); const stale = both.find(j => j.job_id === staleJob);
-  sql(`SELECT pg_sleep(1.1)`);
   const v2Outcome = rpcNow('knowledge_extract_job_complete', { ...fence(newer), p_result: v2 });
   assert.equal(v2Outcome.current_updated, true); assert.equal(itemRow(item).current_revision_id, v2Outcome.revision_id);
   const staleOutcome = rpcNow('knowledge_extract_job_complete', { ...fence(stale), p_result: sameResult });
   assert.equal(staleOutcome.stale, true); assert.equal(staleOutcome.current_updated, false); assert.equal(staleOutcome.revision_id, published.id);
   assert.equal(itemRow(item).current_revision_id, v2Outcome.revision_id);
   assert.equal(count('knowledge_job', `kind='score' AND item_id=${quote(item)}`), 2); // exactly one per complete revision
+
+  // Real recapture during an active fetch: a newer unverified candidate must
+  // survive an old complete result, even when timestamps are deliberately equal.
+  const raceCapture = capture(input(publicUrl('recapture-race'), 'first raw candidate'));
+  const raceItem = raceCapture.canonical.content_item_id;
+  const oldFetch = claim()[0];
+  const oldVersion = itemRow(raceItem).row_version;
+  assert.equal(jobRow(oldFetch.job_id).extract_input_row_version, oldVersion);
+  const recapture = capture(input(publicUrl('recapture-race'), 'newer raw candidate'));
+  const newCandidate = recapture.canonical.candidate_revision_id;
+  assert.equal(itemRow(raceItem).current_revision_id, newCandidate);
+  assert.equal(revisionRow(newCandidate).extractor_version, 'capture-unverified-v1');
+  assert.ok(itemRow(raceItem).row_version > oldVersion);
+  sql(`UPDATE knowledge_job SET created_at=(SELECT created_at FROM knowledge_content_revision WHERE id=${quote(newCandidate)}) WHERE id=${quote(oldFetch.job_id)}`);
+  const frozen = itemRow(raceItem);
+  const staleRaw = rpcNow('knowledge_extract_job_complete', { ...fence(oldFetch), p_result: sameResult });
+  assert.equal(staleRaw.stale, true); assert.equal(staleRaw.current_updated, false);
+  assert.deepEqual(itemRow(raceItem), frozen);
+  // A fresh fetch claimed AFTER recapture may publish its newly fetched result.
+  const newFetch = claim()[0];
+  assert.equal(jobRow(newFetch.job_id).extract_input_row_version, frozen.row_version);
+  const freshRaw = rpcNow('knowledge_extract_job_complete', { ...fence(newFetch), p_result: v2 });
+  assert.equal(freshRaw.stale, false); assert.equal(freshRaw.current_updated, true);
+  assert.equal(itemRow(raceItem).current_revision_id, freshRaw.revision_id);
+  // A changed version with the same/null pointer is fenced too (no timestamp dependency).
+  enqueueExtract(raceItem); const metadataFetch = claim()[0];
+  sql(`UPDATE content_item SET row_version=row_version+1 WHERE id=${quote(raceItem)}`);
+  const samePointer = itemRow(raceItem);
+  const metadataOutcome = rpcNow('knowledge_extract_job_complete', { ...fence(metadataFetch), p_result: sameResult });
+  assert.equal(metadataOutcome.stale, true); assert.equal(metadataOutcome.current_updated, false);
+  assert.deepEqual(itemRow(raceItem), samePointer);
 
   // ── Link-only item: partial becomes current only when nothing is current; blocked stays visible as blocked ──
   const linkOnly = capture(input(publicUrl('partial'))); const linkItem = linkOnly.canonical.content_item_id;
@@ -338,7 +367,7 @@ try {
   fails(`UPDATE knowledge_content_revision SET body_text='changed' WHERE id=${quote(published.id)}`, /immutable/);
   // Extraction never counts a collection event: exactly one first-manual event per resolved captured item
   // (item, text note, partial link item, other user's item); the pending short link has none.
-  assert.equal(count('knowledge_collection_event'), 4);
+  assert.equal(count('knowledge_collection_event'), 5);
   assert.equal(count('knowledge_collection_event', `item_id=${quote(item)}`), 1);
   const beforeOtherCapture = JSON.parse(before);
   for (const receipt of beforeOtherCapture.receipts) assert.deepEqual(JSON.parse(sql(`SELECT row_to_json(r) FROM knowledge_capture_receipt r WHERE id=${quote(receipt.id)}`)), receipt);
@@ -362,7 +391,7 @@ try {
     'migration replay and empty rollback', 'service-role-only RPCs', 'link-only URL claimed; text/short-link not claimed', 'metadata-only input',
     'real worker + real extractor publication', 'trusted complete revision + current pointer + exactly one pinned score job', 'receipts/events/projection untouched',
     'real pinned scorer consumes job', 'reader sees original body and valid score', 'cross-user isolation', 'same-item duplicate reuse', 'idempotent completion receipt and fence expiry',
-    'unverified full_page candidate never promoted', 'partial/blocked never displace complete', 'stale complete records only', 'link-only partial becomes current',
+    'unverified full_page candidate never promoted', 'partial/blocked never displace complete', 'stale complete records only', 'recapture raw candidate CAS fence', 'same-pointer version change fence', 'fresh post-recapture claim publishes', 'link-only partial becomes current',
     'invalid results rejected with lease intact', 'injected failure atomic rollback', 'expiry during final write', 'expired/superseded fencing', 'retry/dead', 'concurrent claimers',
     'removed item cancellation', 'epoch change cancellation', 'immutable originals', 'transient fetch retry', 'protected channel honest blocked', 'nonempty rollback refused',
   ] }));
