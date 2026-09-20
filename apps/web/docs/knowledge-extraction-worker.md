@@ -54,9 +54,10 @@ body cap, blocked/failed carry no text), then in one transaction:
    revision with identical bytes, format, state, extractor, language, domain
    and provenance labels (`reused_revision=true`).
 2. Moves `content_item.current_revision_id` only when appropriate: a `complete`
-   revision replaces anything except a trusted complete revision published after
-   the job was created (`stale=true`, recorded but not current); partial/blocked/
-   failed become current only when the item has no current revision at all.
+   revision replaces current only when the locked item row version equals the
+   version captured at claim/reclaim. Any intervening version change, including
+   a newer unverified capture, means `stale=true` (recorded but not current).
+   Partial/blocked/failed also require this fence and no current revision.
    An unverified capture candidate is therefore never hidden by a failure and a
    complete original is never downgraded.
 3. Enqueues **exactly one** `score` job for a complete revision, keyed by
@@ -228,4 +229,6 @@ Never delete revisions, receipts or score rows to make rollback pass.
 - Full `npm test --workspace human-calendar` suite: 183 files, 4239 tests
   passed after the harness fixture stopped using a hardcoded timezone.
 - No production database, deployment, `.env`, browser state or paid provider
-  was touched. Nothing was committed; osstack owns the commit after the verifier.
+  was touched. osstack owns implementation commits after verification.
+
+Parent review correction: claim-time monotonic item-version fencing replaces timestamp ordering. The PostgreSQL harness covers a real recapture while an old fetch is leased, equal timestamps, same-pointer version changes, and a fresh claim after recapture. The GitHub Node 22/24 workflow runs the extraction harness.
