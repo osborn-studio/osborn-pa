@@ -71,6 +71,8 @@ jobs:
         run: node apps/web/scripts/test-knowledge-capture-db.mjs
       - name: Local HTTP capture entry with PostgreSQL
         run: node apps/web/scripts/test-knowledge-capture-entry-http.mjs
+      - name: PostgreSQL lossless legacy collection import
+        run: node apps/web/scripts/test-knowledge-legacy-backfill-db.mjs
       - name: PostgreSQL source authorization and budget concurrency
         run: node apps/web/scripts/test-knowledge-source-budgets-db.mjs
       - name: Source settings responsive UI and account changes
