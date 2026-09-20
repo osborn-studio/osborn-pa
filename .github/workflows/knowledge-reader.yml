@@ -75,6 +75,8 @@ jobs:
         run: node apps/web/scripts/test-knowledge-extraction-db.mjs
       - name: PostgreSQL lossless legacy collection import
         run: node apps/web/scripts/test-knowledge-legacy-backfill-db.mjs
+      - name: PostgreSQL atomic legacy capture compatibility
+        run: node apps/web/scripts/test-knowledge-legacy-capture-db.mjs
       - name: PostgreSQL source authorization and budget concurrency
         run: node apps/web/scripts/test-knowledge-source-budgets-db.mjs
       - name: Source settings responsive UI and account changes
