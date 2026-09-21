@@ -60,8 +60,8 @@ export function createReaderQueries(database,userId) {
       const snapshot=stored?.result_snapshot ?? stored;
       let score=snapshot?{...snapshot,current_valid:isCurrentValidScore(snapshot,revision)}:null;
       const coverage=coverageScores[0]?.result_snapshot;
-      if(isCurrentCoverageScore(coverage,revision)) score={...coverage,coverage_current:true,current_valid:false};
-      if(!score && !revision?.body_text?.trim()) score={score:null,current_valid:false,coverage_current:false,scoring_state:'waiting_body'};
+      if(score?.current_valid!==true && isCurrentCoverageScore(coverage,revision)) score={...coverage,coverage_current:true,current_valid:false};
+      if(score?.current_valid!==true && score?.coverage_current!==true && !revision?.body_text?.trim()) score={score:null,current_valid:false,coverage_current:false,scoring_state:'waiting_body'};
       return {item:{...item,title:legacy?.title||item.title_norm||item.url_norm||'未命名资料'},revision,reader,values,score,
         legacy_body:!revision&&legacy?.content?{text:legacy.content,provenance:'legacy_unverified',extraction_state:'unknown'}:null};
     },
