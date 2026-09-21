@@ -19,7 +19,7 @@ beforeEach(() => {
 describe('legacy content with source-bound translations',()=>{
   it('returns original and artifacts from the same final locked snapshot',async()=>{
     const body=await (await GET(request())).json();
-    expect(body.content).toBe('Pinned original');expect(body.translations[0].bilingual_body).toBe('Bilingual');
+    expect(body.user_id).toBe(USER);expect(body.content).toBe('Pinned original');expect(body.translations[0].bilingual_body).toBe('Bilingual');
     expect(body.source_revision.revision_id).toBe(ID);expect(sb.eq).toHaveBeenCalledWith('user_id',USER);
   });
   it.each([{error:{code:'PGRST202'}},{data:{ok:false,code:'CANONICAL_IMPORT_REQUIRED'}},{data:{ok:false,code:'TRANSLATION_SOURCE_CONFLICT'}}])('keeps original readable without usable artifacts: %j',async result=>{

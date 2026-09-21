@@ -1,6 +1,6 @@
 import { legacyKnowledgeConsumerState } from "../../../../lib/local/legacy-knowledge-consumer-policy.js";
 import { legacyCanonicalIngestEnabled, saveLegacyCapture } from "../knowledge/legacy-capture-adapter.js";
-import { generateDigestOnSave, getServiceSupabase } from "../knowledge/supabase.js";
+import { getServiceSupabase } from "../knowledge/supabase.js";
 import { createActivityRepository } from "../repositories/activity-supabase.js";
 import { persistCanonical } from "../knowledge/canonical-store.js";
 import { extractAndStoreGrains } from "../knowledge/grain-store.js";
@@ -100,7 +100,6 @@ export function createKnowledgeService(scope = {}) {
         repo,
         reviewRepo,
         activityRepo,
-        generateDigestOnSave: (args) => generateDigestOnSave(args, effScope),
         persistCanonical: (args) => persistCanonical(args, effScope),
         enrichGrains: (args) => extractAndStoreGrains(args, effScope),
         userId,

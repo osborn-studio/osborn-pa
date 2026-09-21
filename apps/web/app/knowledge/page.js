@@ -1,6 +1,7 @@
 'use client';
 import { knowledgeReaderMutation } from '../../lib/local/knowledge-reader-status.js';
 import { useState, useEffect, useCallback } from 'react';
+import { useDigestReader } from '../../components/knowledge/useDigestReader.js';
 import { useTranslationReader } from '../../components/knowledge/useTranslationReader.js';
 import knowledgeRepo from '../../lib/local/repos/knowledge';
 import outbox from '../../lib/local/outbox';
@@ -161,17 +162,18 @@ export default function KnowledgePage() {
     knowledgeRepo.patchArticle(article.id, { starred_at: nextStarredAt }).catch(() => {});
   }, [enqueueKnowledgeMutation]);
 
-  const [digest, setDigest] = useState(null);
+  const digestReader = useDigestReader(selectedId, hdrs, reader.source,
+    reader.loading ? undefined : reader.original, reader.loadedArticle?.user_id);
+  const digest = reader.loadedArticle?.digest || null;
   useEffect(() => {
     const data = reader.loadedArticle;
     if (!data) return;
-    if (data.digest) setDigest(data.digest);
     if (data.summary) setArticles(prev => prev.map(a => a.id === selectedId && !a.summary ? { ...a, summary: data.summary } : a));
   }, [reader.loadedArticle, selectedId]);
   const { ttsState, progress: ttsProgress, speed, voice: ttsVoice, startTts, pauseTts, resumeTts, stopTts, seekTo, skipForward, cycleSpeed, changeVoice } = useTts();
 
-  // Stop TTS and clear digest when switching articles
-  useEffect(() => { stopTts(); setDigest(null); }, [selectedId, stopTts]);
+  // Digest follows the committed reader session; stop TTS when switching articles
+  useEffect(() => { stopTts(); }, [selectedId, stopTts]);
 
   const handleTtsToggle = useCallback(() => {
     if (ttsState === 'loading') return;
@@ -214,6 +216,7 @@ export default function KnowledgePage() {
         contentVersion={reader.version}
         onContentVersion={reader.selectVersion}
         digest={digest}
+        digestReader={digestReader}
         onTtsToggle={handleTtsToggle}
         onTtsStop={stopTts}
         ttsState={ttsState}
@@ -306,6 +309,7 @@ export default function KnowledgePage() {
             contentVersion={reader.version}
             onContentVersion={reader.selectVersion}
             digest={digest}
+            digestReader={digestReader}
             onTtsToggle={handleTtsToggle}
             onTtsStop={stopTts}
             ttsState={ttsState}
