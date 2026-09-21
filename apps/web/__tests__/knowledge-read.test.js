@@ -53,7 +53,7 @@ describe('owner legacy reader command API', () => {
     expect(mocks.db).not.toHaveBeenCalled();
   });
   it.each([['READER_NOT_FOUND', 'P0002', 404], ['CANONICAL_IMPORT_REQUIRED', 'P0001', 409],
-    ['LEGACY_READER_DRIFT', 'P0001', 409], ['IDEMPOTENCY_CONFLICT', 'P0001', 409],
+    ['LEGACY_READER_DRIFT', 'P0001', 409], ['IDEMPOTENCY_CONFLICT', 'P0001', 409], ['READER_MAPPING_CONFLICT', 'P0001', 409],
     ['secret SQL details', '55P03', 503], ['secret table name', '42P01', 503]])('maps %s safely', async (message, code, status) => {
     mocks.rpc.mockResolvedValue({ error: { message, code, details: 'secret' } });
     const response = await PATCH(request()); expect(response.status).toBe(status);

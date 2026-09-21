@@ -49,7 +49,7 @@ export async function PATCH(request) {
     });
     if (error) {
       const known = { READER_NOT_FOUND: 404, CANONICAL_IMPORT_REQUIRED: 409,
-        IDEMPOTENCY_CONFLICT: 409, LEGACY_READER_DRIFT: 409, INVALID_READER_STATUS: 400 };
+        IDEMPOTENCY_CONFLICT: 409, LEGACY_READER_DRIFT: 409, READER_MAPPING_CONFLICT: 409, INVALID_READER_STATUS: 400 };
       if (Object.hasOwn(known, error.message)) throw failure(error.message, known[error.message]);
       throw failure(['55P03', '40P01', '40001', '57014'].includes(error.code) ? 'READER_RETRY_REQUIRED' : 'READER_UNAVAILABLE', 503);
     }

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
+import { parseCapture } from '../app/api/lib/knowledge/capture-contract.js';
 
 // Disposable local PostgreSQL only. No application environment, credentials,
 // external provider, or production database. Same harness pattern as write-fence.
@@ -106,7 +107,8 @@ try {
   const rawReceipt=(saved,item)=>`INSERT INTO knowledge_legacy_reader_receipt(user_id,event_uuid,saved_url_id,item_id,status,result)
     VALUES(${q(user)},${q(randomUUID())},${q(saved)},${q(item)},'read','{}')`;
   fails(rawReceipt(first.saved,foreign.item), /foreign key/);
-  fails(rawReceipt(foreign.saved,first.item), /foreign key/);
+  // Receipt ownership is canonical (user,item); the service-only command resolves
+  // saved ID ownership and mapping. No import FK: new captures are not imports.
 
   // Preserve original/provenance bytes, queues, capture epochs and heatmap history.
   sql(`INSERT INTO articles_queue(user_id,title,content,folder,filename,source_url,status)
@@ -204,11 +206,17 @@ try {
   assert.equal(legacyOnly.reader_state.opened_at,null);assert.equal(legacyOnly.reader_state.row_version,0);
   assert.ok(readerCommand(uninitialized.item,'complete',{},0).completed_at,'CAS read before legacy bootstrap remains valid');
   const removed=fixture(); sql(`UPDATE content_item SET removed_at=now() WHERE id=${q(removed.item)}`);
-  fails(commandSql(removed.saved,'read'),/READER_NOT_FOUND/);
+  fails(commandSql(removed.saved,'read'),/CANONICAL_IMPORT_REQUIRED/);
   const moved=fixture(); sql(`UPDATE saved_urls SET user_id=${q(other)} WHERE id=${q(moved.saved)}`);
   fails(commandSql(moved.saved,'read'),/READER_NOT_FOUND/);
   const remapped=fixture(); sql(`UPDATE content_item SET saved_url_id=null WHERE id=${q(remapped.item)}`);
-  fails(commandSql(remapped.saved,'read'),/READER_NOT_FOUND/);
+  fails(commandSql(remapped.saved,'read'),/CANONICAL_IMPORT_REQUIRED/);
+  const ambiguous=fixture();
+  sql(`INSERT INTO content_item(user_id,canonical_id,saved_url_id) VALUES(${q(user)},${q(randomUUID())},${q(ambiguous.saved)})`);
+  fails(commandSql(ambiguous.saved,'star'),/READER_MAPPING_CONFLICT/);
+  const inconsistent=fixture();
+  sql(`UPDATE knowledge_legacy_import SET item_id=${q(sibling.item)} WHERE user_id=${q(user)} AND saved_url_id=${q(inconsistent.saved)}`);
+  fails(commandSql(inconsistent.saved,'read'),/READER_MAPPING_CONFLICT/);
 
   // Real rollback: an activity append failure must undo projection, initial
   // bootstrap/version and receipt too (sequence gaps are intentionally harmless).
@@ -253,6 +261,23 @@ try {
   // An authorized-looking permit cannot smuggle an unrelated title change.
   fails(`BEGIN; SELECT knowledge_fence_private.permit(${q(other)},'saved_urls','UPDATE',${q(foreign.saved)},'{"read_at":null}');
     UPDATE saved_urls SET read_at=null,title='smuggled' WHERE id=${q(foreign.saved)}; COMMIT;`,/KNOWLEDGE_CANONICAL_WRITE_REQUIRED/);
+
+  // Actual canonical capture -> retained reader status without fabricating import
+  // history, including with the legacy fence active for this clean account.
+  const capturedUser=randomUUID();sql(`INSERT INTO auth.users VALUES(${q(capturedUser)}); INSERT INTO knowledge_capture_account(user_id,capture_epoch) VALUES(${q(capturedUser)},1)`);
+  sql(`SELECT activate_knowledge_legacy_write_fence(${q(capturedUser)},1)`);
+  const input=parseCapture({type:'url',content:'https://synthetic.test/new-capture',title:'New capture',channel:'web',capture:{
+    contract_version:2,capture_epoch:1,client_event_uuid:randomUUID(),captured_at:'2026-09-13T01:00:00Z',
+    capture_timezone:'America/Los_Angeles',intent:'manual'}},{now:new Date('2026-09-13T02:00:00Z')});
+  const captured=JSON.parse(sql(rpc('knowledge_capture',[q(capturedUser),q(JSON.stringify(input)),q('manual')])));
+  assert.equal(captured.ok,true);
+  const capturedSaved=captured.canonical.id;
+  assert.equal(sql(`SELECT saved_url_id FROM content_item WHERE user_id=${q(capturedUser)} AND id=${q(captured.canonical.content_item_id)}`),capturedSaved);
+  assert.equal(sql(`SELECT count(*) FROM knowledge_legacy_import WHERE user_id=${q(capturedUser)}`),'0');
+  const captureBefore=snapshot(immutableTables);
+  assert.equal(command(capturedSaved,'star',randomUUID(),capturedUser).changed,true);
+  assert.equal(command(capturedSaved,'read',randomUUID(),capturedUser).changed,true);
+  assert.equal(snapshot(immutableTables),captureBefore,'status neither changes captured body/queue nor fabricates import or heatmap');
 
   // Actual status transitions retain the original baseline hash, so activation
   // still needs a separately reviewed metadata reconciliation increment.

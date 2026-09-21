@@ -23,14 +23,16 @@ Legacy auto-open/read is not completion: these commands never set
    `20260921030000_knowledge_reader_status.sql`. It is repeatable and activates no
    write fence. Inventory/import the owner's rows through the separately reviewed
    legacy import workflow first. Every command requires a concrete account,
-   same-user import mapping and live mapped item; it never lazy-imports.
+   exactly one live canonical item with the same user/saved ID. If an import
+   record exists, it must agree. New canonical captures need no fabricated import
+   record; unmapped old rows still require the import workflow.
 4. Configure `OWNER_USER_ID` and server service credentials, then deploy the API
    and retained UI/outbox together after parent DB/browser/cloud validation.
    Authentication uses the owner's session or private integration principal.
    Public inbox tokens, foreign sessions and missing owner configuration cannot
    write. `MULTI_TENANT_READS` does not govern this route.
 5. Check the owner rollout for `CANONICAL_IMPORT_REQUIRED` and
-   `LEGACY_READER_DRIFT` before expanding access. These need reconciliation,
+   `LEGACY_READER_DRIFT` / `READER_MAPPING_CONFLICT` before expanding access. These need reconciliation,
    not a fallback direct write or an automatic hash reset.
 
 ## Requests and replay
@@ -148,3 +150,8 @@ Real-browser fixture (synthetic HTTP, no external sites/accounts):
 ```sh
 node apps/web/scripts/test-knowledge-reader-status-browser.mjs
 ```
+
+Receipt ownership is bound to the canonical `(user_id,item_id)` foreign key.
+The private command validates saved-row ownership and the live mapping on every
+call; direct application-role receipt access is denied. `saved_url_id` records
+the legacy request identity, not a dependency on a historical-import row.
