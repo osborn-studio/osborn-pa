@@ -1,47 +1,72 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { groupReviewItems } from "../../lib/review/view-model.js";
 import ReviewActionMenu from "./ReviewActionMenu.jsx";
+import GoalRecovery from "./GoalRecovery.jsx";
+import { useGoalIntents } from "./useGoalIntents.js";
 import ReviewSessionSummary from "./ReviewSessionSummary.jsx";
 
 export default function ReviewQueue({ initialLane }) {
-  const [items, setItems] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
-  const grouped = useMemo(() => groupReviewItems(items), [items]);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const query = initialLane ? `?lane=${initialLane}&limit=50` : "?limit=50";
-      const response = await fetch(`/api/review-queue${query}`);
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error || "review_load_failed");
-      setItems(body.items || []);
-    } catch (loadError) {
-      setError(loadError.message || "review_load_failed");
-    } finally { setLoading(false); }
+  const [snapshot, setSnapshot] = useState(null), [error, setError] = useState("");
+  const generation = useRef(0);
+  useEffect(() => {
+    const current = ++generation.current, controller = new AbortController();
+    setSnapshot(null); setError("");
+    const query = initialLane ? `?lane=${encodeURIComponent(initialLane)}&limit=50` : "?limit=50";
+    (async () => {
+      try {
+        const response = await fetch(`/api/review-queue${query}`, { signal: controller.signal, cache: 'no-store', credentials: 'same-origin' });
+        const body = await response.json();
+        if (controller.signal.aborted || current !== generation.current) return;
+        if (!response.ok || typeof body.user_id !== 'string' || !body.user_id) throw new Error('review_load_failed');
+        setSnapshot({ userId: body.user_id, items: body.items || [], lane: initialLane });
+      } catch {
+        if (!controller.signal.aborted && current === generation.current) setError('复盘队列暂时无法载入，请重新载入。');
+      }
+    })();
+    return () => { controller.abort(); generation.current++; };
   }, [initialLane]);
+  if (error) return <p role="alert" style={styles.error}>{error}</p>;
+  if (!snapshot || snapshot.lane !== initialLane) return <p style={styles.muted}>正在载入复盘队列...</p>;
+  return <AccountReviewQueue key={`${snapshot.userId}:${initialLane ?? ''}`} userId={snapshot.userId} initialItems={snapshot.items} />;
+}
 
-  useEffect(() => { load(); }, [load]);
-  const remove = (id) => setItems((current) => current.filter((item) => item.id !== id));
+function AccountReviewQueue({ userId, initialItems }) {
+  const [items, setItems] = useState(initialItems);
+  const [patchErrors, setPatchErrors] = useState({}), [pending, setPending] = useState({});
+  const patchFlights = useRef(new Set());
+  const mounted = useRef(false);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const remove = useCallback(id => { if (mounted.current) setItems(current => current.filter(item => item.id !== id)); }, []);
+  const goals = useGoalIntents(userId, remove);
+  const grouped = useMemo(() => groupReviewItems(items.filter(item => !goals.records.some(record => record.payload.review_id === item.id && record.state === 'confirmed'))), [items, goals.records]);
   const patch = async (item, action) => {
+    if (patchFlights.current.has(item.id)) return;
+    patchFlights.current.add(item.id);
+    setPending(current => ({ ...current, [item.id]: true }));
+    setPatchErrors(current => ({ ...current, [item.id]: '' }));
     const until = action === "snooze" ? new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString() : undefined;
-    const response = await fetch("/api/review-queue", {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id: item.id, action, until }),
-    });
-    if (response.ok) remove(item.id);
+    try {
+      const response = await fetch("/api/review-queue", {
+        method: "PATCH", cache: 'no-store', credentials: 'same-origin',
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: item.id, action, until }),
+      });
+      if (!response.ok) throw new Error('review_patch_failed');
+      remove(item.id);
+    } catch {
+      if (mounted.current) setPatchErrors(current => ({ ...current, [item.id]: '操作失败，请稍后重试。' }));
+    } finally {
+      patchFlights.current.delete(item.id);
+      if (mounted.current) setPending(current => ({ ...current, [item.id]: false }));
+    }
   };
 
-  if (loading) return <p style={styles.muted}>正在载入复盘队列...</p>;
-  if (error) return <p style={styles.error}>复盘队列暂时无法载入：{error}</p>;
 
   return (
     <div>
+      <GoalRecovery goals={goals} />
       <ReviewSessionSummary grouped={grouped} />
       {[["execution", "执行线", grouped.execution], ["knowledge", "认知线", grouped.knowledge]].map(([lane, label, laneItems]) => (
         <section key={lane} style={styles.section}>
@@ -52,10 +77,11 @@ export default function ReviewQueue({ initialLane }) {
                 <div><strong style={{ fontSize: 14 }}>{item.reason}</strong><p style={styles.meta}>{item.source_type} · 优先级 {item.priority}</p></div>
                 <span style={styles.lane}>{lane === "knowledge" ? "KNOWLEDGE" : "EXECUTION"}</span>
               </div>
-              {lane === "knowledge" ? <ReviewActionMenu item={item} onDone={remove} /> : (
+              {lane === "knowledge" ? <ReviewActionMenu item={item} onDone={remove} userId={userId} goals={goals} /> : (
                 <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-                  <button style={styles.secondary} onClick={() => patch(item, "snooze")}>明天提醒</button>
-                  <button style={styles.secondary} onClick={() => patch(item, "dismiss")}>忽略</button>
+                  <button style={styles.secondary} disabled={pending[item.id]} onClick={() => patch(item, "snooze")}>明天提醒</button>
+                  <button style={styles.secondary} disabled={pending[item.id]} onClick={() => patch(item, "dismiss")}>忽略</button>
+                  {patchErrors[item.id] && <p role="alert" style={styles.error}>{patchErrors[item.id]}</p>}
                 </div>
               )}
             </article>

@@ -7,7 +7,6 @@ import { createActivityRepository } from "../lib/repositories/activity-supabase.
 import { createKnowledgeActionLinkRepository } from "../lib/repositories/knowledge-action-links-supabase.js";
 import { createKnowledgeRepository } from "../lib/repositories/knowledge-supabase.js";
 import { createReviewRepository } from "../lib/repositories/review-supabase.js";
-import { createGoal } from "../lib/services/canonical-goals.js";
 import { createScheduleItem } from "../lib/services/canonical-schedule.js";
 import { actionizeKnowledge } from "../lib/services/knowledge-actionize.js";
 
@@ -24,6 +23,9 @@ export async function POST(request) {
   if (["snooze", "dismiss"].includes(body.action)) {
     return NextResponse.json({ error: "use_review_queue_for_this_action" }, { status: 400 });
   }
+  if (body.action === "create_goal") {
+    return NextResponse.json({ error: "GOAL_CONFIRMATION_REQUIRED", endpoint: "/api/knowledge-goal" }, { status: 409 });
+  }
   const sb = getServiceSupabase();
   const result = await actionizeKnowledge({
     userId,
@@ -36,7 +38,6 @@ export async function POST(request) {
     knowledgeRepo: createKnowledgeRepository({}, { supabase: sb }),
     reviewRepo: createReviewRepository(sb),
     activityRepo: createActivityRepository(sb),
-    goalService: { create: (payload) => createGoal(payload, buildScope({ userId })) },
     scheduleService: { create: (payload) => createScheduleItem(payload, buildScope({ userId })) },
   });
   return NextResponse.json(result);
