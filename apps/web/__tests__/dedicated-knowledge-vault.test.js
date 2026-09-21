@@ -142,12 +142,8 @@ describe('sync-queue.mjs — KNOWLEDGE_VAULT_PATH routing', () => {
     expect(block).toMatch(/buildKnowledgeNote\(row,\s*\{\s*vault:\s*vaultMode\s*\}\)/);
   });
 
-  it('writeNoteIdempotent() now accepts { vaultOverride } and respects it for path-escape guard', () => {
-    expect(SRC).toMatch(/async function writeNoteIdempotent\([^)]*,\s*\{\s*vaultOverride\s*\}/);
-    const block = SRC.match(/async function writeNoteIdempotent[\s\S]*?\n\}/)?.[0] || '';
-    expect(block).toMatch(/vaultRoot\s*=\s*vaultOverride\s*\|\|\s*ctx\.VAULT/);
-    expect(block).toMatch(/filePath\.startsWith\(vaultRoot\)/);
-  });
+  // Runtime override/boundary coverage lives in legacy-extraction-materialization.test.js.
+  // Do not require the insecure startsWith implementation to remain in source.
 
   it('materializeKnowledge() routes writes through writeNoteIdempotent with vaultOverride: targetVault', () => {
     const block = SRC.match(/async function materializeKnowledge[\s\S]*?\n\}/)?.[0] || '';
