@@ -1,4 +1,5 @@
 'use client';
+import { knowledgeReaderMutation } from '../../lib/local/knowledge-reader-status.js';
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslationReader } from '../../components/knowledge/useTranslationReader.js';
 import knowledgeRepo from '../../lib/local/repos/knowledge';
@@ -23,6 +24,7 @@ export default function KnowledgePage() {
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({ tags: [], folders: [] });
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
+  const [saveError, setSaveError] = useState('');
 
   const [selectedId, setSelectedId] = useState(null);
   const reader = useTranslationReader(selectedId, hdrs, knowledgeRepo);
@@ -118,52 +120,45 @@ export default function KnowledgePage() {
     window.history.replaceState({}, '', url);
   }, [selectedId]);
 
-  // Phase B: knowledge mutations 走 outbox。Optimistic UI + IDB → enqueue → 立即尝试 replay。
+  // Persist the intent before optimistic UI/cache changes; no network wait.
   // dedupeBucket 区分 read/star/archive，避免 toggleRead 和 toggleStar 的 patch 互相覆盖。
   const enqueueKnowledgeMutation = useCallback(async (id, status) => {
-    await outbox.enqueue({
-      entity: 'knowledge',
-      op: 'patch',
-      ref_id: id,
-      dedupeBucket: status === 'star' || status === 'unstar' ? 'star'
-        : status === 'archive' ? 'archive'
-        : 'read',
-      request: {
-        url: '/api/knowledge-read',
-        method: 'PATCH',
-        headers: hdrs,
-        body: { id, status },
-      },
-    });
-    outbox.replay({ fetcher: fetch }).catch(() => {});
+    try {
+      const seq = await outbox.enqueue(knowledgeReaderMutation(id, status, hdrs));
+      if (seq == null) throw new Error('无法将阅读操作保存到本地队列');
+      setSaveError('');
+      outbox.replay({ fetcher: fetch }).catch(() => {});
+      return true;
+    } catch (error) {
+      console.error(error);
+      setSaveError('保存失败，本次操作未保存。请重试，或允许此网站存储数据后刷新页面；若仍失败，请换用新版浏览器。');
+      return false;
+    }
   }, []);
 
   const toggleRead = useCallback(async (article, force) => {
     const ns = force ? 'read' : (article.read_at ? 'unread' : 'read');
     if (force && article.read_at) return;
+    if (!await enqueueKnowledgeMutation(article.id, ns)) return;
     const nextReadAt = ns === 'read' ? new Date().toISOString() : null;
     setArticles(prev => prev.map(a => a.id === article.id ? { ...a, read_at: nextReadAt } : a));
     knowledgeRepo.patchArticle(article.id, { read_at: nextReadAt }).catch(() => {});
-    try { await enqueueKnowledgeMutation(article.id, ns); }
-    catch (e) { console.error(e); }
   }, [enqueueKnowledgeMutation]);
 
   const archiveArticle = useCallback(async (article) => {
+    if (!await enqueueKnowledgeMutation(article.id, 'archive')) return;
     setArticles(prev => prev.filter(a => a.id !== article.id));
     setSelectedId(null);
     setTotal(t => Math.max(0, t - 1));
     knowledgeRepo.removeArticle(article.id).catch(() => {});
-    try { await enqueueKnowledgeMutation(article.id, 'archive'); }
-    catch (e) { console.error(e); }
   }, [enqueueKnowledgeMutation]);
 
   const toggleStar = useCallback(async (article) => {
     const ns = article.starred_at ? 'unstar' : 'star';
+    if (!await enqueueKnowledgeMutation(article.id, ns)) return;
     const nextStarredAt = ns === 'star' ? new Date().toISOString() : null;
     setArticles(prev => prev.map(a => a.id === article.id ? { ...a, starred_at: nextStarredAt } : a));
     knowledgeRepo.patchArticle(article.id, { starred_at: nextStarredAt }).catch(() => {});
-    try { await enqueueKnowledgeMutation(article.id, ns); }
-    catch (e) { console.error(e); }
   }, [enqueueKnowledgeMutation]);
 
   const [digest, setDigest] = useState(null);
@@ -192,9 +187,18 @@ export default function KnowledgePage() {
 
   if (!TOKEN) return <div style={S.shell}><p style={{ color: 'rgba(232,230,225,0.5)', textAlign: 'center', marginTop: 80 }}>未配置 INBOX_TOKEN</p></div>;
 
+  const saveFailure = saveError && (
+    <div role="alert" style={{ position: 'fixed', top: 12, left: 16, right: 16, zIndex: 300, padding: 12, background: '#3b2026', color: '#ffd3d3', borderRadius: 8 }}>
+      {saveError}
+      <button type="button" onClick={() => setSaveError('')} style={{ marginLeft: 12 }}>关闭</button>
+    </div>
+  );
+
   // ── Mobile: show reading view fullscreen ──
   if (isMobile && selected) {
     return (
+      <>
+      {saveFailure}
       <ReadingPanel
         article={selected}
         content={content}
@@ -216,11 +220,13 @@ export default function KnowledgePage() {
         ttsProps={{ progress: ttsProgress, speed, voice: ttsVoice, seekTo, skipForward, cycleSpeed, changeVoice }}
         isMobile
       />
+      </>
     );
   }
 
   return (
     <div style={S.shell}>
+      {saveFailure}
       {/* ── Left Panel: List ── */}
       <div style={isMobile ? S.listFull : S.listPanel}>
         {/* Header */}
