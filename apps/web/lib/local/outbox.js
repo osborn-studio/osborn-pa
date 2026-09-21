@@ -22,6 +22,7 @@
 
 import { getDb } from './db.js';
 import { safeRead, safeWrite } from './repos/_helpers.js';
+import { createReaderEventUuid, readerStatusBucket } from './knowledge-reader-status.js';
 
 export const OUTBOX_STATUS = Object.freeze({
   pending: 'pending',
@@ -78,22 +79,34 @@ function stringifyBody(obj) {
 function isReader(entry) {
   return entry?.request?.url === '/api/knowledge-read';
 }
-function readerItem(entry) { return parseBody(entry.request.body).id; }
+function readerItem(entry) {
+  const id = parseBody(entry.request.body).id;
+  return typeof id === 'string' ? id.toLowerCase() : id;
+}
+function readerRejected(entry) { return entry.knowledge_rejected && !entry.knowledge_ambiguous; }
 function readerAttempted(entry) {
   return !!(entry.knowledge_attempted || entry.attempts || entry.last_attempt_at
     || entry.status === OUTBOX_STATUS.inFlight || entry.status === OUTBOX_STATUS.dead);
 }
 async function enqueueReader(db, entry) {
   const body = parseBody(entry.request.body);
-  const request = { ...entry.request, body: stringifyBody({ ...body, event_uuid: body.event_uuid || globalThis.crypto.randomUUID() }) };
+  const request = { ...entry.request, body: stringifyBody({ ...body, event_uuid: body.event_uuid || createReaderEventUuid() }) };
   let seq = null;
   const written = await safeWrite(async () => db.transaction('rw', db.table('outbox'), async () => {
-    const rows = await db.table('outbox').filter(r => isReader(r) && readerItem(r) === body.id && r.status !== OUTBOX_STATUS.synced).toArray();
+    const rows = await db.table('outbox').filter(r => isReader(r) && readerItem(r) === readerItem(entry) && r.status !== OUTBOX_STATUS.synced).toArray();
     const last = rows.sort((a, b) => b.seq - a.seq)[0];
     const stamp = new Date().toISOString();
+    for (const row of rows) {
+      if (readerRejected(row)) await db.table('outbox').put({ ...row, knowledge_superseded: true, updated_at: stamp });
+    }
     // Only the tail can coalesce: archive also changes read, so crossing a
     // different bucket would change the meaning/order of the user's intents.
-    if (last && last.status === OUTBOX_STATUS.pending && !readerAttempted(last) && last.dedupe_key === entry.dedupe_key) {
+    const lastBody = last && parseBody(last.request.body);
+    const lastBucket = readerStatusBucket(lastBody?.status);
+    if (last && last.status === OUTBOX_STATUS.pending && !readerAttempted(last)
+      && lastBody.event_uuid && lastBucket
+      && last.dedupe_key === makeDedupeKey({ ...last, dedupeBucket: lastBucket })
+      && last.dedupe_key === entry.dedupe_key) {
       seq = last.seq;
       await db.table('outbox').put({ ...last, request, updated_at: stamp });
     } else {
@@ -102,9 +115,12 @@ async function enqueueReader(db, entry) {
     }
   }));
   if (written !== true) return null;
-  const persisted = await safeRead(db2 => db2.table('outbox').get(seq), null);
+  // The successful IDB transaction is the durable acknowledgement. A newer
+  // concurrent intent may legitimately replace this tail before a readback;
+  // that is coalescing, not a storage failure. prepareReader still reads back
+  // the exact immutable UUID/body before sending to the network.
   notify();
-  return persisted?.request.body === request.body ? seq : null;
+  return seq;
 }
 
 // Upgrade legacy bodies and mark the attempt in one durable transaction BEFORE
@@ -114,14 +130,15 @@ async function prepareReader(seq, now) {
   let prepared = null;
   const written = await safeWrite(async db => db.transaction('rw', db.table('outbox'), async () => {
     const current = await db.table('outbox').get(seq);
-    if (!current || current.status !== OUTBOX_STATUS.pending) return;
+    if (!current || current.status !== OUTBOX_STATUS.pending || readerRejected(current) || current.knowledge_superseded) return;
     const earlier = await db.table('outbox').filter(r => isReader(r) && readerItem(r) === readerItem(current)
-      && r.seq < seq && r.status !== OUTBOX_STATUS.synced).first();
+      && r.seq < seq && r.status !== OUTBOX_STATUS.synced && !readerRejected(r)).first();
     if (earlier) return;
     const body = parseBody(current.request.body);
     prepared = { ...current, knowledge_attempted: true, status: OUTBOX_STATUS.inFlight,
+      knowledge_ambiguous: !!current.knowledge_ambiguous || (!body.event_uuid && readerAttempted(current)),
       last_attempt_at: new Date(now).toISOString(),
-      request: { ...current.request, body: stringifyBody({ ...body, event_uuid: body.event_uuid || globalThis.crypto.randomUUID() }) } };
+      request: { ...current.request, body: stringifyBody({ ...body, event_uuid: body.event_uuid || createReaderEventUuid() }) } };
     await db.table('outbox').put(prepared);
   }));
   if (written !== true || !prepared) return null;
@@ -254,12 +271,20 @@ export async function deadCount() {
 }
 
 async function markStatus(seq, patch, nowMs) {
-  await safeWrite(async (db) => {
+  await safeWrite(async (db) => db.transaction('rw', db.table('outbox'), async () => {
     const cur = await db.table('outbox').get(seq);
     if (!cur) return;
+    if (isReader(cur) && patch.knowledge_rejected) {
+      patch = { ...patch, knowledge_rejected: !cur.knowledge_ambiguous };
+      if (patch.knowledge_rejected) {
+        const newer = await db.table('outbox').filter(r => isReader(r)
+          && readerItem(r) === readerItem(cur) && r.seq > seq).first();
+        if (newer) patch.knowledge_superseded = true;
+      }
+    }
     const stamp = (typeof nowMs === 'number' ? new Date(nowMs) : new Date()).toISOString();
     await db.table('outbox').put({ ...cur, ...patch, updated_at: stamp });
-  });
+  }));
 }
 
 /**
@@ -267,38 +292,40 @@ async function markStatus(seq, patch, nowMs) {
  * before it is marked synced/pending/dead. Recover those interrupted rows on
  * every replay so reconnecting the iPhone does not leave mutations stranded.
  */
-async function recoverInFlight() {
-  await safeWrite(async (db) => {
-    const rows = await db.table('outbox').filter((r) => r.status === OUTBOX_STATUS.inFlight).toArray();
+async function recoverInFlight(include) {
+  await safeWrite(async (db) => db.transaction('rw', db.table('outbox'), async () => {
+    const rows = await db.table('outbox').filter((r) => r.status === OUTBOX_STATUS.inFlight && include(r)).toArray();
     if (!rows.length) return;
     const now = new Date().toISOString();
     await db.table('outbox').bulkPut(rows.map((row) => ({
       ...row,
       status: OUTBOX_STATUS.pending,
-      ...(isReader(row) ? { knowledge_attempted: true } : {}),
+      ...(isReader(row) ? { knowledge_attempted: true, knowledge_ambiguous: true, knowledge_rejected: false } : {}),
       last_error: null,
       updated_at: now,
     })));
-  });
+  }));
 }
 
 /**
  * Drop a dead-letter entry (user clicked discard).
  */
 export function canDiscard(row) {
-  return !(isReader(row) && readerAttempted(row) && row.status !== OUTBOX_STATUS.synced);
+  return !(isReader(row) && readerAttempted(row) && !readerRejected(row) && row.status !== OUTBOX_STATUS.synced);
 }
 
+export function canRetry(row) { return !(isReader(row) && row.knowledge_superseded); }
+
 export async function discard(seq) {
-  await safeWrite(async (db) => {
+  await safeWrite(async (db) => db.transaction('rw', db.table('outbox'), async () => {
     const row = await db.table('outbox').get(seq);
     // An ambiguous receipt cannot be discarded and then overtaken by successors.
-    if (isReader(row) && readerAttempted(row) && row.status !== OUTBOX_STATUS.synced) {
+    if (!canDiscard(row)) {
       await db.table('outbox').put({ ...row, last_error: 'Reader status is unresolved. Retry this request before later changes to this item can sync.' });
       return;
     }
     await db.table('outbox').delete(seq);
-  });
+  }));
   notify();
 }
 
@@ -306,19 +333,28 @@ export async function discard(seq) {
  * Move a dead-letter entry back to pending (user clicked retry).
  */
 export async function retry(seq) {
-  await safeWrite(async (db) => {
+  await safeWrite(async (db) => db.transaction('rw', db.table('outbox'), async () => {
     const cur = await db.table('outbox').get(seq);
-    if (!cur) return;
+    if (!cur || !canRetry(cur)) return;
+    if (isReader(cur) && readerRejected(cur)) {
+      const newer = await db.table('outbox').filter(r => isReader(r)
+        && readerItem(r) === readerItem(cur) && r.seq > seq).first();
+      if (newer) {
+        await db.table('outbox').put({ ...cur, knowledge_superseded: true });
+        return;
+      }
+    }
     await db.table('outbox').put({
       ...cur,
       ...(isReader(cur) && readerAttempted(cur) ? { knowledge_attempted: true } : {}),
+      ...(isReader(cur) ? { knowledge_rejected: false } : {}),
       status: OUTBOX_STATUS.pending,
       attempts: 0,
       last_error: null,
       last_attempt_at: null,
       updated_at: new Date().toISOString(),
     });
-  });
+  }));
   notify();
 }
 
@@ -345,7 +381,7 @@ function isReady(entry, now, { ignoreBackoff = false } = {}) {
   if (entry.status !== OUTBOX_STATUS.pending) return false;
   if (ignoreBackoff) return true;
   if (!entry.last_attempt_at) return true;
-  const wait = BACKOFF_MS[Math.min(entry.attempts - 1, BACKOFF_MS.length - 1)] || BACKOFF_MS[BACKOFF_MS.length - 1];
+  const wait = BACKOFF_MS[Math.max(0, Math.min((entry.attempts || 0) - 1, BACKOFF_MS.length - 1))];
   return now - new Date(entry.last_attempt_at).getTime() >= wait;
 }
 
@@ -375,11 +411,17 @@ export async function replay(opts = {}) {
   // Single-flight: coalesce concurrent calls onto the same promise.
   if (_replayInFlight) return _replayInFlight;
   _replayInFlight = (async () => {
-    // Lock before reading the queue: another tab can enqueue while this tab
-    // starts replay. An unlocked empty-queue check would race recovery.
+    // Unrelated traffic does not acquire the reader lock. Never wait for
+    // another tab: its reader pass may be stalled or suspended.
     if (globalThis.navigator?.locks?.request) {
-      return navigator.locks.request('osborn-knowledge-reader-outbox', () => _replayImpl(opts));
+      const summary = await _replayImpl(opts, entry => !isReader(entry));
+      const readerSummary = await navigator.locks.request('osborn-knowledge-reader-outbox', { ifAvailable: true },
+        lock => lock ? _replayImpl(opts, isReader) : null);
+      if (readerSummary) for (const key of Object.keys(summary)) summary[key] += readerSummary[key];
+      return summary;
     }
+    // Without Web Locks retain tab-local single flight and atomic IDB reader
+    // preparation. Cross-tab behavior depends on browser lock support.
     return _replayImpl(opts);
   })().finally(() => { _replayInFlight = null; });
   return _replayInFlight;
@@ -389,13 +431,14 @@ async function _replayImpl({
   fetcher = (typeof fetch !== 'undefined' ? fetch : null),
   now = Date.now(),
   ignoreBackoff = false,
-} = {}) {
+  readerTimeoutMs = 30_000,
+} = {}, include = () => true) {
   if (!fetcher) return { attempted: 0, synced: 0, failed: 0, dead: 0 };
   const db = getDb();
   if (!db) return { attempted: 0, synced: 0, failed: 0, dead: 0 };
 
-  await recoverInFlight();
-  const pending = await listPending();
+  await recoverInFlight(include);
+  const pending = (await listPending()).filter(include);
   const summary = { attempted: 0, synced: 0, failed: 0, dead: 0 };
 
   for (let entry of pending) {
@@ -426,19 +469,23 @@ async function _replayImpl({
     let res = null;
     let terminal = false;
     try {
-      const { url, method, headers, body } = entry.request;
-      res = await fetcher(url, { method, headers, body: body ?? undefined });
-      ok = res && res.ok;
-      if (!ok) {
-        error = `HTTP ${res?.status ?? 'unknown'}`;
-        if (isReader(entry) && res?.status >= 400 && res.status < 500 && ![408,429].includes(res.status)) {
-          terminal = true;
-          try {
-            const detail = await res.json();
-            if (typeof detail?.error === 'string' && /^[A-Z_]{1,80}$/.test(detail.error)) error = detail.error;
-          } catch { /* keep bounded HTTP status when the response is not our API */ }
+      const send = async (signal) => {
+        const { url, method, headers, body } = entry.request;
+        const response = await fetcher(url, { method, headers, body: body ?? undefined, ...(signal ? { signal } : {}) });
+        const result = { res: response, ok: !!response?.ok, error: null, terminal: false };
+        if (!result.ok) {
+          result.error = `HTTP ${response?.status ?? 'unknown'}`;
+          if (isReader(entry) && response?.status >= 400 && response.status < 500 && ![408,429].includes(response.status)) {
+            result.terminal = true;
+            try {
+              const detail = await response.json();
+              if (typeof detail?.error === 'string' && /^[A-Z_]{1,80}$/.test(detail.error)) result.error = detail.error;
+            } catch { /* keep bounded HTTP status when the response is not our API */ }
+          }
         }
-      }
+        return result;
+      };
+      ({ res, ok, error, terminal } = await (isReader(entry) ? readerWithTimeout(send, readerTimeoutMs) : send()));
     } catch (e) {
       ok = false;
       error = e?.message || 'fetch failed';
@@ -458,6 +505,10 @@ async function _replayImpl({
       const next = nextAttempts >= MAX_ATTEMPTS
         ? { status: OUTBOX_STATUS.dead, attempts: nextAttempts, last_attempt_at: stamp, last_error: error }
         : { status: OUTBOX_STATUS.pending, attempts: nextAttempts, last_attempt_at: stamp, last_error: error };
+      if (isReader(entry)) {
+        next.knowledge_rejected = terminal && !entry.knowledge_ambiguous;
+        if (!terminal) next.knowledge_ambiguous = true;
+      }
       await markStatus(entry.seq, next, now);
       if (next.status === OUTBOX_STATUS.dead) summary.dead += 1;
       else summary.failed += 1;
@@ -468,6 +519,19 @@ async function _replayImpl({
   await gcSynced(now);
   notify();
   return summary;
+}
+
+async function readerWithTimeout(send, timeoutMs) {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('Reader status request timed out; delivery is unresolved'));
+      controller.abort();
+    }, timeoutMs);
+  });
+  try { return await Promise.race([send(controller.signal), timeout]); }
+  finally { clearTimeout(timer); }
 }
 
 /** Test helper: drop everything. */
@@ -484,6 +548,7 @@ const outbox = {
   retry,
   discard,
   canDiscard,
+  canRetry,
   replay,
   subscribe,
   gcSynced,

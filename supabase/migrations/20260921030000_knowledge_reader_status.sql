@@ -31,8 +31,9 @@ create table if not exists public.knowledge_legacy_reader_receipt (
   item_id uuid not null, status text not null check(status in ('read','unread','archive','unarchive','star','unstar')),
   result jsonb not null, created_at timestamptz not null default now(),
   primary key(user_id,event_uuid),
-  foreign key(user_id,item_id) references public.content_item(user_id,id)
+  foreign key(user_id,item_id) references public.content_item(user_id,id) on delete cascade
 );
+create index if not exists knowledge_legacy_reader_receipt_item on public.knowledge_legacy_reader_receipt(user_id,item_id);
 alter table public.knowledge_legacy_reader_receipt enable row level security;
 revoke all on public.knowledge_legacy_reader_receipt from public,anon,authenticated,service_role;
 

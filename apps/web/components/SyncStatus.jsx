@@ -239,9 +239,16 @@ export default function SyncStatus() {
                       {row.last_error}
                     </div>
                   )}
+                  {!outbox.canRetry(row) && (
+                    <div style={{ fontSize: 10, color: '#e85d5d', marginTop: 2 }}>
+                      已有更新的阅读操作；旧操作已被拒绝，不能重试，可丢弃。
+                    </div>
+                  )}
                 </div>
                 <button
                   type="button"
+                  disabled={!outbox.canRetry(row)}
+                  title={!outbox.canRetry(row) ? '已有更新的阅读操作，重试旧操作会覆盖新状态；请丢弃旧操作' : '重试这次操作'}
                   onClick={async () => { await outbox.retry(row.seq); await refreshAll(); }}
                   style={{
                     padding: '5px 10px',
@@ -250,7 +257,8 @@ export default function SyncStatus() {
                     background: 'rgba(93,175,184,.12)',
                     color: '#5dafb8',
                     fontSize: 11,
-                    cursor: 'pointer',
+                    cursor: outbox.canRetry(row) ? 'pointer' : 'not-allowed',
+                    opacity: outbox.canRetry(row) ? 1 : 0.5,
                   }}
                 >
                   重试
@@ -258,7 +266,7 @@ export default function SyncStatus() {
                 <button
                   type="button"
                   disabled={!outbox.canDiscard(row)}
-                  title={!outbox.canDiscard(row) ? '请先重试确认这次操作的结果；确认前不能丢弃' : '丢弃未发送的操作'}
+                  title={!outbox.canDiscard(row) ? '请先重试确认这次操作的结果；确认前不能丢弃' : '丢弃未发送或已明确拒绝的操作'}
                   onClick={async () => { await outbox.discard(row.seq); await refreshAll(); }}
                   style={{
                     padding: '5px 10px',
