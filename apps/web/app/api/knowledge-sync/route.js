@@ -2,10 +2,11 @@
 // Called by Mac mini cron every 5 minutes (or manually)
 // POST /api/knowledge-sync  (Authorization: Bearer INBOX_TOKEN)
 
+import { resolveLegacyVaultFile } from "../../../lib/local/legacy-vault-path.js";
 import { legacyKnowledgeConsumerState } from "../../../lib/local/legacy-knowledge-consumer-policy.js";
 import { NextResponse } from "next/server";
 import { dequeue, markSynced } from "../lib/knowledge/supabase.js";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { writeFile, mkdir } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { existsSync } from "node:fs";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
@@ -39,18 +40,12 @@ export async function POST(request) {
 
     for (const item of items) {
       try {
-        const filePath = resolve(VAULT_ROOT, item.folder, item.filename);
+        const filePath = resolveLegacyVaultFile(VAULT_ROOT, item.folder, item.filename);
 
-        // Ensure directory exists
+        // Validate before ALL filesystem side effects, including directory creation.
         const dir = dirname(filePath);
         if (!existsSync(dir)) {
           await mkdir(dir, { recursive: true });
-        }
-
-        // Prevent path traversal
-        if (!filePath.startsWith(VAULT_ROOT)) {
-          errors.push({ id: item.id, error: "Path traversal detected" });
-          continue;
         }
 
         await writeFile(filePath, item.content, "utf-8");

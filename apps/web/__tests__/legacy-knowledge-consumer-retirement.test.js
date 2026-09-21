@@ -52,6 +52,12 @@ describe('local retirement policy', () => {
     expect(legacyKnowledgeConsumerState({ env: {}, getHome })).toEqual({ active: false, code: 'LEGACY_KNOWLEDGE_CONFIGURATION_ERROR' });
     expect(getHome).toHaveBeenCalledOnce();
   });
+  it.each(['ENOENT', '', 'relative/home'])('home lookup %j is never mistaken for an absent marker', value => {
+    const stat = vi.fn();
+    const getHome = () => { if (value === 'ENOENT') throw Object.assign(new Error('missing home'), { code: 'ENOENT' }); return value; };
+    expect(legacyKnowledgeConsumerState({ env: {}, getHome, stat })).toEqual({ active: false, code: 'LEGACY_KNOWLEDGE_CONFIGURATION_ERROR' });
+    expect(stat).not.toHaveBeenCalled();
+  });
   it('direct assertion uses stable diagnostic', () => { expect(() => assertLegacyKnowledgeConsumerActive()).toThrow('LEGACY_KNOWLEDGE_RETIRED'); });
 });
 describe('worker behavior', () => {
