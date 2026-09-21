@@ -6,7 +6,7 @@ import { resolveLegacyVaultFile } from "../../../lib/local/legacy-vault-path.js"
 import { legacyKnowledgeConsumerState } from "../../../lib/local/legacy-knowledge-consumer-policy.js";
 import { NextResponse } from "next/server";
 import { dequeue, markSynced } from "../lib/knowledge/supabase.js";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { writeFile, mkdir } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { existsSync } from "node:fs";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";

@@ -2,7 +2,7 @@
 // Older binaries and already running work require explicit stop/drain before cutover.
 import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 export function legacyKnowledgeConsumerState({
   env = process.env,
@@ -15,9 +15,19 @@ export function legacyKnowledgeConsumerState({
     return { active: false, code: "LEGACY_KNOWLEDGE_CONFIGURATION_ERROR" };
   }
   if (mode === "retired") return { active: false, code: "LEGACY_KNOWLEDGE_RETIRED" };
+  let marker = retirementFile;
+  if (marker === undefined) {
+    try {
+      const home = getHome();
+      if (typeof home !== "string" || !isAbsolute(home)) throw new Error("INVALID_HOME");
+      marker = join(home, ".config", "osborn-pa", "legacy-knowledge-consumers.retired");
+    } catch {
+      // ENOENT from home lookup is NOT proof that the marker is absent.
+      return { active: false, code: "LEGACY_KNOWLEDGE_CONFIGURATION_ERROR" };
+    }
+  }
   try {
     // Any directory entry (including a symlink) retires. Never follow/read it.
-    const marker = retirementFile ?? join(getHome(), ".config", "osborn-pa", "legacy-knowledge-consumers.retired");
     stat(marker);
     return { active: false, code: "LEGACY_KNOWLEDGE_RETIRED" };
   } catch (error) {
