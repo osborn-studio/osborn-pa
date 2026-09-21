@@ -9,7 +9,7 @@ import TtsPlayerBar from './TtsPlayerBar';
 import WorkspaceAssign from './WorkspaceAssign';
 
 // ── Reading Panel (shared between desktop right-pane and mobile full-screen) ──
-export default function ReadingPanel({ article, content, loading, onClose, onToggleRead, onArchive, onToggleStar, onTranslate, translating, translation, translationStatus, contentVersion, onContentVersion, digest, onTtsToggle, onTtsStop, ttsState, ttsProps, isMobile }) {
+export default function ReadingPanel({ article, content, loading, onClose, onToggleRead, onArchive, onToggleStar, onTranslate, translating, translation, translationStatus, contentVersion, onContentVersion, digest, digestReader, onTtsToggle, onTtsStop, ttsState, ttsProps, isMobile }) {
   const readTimerRef = useRef(null);
   const vid = ytId(article.url);
   const folder = article.obsidian_path?.split('/')[0] || '00-inbox';
@@ -93,6 +93,15 @@ export default function ReadingPanel({ article, content, loading, onClose, onTog
 
         {/* Share to a workspace (M4 enterprise-view) */}
         <WorkspaceAssign article={article} />
+
+        {digestReader && <section aria-label="版本摘要" style={S.digestCard}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+            {!digestReader.artifact && <button style={{ ...S.digestBtn, minHeight: 44, opacity: digestReader.busy || !digestReader.enabled ? 0.5 : 1 }} disabled={digestReader.busy || !digestReader.enabled} onClick={digestReader.generate}>生成当前版本摘要</button>}
+            <button style={{ ...S.digestBtn, minHeight: 44, opacity: digestReader.busy ? 0.5 : 1 }} disabled={digestReader.busy} onClick={digestReader.reload}>重新加载摘要</button>
+          </div>
+          <p role="status">{digestReader.busy ? '正在读取摘要…' : digestReader.message || (digestReader.artifact ? '当前版本 · 基于已保存正文' : '摘要不可用')}{!digestReader.enabled && !digestReader.artifact && !digestReader.busy ? ' · 生成尚未启用' : ''}</p>
+          {digestReader.artifact && <DigestCard digest={digestReader.artifact.digest} versioned />}
+        </section>}
 
         {/* AI 摘要 — digest (structured) or legacy summary (plain text) */}
         {digest ? (

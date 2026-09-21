@@ -3,7 +3,7 @@ import { I } from './icons';
 import { S } from './styles';
 
 // ── Digest Card (pre-reading overview) ──
-export default function DigestCard({ digest: rawDigest }) {
+export default function DigestCard({ digest: rawDigest, versioned = false }) {
   if (!rawDigest || typeof rawDigest !== 'object' || Array.isArray(rawDigest)) return null;
   // Historical/model-generated JSON can be partial. Keep malformed fields out
   // of React children and fall back to the available language independently.
@@ -26,6 +26,7 @@ export default function DigestCard({ digest: rawDigest }) {
   return (
     <div style={S.digestCard}>
       <div style={S.digestHeader}>
+        <span>{versioned ? '当前版本摘要' : '旧版摘要 · 未版本化'}</span>
         <I.Sparkle /> <span>AI 摘要</span>
         {digest.readMinutes && (
           <span style={S.digestMeta}>⏱ 约 {digest.readMinutes} 分钟 · {digest.charCount?.toLocaleString()} {isZh ? '字' : 'chars'}</span>
