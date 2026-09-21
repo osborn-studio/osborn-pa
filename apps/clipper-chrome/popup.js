@@ -57,7 +57,9 @@ async function persistCapture(payload) {
   const binding = await readBinding();
   // Records are immutable. Every capture gets a fresh key, even for the same URL.
   // Retry never writes/replaces a record, so an older request cannot erase a new capture.
-  const key = PENDING_PREFIX + crypto.randomUUID();
+  const randomId = typeof crypto.randomUUID === "function" ? crypto.randomUUID() :
+    Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, "0")).join("");
+  const key = PENDING_PREFIX + randomId;
   const record = {
     version: 1,
     createdAt: new Date().toISOString(),
@@ -69,7 +71,7 @@ async function persistCapture(payload) {
     throw new Error("正文超过本地恢复单条 2 MiB 上限，未发送；请保留原文");
   }
   const existing = await getLocal(null);
-  if (Object.keys(existing).filter(key => key.startsWith(PENDING_PREFIX)).length >= MAX_PENDING_RECORDS) {
+  if (Object.keys(existing).filter(existingKey => existingKey.startsWith(PENDING_PREFIX)).length >= MAX_PENDING_RECORDS) {
     throw new Error("待恢复记录已达 100 项，请先处理现有记录；未发送且不会清除旧记录");
   }
   try {
@@ -78,7 +80,7 @@ async function persistCapture(payload) {
       throw new Error("写入后校验失败");
     }
   } catch (error) {
-    throw new Error("本地存储失败，未发送。请释放扩展存储后重新剪藏: " + error.message);
+    throw new Error("本地存储或校验失败，未发送。请先检查待恢复列表和存储空间: " + error.message);
   }
   return key;
 }
@@ -163,7 +165,7 @@ async function refreshPending() {
     for (const [key, record] of entries) {
       const row = document.createElement("li");
       const title = document.createElement("div");
-      title.textContent = record?.payload?.extracted?.title || record?.payload?.content || "无法识别的待恢复记录";
+      title.textContent = String(record?.payload?.extracted?.title || record?.payload?.content || "无法识别的待恢复记录").slice(0, 240);
       const detail = document.createElement("small");
       detail.textContent = (record?.destination || "未知目标") + " · " + (record?.createdAt || "未知时间");
       const button = document.createElement("button");
@@ -219,6 +221,7 @@ async function extractPage() {
   document.getElementById("page-url").textContent = tab.url || "";
   try {
     const response = await extensionCall(browserAPI.tabs, "sendMessage", tab.id, { action: "extract" });
+    if (!response) throw new Error("页面未响应");
     if (response?.ok) updateExtractedPage(tab, response);
     else document.getElementById("content-info").textContent = "提取失败: " + (response?.error || "未知错误");
   } catch (_) {

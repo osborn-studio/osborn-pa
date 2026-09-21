@@ -8,7 +8,7 @@ No background sender, new bundle dependency, or capture protocol is introduced.
 
 ## User flow
 
-- A new capture writes one `capture.pending.v1.<random UUID>` record. It contains
+- A new capture writes one `capture.pending.v1.<random 128-bit ID>` record. It contains
   the original payload, creation time, normalized destination, schema version,
   and SHA-256 credential fingerprint. The raw bearer token remains only in the
   existing settings, not in pending records.
@@ -120,3 +120,10 @@ sessions overriding bearer identity, but cannot detect server owner reassignment
 A URL-keyed duplicate acknowledgement can discard a changed recapture according
 to existing server semantics; the client does not promise that recapture replaces
 content. No full responses or article bodies are copied into audit logs.
+
+Safari ID creation falls back to `crypto.getRandomValues` when `randomUUID` is
+unavailable. Generator import bindings are checked before inlining. Any
+platform-level redirect of the configured save endpoint now causes a preserved
+pending save rather than silent forwarding; monitor that endpoint during domain
+changes. Anonymous POST checks on apex and www returned 401 without redirects
+on 2026-09-21; this does not validate authenticated ingestion.
