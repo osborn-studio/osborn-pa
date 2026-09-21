@@ -8,6 +8,9 @@ export const metadata = {
   title: '工作台 · OSBORN PA',
 };
 
-export default function WorkspacePage() {
-  return <TideCalendar surface="workspace" />;
+export default async function WorkspacePage({ searchParams }) {
+  const params = await searchParams;
+  // Match URLSearchParams.get: repeated view parameters use the first value.
+  const queryView = Array.isArray(params?.view) ? params.view[0] : params?.view;
+  return <TideCalendar surface="workspace" queryView={queryView} />;
 }

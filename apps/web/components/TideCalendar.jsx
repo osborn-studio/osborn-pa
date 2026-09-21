@@ -8,6 +8,7 @@
 
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { SK, ld, sv, todayStr, todayLabel, I, S, COLS, TIMEZONES, setTZ, getTZ } from "./lib";
 import { DEFAULT_TIMEZONE, localHHMM } from "../lib/i18n/timezone.js";
 import GoalBoard from "./GoalBoard";
@@ -321,18 +322,12 @@ const MODULE_NAV_ITEMS = [
   { k: "priority", href: "/workspace?view=priority", icon: <I.Diamond />, label: "轻重缓急" },
   { k: "matrix", href: "/workspace?view=matrix", icon: <I.Gantt />, label: "要事矩阵" },
 ];
-function readShellViewFromUrl() {
-  if (typeof window === "undefined") return null;
-  try {
-    const v = new URLSearchParams(window.location.search).get("view");
-    if (v === "gantt") return "priority";
-    return v && SHELL_VIEW_VALUES.has(v) ? v : null;
-  } catch {
-    return null;
-  }
+function resolveShellView(v) {
+  if (v === "gantt") return "priority";
+  return SHELL_VIEW_VALUES.has(v) ? v : "workspace";
 }
 
-export default function TideCalendar({ surface = "shell" }) {
+export default function TideCalendar({ surface = "shell", queryView }) {
   const isGoalSurface = surface === "goal";
   const isCalendarSurface = surface === "calendar";
   const isMorningSurface = surface === "morning";
@@ -340,14 +335,13 @@ export default function TideCalendar({ surface = "shell" }) {
   const initMode = getTimeMode(DEFAULT_TIMEZONE);
   // On the shell, prefer ?view=<x> from the URL. Sub-surfaces ignore the
   // query param so their own initial view stays authoritative.
-  const initialView = isGoalSurface
+  const view = isGoalSurface
     ? "board"
     : isCalendarSurface
       ? "schedule"
       : isMorningSurface
         ? "_morning"
-        : (readShellViewFromUrl() || "workspace");
-  const [view, setView] = useState(initialView);
+        : resolveShellView(queryView);
   const [goals, setGoals] = useState([]);
   const [archived, setArchived] = useState([]);
   const goalCollectionsRef = useRef({ active: [], archived: [] });
@@ -872,20 +866,14 @@ export default function TideCalendar({ surface = "shell" }) {
     <nav style={S.nav} className="humaner-nav" aria-label="模块导航">
       {MODULE_NAV_ITEMS.map(t => {
         const active = activeKey === t.k;
-        const handleClick = (e) => {
-          if (!isShellSurface) return;
-          e.preventDefault();
-          setView(t.k);
-        };
         return (
-          <a
+          <Link
             key={t.k}
             href={t.href}
             style={{ ...S.navBtn, ...(active ? S.navAct : {}), textDecoration: "none" }}
-            onClick={handleClick}
           >
             {t.icon}<span>{t.label}</span>
-          </a>
+          </Link>
         );
       })}
     </nav>
