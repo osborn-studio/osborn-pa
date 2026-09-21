@@ -85,6 +85,8 @@ jobs:
         run: node apps/web/scripts/test-knowledge-reader-status-db.mjs
       - name: Reader status lost response, reload and two-tab ordering in Chromium
         run: node apps/web/scripts/test-knowledge-reader-status-browser.mjs
+      - name: Workspace query navigation browser regression
+        run: node apps/web/scripts/test-workspace-view-navigation-browser.mjs
       - name: Translation reader original, reload, and delayed responses in Chromium
         run: node apps/web/scripts/test-knowledge-translation-ui.mjs
       - name: Canonical local materializer filesystem and recovery
