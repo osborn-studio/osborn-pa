@@ -1,5 +1,6 @@
 'use client';
 import { useState, useEffect, useCallback } from 'react';
+import { useTranslationReader } from '../../components/knowledge/useTranslationReader.js';
 import knowledgeRepo from '../../lib/local/repos/knowledge';
 import outbox from '../../lib/local/outbox';
 import { TOKEN, hdrs } from '../../components/knowledge/helpers';
@@ -24,8 +25,8 @@ export default function KnowledgePage() {
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
 
   const [selectedId, setSelectedId] = useState(null);
-  const [content, setContent] = useState(null);
-  const [contentLoading, setContentLoading] = useState(false);
+  const reader = useTranslationReader(selectedId, hdrs, knowledgeRepo);
+  const { content, loading: contentLoading, translating, translateArticle } = reader;
 
   const [activeFolder, setActiveFolder] = useState('');
   const [activeTag, setActiveTag] = useState('');
@@ -117,42 +118,6 @@ export default function KnowledgePage() {
     window.history.replaceState({}, '', url);
   }, [selectedId]);
 
-  // Load content when selecting — L1 cached body first for offline reading
-  useEffect(() => {
-    if (!selectedId) { setContent(null); return; }
-    setContentLoading(true);
-    setContent(null);
-    let cancelled = false;
-
-    (async () => {
-      try {
-        const cachedBody = await knowledgeRepo.getCachedArticleContent(selectedId);
-        if (!cancelled && cachedBody) {
-          setContent(cachedBody);
-        }
-      } catch { /* ignore */ }
-    })();
-
-    fetch(`/api/knowledge-content?id=${selectedId}`, { headers: hdrs })
-      .then(r => r.json())
-      .then(d => {
-        if (cancelled) return;
-        const body = d.content || d.summary || null;
-        setContent(body);
-        if (body) knowledgeRepo.setArticleContent(selectedId, body).catch(() => {});
-        // Load pre-generated digest if available
-        if (d.digest) setDigest(d.digest);
-        // Also update summary if it came from vault
-        if (d.summary) {
-          setArticles(prev => prev.map(a => a.id === selectedId && !a.summary ? { ...a, summary: d.summary } : a));
-        }
-      })
-      .catch(() => { if (!cancelled) setContent(prev => prev || null); })
-      .finally(() => { if (!cancelled) setContentLoading(false); });
-
-    return () => { cancelled = true; };
-  }, [selectedId]);
-
   // Phase B: knowledge mutations 走 outbox。Optimistic UI + IDB → enqueue → 立即尝试 replay。
   // dedupeBucket 区分 read/star/archive，避免 toggleRead 和 toggleStar 的 patch 互相覆盖。
   const enqueueKnowledgeMutation = useCallback(async (id, status) => {
@@ -201,8 +166,13 @@ export default function KnowledgePage() {
     catch (e) { console.error(e); }
   }, [enqueueKnowledgeMutation]);
 
-  const [translating, setTranslating] = useState(false);
   const [digest, setDigest] = useState(null);
+  useEffect(() => {
+    const data = reader.loadedArticle;
+    if (!data) return;
+    if (data.digest) setDigest(data.digest);
+    if (data.summary) setArticles(prev => prev.map(a => a.id === selectedId && !a.summary ? { ...a, summary: data.summary } : a));
+  }, [reader.loadedArticle, selectedId]);
   const { ttsState, progress: ttsProgress, speed, voice: ttsVoice, startTts, pauseTts, resumeTts, stopTts, seekTo, skipForward, cycleSpeed, changeVoice } = useTts();
 
   // Stop TTS and clear digest when switching articles
@@ -214,35 +184,6 @@ export default function KnowledgePage() {
     if (ttsState === 'paused') { resumeTts(); return; }
     if (content) startTts(content);
   }, [ttsState, content, pauseTts, resumeTts, startTts]);
-
-  const translateArticle = useCallback(async (article) => {
-    if (translating) return;
-    setTranslating(true);
-    try {
-      const res = await fetch('/api/knowledge-translate', {
-        method: 'POST', headers: hdrs, body: JSON.stringify({ id: article.id }),
-      });
-      if (!res.ok) { const e = await res.json().catch(() => ({})); alert(`翻译失败 (${res.status}): ${e.error || '请求超时或服务器错误'}`); return; }
-      // SSE stream response — read until we get the final result
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-      }
-      // Parse last SSE data line
-      const lines = buf.split('\n').filter(l => l.startsWith('data: '));
-      const last = lines[lines.length - 1];
-      if (last) {
-        const data = JSON.parse(last.slice(6));
-        if (data.error) { alert(`翻译失败: ${data.error}`); return; }
-        if (data.ok && data.content) { setContent(data.content); }
-      }
-    } catch (e) { console.error(e); alert('翻译请求失败'); }
-    finally { setTranslating(false); }
-  }, [translating]);
 
   const handleSearch = (e) => { e.preventDefault(); setSearchQuery(searchInput); setPage(1); };
   const clearFilters = () => { setActiveFolder(''); setActiveTag(''); setActiveStatus(''); setActiveCorpusState(''); setActiveActionState(''); setSearchQuery(''); setSearchInput(''); setPage(1); };
@@ -264,6 +205,10 @@ export default function KnowledgePage() {
         onToggleStar={toggleStar}
         onTranslate={translateArticle}
         translating={translating}
+        translation={reader.translation}
+        translationStatus={reader.translationStatus}
+        contentVersion={reader.version}
+        onContentVersion={reader.selectVersion}
         digest={digest}
         onTtsToggle={handleTtsToggle}
         onTtsStop={stopTts}
@@ -350,6 +295,10 @@ export default function KnowledgePage() {
             onToggleStar={toggleStar}
             onTranslate={translateArticle}
             translating={translating}
+            translation={reader.translation}
+            translationStatus={reader.translationStatus}
+            contentVersion={reader.version}
+            onContentVersion={reader.selectVersion}
             digest={digest}
             onTtsToggle={handleTtsToggle}
             onTtsStop={stopTts}

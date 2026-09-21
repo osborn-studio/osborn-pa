@@ -1,14 +1,15 @@
 'use client';
 import { useEffect, useRef } from 'react';
-import { ytId, md2html, fl, ago } from './helpers';
+import { ytId, fl, ago } from './helpers';
 import { I } from './icons';
 import { S } from './styles';
+import ReaderDocument from './reader/ReaderDocument';
 import DigestCard from './DigestCard';
 import TtsPlayerBar from './TtsPlayerBar';
 import WorkspaceAssign from './WorkspaceAssign';
 
 // ── Reading Panel (shared between desktop right-pane and mobile full-screen) ──
-export default function ReadingPanel({ article, content, loading, onClose, onToggleRead, onArchive, onToggleStar, onTranslate, translating, digest, onTtsToggle, onTtsStop, ttsState, ttsProps, isMobile }) {
+export default function ReadingPanel({ article, content, loading, onClose, onToggleRead, onArchive, onToggleStar, onTranslate, translating, translation, translationStatus, contentVersion, onContentVersion, digest, onTtsToggle, onTtsStop, ttsState, ttsProps, isMobile }) {
   const readTimerRef = useRef(null);
   const vid = ytId(article.url);
   const folder = article.obsidian_path?.split('/')[0] || '00-inbox';
@@ -22,7 +23,7 @@ export default function ReadingPanel({ article, content, loading, onClose, onTog
   }, [article, onToggleRead]);
 
   return (
-    <div style={isMobile ? S.mobileReader : S.readerPane}>
+    <div style={isMobile ? S.mobileReader : { ...S.readerPane, minWidth: 0 }}>
       {/* Top bar */}
       {isMobile && (
         <div style={S.mobileTopBar}>
@@ -36,6 +37,7 @@ export default function ReadingPanel({ article, content, loading, onClose, onTog
           </button>
           <button
             style={{ ...S.readToggle, color: translating ? 'var(--accent)' : 'rgba(232,230,225,0.3)', opacity: translating ? 0.6 : 1 }}
+            aria-label="翻译为双语版本"
             onClick={() => !translating && onTranslate(article)}
             disabled={translating}
           >
@@ -117,14 +119,22 @@ export default function ReadingPanel({ article, content, loading, onClose, onTog
           </div>
         )}
 
+        {translation && (
+          <div role="group" aria-label="阅读版本" data-source-revision={translation.revision_id} style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            <button style={{ ...S.translateBtn, opacity: contentVersion === 'original' ? 1 : 0.6 }} aria-pressed={contentVersion === 'original'} onClick={() => onContentVersion('original')}>原文</button>
+            <button style={{ ...S.translateBtn, opacity: contentVersion === 'translation' ? 1 : 0.6 }} aria-pressed={contentVersion === 'translation'} onClick={() => onContentVersion('translation')}>双语译文</button>
+          </div>
+        )}
+
+        {(translationStatus === 'stale' || translationStatus === 'unavailable') &&
+          <p role="status" style={{ opacity: 0.65, fontSize: 12 }}>译文暂不可用，请重新加载后重试。</p>}
         {/* Full content */}
         {loading ? (
           <div style={S.contentLoading}>加载全文...</div>
         ) : content ? (
-          <div
-            style={S.contentBody}
-            dangerouslySetInnerHTML={{ __html: `<p style="margin:10px 0;line-height:1.8">${md2html(content)}</p>` }}
-          />
+          <div style={S.contentBody}>
+            <ReaderDocument text={content} source={article.url} vaultImages />
+          </div>
         ) : (
           <div style={S.noContent}>
             <p style={S.noContentText}>
