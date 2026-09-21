@@ -139,7 +139,7 @@ try {
   assert.equal(count('knowledge_legacy_write_policies'),0,'migration never activates');
   const noPermits=()=>assert.equal(count('knowledge_fence_private.write_context'),0,'no reusable permit remains');
   for (const role of ['anon','authenticated','service_role']) {
-    fails(`SET ROLE ${role}; SELECT public.activate_knowledge_legacy_write_fence(${quote(users[0])})`,/permission denied/);
+    fails(`SET ROLE ${role}; SELECT public.activate_knowledge_legacy_write_fence(${quote(users[0])},1)`,/permission denied/);
     fails(`SET ROLE ${role}; SELECT * FROM knowledge_fence_private.write_context`,/permission denied/);
     fails(`SET ROLE ${role}; SELECT knowledge_fence_private.permit(${quote(users[0])},'saved_urls','INSERT',null,'{}')`,/permission denied/);
     fails(`SET ROLE ${role}; INSERT INTO knowledge_legacy_write_policies(user_id) VALUES(${quote(users[0])})`,/permission denied/);
@@ -147,7 +147,7 @@ try {
   const callers=JSON.parse(sql(`SELECT json_agg(proname ORDER BY proname) FROM pg_proc WHERE prosrc LIKE '%knowledge_fence_private.permit(%'`));
   assert.deepEqual(callers,['knowledge_capture','knowledge_capture_legacy','knowledge_materialization_ack']);
   sql(`INSERT INTO knowledge_capture_account(user_id) VALUES(${quote(users[0])}),(${quote(users[1])});
-    SELECT activate_knowledge_legacy_write_fence(${quote(users[0])}); SELECT activate_knowledge_legacy_write_fence(${quote(users[0])});`);
+    SELECT activate_knowledge_legacy_write_fence(${quote(users[0])},1); SELECT activate_knowledge_legacy_write_fence(${quote(users[0])},1);`);
   assert.equal(count('knowledge_legacy_write_policies'),1);
   const first=capture(input('https://example.org/fenced','# Original\nActual original text'));
   assert.equal(first.ok,true);const itemId=first.canonical.content_item_id,savedId=first.canonical.id;
@@ -155,12 +155,12 @@ try {
   const canonicalLegacy = value => rpcNow('knowledge_capture_legacy',{p_user:users[0],p_capture:normalized({...value,capture:{...value.capture,intent:'import',processing_mode:'async'}}),p_options:{strategy:'auto',title:'Supplied title',external:{id:'external-1',imported_at:'2026-09-20T10:30:00+08:00'}}});
   const legacy=canonicalLegacy(input('https://example.org/legacy-fenced','Original client bytes'));
   assert.equal(legacy.ok,true);assert.equal(legacy.title,'Supplied title');noPermits();
-  sql(`SET timezone='Asia/Shanghai';`);
-  const tz=canonicalLegacy(input('https://example.org/timezone-fenced','Time zone fixture'));
-  // external identity makes this a duplicate, preserving the original canonical ID.
-  assert.equal(tz.canonical.id,legacy.canonical.id);noPermits();
+  const tzInput=input('https://example.org/timezone-fenced','Time zone fixture');
+  const tz=JSON.parse(sql(`SET timezone='Asia/Shanghai'; ${rpcSql('knowledge_capture_legacy',{p_user:users[0],p_capture:normalized({...tzInput,capture:{...tzInput.capture,intent:'import',processing_mode:'async'}}),p_options:{strategy:'auto',title:'Timezone title',external:{id:'tz-new',imported_at:'2026-09-20T10:30:00+08:00'}}})}`));
+  assert.equal(tz.ok,true);assert.notEqual(tz.canonical.id,legacy.canonical.id);noPermits();
   const savedJSON=()=>sql(`SELECT to_jsonb(s) FROM saved_urls s WHERE id=${quote(savedId)}`);
   const before=savedJSON();
+  fails(`SELECT activate_knowledge_legacy_write_fence(${quote(users[0])},0)`,/KNOWLEDGE_FENCE_EPOCH_CHANGED/);
   for (const patch of ["content='overwritten'","title='changed'","obsidian_path='elsewhere.md'","tags=ARRAY['unreviewed']",`user_id=${quote(users[1])}`]) {
     fails(`SET ROLE service_role; UPDATE saved_urls SET ${patch} WHERE id=${quote(savedId)}`,/KNOWLEDGE_CANONICAL_WRITE_REQUIRED/);
   }
@@ -186,6 +186,8 @@ try {
     INSERT INTO saved_urls(user_id,url,title,summary) VALUES(${quote(users[0])},'https://example.org/bad-permit','Permitted','unlisted non-null'); COMMIT`,/KNOWLEDGE_CANONICAL_WRITE_REQUIRED/);
   fails(`BEGIN; SELECT knowledge_fence_private.permit(${quote(users[0])},'saved_urls','UPDATE',${quote(savedId)},'{"title":"Permitted"}');
     UPDATE saved_urls SET title='Permitted' WHERE user_id=${quote(users[0])}; COMMIT`,/KNOWLEDGE_CANONICAL_WRITE_REQUIRED/);
+  fails(`BEGIN; SELECT knowledge_fence_private.permit(${quote(users[0])},'saved_urls','UPDATE',${quote(savedId)},'{"tags":[]}');
+    UPDATE saved_urls SET tags=ARRAY['must-not-match-empty'] WHERE id=${quote(savedId)}; COMMIT`,/KNOWLEDGE_CANONICAL_WRITE_REQUIRED/);
   noPermits();assert.equal(savedJSON(),before);
   sql(`BEGIN; SELECT knowledge_fence_private.permit(${quote(users[0])},'saved_urls','UPDATE',${quote(savedId)},'{"archived_at":null}');
     UPDATE saved_urls SET archived_at=null WHERE id=${quote(savedId)}; COMMIT`);noPermits();
@@ -194,12 +196,12 @@ try {
   const oldId=randomUUID();
   sql(`SET ROLE service_role; INSERT INTO saved_urls(id,user_id,url,title) VALUES(${quote(oldId)},${quote(users[1])},'https://example.org/old','Legacy');
     UPDATE saved_urls SET summary='still compatible' WHERE id=${quote(oldId)}`);
-  fails(`SELECT activate_knowledge_legacy_write_fence(${quote(users[1])})`,/KNOWLEDGE_FENCE_IMPORT_INCOMPLETE/);
+  fails(`SELECT activate_knowledge_legacy_write_fence(${quote(users[1])},1)`,/KNOWLEDGE_FENCE_IMPORT_INCOMPLETE/);
   sql(`INSERT INTO content_item(user_id,canonical_id,saved_url_id,title_norm) VALUES(${quote(users[1])},gen_random_uuid(),${quote(oldId)},'Mapped fixture');
     INSERT INTO articles_queue(user_id,title,content,folder,filename,status) VALUES(${quote(users[1])},'Pending','body','inbox','old.md','pending')`);
   for(const status of ['pending','processing','failed']) {
     sql(`UPDATE articles_queue SET status=${quote(status)} WHERE user_id=${quote(users[1])}`);
-    fails(`SELECT activate_knowledge_legacy_write_fence(${quote(users[1])})`,/KNOWLEDGE_FENCE_QUEUE_RECONCILIATION_REQUIRED/);
+    fails(`SELECT activate_knowledge_legacy_write_fence(${quote(users[1])},1)`,/KNOWLEDGE_FENCE_QUEUE_RECONCILIATION_REQUIRED/);
   }
   sql(`UPDATE articles_queue SET status='synced' WHERE user_id=${quote(users[1])}`);
   // A real legacy write already holding the shared lock must finish before activation.
@@ -208,7 +210,7 @@ try {
   while(sql(`SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.application_name='pa-fence-race-writer' AND l.locktype='advisory' AND l.granted`) === '0') {
     assert.ok(Date.now()<deadline,'writer lock barrier');await new Promise(r=>setTimeout(r,20));
   }
-  await Promise.all([racingWriter,parallelSql(`SET lock_timeout='3s'; SELECT activate_knowledge_legacy_write_fence(${quote(users[1])})`)]);
+  await Promise.all([racingWriter,parallelSql(`SET lock_timeout='3s'; SELECT activate_knowledge_legacy_write_fence(${quote(users[1])},1)`)]);
   fails(`SET ROLE service_role; SELECT old_writer(${quote(oldId)})`,/KNOWLEDGE_CANONICAL_WRITE_REQUIRED/);
   noPermits();
 
@@ -219,6 +221,8 @@ try {
     VALUES(${quote(revisionId)},${quote(users[0])},${quote(itemId)},${quote(body)},encode(sha256(convert_to(${quote(body)},'UTF8')),'hex'),'markdown','complete','public-web-extractor-v1');
     UPDATE content_item SET current_revision_id=${quote(revisionId)},row_version=row_version+1,content_hash=encode(sha256(convert_to(${quote(body)},'UTF8')),'hex') WHERE id=${quote(itemId)}`);
   const doc=rpcNow('knowledge_materialization_snapshot',{p_user:users[0],p_epoch:1,p_item:itemId});
+  const nonUtcDoc=JSON.parse(sql(`SET timezone='Asia/Shanghai'; ${rpcSql('knowledge_materialization_snapshot',{p_user:users[0],p_epoch:1,p_item:itemId})}`));
+  assert.equal(nonUtcDoc.document_hash,doc.document_hash);assert.equal(nonUtcDoc.snapshot_token,doc.snapshot_token);
   const ackArgs={p_user:users[0],p_epoch:1,p_device:randomUUID(),p_item:itemId,p_snapshot_token:doc.snapshot_token,p_document_hash:doc.document_hash};
   const ack=rpcNow('knowledge_materialization_ack',ackArgs);assert.equal(ack.status,'verified_at_ack');noPermits();
   assert.equal(rpcNow('knowledge_materialization_ack',ackArgs).queue_id,ack.queue_id);noPermits();
@@ -237,7 +241,7 @@ try {
   sql(`DROP TRIGGER future_unknown ON saved_urls; DROP FUNCTION future_trigger();`);
   // Policy-only auth deletion remains possible; direct policy deletion does not.
   const erased=randomUUID();sql(`INSERT INTO auth.users VALUES(${quote(erased)}); INSERT INTO knowledge_capture_account(user_id) VALUES(${quote(erased)});
-    SELECT activate_knowledge_legacy_write_fence(${quote(erased)}); DELETE FROM auth.users WHERE id=${quote(erased)}`);
+    SELECT activate_knowledge_legacy_write_fence(${quote(erased)},1); DELETE FROM auth.users WHERE id=${quote(erased)}`);
   assert.equal(count('knowledge_legacy_write_policies',`user_id=${quote(erased)}`),0);
   console.log('Knowledge write fence: protected/unprotected RPCs, permission/GUC/definer denial, exact one-use permits, remainder checks, queue/import gates, real activation race, ACK replay, stale epochs, drift and policy cascade passed.');
 } finally {
