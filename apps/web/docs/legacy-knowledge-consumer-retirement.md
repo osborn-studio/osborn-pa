@@ -13,6 +13,8 @@ knowledge consumers under that OS user even if an old environment says `legacy`.
 The file is never read; even a symlink/directory retires. Inspection errors other
 than ENOENT fail closed. No path, credential or marker content is returned by API.
 On stateless deployments set the environment value explicitly to `retired`.
+Home resolution is lazy and errors fail closed. A configuration error (including
+whitespace/CRLF mode values) is not a reason to restore an old writer.
 
 Guarded entry points:
 
