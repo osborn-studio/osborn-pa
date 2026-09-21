@@ -81,6 +81,10 @@ jobs:
         run: node apps/web/scripts/test-knowledge-write-fence-db.mjs
       - name: PostgreSQL immutable translation artifacts and source fencing
         run: node apps/web/scripts/test-knowledge-translation-db.mjs
+      - name: PostgreSQL source-bound atomic knowledge goal confirmation
+        run: node apps/web/scripts/test-knowledge-goal-db.mjs
+      - name: Goal review confirmation and durable recovery in Chromium
+        run: node apps/web/scripts/test-review-goal-browser.mjs
       - name: Focused bounded canonical digest contracts
         run: npm test --workspace human-calendar -- __tests__/knowledge-digest-api.test.js __tests__/knowledge-digest-retired.test.js __tests__/knowledge-digest-reader.test.jsx __tests__/knowledge-digest-card.test.jsx
       - name: PostgreSQL bounded digest artifacts and lease fencing
