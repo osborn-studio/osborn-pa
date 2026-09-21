@@ -460,6 +460,23 @@ try {
     await page.getByRole("button", { name: "撤销读完", exact: true }).count(),
     1,
   );
+  for (const width of [390,1440]) {
+    reset(); replay.clear();
+    records[first].score={...records[first].score,current_valid:false,coverage_current:true,scoring_state:"complete",quality_basis:"available_text",language_coverage:"unvalidated",category_match:"default"};
+    await page.setViewportSize({width,height:900});
+    await page.goto(address + "?view=collection");
+    await page.getByRole("button",{name:/把好内容，读成自己的判断/}).click();
+    await page.locator("summary").filter({hasText:"规则 S · 90/110"}).click();
+    await page.getByText("当前语言未经词表验证。",{exact:true}).waitFor();
+    await page.getByText("使用默认财经领域规则。",{exact:true}).waitFor();
+    assert.equal(await page.getByRole("meter").count(),8);
+    await page.screenshot({path:join(output,`coverage-${width}.png`),fullPage:true});
+    records[first].score={current_valid:false,coverage_current:true,scoring_state:"waiting_body",score:null};
+    await page.reload();
+    await page.locator("summary").filter({hasText:"规则 待获取正文"}).waitFor();
+    assert.equal(await page.locator("summary").filter({hasText:"0/110"}).count(),0);
+    checks.push(`coverage limitations and missing-body distinction at ${width}px`);
+  }
   assert.deepEqual(errors, []);
   checks.push(
     "late reading response cannot corrupt reopened item during loading",
@@ -572,6 +589,23 @@ try {
     0,
   );
   checks.push("invalid item URL does not become an API path");
+  for (const width of [390,1440]) {
+    reset(); replay.clear();
+    records[first].score={...records[first].score,current_valid:false,coverage_current:true,scoring_state:"complete",quality_basis:"available_text",language_coverage:"unvalidated",category_match:"default"};
+    await page.setViewportSize({width,height:900});
+    await page.goto(address + "?view=collection");
+    await page.getByRole("button",{name:/把好内容，读成自己的判断/}).click();
+    await page.locator("summary").filter({hasText:"规则 S · 90/110"}).click();
+    await page.getByText("当前语言未经词表验证。",{exact:true}).waitFor();
+    await page.getByText("使用默认财经领域规则。",{exact:true}).waitFor();
+    assert.equal(await page.getByRole("meter").count(),8);
+    await page.screenshot({path:join(output,`coverage-${width}.png`),fullPage:true});
+    records[first].score={current_valid:false,coverage_current:true,scoring_state:"waiting_body",score:null};
+    await page.reload();
+    await page.locator("summary").filter({hasText:"规则 待获取正文"}).waitFor();
+    assert.equal(await page.locator("summary").filter({hasText:"0/110"}).count(),0);
+    checks.push(`coverage limitations and missing-body distinction at ${width}px`);
+  }
   assert.deepEqual(errors, []);
   await writeFile(
     join(output, "validation.json"),

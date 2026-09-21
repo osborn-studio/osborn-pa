@@ -1,3 +1,4 @@
+import { scoreCoverageLabel } from "../../../lib/knowledge/score-coverage-label.mjs";
 const dimensions = [
   [
     "depth",
@@ -61,18 +62,20 @@ const reasons = {
   unsupported_format: "当前规则适用于中文长文，此内容格式尚不适用。",
 };
 export default function ScoreBreakdown({ score }) {
-  if (score?.current_valid !== true)
+  const coverage=scoreCoverageLabel(score);
+  if (score?.current_valid !== true && !["scored","provisional"].includes(coverage.state))
     return (
-      <p>{reasons[score?.reason_code] || "当前正文版本还没有有效评分。"}</p>
+      <p>{reasons[score?.reason_code] || coverage.label}</p>
     );
   if (score.fast_rejected)
     return (
-      <p>
+      <><div>{coverage.warnings.map(text=><p key={text}>{text}</p>)}</div><p>
         命中短文或快讯标题过滤，规则分为 0/110。你仍可阅读原文并记录个人判断。
-      </p>
+      </p></>
     );
   return (
     <>
+      {coverage.warnings.map(text=><p key={text}>{text}</p>)}
       <dl className="score-dimensions">
         {dimensions.map(([key, label, explain]) => {
           const d = score.details?.[key];
