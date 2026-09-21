@@ -79,6 +79,10 @@ jobs:
         run: node apps/web/scripts/test-knowledge-legacy-capture-db.mjs
       - name: PostgreSQL account knowledge legacy writer fence
         run: node apps/web/scripts/test-knowledge-write-fence-db.mjs
+      - name: PostgreSQL immutable translation artifacts and source fencing
+        run: node apps/web/scripts/test-knowledge-translation-db.mjs
+      - name: Translation reader original, reload, and delayed responses in Chromium
+        run: node apps/web/scripts/test-knowledge-translation-ui.mjs
       - name: Canonical local materializer filesystem and recovery
         run: python3 apps/web/scripts/test_knowledge_materialize.py
       - name: PostgreSQL canonical Markdown materialization
