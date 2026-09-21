@@ -198,7 +198,7 @@ describe("saveKnowledge service", () => {
     expect(result.result.materialization.sync_status).toBe("materialized");
     expect(repo.create).toHaveBeenCalledOnce();
     expect(repo.enqueue).not.toHaveBeenCalled();
-    expect(digestGenerator).toHaveBeenCalledOnce();
+    expect(digestGenerator).not.toHaveBeenCalled();
   });
 
   it("queues text content when obsidian is offline", async () => {
@@ -231,7 +231,7 @@ describe("saveKnowledge service", () => {
     expect(result.result.materialization.sync_status).toBe("pending_sync");
     expect(repo.enqueue).toHaveBeenCalledOnce();
     expect(repo.create).toHaveBeenCalledOnce();
-    expect(digestGenerator).toHaveBeenCalledOnce();
+    expect(digestGenerator).not.toHaveBeenCalled();
   });
 
   it("refetches content when only extracted title is present", async () => {
