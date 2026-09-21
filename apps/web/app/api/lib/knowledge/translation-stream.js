@@ -1,9 +1,15 @@
+export const MAX_TRANSLATION_PARAGRAPHS = 25;
+
 // Parse complete SSE events, never individual network chunks. No provider calls.
 export async function readTranslationStream(body, onProgress = () => {}) {
   if (!body?.getReader) throw new Error('TRANSLATION_STREAM_MISSING');
   const reader = body.getReader();
   const decoder = new TextDecoder('utf-8', { fatal: true });
   let buffer = '', data = [], text = '', stopped = false, finished = false, bytes = 0;
+  function decode(value, options) {
+    try { return decoder.decode(value, options); }
+    catch { throw new Error('TRANSLATION_INVALID_EVENT'); }
+  }
   function dispatch() {
     if (!data.length) return;
     const payload = data.join('\n'); data = [];
@@ -14,9 +20,11 @@ export async function readTranslationStream(body, onProgress = () => {}) {
     }
     let event;
     try { event = JSON.parse(payload); } catch { throw new Error('TRANSLATION_INVALID_EVENT'); }
+    if (!event || typeof event !== 'object' || Array.isArray(event)) throw new Error('TRANSLATION_INVALID_EVENT');
     if (event.error || !Array.isArray(event.choices)) throw new Error('TRANSLATION_PROVIDER_ERROR');
     // Empty choices are a provider usage-only frame, not completion evidence.
     for (const choice of event.choices) {
+      if (!choice || typeof choice !== 'object' || Array.isArray(choice)) throw new Error('TRANSLATION_INVALID_EVENT');
       if (choice.index !== undefined && choice.index !== 0) throw new Error('TRANSLATION_INVALID_EVENT');
       if (choice.delta?.refusal || choice.delta?.tool_calls) throw new Error('TRANSLATION_INCOMPLETE');
       const delta = choice.delta?.content;
@@ -41,12 +49,12 @@ export async function readTranslationStream(body, onProgress = () => {}) {
     while (!finished) {
       const chunk = await reader.read();
       if (chunk.done) {
-        decoder.decode(); // Validate a trailing incomplete UTF-8 sequence too.
+        decode(); // Validate a trailing incomplete UTF-8 sequence too.
         break;
       }
       bytes += chunk.value.byteLength;
       if (bytes > 8_000_000) throw new Error('TRANSLATION_TOO_LARGE');
-      buffer += decoder.decode(chunk.value, { stream: true });
+      buffer += decode(chunk.value, { stream: true });
       let newline;
       while (!finished && (newline = buffer.indexOf('\n')) !== -1) {
         const value = buffer.slice(0, newline).replace(/\r$/, '');
@@ -63,7 +71,7 @@ export async function readTranslationStream(body, onProgress = () => {}) {
 }
 
 export function parseCompleteTranslations(raw, count) {
-  if (typeof raw !== 'string' || !Number.isInteger(count) || count < 1 || count > 25) {
+  if (typeof raw !== 'string' || !Number.isInteger(count) || count < 1 || count > MAX_TRANSLATION_PARAGRAPHS) {
     throw new Error('TRANSLATION_INCOMPLETE');
   }
   const markers = [...raw.matchAll(/^\[(\d+)\][ \t]*/gm)];
