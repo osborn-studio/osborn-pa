@@ -1,3 +1,4 @@
+import { selectPublicSource } from './public-source-adapters.js';
 // Bounded HTTPS public-page fetch and article extraction for the trusted
 // extraction worker. This module never reads env, cookies, browser state or
 // credentials, never follows a redirect without revalidating it, and never
@@ -591,9 +592,10 @@ export function resolveContentType(bytes, headerContentType) {
  * Positive completeness contract. `complete` is asserted ONLY when ALL of the
  * following hold for the full, untruncated document (a fully received HTML
  * document is never by itself evidence of a full article):
- *   1. The page has exactly one explicit article container (one top-level
+ *   1. The page matches a pinned publisher template (currently Go blog, full
+ *      main preserved), or has exactly one explicit article container (one top-level
  *      <article>, else one <main>, else one [itemprop=articleBody]).
- *   2. Readability extracts a main article with at least two real paragraphs
+ *   2. Readability or the pinned template preserves an article with at least two real paragraphs
  *      and at least LIMITS.minArticleChars visible characters.
  *   3. No password login form, no declared (JSON-LD isAccessibleForFree=false)
  *      or marked (paywall/regwall/metered) paywall.
@@ -643,10 +645,15 @@ function parseDocument(bytes, url, { limits, contentType, JSDOM, VirtualConsole,
   const loginForm = Boolean(doc.querySelector('input[type="password"]'));
   const nextLink = Boolean(doc.querySelector('head link[rel="next"]'));
   // Inspect the source container BEFORE Readability prunes anything.
-  const container = findArticleContainer(doc);
+  const adapted = selectPublicSource(doc, url);
+  const container = adapted?.matched ? { kind: adapted.kind, node: adapted.evidenceNode } : findArticleContainer(doc);
   const source = container.node ? containerEvidence(container.node) : null;
-  const article = new Readability(doc, { charThreshold: limits.minArticleChars }).parse();
+  // A verified publisher template preserves the whole main without heuristic
+  // pruning. Generic sources continue through Readability unchanged.
+  const article = adapted?.matched ? { content: adapted.node.outerHTML, title: adapted.title,
+    textContent: source.text } : new Readability(doc, { charThreshold: limits.minArticleChars }).parse();
   const checks = { login_form: loginForm, paywall_declared: declaredPaywall, paywall_markup: paywallMarkup, next_link: nextLink, og_type: ogType,
+    source_adapter: adapted?.name ?? null, source_template_matched: adapted?.matched ?? null,
     container: container.kind, container_blocks: source?.blocks.length ?? null, container_images: source?.images ?? null,
     container_media: source?.media ?? null, source_continuation: source?.continuation ?? null, declared_body_segments: declaredSegments.length };
   if (!article || !article.content) {
@@ -658,8 +665,12 @@ function parseDocument(bytes, url, { limits, contentType, JSDOM, VirtualConsole,
   const { markdown, paragraphs, images } = articleToMarkdown(fragment);
   // Visible article characters (Readability text), not link targets or markup.
   const chars = String(article.textContent ?? '').replace(/\s/g, '').length;
-  const readerable = paragraphs >= 2 && chars >= limits.minArticleChars;
-  Object.assign(checks, { readerable, continuation, text_chars: chars, paragraph_count: paragraphs, image_count: images });
+  const bodyCheck = adapted?.matched ? articleToMarkdown(adapted.articleBody) : null;
+  const classificationChars = bodyCheck ? containerEvidence(adapted.articleBody).text.length : chars;
+  const classificationParagraphs = bodyCheck ? bodyCheck.paragraphs : paragraphs;
+  const readerable = paragraphs >= 2 && chars >= limits.minArticleChars
+    && classificationParagraphs >= 2 && classificationChars >= limits.minArticleChars;
+  Object.assign(checks, { classification_text_chars: classificationChars, classification_paragraph_count: classificationParagraphs, readerable, continuation, text_chars: chars, paragraph_count: paragraphs, image_count: images });
   if (loginForm && chars < 500) return { outcome: 'blocked', reason: 'login_required', body_text: '', original_title: title, language, checks };
   if (!markdown || chars < limits.minArticleChars) return { outcome: 'failed', reason: 'no_article_found', body_text: '', original_title: title, language, checks };
   if (Buffer.byteLength(markdown, 'utf8') > limits.maxBodyBytes) return { outcome: 'blocked', reason: 'oversize', body_text: '', original_title: title, language, checks };
@@ -669,8 +680,10 @@ function parseDocument(bytes, url, { limits, contentType, JSDOM, VirtualConsole,
   let reason = null;
   if (declaredPaywall) reason = 'paywall_declared';
   else if (paywallMarkup) reason = 'paywall_markup';
+  else if (loginForm) reason = 'login_required';
   else if (continuation) reason = 'continuation_detected';
   else if (ogType && !/(article|news|blog|post)/.test(ogType)) reason = 'not_article_page';
+  else if (adapted && !adapted.matched) reason = adapted.reason;
   else if (!readerable) reason = 'low_readability_confidence';
   else if (!source) reason = container.reason;
   else {
@@ -687,7 +700,7 @@ function parseDocument(bytes, url, { limits, contentType, JSDOM, VirtualConsole,
     else if (source.media) reason = 'media_omitted';
   }
   if (reason) return { outcome: 'partial', reason, body_text: markdown, original_title, language, checks };
-  const article_format = chars >= limits.longformChars && paragraphs >= limits.longformParagraphs ? 'longform' : 'short';
+  const article_format = classificationChars >= limits.longformChars && classificationParagraphs >= limits.longformParagraphs ? 'longform' : 'short';
   return { outcome: 'complete', reason: null, body_text: markdown, original_title, language, article_format, checks };
 }
 
