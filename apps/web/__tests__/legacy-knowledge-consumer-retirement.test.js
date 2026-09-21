@@ -45,6 +45,13 @@ describe('local retirement policy', () => {
     const stat = () => { throw Object.assign(new Error('private path/credential'), { code }); };
     expect(legacyKnowledgeConsumerState({ env: {}, stat })).toEqual({ active: false, code: 'LEGACY_KNOWLEDGE_CONFIGURATION_ERROR' });
   });
+  it('home resolution failures are contained and explicit retirement never resolves home', () => {
+    const getHome = vi.fn(() => { throw new Error('private account info'); });
+    expect(legacyKnowledgeConsumerState({ env: { KNOWLEDGE_LEGACY_CONSUMER_MODE: 'retired' }, getHome }).code).toBe('LEGACY_KNOWLEDGE_RETIRED');
+    expect(getHome).not.toHaveBeenCalled();
+    expect(legacyKnowledgeConsumerState({ env: {}, getHome })).toEqual({ active: false, code: 'LEGACY_KNOWLEDGE_CONFIGURATION_ERROR' });
+    expect(getHome).toHaveBeenCalledOnce();
+  });
   it('direct assertion uses stable diagnostic', () => { expect(() => assertLegacyKnowledgeConsumerActive()).toThrow('LEGACY_KNOWLEDGE_RETIRED'); });
 });
 describe('worker behavior', () => {

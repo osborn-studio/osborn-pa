@@ -6,7 +6,8 @@ import { join } from "node:path";
 
 export function legacyKnowledgeConsumerState({
   env = process.env,
-  retirementFile = join(homedir(), ".config", "osborn-pa", "legacy-knowledge-consumers.retired"),
+  retirementFile,
+  getHome = homedir,
   stat = lstatSync,
 } = {}) {
   const mode = env.KNOWLEDGE_LEGACY_CONSUMER_MODE;
@@ -16,7 +17,8 @@ export function legacyKnowledgeConsumerState({
   if (mode === "retired") return { active: false, code: "LEGACY_KNOWLEDGE_RETIRED" };
   try {
     // Any directory entry (including a symlink) retires. Never follow/read it.
-    stat(retirementFile);
+    const marker = retirementFile ?? join(getHome(), ".config", "osborn-pa", "legacy-knowledge-consumers.retired");
+    stat(marker);
     return { active: false, code: "LEGACY_KNOWLEDGE_RETIRED" };
   } catch (error) {
     if (error?.code !== "ENOENT") {
