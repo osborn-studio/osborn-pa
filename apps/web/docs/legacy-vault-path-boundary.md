@@ -17,3 +17,12 @@ edited legacy notes. Those consumers still require retirement; the canonical
 Python materializer separately uses directory descriptors, O_NOFOLLOW and atomic
 no-replace writes. The legacy API still has its old queue-state semantics; it does
 not gain account fencing, retries or queue reconciliation in this change.
+
+A successful cloud extraction stays labelled extracted if local note validation or
+writing fails; a separate bounded warning reports that materialization failed. The
+cloud body is not discarded or relabelled as an unextracted bookmark. A retirement
+home lookup returning ENOENT is a configuration error, not an absent marker.
+
+The legacy standalone queue marks a rejected path failed; the HTTP API reports it
+and leaves its dequeued status unchanged. These pre-existing differences require
+explicit queue reconciliation; repeated requests are not a repair mechanism.

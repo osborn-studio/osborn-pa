@@ -124,7 +124,7 @@ async function syncQueue() {
 }
 
 // ── 2. Extract wechat-pending articles ──
-async function extractPending() {
+async function extractPending({ extract = fetchAndExtract, images = processImages } = {}) {
   loadScriptEnv();
   assertLegacyKnowledgeConsumerActive();
   const { sb, VAULT } = getContext();
@@ -141,11 +141,11 @@ async function extractPending() {
     if (!article.url) continue;
     console.log(`  Extracting: ${article.url.slice(0, 60)}...`);
     try {
-      const result = await fetchAndExtract(article.url);
+      const result = await extract(article.url);
       if (result) {
         // Download + upload images
         const articleId = createHash("md5").update(article.url).digest("hex").slice(0, 12);
-        const contentWithImages = await processImages(result.content, articleId);
+        const contentWithImages = await images(result.content, articleId);
 
         await sb.from("saved_urls").update({
           title: result.title,
@@ -153,24 +153,31 @@ async function extractPending() {
           source_type: "wechat",
         }).eq("id", article.id);
 
-        // Update Obsidian vault file
-        const { data: record } = await sb.from("saved_urls").select("id, obsidian_path, tags, channel, summary, source_type, created_at").eq("id", article.id).single();
-        if (record?.obsidian_path) {
-          const md = buildVaultMarkdown({
-            id: record.id,
-            url: article.url,
-            title: result.title,
-            summary: record.summary || "",
-            content: contentWithImages,
-            tags: record.tags,
-            channel: record.channel,
-            sourceType: record.source_type,
-            obsidianPath: record.obsidian_path,
-            createdAt: record.created_at,
-          });
-          const filePath = resolveLegacyVaultFile(VAULT, record.obsidian_path);
-          if (!existsSync(dirname(filePath))) await mkdir(dirname(filePath), { recursive: true });
-          await writeFile(filePath, md, "utf-8");
+        // A local path/write failure must not relabel already extracted cloud
+        // content as a bookmark. Cloud extraction and local materialization are
+        // distinct outcomes even while this legacy consumer is still active.
+        try {
+          // Update Obsidian vault file
+          const { data: record } = await sb.from("saved_urls").select("id, obsidian_path, tags, channel, summary, source_type, created_at").eq("id", article.id).single();
+          if (record?.obsidian_path) {
+            const md = buildVaultMarkdown({
+              id: record.id,
+              url: article.url,
+              title: result.title,
+              summary: record.summary || "",
+              content: contentWithImages,
+              tags: record.tags,
+              channel: record.channel,
+              sourceType: record.source_type,
+              obsidianPath: record.obsidian_path,
+              createdAt: record.created_at,
+            });
+            const filePath = resolveLegacyVaultFile(VAULT, record.obsidian_path);
+            if (!existsSync(dirname(filePath))) await mkdir(dirname(filePath), { recursive: true });
+            await writeFile(filePath, md, "utf-8");
+          }
+        } catch (error) {
+          console.warn("[sync-queue] extracted article not materialized", error.code || "VAULT_WRITE_FAILED");
         }
         console.log(`  ✓ ${result.title.slice(0, 50)}`);
       } else {
