@@ -77,6 +77,8 @@ jobs:
         run: node apps/web/scripts/test-knowledge-legacy-backfill-db.mjs
       - name: PostgreSQL atomic legacy capture compatibility
         run: node apps/web/scripts/test-knowledge-legacy-capture-db.mjs
+      - name: PostgreSQL account knowledge legacy writer fence
+        run: node apps/web/scripts/test-knowledge-write-fence-db.mjs
       - name: Canonical local materializer filesystem and recovery
         run: python3 apps/web/scripts/test_knowledge_materialize.py
       - name: PostgreSQL canonical Markdown materialization
