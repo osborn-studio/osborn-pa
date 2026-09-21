@@ -9,7 +9,14 @@ const prefix = 'capture.pending.v1.';
 const settings = { apiUrl: 'https://EXAMPLE.com:443/base/', apiToken: 'test-credential' };
 const pending = state => Object.entries(state).filter(([key]) => key.startsWith(prefix));
 const settle = async () => { for (let i = 0; i < 25; i++) await new Promise(resolve => setTimeout(resolve, 2)); };
-const ack = (status = 'saved', http = 200, extra = {}) => ({ ok: http >= 200 && http < 300, status: http, json: async () => ({ ok: true, status, ...extra }) });
+const ack = (status = 'saved', http = 200, extra = {}, overrides = {}) => {
+  const response = new Response(overrides.body ?? JSON.stringify({ ok: true, status, ...extra }), {
+    status: http, headers: { 'content-type': overrides.contentType || 'application/json' },
+  });
+  Object.defineProperty(response, 'url', { value: overrides.url || 'https://example.com/base/api/knowledge-save' });
+  Object.defineProperty(response, 'redirected', { value: overrides.redirected ?? false });
+  return response;
+};
 
 export async function testRecovery(platform) {
   const base = platform === 'chrome' ? './clipper-chrome/' : './clipper-safari/OSBORN Clipper/Shared (Extension)/Resources/';
@@ -34,21 +41,24 @@ export async function testRecovery(platform) {
       runtime,
       storage: { local: {
         get: invoke(keys => { if (options.readError) throw new Error('storage unavailable'); return keys === null ? state : Object.fromEntries((Array.isArray(keys) ? keys : [keys]).filter(k => k in state).map(k => [k, state[k]])); }),
-        set: invoke(values => { if (options.quota) throw new Error('QUOTA_BYTES exceeded'); Object.assign(state, structuredClone(values)); }),
+        set: invoke(values => { if (options.quota) throw new Error('QUOTA_BYTES exceeded'); if (!options.dropWrite) Object.assign(state, structuredClone(values)); }),
         remove: invoke(key => { if (options.removeError) throw new Error('remove failed'); delete state[key]; }),
       }, onChanged: { addListener(fn) { storageListeners.push(fn); } } },
       tabs: {
         query: invoke(() => { if (options.tabError) throw new Error('tab unavailable'); return options.noTab ? [] : [{ id: 1, url: options.url || 'https://article.test/one', title: 'Article' }]; }),
-        sendMessage: invoke(() => { if (options.extractionError) throw new Error('blocked'); return { ok: true, title: 'Article', content: 'Captured body' }; }),
+        sendMessage: invoke(() => { if (options.extractionError) throw new Error('blocked'); return { ok: true, title: 'Article', content: options.content || 'Captured body' }; }),
       },
       scripting: { executeScript: invoke(() => { throw new Error('blocked'); }) },
     };
     w[platform === 'safari' && !options.callbackSafari ? 'browser' : 'chrome'] = api;
     Object.defineProperty(w, 'crypto', { value: webcrypto });
     w.TextEncoder = TextEncoder;
+    w.TextDecoder = TextDecoder;
     w.createKnowledgeSavePayload = createKnowledgeSavePayload;
     w.fetch = async (url, init) => {
       calls.push({ url, init });
+      assert.equal(init.credentials, 'omit');
+      assert.equal(init.redirect, 'error');
       assert.ok(pending(state).some(([, r]) => JSON.stringify(r.payload) === init.body), 'payload must be persisted before fetch');
       return options.fetch ? options.fetch(url, init) : ack();
     };
@@ -80,9 +90,34 @@ export async function testRecovery(platform) {
     assert.match(restored.text('pending-list'), /Article/);
     await restored.retry();
     assert.equal(restored.calls.length, 1);
+    assert.equal(restored.calls[0].init.body, first.calls[0].init.body, 'restart retry sends byte-identical payload');
     assert.equal(restored.calls[0].url, 'https://example.com/base/api/knowledge-save');
     assert.deepEqual(JSON.parse(restored.calls[0].init.body), { type: 'url', content: 'https://article.test/one', channel: platform + '_clipper', extracted: { title: 'Article', content: 'Captured body' } });
     assert.equal(pending(state).length, 0);
+
+    for (const options of [{ dropWrite: true }, { content: 'x'.repeat(2 * 1024 * 1024) }]) {
+      const state = { ...settings };
+      const popup = await open(state, options);
+      await popup.click('save-btn');
+      assert.equal(popup.calls.length, 0, 'unverified or oversized record must not send');
+      assert.equal(pending(state).length, 0);
+      assert.match(popup.text('status'), /未发送/);
+    }
+    const fullState = { ...settings };
+    for (let i = 0; i < 100; i++) fullState[prefix + i] = structuredClone(record);
+    const full = await open(fullState);
+    await full.click('save-btn');
+    assert.equal(full.calls.length, 0);
+    assert.equal(pending(fullState).length, 100, 'full queue must never evict');
+    assert.match(full.text('status'), /100/);
+    for (const apiUrl of ['http://remote.test', 'https://user:password@example.com', 'https://example.com/?query=1', 'https://example.com/#fragment']) {
+      const state = { apiUrl, apiToken: settings.apiToken };
+      const popup = await open(state);
+      await popup.click('save-btn');
+      assert.equal(popup.calls.length, 0);
+      assert.equal(pending(state).length, 0);
+      assert.match(popup.text('status'), /HTTPS/);
+    }
 
     for (const callbackSafari of [false, true]) {
       const state = { ...settings };
@@ -108,7 +143,7 @@ export async function testRecovery(platform) {
     await changed.retry();
     assert.equal(changed.calls.length, 0);
 
-    for (const response of [ack('saved', 500), ack('saved', 401), ack('saved', 429), ack('future'), ack('saved', 200, { error: 'failure' }), ack(undefined, 200, { status: undefined }), ack('saved', 200, { ok: 'true' }), ack('saved', 200, { ok: false }), { ok: true, status: 200, json: async () => null }, { ok: true, status: 200, json: async () => { throw new Error('malformed'); } }]) {
+    for (const response of [ack('saved', 302), ack('saved', 307), ack('saved', 200, {}, { redirected: true }), ack('saved', 200, {}, { url: 'https://evil.test/api/knowledge-save' }), ack('saved', 200, {}, { contentType: 'text/html' }), ack('saved', 200, {}, { body: 'x'.repeat(65537) }), ack('saved', 500), ack('saved', 401), ack('saved', 429), ack('future'), ack('saved', 200, { error: 'failure' }), ack(undefined, 200, { status: undefined }), ack('saved', 200, { ok: 'true' }), ack('saved', 200, { ok: false }), { ok: true, status: 200, json: async () => null }, { ok: true, status: 200, json: async () => { throw new Error('malformed'); } }]) {
       const state = { ...settings, [key]: structuredClone(record) };
       const popup = await open(state, { noTab: true, fetch: async () => response });
       await popup.retry();
