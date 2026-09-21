@@ -3,6 +3,9 @@ import { createKnowledgeSavePayload } from "./knowledge-contract.js";
 
 const DEFAULT_API = "https://osbornpa.com";
 const PENDING_PREFIX = "capture.pending.v1.";
+const MAX_CAPTURE_BYTES = 2 * 1024 * 1024;
+const MAX_PENDING_RECORDS = 100;
+const MAX_ACK_BYTES = 64 * 1024;
 const usesPromises = typeof browser !== "undefined" && !!browser.storage;
 const browserAPI = usesPromises ? browser : chrome;
 let pageData = null;
@@ -27,8 +30,8 @@ const removeLocal = key => extensionCall(browserAPI.storage.local, "remove", key
 
 function normalizeDestination(value) {
   const url = new URL((value || DEFAULT_API).trim());
-  if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
-    throw new Error("API URL 必须是无凭据、查询参数或片段的 HTTP(S) 地址");
+  if ((url.protocol !== "https:" && !(url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) || url.username || url.password || url.search || url.hash) {
+    throw new Error("API URL 必须是无凭据、查询参数或片段的 HTTPS 地址（本机开发可用 HTTP）");
   }
   return url.origin + url.pathname.replace(/\/+$/, "");
 }
@@ -62,8 +65,18 @@ async function persistCapture(payload) {
     credentialFingerprint: binding.credentialFingerprint,
     payload,
   };
+  if (new TextEncoder().encode(JSON.stringify(record)).byteLength > MAX_CAPTURE_BYTES) {
+    throw new Error("正文超过本地恢复单条 2 MiB 上限，未发送；请保留原文");
+  }
+  const existing = await getLocal(null);
+  if (Object.keys(existing).filter(key => key.startsWith(PENDING_PREFIX)).length >= MAX_PENDING_RECORDS) {
+    throw new Error("待恢复记录已达 100 项，请先处理现有记录；未发送且不会清除旧记录");
+  }
   try {
     await setLocal({ [key]: record });
+    if (JSON.stringify((await getLocal(key))[key]) !== JSON.stringify(record)) {
+      throw new Error("写入后校验失败");
+    }
   } catch (error) {
     throw new Error("本地存储失败，未发送。请释放扩展存储后重新剪藏: " + error.message);
   }
@@ -82,13 +95,38 @@ async function sendPending(key) {
     const response = await fetch(record.destination + "/api/knowledge-save", {
       method: "POST",
       redirect: "error",
+      credentials: "omit",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + binding.token },
       body: JSON.stringify(record.payload),
     });
     if (!response.ok || response.status < 200 || response.status >= 300) {
       throw new Error("HTTP " + response.status);
     }
-    const data = await response.json();
+    if (response.redirected !== false || response.url !== record.destination + "/api/knowledge-save") {
+      throw new Error("服务器确认地址不匹配");
+    }
+    if (response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+      throw new Error("服务器确认不是 JSON");
+    }
+    const reader = response.body?.getReader();
+    if (!reader) throw new Error("服务器确认正文缺失");
+    let bytes = 0;
+    let text = "";
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        bytes += value.byteLength;
+        if (bytes > MAX_ACK_BYTES) {
+          void reader.cancel().catch(() => {});
+          throw new Error("服务器确认超过 64 KiB 上限");
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+      text += decoder.decode();
+    } finally { reader.releaseLock(); }
+    const data = JSON.parse(text);
     if (!data || data.ok !== true || data.error || !["saved", "queued", "duplicate"].includes(data.status)) {
       throw new Error("服务器未返回有效的 saved/queued/duplicate 确认");
     }
@@ -121,7 +159,7 @@ async function refreshPending() {
     list.replaceChildren();
     const entries = Object.entries(values).filter(([key]) => key.startsWith(PENDING_PREFIX));
     entries.sort((a, b) => String(a[1]?.createdAt).localeCompare(String(b[1]?.createdAt)) || a[0].localeCompare(b[0]));
-    info.textContent = entries.length ? "待恢复 " + entries.length + " 项。仅手动重试；可能已被服务器接收。" : "没有待恢复的剪藏";
+    info.textContent = entries.length ? "待恢复 " + entries.length + " 项。绑定服务器与凭据，不等同账户身份；仅手动重试，可能已被服务器接收。" : "没有待恢复的剪藏";
     for (const [key, record] of entries) {
       const row = document.createElement("li");
       const title = document.createElement("div");
@@ -165,7 +203,7 @@ function updateExtractedPage(tab, response) {
   pageData = { url: tab.url, title: response.title || tab.title, content: response.content, excerpt: response.excerpt };
   const chars = response.content?.length || 0;
   const imgInfo = response.imageCount ? " · " + response.imageCount + " 张图片" + (response.missedImages ? " (补充 " + response.missedImages + " 张)" : "") : "";
-  const warning = chars < 50 ? " ⚠️ 内容较少，Mac mini 将自动补充提取" : "";
+  const warning = chars < 50 ? " ⚠️ 内容较少；补充提取取决于服务器处理状态" : "";
   document.getElementById("content-info").textContent = "已提取 " + (chars > 1000 ? Math.round(chars / 1000) + "K" : chars) + " 字符" + imgInfo + warning;
   document.getElementById("page-title").textContent = pageData.title;
   document.getElementById("save-btn").disabled = false;

@@ -33,6 +33,10 @@ No background sender, new bundle dependency, or capture protocol is introduced.
 Destination normalization uses URL parsing (including hostname case and default
 ports) and removes trailing path slashes. Scheme, non-default port, and base path
 remain significant. URL userinfo, query parameters, and fragments are rejected.
+Only HTTPS destinations are accepted, except explicit loopback development hosts.
+Fetch explicitly omits cookies, refuses redirects, and requires the response URL
+to match the configured endpoint. Acknowledgements require JSON content type and
+a streamed body no larger than 64 KiB.
 The credential fingerprint hashes the trimmed token actually used in the bearer
 header. Changing either binding never migrates pending records to a new account.
 
@@ -70,13 +74,16 @@ The client only treats the three known acknowledgement statuses as success.
   uninstalling, or changing browser profiles can lose records. This is local
   recovery, not a backup or cross-device sync service.
 - Captured article content is stored locally without additional encryption. The
-  fingerprint is an account-change guard, not encryption or verified server
+  fingerprint is a credential-change guard, not encryption or verified server
   identity. Reassigning the same token on the server or changing the service
   behind the same URL cannot be detected by this client.
 - Settings are checked before sending. An already-dispatched request cannot be
   recalled by subsequently changing settings. A revoked/rotated token blocks old
   captures until the original valid binding is restored; there is no automatic
   rebinding, expiry, eviction, export, or discard control.
+- New records are limited to 2 MiB including metadata. A preflight 100-record
+  limit is best effort under concurrent popups, not a transaction or disk quota.
+  Writes are read back before sending; existing entries are never evicted.
 - Storage quota is browser-dependent; no unlimited-storage permission is added.
   Large captures can fail persistence. A hung request remains visible as sending
   until the popup is closed; reopening makes it manually retryable again.
@@ -98,7 +105,18 @@ concurrent records/retries, and lost acknowledgements/removal failures.
 These tests require the repository's existing `jsdom` development dependency.
 In the isolated recovery worktree, dependencies were read from the existing
 sibling installation through `NODE_PATH`; no dependency files were changed.
-A Chromium smoke test was attempted but this environment denied both loopback
-listening (`EPERM`) and Chromium's macOS process startup (`Permission denied`).
+The isolated builder could not launch Chromium. The parent subsequently passed
+a Chromium smoke check of both generated popup formats with synthetic extension
+storage/network boundaries: actual module/plain-script loading, closing/reopening,
+explicit retry, and zero page errors. This is not an installed extension test.
 Real Chrome extension and Safari/iOS device verification remains outstanding.
 No deployment or signed Safari app build was performed.
+
+## Accepted legacy constraints
+
+The PA maintainer must keep credential-to-owner mapping stable until capture-v2
+principal assertions replace this legacy path. Cookie omission prevents browser
+sessions overriding bearer identity, but cannot detect server owner reassignment.
+A URL-keyed duplicate acknowledgement can discard a changed recapture according
+to existing server semantics; the client does not promise that recapture replaces
+content. No full responses or article bodies are copied into audit logs.
