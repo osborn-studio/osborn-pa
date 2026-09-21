@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { getSupabase, enqueue } = vi.hoisted(() => ({
   getSupabase: vi.fn(),
@@ -36,7 +36,7 @@ function makeSupabase(article) {
 }
 
 function sseResponse(text) {
-  const payload = `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\ndata: [DONE]\n\n`;
+  const payload = `data: ${JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`;
   return new Response(payload, {
     status: 200,
     headers: { "Content-Type": "text/event-stream" },
@@ -48,6 +48,7 @@ function buildNumberedTranslation(start, count) {
 }
 
 describe("knowledge translate", () => {
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
   beforeEach(() => {
     vi.clearAllMocks();
     vi.stubEnv("INTEGRATION_TOKEN", "test-token");
@@ -119,9 +120,9 @@ describe("knowledge translate", () => {
     expect(sb.updateEq).toHaveBeenCalledOnce();
     expect(enqueue).toHaveBeenCalledOnce();
   });
-  async function translateFixture(payload, bytewise = false) {
+  async function translateFixture(payload, bytewise = false, saveError = null) {
     const article={id:'article-stream',title:'Stream test',url:'https://example.org/stream',content:'First original paragraph with enough words.\n\nSecond original paragraph with enough words.'};
-    const sb=makeSupabase(article);getSupabase.mockReturnValue(sb);
+    const sb=makeSupabase(article);if(saveError)sb.updateEq.mockResolvedValue({error:saveError});getSupabase.mockReturnValue(sb);
     const bytes=new TextEncoder().encode(payload);
     const stream=new ReadableStream({start(controller){
       if(bytewise) for(const byte of bytes) controller.enqueue(new Uint8Array([byte]));
@@ -147,6 +148,31 @@ describe("knowledge translate", () => {
     expect(events.some(e=>e.error)).toBe(true);
     expect(events.some(e=>e.ok)).toBe(false);
     expect(sb.updateEq).not.toHaveBeenCalled();expect(enqueue).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['EOF without terminal marker',()=>providerFrames('[0] 一段\n[1] 二段','stop',false)],
+    ['token limit',()=>providerFrames('[0] 一段\n[1] 二段','length')],
+    ['content filter',()=>providerFrames('[0] 一段\n[1] 二段','content_filter')],
+    ['duplicate numbering',()=>providerFrames('[0] 一段\n[0] 第二段')],
+    ['out of range numbering',()=>providerFrames('[0] 一段\n[2] 第二段')],
+    ['empty paragraph',()=>providerFrames('[0] 一段\n[1] ')],
+    ['malformed JSON',()=> 'data: {broken}\n\ndata: [DONE]\n\n'],
+    ['no stop reason',()=> 'data: {"choices":[{"delta":{"content":"[0] 一段\\n[1] 二段"}}]}\n\ndata: [DONE]\n\n'],
+  ])('does not persist %s',async(_name,payload)=>{
+    const {sb,events}=await translateFixture(payload());
+    expect(events.some(e=>e.error)).toBe(true);expect(events.some(e=>e.ok)).toBe(false);
+    expect(sb.updateEq).not.toHaveBeenCalled();expect(enqueue).not.toHaveBeenCalled();
+  });
+  it('does not enqueue or report saved when Supabase returns an error',async()=>{
+    const {events}=await translateFixture(providerFrames('[0] 一段\n[1] 二段'),false,{message:'write fence denied'});
+    expect(events.at(-1).error).toBe('TRANSLATION_SAVE_FAILED');expect(enqueue).not.toHaveBeenCalled();
+  });
+  it('reports cumulative delta characters once rather than re-counting previous text',async()=>{
+    const first='[0] 一段\n',second='[1] 二段';
+    const chunk=text=>`data: ${JSON.stringify({choices:[{index:0,delta:{content:text}}]})}\n\n`;
+    const {events}=await translateFixture(chunk(first)+chunk(second)+'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',true);
+    expect(events.filter(e=>e.progress).map(e=>e.progress)).toEqual([first.length,first.length+second.length]);
   });
 
 });
