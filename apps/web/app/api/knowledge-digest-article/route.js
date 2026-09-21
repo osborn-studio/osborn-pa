@@ -7,6 +7,9 @@ export async function POST(request) {
   try {
     const { userId } = await resolveAuthorizedUser(request);
     if (!userId || !UUID.test(userId) || userId !== process.env.OWNER_USER_ID) throw fail('DIGEST_UNAUTHORIZED', 401);
+    if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') throw fail('DIGEST_JSON_REQUIRED', 415);
+    const origin = request.headers.get('origin');
+    if (request.headers.get('sec-fetch-site') === 'cross-site' || (origin && origin !== new URL(request.url).origin)) throw fail('DIGEST_ORIGIN_REJECTED', 403);
     const input = await boundedJSON(request.body, 4096, AbortSignal.any([request.signal, AbortSignal.timeout(5000)]));
     if (!input || typeof input !== 'object' || !UUID.test(input.id || '') || Object.keys(input).some(k => !['id', 'force', 'action', 'source_revision'].includes(k)) || (input.force !== undefined && typeof input.force !== 'boolean')) throw fail('DIGEST_INVALID_REQUEST', 400);
     if (input.force === true) throw fail('DIGEST_FORCE_UNSUPPORTED', 409);

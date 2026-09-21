@@ -10,7 +10,7 @@ const pins={item_id:id,revision_id:user,body_hash:'a'.repeat(64),capture_epoch:1
 const raw={oneLiner:'Core',summary:'Summary',keyPoints:['a','b','c'],outline:['a'],takeaway:'Takeaway',oneLinerCn:'核心',summaryCn:'概要',keyPointsCn:['甲','乙','丙'],outlineCn:['甲'],takeawayCn:'收获'};
 const source={ok:true,body:'Authoritative original',pins,artifact:null};
 let rpc, provider;
-const request = (data) => new Request('http://localhost/api/knowledge-digest-article',{method:'POST',body:JSON.stringify(data)});
+const request = (data) => new Request('http://localhost/api/knowledge-digest-article',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
 const run = async data => {const response=await POST(request(data));return {status:response.status,...await response.json(),headers:response.headers};};
 beforeEach(()=>{
  vi.stubEnv('OWNER_USER_ID',user);vi.stubEnv('KNOWLEDGE_DIGEST_V2','owner');vi.stubEnv('OPENAI_API_KEY','synthetic');
@@ -25,7 +25,7 @@ it('requires concrete owner, never owner fallback, before database or provider',
 it('rejects force, malformed UUID and oversized chunked JSON before preflight',async()=>{
  expect((await run({id,force:true})).error).toBe('DIGEST_FORCE_UNSUPPORTED');expect((await run({id:'x'})).status).toBe(400);
  const stream=new ReadableStream({start(c){c.enqueue(new TextEncoder().encode('{"id":"'+id+'","pad":"'));c.enqueue(new Uint8Array(5000));c.close();}});
- expect((await POST(new Request('http://local',{method:'POST',body:stream,duplex:'half'}))).status).toBe(413);
+ expect((await POST(new Request('http://local',{method:'POST',headers:{'Content-Type':'application/json'},body:stream,duplex:'half'}))).status).toBe(413);
  expect(rpc).not.toHaveBeenCalled();expect(provider).not.toHaveBeenCalled();
 });
 it('default-off gate prevents all repeated manual calls before DB; load is cache-only',async()=>{
@@ -86,4 +86,11 @@ it('rejects invalid actions and absent provider configuration before a lease or 
 it('rejects stale reader generation pins before a lease or provider dispatch',async()=>{
  expect((await run({id,source_revision:{...pins,revision_id:id}})).error).toBe('DIGEST_SOURCE_CONFLICT');
  expect(rpc.mock.calls.map(c=>c[1].p_action)).toEqual(['load']);expect(provider).not.toHaveBeenCalled();
+});
+
+it('rejects cross-site/simple paid requests before database or provider work',async()=>{
+ for(const headers of [{'Content-Type':'text/plain'},{'Content-Type':'application/json',Origin:'https://other.test'},{'Content-Type':'application/json','Sec-Fetch-Site':'cross-site'}]) {
+ const result=await POST(new Request('http://localhost/api/knowledge-digest-article',{method:'POST',headers,body:JSON.stringify({id})}));expect([403,415]).toContain(result.status);
+ }
+ expect(rpc).not.toHaveBeenCalled();expect(provider).not.toHaveBeenCalled();
 });
