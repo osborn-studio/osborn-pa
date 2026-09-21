@@ -31,7 +31,7 @@ alter table public.knowledge_digest_artifact enable always trigger knowledge_dig
 -- Match ECMAScript whitespace exactly, independent of database locale.
 create or replace function knowledge_digest_private.compact(value text) returns text
 language sql immutable set search_path=pg_catalog as $$
- select regexp_replace(value,U&'[\0009-\000D\0020\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]','','g')
+ select regexp_replace(value collate "C",U&'[\0009-\000D\0020\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]','','g')
 $$;
 
 -- PR37 mapping: a new capture needs no import row; any optional mapping must agree.
@@ -71,7 +71,7 @@ language plpgsql immutable set search_path=pg_catalog as $$
 declare chars integer:=length(knowledge_digest_private.compact(body)); zh boolean;
  k text; suffix text; v jsonb; lim integer; cnt integer; expected integer;
 begin
- zh:=length(regexp_replace(body,'[^一-鿿]','','g'))::numeric/greatest(chars,1)>.3;
+ zh:=length(regexp_replace(body collate "C",U&'[^\4E00-\9FFF]','','g'))::numeric/greatest(chars,1)>.3;
  expected:=case when zh then 8 else 13 end;
  if jsonb_typeof(d) is distinct from 'object' or octet_length(d::text)>65536 then return false; end if;
  if (select count(*) from jsonb_object_keys(d))<>expected then return false; end if;
@@ -132,6 +132,7 @@ begin
  if not knowledge_digest_private.valid_digest(p_digest,s->>'body') then return jsonb_build_object('ok',false,'code','DIGEST_INVALID_OUTPUT'); end if;
  insert into public.knowledge_digest_artifact(user_id,item_id,revision_id,body_hash,capture_epoch,recipe,digest)
   values(p_user,(pins->>'item_id')::uuid,(pins->>'revision_id')::uuid,pins->>'body_hash',(pins->>'capture_epoch')::bigint,p_recipe,p_digest) returning * into a;
+ delete from knowledge_digest_private.claim where user_id=p_user and item_id=a.item_id and revision_id=a.revision_id and recipe=p_recipe and token=p_token;
  return jsonb_build_object('ok',true,'artifact',to_jsonb(a),'pins',pins);
 end $$;
 revoke all on all functions in schema knowledge_digest_private from public,anon,authenticated,service_role;

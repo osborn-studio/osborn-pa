@@ -80,6 +80,11 @@ try {
     for(const statement of ['SELECT * FROM knowledge_digest_artifact','INSERT INTO knowledge_digest_artifact DEFAULT VALUES',"UPDATE knowledge_digest_artifact SET digest='{}'",'DELETE FROM knowledge_digest_artifact','TRUNCATE knowledge_digest_artifact','SELECT * FROM knowledge_digest_private.claim']) fails(`SET ROLE ${role}; ${statement}`);
     if(role!=='service_role') fails(accessSql(first.saved).replace('SET ROLE service_role',`SET ROLE ${role}`));
   }
+  const {metadata}=await import('../app/api/lib/knowledge/digest-artifacts.js');
+  for(const body of ['a😀\u00a0b\t\n','中文\u3000正文','\u4dff\u4e00\u9fff\ua000😀','\uFEFF\u1680\u202fA']) {
+    const m=metadata(body), output=m.lang==='zh'?zhDigest:digest;
+    assert.equal(sql(`SELECT knowledge_digest_private.valid_digest(${q(JSON.stringify({...output,...m}))}::jsonb,${q(body)})`),'t','JavaScript and PostgreSQL Unicode/whitespace semantics match');
+  }
   const before=snapshot();
   const claims=await Promise.all([parallelSql(accessSql(first.saved,'claim',first.pins)),parallelSql(accessSql(first.saved,'claim',first.pins))]);
   const parsed=claims.map(JSON.parse),claim=parsed.find(v=>v.ok);
@@ -87,6 +92,7 @@ try {
   assert.equal(access(first.saved,'publish',first.pins,claim.token,{}).code,'DIGEST_INVALID_OUTPUT');
   assert.equal(access(first.saved,'publish',first.pins,randomUUID(),digest).code,'DIGEST_LEASE_LOST');
   const published=await Promise.all([parallelSql(accessSql(first.saved,'publish',first.pins,claim.token,digest)),parallelSql(accessSql(first.saved,'publish',first.pins,claim.token,digest))]);
+  assert.equal(sql(`SELECT count(*) FROM knowledge_digest_private.claim WHERE item_id=${q(first.pins.item_id)}`),'0','successful publication reclaims its claim');
   const artifact=JSON.parse(published[0]).artifact;assert.ok(artifact?.id);assert.equal(JSON.parse(published[1]).artifact.id,artifact.id);
   assert.equal(access(first.saved).artifact.id,artifact.id);
   sql(`UPDATE knowledge_digest_private.claim SET expires_at=now()-interval '1 second'`);
