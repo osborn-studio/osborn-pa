@@ -1,9 +1,10 @@
 import { readTranslationStream } from "../app/api/lib/knowledge/translation-stream.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { getSupabase, enqueue } = vi.hoisted(() => ({
+const { getSupabase, enqueue, resolveAuthorizedUser } = vi.hoisted(() => ({
   getSupabase: vi.fn(),
   enqueue: vi.fn(),
+  resolveAuthorizedUser: vi.fn(),
 }));
 
 vi.mock("../app/api/lib/knowledge/supabase.js", () => ({
@@ -12,6 +13,11 @@ vi.mock("../app/api/lib/knowledge/supabase.js", () => ({
   applyReadScope: (q) => q,
 }));
 
+vi.mock("../app/api/lib/auth/resolve-user.js", () => ({ resolveAuthorizedUser }));
+
+const ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const USER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+
 import {
   POST,
   createTranslationBatches,
@@ -19,22 +25,12 @@ import {
 } from "../app/api/knowledge-translate/route.js";
 
 function makeSupabase(article) {
-  const selectSingle = vi.fn().mockResolvedValue({ data: article, error: null });
-  const selectEq = vi.fn(() => ({ single: selectSingle }));
-  const select = vi.fn(() => ({ eq: selectEq }));
-
-  const updateSelect = vi.fn().mockResolvedValue({ data: [{id: article.id}], error: null });
-  const updateEq = vi.fn(() => ({select:updateSelect}));
-  const update = vi.fn(() => ({ eq: updateEq }));
-
+  const source = { ok: true, item_id: ID, item_id: ID, capture_epoch:1, revision_id: ID, body_hash: 'a'.repeat(64), capture_epoch: 1, body: article.content, artifacts: [] };
+  const publish = vi.fn(async params => ({ data: { ok: true, artifact: { id: ID, item_id: ID, capture_epoch:1, revision_id: ID, body_hash: source.body_hash, bilingual_body: params.p_body, target_language: 'zh', recipe_version: 'bilingual-v1' } } }));
   return {
-    from: vi.fn(() => ({
-      select,
-      update,
-    })),
-    updateEq,
-    updateSelect,
-    selectSingle,
+    from: vi.fn(() => { throw new Error('Legacy table access forbidden'); }),
+    rpc: vi.fn((name, params) => name === 'knowledge_translation_preflight' ? Promise.resolve({ data: source }) : publish(params)),
+    publish, source,
   };
 }
 
@@ -54,10 +50,61 @@ describe("knowledge translate", () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
   beforeEach(() => {
     vi.clearAllMocks();
+    resolveAuthorizedUser.mockResolvedValue({ userId: USER });
     vi.stubEnv("INTEGRATION_TOKEN", "test-token");
     vi.stubEnv("OPENAI_API_KEY", "openai-test");
   });
 
+  const request = (id = ID, extra = {}) => new Request('http://localhost/api/knowledge-translate', { method: 'POST', body: JSON.stringify({ id, ...extra }) });
+  it.each([null, 'not-a-uuid'])('rejects invalid id %s before database or provider', async id => {
+    vi.stubGlobal('fetch', vi.fn());
+    expect((await POST(request(id))).status).toBe(400);
+    expect(getSupabase).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled();
+  });
+  it.each([null, 'invalid'])('rejects unresolved or invalid principal %s', async userId => {
+    resolveAuthorizedUser.mockResolvedValue({ userId });
+    expect((await POST(request())).status).toBe(401);
+    expect(getSupabase).not.toHaveBeenCalled();
+  });
+  it('fails closed on missing schema before any paid call', async () => {
+    const sb = makeSupabase({content:'Original paragraph'});
+    sb.rpc.mockResolvedValue({error:{code:'PGRST202'}}); getSupabase.mockReturnValue(sb);
+    vi.stubGlobal('fetch',vi.fn());
+    expect((await POST(request())).status).toBe(503); expect(fetch).not.toHaveBeenCalled();
+  });
+  it.each(['CANONICAL_IMPORT_REQUIRED','TRANSLATION_SOURCE_CONFLICT','TRANSLATION_NOT_FOUND'])('rejects preflight %s before any paid call', async code => {
+    const sb = makeSupabase({content:'Original paragraph'});
+    sb.rpc.mockResolvedValue({data:{ok:false,code}}); getSupabase.mockReturnValue(sb);
+    vi.stubGlobal('fetch',vi.fn());
+    const res = await POST(request()); expect(res.status).toBe(code === 'TRANSLATION_NOT_FOUND' ? 404 : 409);
+    expect((await res.json()).error).toBe(code); expect(fetch).not.toHaveBeenCalled();
+  });
+  it('reuses matching artifact, revalidates pinned source, ignores browser user', async () => {
+    const sb = makeSupabase({content:'Original paragraph'});
+    const artifact = {id:ID, item_id:ID, capture_epoch:1, revision_id:ID, body_hash:'a'.repeat(64), target_language:'zh', recipe_version:'bilingual-v1', bilingual_body:'Stored bilingual'};
+    sb.source.artifacts=[artifact]; sb.publish.mockResolvedValue({data:{ok:true,artifact}}); getSupabase.mockReturnValue(sb);
+    vi.stubGlobal('fetch',vi.fn());
+    const result = await (await POST(request(ID,{userId:'attacker'}))).text();
+    expect(result).toContain('Stored bilingual'); expect(fetch).not.toHaveBeenCalled();
+    expect(sb.rpc).toHaveBeenCalledWith('knowledge_translation_preflight',{p_user:USER,p_saved_id:ID,p_recipe:'bilingual-v1'});
+    expect(sb.publish).toHaveBeenCalledWith(expect.objectContaining({p_user:USER,p_revision_id:ID,p_body_hash:'a'.repeat(64),p_capture_epoch:1}));
+  });
+  it.each(['not json', 'null', JSON.stringify({id:ID,padding:'x'.repeat(4096)})])('bounds and validates the request body', async body => {
+    vi.stubGlobal('fetch',vi.fn());
+    const response=await POST(new Request('http://localhost/api/knowledge-translate',{method:'POST',body}));
+    expect([400,413]).toContain(response.status);expect(getSupabase).not.toHaveBeenCalled();expect(fetch).not.toHaveBeenCalled();
+  });
+  it.each(['x'.repeat(262145),Array.from({length:501},()=> 'A complete paragraph.').join('\n\n')])('bounds source work before provider fetch',async content=>{
+    getSupabase.mockReturnValue(makeSupabase({content}));vi.stubGlobal('fetch',vi.fn());
+    expect((await POST(request())).status).toBe(413);expect(fetch).not.toHaveBeenCalled();
+  });
+  it('never reports a different source returned by publish as saved',async()=>{
+    const sb=makeSupabase({content:'Original paragraph'});
+    sb.source.artifacts=[{id:ID,revision_id:ID,target_language:'zh',recipe_version:'bilingual-v1',bilingual_body:'Cached'}];
+    sb.publish.mockResolvedValue({data:{ok:true,artifact:{id:ID,revision_id:USER,body_hash:'a'.repeat(64),bilingual_body:'Wrong revision'}}});
+    getSupabase.mockReturnValue(sb);vi.stubGlobal('fetch',vi.fn());
+    const response=await (await POST(request())).text();expect(response).toContain('TRANSLATION_SAVE_FAILED');expect(fetch).not.toHaveBeenCalled();
+  });
   it("splits long translations into multiple 25-paragraph batches", () => {
     const blocks = Array.from({ length: 53 }, (_, idx) => ({ idx, text: `Paragraph ${idx + 1}` }));
     const batches = createTranslationBatches(blocks, 25);
@@ -77,7 +124,7 @@ describe("knowledge translate", () => {
   it("translates every paragraph of a long article instead of truncating after 25", async () => {
     const paragraphs = Array.from({ length: 30 }, (_, idx) => `Paragraph ${idx + 1} original text with enough words.`);
     const article = {
-      id: "article-1",
+      id: ID,
       title: "Long English Article",
       url: "https://example.com/article",
       content: paragraphs.join("\n\n"),
@@ -121,12 +168,13 @@ describe("knowledge translate", () => {
     expect(finalEvent.content).toContain("Paragraph 30 original text");
     expect(finalEvent.content).toContain("翻译段落 30");
     expect(finalEvent.content).not.toContain("仅翻译了前 25 段");
-    expect(sb.updateEq).toHaveBeenCalledOnce();
-    expect(enqueue).toHaveBeenCalledOnce();
+    expect(sb.publish).toHaveBeenCalledOnce();
+    expect(enqueue).not.toHaveBeenCalled();
+    expect(sb.from).not.toHaveBeenCalled();
   });
   async function translateFixture(payload, bytewise = false, saveError = null, zeroRows = false) {
-    const article={id:'article-stream',title:'Stream test',url:'https://example.org/stream',content:'First original paragraph with enough words.\n\nSecond original paragraph with enough words.'};
-    const sb=makeSupabase(article);if(saveError)sb.updateSelect.mockResolvedValue({error:saveError});if(zeroRows)sb.updateSelect.mockResolvedValue({data:[],error:null});getSupabase.mockReturnValue(sb);
+    const article={id:ID,title:'Stream test',url:'https://example.org/stream',content:'First original paragraph with enough words.\n\nSecond original paragraph with enough words.'};
+    const sb=makeSupabase(article);if(saveError)sb.publish.mockResolvedValue({data:{ok:false,code:'TRANSLATION_SOURCE_CONFLICT'}});if(zeroRows)sb.publish.mockResolvedValue({data:null,error:null});getSupabase.mockReturnValue(sb);
     const bytes=new TextEncoder().encode(payload);
     const stream=new ReadableStream({start(controller){
       if(bytewise) for(const byte of bytes) controller.enqueue(new Uint8Array([byte]));
@@ -145,13 +193,13 @@ describe("knowledge translate", () => {
     const {sb,events}=await translateFixture(providerFrames('[0] 第一段完整译文\n\n[1] 第二段完整译文'),true);
     expect(events.find(e=>e.ok)?.content).toContain('第一段完整译文');
     expect(events.find(e=>e.ok)?.content).toContain('第二段完整译文');
-    expect(sb.updateEq).toHaveBeenCalledOnce();
+    expect(sb.publish).toHaveBeenCalledOnce();
   });
   it('does not persist a provider result missing a paragraph', async()=>{
     const {sb,events}=await translateFixture(providerFrames('[0] 只有第一段'));
     expect(events.some(e=>e.error)).toBe(true);
     expect(events.some(e=>e.ok)).toBe(false);
-    expect(sb.updateEq).not.toHaveBeenCalled();expect(enqueue).not.toHaveBeenCalled();
+    expect(sb.publish).not.toHaveBeenCalled();expect(enqueue).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -166,11 +214,11 @@ describe("knowledge translate", () => {
   ])('does not persist %s',async(_name,payload)=>{
     const {sb,events}=await translateFixture(payload());
     expect(events.some(e=>e.error)).toBe(true);expect(events.some(e=>e.ok)).toBe(false);
-    expect(sb.updateEq).not.toHaveBeenCalled();expect(enqueue).not.toHaveBeenCalled();
+    expect(sb.publish).not.toHaveBeenCalled();expect(enqueue).not.toHaveBeenCalled();
   });
-  it('does not enqueue or report saved when Supabase returns an error',async()=>{
+  it('reports a source publish conflict without claiming success',async()=>{
     const {events}=await translateFixture(providerFrames('[0] 一段\n[1] 二段'),false,{message:'write fence denied'});
-    expect(events.at(-1).error).toBe('TRANSLATION_SAVE_FAILED');expect(enqueue).not.toHaveBeenCalled();
+    expect(events.at(-1).error).toBe('TRANSLATION_SOURCE_CONFLICT');expect(enqueue).not.toHaveBeenCalled();
   });
   it('reports cumulative delta characters once rather than re-counting previous text',async()=>{
     const first='[0] 一段\n',second='[1] 二段';
@@ -179,17 +227,17 @@ describe("knowledge translate", () => {
     expect(events.filter(e=>e.progress).map(e=>e.progress)).toEqual([first.length,first.length+second.length]);
   });
 
-  it('does not report saved or enqueue when an update affects zero rows',async()=>{
+  it('does not report saved when publish returns no artifact',async()=>{
     const {events}=await translateFixture(providerFrames('[0] 一段\n[1] 二段'),false,null,true);
     expect(events.at(-1).error).toBe('TRANSLATION_SAVE_FAILED');expect(enqueue).not.toHaveBeenCalled();
   });
   it('normalizes a null JSON event to a stable translation error',async()=>{
     const {events,sb}=await translateFixture('data: null\n\ndata: [DONE]\n\n');
-    expect(events.at(-1).error).toBe('TRANSLATION_INVALID_EVENT');expect(sb.updateEq).not.toHaveBeenCalled();
+    expect(events.at(-1).error).toBe('TRANSLATION_INVALID_EVENT');expect(sb.publish).not.toHaveBeenCalled();
   });
 
   it('never persists the successful first batch when the second is truncated',async()=>{
-    const article={id:'late-truncation',content:Array.from({length:30},(_,i)=>`Original paragraph ${i} with enough words.`).join('\n\n')};
+    const article={id:ID,content:Array.from({length:30},(_,i)=>`Original paragraph ${i} with enough words.`).join('\n\n')};
     const sb=makeSupabase(article);getSupabase.mockReturnValue(sb);
     const mockFetch=vi.fn().mockResolvedValueOnce(sseResponse(buildNumberedTranslation(0,25)))
       .mockResolvedValueOnce(new Response(providerFrames(buildNumberedTranslation(25,5),'length')));
@@ -197,7 +245,7 @@ describe("knowledge translate", () => {
     const response=await POST(new Request('http://localhost/api/knowledge-translate',{method:'POST',headers:{authorization:'Bearer test-token','content-type':'application/json'},body:JSON.stringify({id:article.id})}));
     const events=(await response.text()).split('\n').filter(l=>l.startsWith('data: ')).map(l=>JSON.parse(l.slice(6)));
     expect(mockFetch).toHaveBeenCalledTimes(2);expect(events.at(-1).error).toBe('TRANSLATION_INCOMPLETE');
-    expect(events.some(e=>e.ok)).toBe(false);expect(sb.updateEq).not.toHaveBeenCalled();expect(enqueue).not.toHaveBeenCalled();
+    expect(events.some(e=>e.ok)).toBe(false);expect(sb.publish).not.toHaveBeenCalled();expect(enqueue).not.toHaveBeenCalled();
   });
   it('accepts multiline data, comments and usage frames',async()=>{
     const payload=': heartbeat\n\nevent: message\ndata: {"choices":\ndata: [{"index":0,"delta":{"content":"译文"},"finish_reason":"stop"}]}\n\ndata: {"choices":[],"usage":{"total_tokens":4}}\n\ndata:[DONE]\n\n';
@@ -218,7 +266,7 @@ describe("knowledge translate", () => {
   });
   it('fails closed on a marker-shaped line inside a translated paragraph',async()=>{
     const {events,sb}=await translateFixture(providerFrames('[0] 一段\n[3] 引用\n[1] 二段'));
-    expect(events.at(-1).error).toBe('TRANSLATION_INCOMPLETE');expect(sb.updateEq).not.toHaveBeenCalled();
+    expect(events.at(-1).error).toBe('TRANSLATION_INCOMPLETE');expect(sb.publish).not.toHaveBeenCalled();
   });
 
 });

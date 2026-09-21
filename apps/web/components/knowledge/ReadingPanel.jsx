@@ -8,7 +8,7 @@ import TtsPlayerBar from './TtsPlayerBar';
 import WorkspaceAssign from './WorkspaceAssign';
 
 // ── Reading Panel (shared between desktop right-pane and mobile full-screen) ──
-export default function ReadingPanel({ article, content, loading, onClose, onToggleRead, onArchive, onToggleStar, onTranslate, translating, digest, onTtsToggle, onTtsStop, ttsState, ttsProps, isMobile }) {
+export default function ReadingPanel({ article, content, loading, onClose, onToggleRead, onArchive, onToggleStar, onTranslate, translating, translation, contentVersion, onContentVersion, digest, onTtsToggle, onTtsStop, ttsState, ttsProps, isMobile }) {
   const readTimerRef = useRef(null);
   const vid = ytId(article.url);
   const folder = article.obsidian_path?.split('/')[0] || '00-inbox';
@@ -114,6 +114,13 @@ export default function ReadingPanel({ article, content, loading, onClose, onTog
               allowFullScreen
               title="YouTube"
             />
+          </div>
+        )}
+
+        {translation && (
+          <div role="group" aria-label="阅读版本" data-source-revision={translation.revision_id} style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            <button style={S.markReadBtn} aria-pressed={contentVersion === 'original'} onClick={() => onContentVersion('original')}>原文</button>
+            <button style={S.translateBtn} aria-pressed={contentVersion === 'translation'} onClick={() => onContentVersion('translation')}>双语译文</button>
           </div>
         )}
 

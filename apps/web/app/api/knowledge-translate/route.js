@@ -1,16 +1,14 @@
 // app/api/knowledge-translate/route.js — Translate article to bilingual EN/CN
 // POST /api/knowledge-translate { id }
 // Streams OpenAI response through to client to avoid Vercel timeout.
-// Auth: Bearer INBOX_TOKEN
+// Auth: concrete session user or private integration principal; no owner fallback.
 
 import { readTranslationStream, parseCompleteTranslations, MAX_TRANSLATION_PARAGRAPHS } from "../lib/knowledge/translation-stream.js";
-import { getSupabase, enqueue, applyReadScope } from "../lib/knowledge/supabase.js";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
-import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
-
-async function auth(request) {
-  return privilegedAuth(request);
-}
+import { createHash } from "node:crypto";
+import { getSupabase } from "../lib/knowledge/supabase.js";
+import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
+import { TRANSLATION_RECIPE, TRANSLATION_MODEL, MAX_SOURCE_BYTES, MAX_ARTIFACT_BYTES, UUID,
+  byteLength, translationError, translationPreflight, readTranslationRequest } from "../lib/knowledge/translation-artifacts.js";
 
 function splitParagraphs(text) {
   if (!text) return [];
@@ -66,27 +64,20 @@ export function parseNumberedTranslations(rawTranslation, expectedCount) {
 }
 
 export async function POST(request) {
-  if (!(await auth(request))) {
-    return Response.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const { userId } = await resolveUserIdOrOwner(request);
-  const scope = buildScope({ userId });
-
-  let article;
+  const { userId } = await resolveAuthorizedUser(request);
+  if (!userId || !UUID.test(userId)) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  let id, source, sb;
   try {
-    const { id } = await request.json();
-    if (!id) return Response.json({ error: "id required" }, { status: 400 });
-    const sb = getSupabase();
-    const { data, error } = await applyReadScope(sb.from("saved_urls").select("*").eq("id", id), scope).single();
-    if (error || !data) return Response.json({ error: "Article not found" }, { status: 404 });
-    article = data;
-    if (!article.content) return Response.json({ error: "No content to translate" }, { status: 400 });
+    id = await readTranslationRequest(request);
+    sb = getSupabase();
+    source = await translationPreflight(sb, userId, id);
+    if (!source.body.trim()) throw translationError('No content to translate', 400);
+    if (byteLength(source.body) > MAX_SOURCE_BYTES) throw translationError('TRANSLATION_SOURCE_TOO_LARGE', 413);
   } catch (err) {
-    return Response.json({ error: err.message }, { status: 500 });
+    return Response.json({ error: err.status ? err.message : 'TRANSLATION_SCHEMA_UNAVAILABLE' }, { status: err.status || 503 });
   }
 
-  const content = article.content;
+  const content = source.body;
   const isZh = isChinese(content);
   const fromLang = isZh ? "zh" : "en";
   const toLang = isZh ? "en" : "zh";
@@ -96,9 +87,7 @@ export async function POST(request) {
   const blocks = splitParagraphs(content);
   const translatableBlocks = blocks.map((b, i) => ({ ...b, idx: i })).filter(b => b.type === "p" && b.text.trim().length > 5);
 
-  if (translatableBlocks.length === 0) {
-    return Response.json({ ok: true, direction: `${fromLang}→${toLang}`, content });
-  }
+  if (translatableBlocks.length > 500) return Response.json({ error: 'TRANSLATION_TOO_MANY_PARAGRAPHS' }, { status: 413 });
 
   const systemPrompt = [
     `You are a professional translator. Translate from ${fromLabel} to ${toLabel}.`,
@@ -109,8 +98,28 @@ export async function POST(request) {
     `Output ONLY the translations with their numbers, nothing else.`,
   ].join("\n");
 
+  const promptHash = createHash('sha256').update(systemPrompt).digest('hex');
+  const existing = source.artifacts.find(a => a.target_language === toLang && a.recipe_version === TRANSLATION_RECIPE && a.revision_id === source.revision_id);
   const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) return Response.json({ error: "OPENAI_API_KEY not configured" }, { status: 500 });
+  if (!existing && translatableBlocks.length && !apiKey) return Response.json({ error: "OPENAI_API_KEY not configured" }, { status: 503 });
+  const publish = async body => {
+    if (byteLength(body) > MAX_ARTIFACT_BYTES) throw new Error('TRANSLATION_TOO_LARGE');
+    const { data, error } = await sb.rpc('knowledge_translation_publish', {
+      p_user: userId, p_saved_id: id, p_item_id: source.item_id, p_revision_id: source.revision_id,
+      p_body_hash: source.body_hash, p_capture_epoch: source.capture_epoch,
+      p_target: toLang, p_recipe: TRANSLATION_RECIPE, p_provider: translatableBlocks.length ? 'openai' : 'none', p_model: translatableBlocks.length ? TRANSLATION_MODEL : 'identity',
+      p_prompt_hash: promptHash, p_body: body,
+    });
+    if (error || !data) throw new Error('TRANSLATION_SAVE_FAILED');
+    if (!data.ok) throw new Error(data.code || 'TRANSLATION_SOURCE_CONFLICT');
+    if (!data.artifact?.id || data.artifact.revision_id !== source.revision_id
+      || data.artifact.body_hash !== source.body_hash || data.artifact.item_id !== source.item_id
+      || data.artifact.capture_epoch !== source.capture_epoch || data.artifact.target_language !== toLang
+      || data.artifact.recipe_version !== TRANSLATION_RECIPE || typeof data.artifact.bilingual_body !== 'string') throw new Error('TRANSLATION_SAVE_FAILED');
+    return { ok: true, direction: `${fromLang}→${toLang}`, content: data.artifact.bilingual_body,
+      artifact: data.artifact, source_revision: { item_id: source.item_id, revision_id: source.revision_id,
+        body_hash: source.body_hash, capture_epoch: source.capture_epoch }, materialization: 'not_implemented' };
+  };
 
   // Stream OpenAI response through to client as SSE.
   // This keeps the Vercel function alive — no timeout as long as data flows.
@@ -119,6 +128,13 @@ export async function POST(request) {
   const stream = new ReadableStream({
     async start(controller) {
       try {
+        if (request.signal.aborted) throw new Error('TRANSLATION_CANCELLED');
+        if (existing) {
+          const result = await publish(existing.bilingual_body);
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify(result)}\n\n`));
+          controller.close();
+          return;
+        }
         const batches = createTranslationBatches(translatableBlocks);
         const allTranslations = new Map();
         let translatedChars = 0;
@@ -126,9 +142,10 @@ export async function POST(request) {
         for (const { batch, numbered } of batches) {
           const openaiRes = await fetch("https://api.openai.com/v1/chat/completions", {
             method: "POST",
+            signal: request.signal,
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
             body: JSON.stringify({
-              model: "gpt-4o-mini",
+              model: TRANSLATION_MODEL,
               max_tokens: 16384,
               temperature: 0.3,
               stream: true,
@@ -150,6 +167,7 @@ export async function POST(request) {
             controller.enqueue(encoder.encode(`data: ${JSON.stringify({ progress: completedChars + batchChars })}\n\n`));
           });
           translatedChars = completedChars + rawTranslation.length;
+          if (translatedChars > MAX_ARTIFACT_BYTES) throw new Error('TRANSLATION_TOO_LARGE');
 
           const translations = parseNumberedTranslations(rawTranslation, batch.length);
           batch.forEach((b, j) => { allTranslations.set(b.idx, translations[j]); });
@@ -166,25 +184,9 @@ export async function POST(request) {
         }
         const bilingualContent = bilingualParts.join("\n\n");
 
-        // This legacy route still saves bilingual content in the legacy projection.
-        // Separate immutable translation artifacts are a subsequent canonical cutover.
-        const sb = getSupabase();
-        const { data: savedRows, error: saveError } = await applyReadScope(sb.from("saved_urls").update({ content: bilingualContent }).eq("id", article.id), scope).select("id");
-        if (saveError || !Array.isArray(savedRows) || savedRows.length !== 1 || savedRows[0].id !== article.id) throw new Error("TRANSLATION_SAVE_FAILED");
-
-        // Enqueue Obsidian sync
-        try {
-          const folder = article.obsidian_path || "05-knowledge";
-          const filename = (article.title || "untitled").replace(/[\/\\:*?"<>|]/g, "_").slice(0, 80) + ".md";
-          await enqueue({
-            sourceUrl: article.url, title: article.title, summary: article.summary,
-            content: bilingualContent, folder, filename,
-            tags: article.tags || [], inputType: "article", channel: article.channel || "reader",
-          }, scope);
-        } catch (e) { console.warn("[translate] enqueue failed:", e.message); }
-
-        // Send final result
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ ok: true, direction: `${fromLang}→${toLang}`, content: bilingualContent })}\n\n`));
+        if (request.signal.aborted) throw new Error('TRANSLATION_CANCELLED');
+        const result = await publish(bilingualContent);
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(result)}\n\n`));
         controller.close();
       } catch (err) {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: err.message })}\n\n`));
