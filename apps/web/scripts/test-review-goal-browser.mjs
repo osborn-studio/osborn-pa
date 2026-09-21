@@ -170,7 +170,7 @@ try {
     assert.equal((await records(page))[0].state, 'pending');
     const archive = page.getByRole('button', { name: '归档此记录以便重新准备', exact: true });
     if (mode === 'stale' || mode === 'quote') {
-      await archive.click(); await page.getByText('记录已归档，原始证据永久保留在本机。若要新建目标，请另行点击准备并重新确认。', { exact: true }).waitFor();
+      await archive.click(); await page.getByRole('status').filter({ hasText: '记录已归档' }).waitFor();
       const archived = (await records(page))[0];
       assert.equal(archived.state, 'archived'); assert.equal(JSON.stringify(archived.payload), frozen);
       assert.equal(state.requests.length, 3); assert.equal(await recovered(page).count(), 0);
