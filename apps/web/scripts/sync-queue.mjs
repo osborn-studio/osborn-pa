@@ -41,15 +41,14 @@ function loadScriptEnv() {
   const envPath = new URL("../.env.local", import.meta.url).pathname;
   if (existsSync(envPath)) {
     for (const line of readFileSync(envPath, "utf-8").split("\n")) {
-      const m = line.match(/^([A-Z_]+)=(.+)$/);
-      if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
+      const m = line.match(/^([A-Z_]+)=(.*)$/);
+      if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, "");
     }
   }
   _envLoaded = true;
 }
 
-function getContext() {
-  if (_ctx) return _ctx;
+function getVaultContext() {
   loadScriptEnv();
   // Vault path default — Local-First v0.2.0 ADR-016: ~/Documents/osborn-vault.
   // OBSIDIAN_VAULT_PATH still wins when set so legacy Mac mini deployments
@@ -61,6 +60,12 @@ function getContext() {
   // Knowledge articles into this vault (no `05-knowledge/` prefix).
   // Goals + schedule keep using VAULT regardless.
   const KNOWLEDGE_VAULT = process.env.KNOWLEDGE_VAULT_PATH || null;
+  return { VAULT, KNOWLEDGE_VAULT };
+}
+
+function getContext() {
+  if (_ctx) return _ctx;
+  const { VAULT, KNOWLEDGE_VAULT } = getVaultContext();
   const SB_URL = process.env.SUPABASE_URL;
   // Server-only worker: prefer the service key so storage uploads and
   // RLS-protected tables keep working with new-style (non-JWT) API keys.
@@ -447,7 +452,7 @@ async function readFileOrNull(absPath) {
 // target a dedicated vault (KNOWLEDGE_VAULT) while goals/schedule keep
 // the default VAULT. Path-escape guard adapts to whichever root applies.
 async function writeNoteIdempotent({ canonical_path, content }, { vaultOverride } = {}) {
-  const ctx = getContext();
+  const ctx = getVaultContext();
   const vaultRoot = vaultOverride || ctx.VAULT;
   const filePath = resolve(vaultRoot, canonical_path);
   if (!filePath.startsWith(vaultRoot)) return { written: false, reason: "path_escape" };
