@@ -1,3 +1,4 @@
+import { legacyKnowledgeConsumerState } from "../../../../lib/local/legacy-knowledge-consumer-policy.js";
 import { legacyCanonicalIngestEnabled, saveLegacyCapture } from "../knowledge/legacy-capture-adapter.js";
 import { generateDigestOnSave, getServiceSupabase } from "../knowledge/supabase.js";
 import { createActivityRepository } from "../repositories/activity-supabase.js";
@@ -78,10 +79,19 @@ export function createKnowledgeService(scope = {}) {
       // so a user-scoped save must go through the service client; the
       // repository still stamps user_id and applies scope on every write.
       const userId = context.userId || scope.userId || null;
-      const sb = userId ? getServiceSupabase() : null;
       if (legacyCanonicalIngestEnabled(userId)) {
-        return saveLegacyCapture(payload, { db: sb, userId });
+        return saveLegacyCapture(payload, { db: getServiceSupabase(), userId });
       }
+      // Do not acknowledge new legacy writes when their consumer is retired.
+      // This check precedes database construction, extraction and paid enrichment.
+      // Canonical dispatch above is independent and never falls back here.
+      const consumer = legacyKnowledgeConsumerState();
+      if (!consumer.active) {
+        const code = consumer.code === "LEGACY_KNOWLEDGE_RETIRED"
+          ? "KNOWLEDGE_INGEST_PAUSED" : consumer.code;
+        return { error: code, code, statusCode: 503 };
+      }
+      const sb = userId ? getServiceSupabase() : null;
       const effScope = userId ? { userId, scopeReads: true } : scope;
       const repo = createKnowledgeRepository(effScope, { supabase: sb });
       const reviewRepo = sb ? createReviewRepository(sb) : null;

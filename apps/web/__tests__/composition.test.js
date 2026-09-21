@@ -1,3 +1,7 @@
+vi.mock("../lib/local/legacy-knowledge-consumer-policy.js", () => ({
+  legacyKnowledgeConsumerState: vi.fn(() => ({ active: true, code: "LEGACY_KNOWLEDGE_ACTIVE" })),
+}));
+
 vi.mock("../app/api/lib/repositories/notion-goals.js", () => ({
   createNotionGoalRepository: vi.fn(),
 }));
