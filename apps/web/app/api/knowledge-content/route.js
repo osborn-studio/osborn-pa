@@ -13,7 +13,7 @@ export async function GET(request) {
   if (!userId || !UUID.test(userId) || !process.env.OWNER_USER_ID || userId !== process.env.OWNER_USER_ID) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const url = new URL(request.url);
-  const id = url.searchParams.get("id");
+  const id = url.searchParams.get("id")?.toLowerCase();
   if (!id) {
     return NextResponse.json({ error: "id parameter required" }, { status: 400 });
   }
@@ -53,6 +53,7 @@ export async function GET(request) {
       id: article.id,
       title: article.title,
       summary: article.summary || null,
+      digest: article.digest || null,
       content: article.content || null,
       source: article.url || null,
       tags: article.tags || [],
