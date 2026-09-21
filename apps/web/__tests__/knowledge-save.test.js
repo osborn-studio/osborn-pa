@@ -1,3 +1,8 @@
+// These cases exercise an active legacy deployment, independent of host markers.
+vi.mock("../lib/local/legacy-knowledge-consumer-policy.js", () => ({
+  legacyKnowledgeConsumerState: vi.fn(() => ({ active: true, code: "LEGACY_KNOWLEDGE_ACTIVE" })),
+}));
+
 // __tests__/knowledge-save.test.js — Main endpoint tests (KS-01 to KS-15)
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
