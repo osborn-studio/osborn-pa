@@ -119,4 +119,34 @@ describe("knowledge translate", () => {
     expect(sb.updateEq).toHaveBeenCalledOnce();
     expect(enqueue).toHaveBeenCalledOnce();
   });
+  async function translateFixture(payload, bytewise = false) {
+    const article={id:'article-stream',title:'Stream test',url:'https://example.org/stream',content:'First original paragraph with enough words.\n\nSecond original paragraph with enough words.'};
+    const sb=makeSupabase(article);getSupabase.mockReturnValue(sb);
+    const bytes=new TextEncoder().encode(payload);
+    const stream=new ReadableStream({start(controller){
+      if(bytewise) for(const byte of bytes) controller.enqueue(new Uint8Array([byte]));
+      else controller.enqueue(bytes);
+      controller.close();
+    }});
+    vi.stubGlobal('fetch',vi.fn().mockResolvedValue(new Response(stream,{headers:{'Content-Type':'text/event-stream'}})));
+    const response=await POST(new Request('http://localhost/api/knowledge-translate',{method:'POST',headers:{authorization:'Bearer test-token','content-type':'application/json'},body:JSON.stringify({id:article.id})}));
+    const events=(await response.text()).split('\n').filter(line=>line.startsWith('data: ')).map(line=>JSON.parse(line.slice(6)));
+    return {sb,events};
+  }
+  function providerFrames(text,reason='stop',done=true) {
+    return `data: ${JSON.stringify({choices:[{index:0,delta:{content:text},finish_reason:null}]})}\r\n\r\ndata: ${JSON.stringify({choices:[{index:0,delta:{},finish_reason:reason}]})}\r\n\r\n${done?'data: [DONE]\r\n\r\n':''}`;
+  }
+  it('preserves JSON and Chinese characters across every byte boundary', async()=>{
+    const {sb,events}=await translateFixture(providerFrames('[0] 第一段完整译文\n\n[1] 第二段完整译文'),true);
+    expect(events.find(e=>e.ok)?.content).toContain('第一段完整译文');
+    expect(events.find(e=>e.ok)?.content).toContain('第二段完整译文');
+    expect(sb.updateEq).toHaveBeenCalledOnce();
+  });
+  it('does not persist a provider result missing a paragraph', async()=>{
+    const {sb,events}=await translateFixture(providerFrames('[0] 只有第一段'));
+    expect(events.some(e=>e.error)).toBe(true);
+    expect(events.some(e=>e.ok)).toBe(false);
+    expect(sb.updateEq).not.toHaveBeenCalled();expect(enqueue).not.toHaveBeenCalled();
+  });
+
 });
