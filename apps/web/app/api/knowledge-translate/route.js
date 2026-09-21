@@ -3,6 +3,7 @@
 // Streams OpenAI response through to client to avoid Vercel timeout.
 // Auth: Bearer INBOX_TOKEN
 
+import { readTranslationStream, parseCompleteTranslations, MAX_TRANSLATION_PARAGRAPHS } from "../lib/knowledge/translation-stream.js";
 import { getSupabase, enqueue, applyReadScope } from "../lib/knowledge/supabase.js";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
 import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
@@ -48,7 +49,7 @@ function isChinese(text) {
 
 export const maxDuration = 300; // 5 min — streaming keeps it alive
 
-export function createTranslationBatches(blocks, batchSize = 25) {
+export function createTranslationBatches(blocks, batchSize = MAX_TRANSLATION_PARAGRAPHS) {
   const batches = [];
   for (let start = 0; start < blocks.length; start += batchSize) {
     const batch = blocks.slice(start, start + batchSize);
@@ -61,18 +62,7 @@ export function createTranslationBatches(blocks, batchSize = 25) {
 }
 
 export function parseNumberedTranslations(rawTranslation, expectedCount) {
-  const translations = new Array(expectedCount).fill("");
-  const regex = /\[(\d+)\]\s*([\s\S]*?)(?=\n\s*\[\d+\]|$)/g;
-  let match;
-
-  while ((match = regex.exec(rawTranslation || "")) !== null) {
-    const idx = parseInt(match[1], 10);
-    if (idx >= 0 && idx < expectedCount) {
-      translations[idx] = match[2].trim();
-    }
-  }
-
-  return translations;
+  return parseCompleteTranslations(rawTranslation, expectedCount);
 }
 
 export async function POST(request) {
@@ -110,7 +100,6 @@ export async function POST(request) {
     return Response.json({ ok: true, direction: `${fromLang}→${toLang}`, content });
   }
 
-  const MAX_PARAGRAPHS = 25;
   const systemPrompt = [
     `You are a professional translator. Translate from ${fromLabel} to ${toLabel}.`,
     `The input contains numbered paragraphs like [0], [1], etc.`,
@@ -130,7 +119,7 @@ export async function POST(request) {
   const stream = new ReadableStream({
     async start(controller) {
       try {
-        const batches = createTranslationBatches(translatableBlocks, MAX_PARAGRAPHS);
+        const batches = createTranslationBatches(translatableBlocks);
         const allTranslations = new Map();
         let translatedChars = 0;
 
@@ -156,31 +145,11 @@ export async function POST(request) {
             return;
           }
 
-          const reader = openaiRes.body.getReader();
-          const decoder = new TextDecoder();
-          let rawTranslation = "";
-          let chunkCount = 0;
-
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            const chunk = decoder.decode(value, { stream: true });
-
-            for (const line of chunk.split("\n")) {
-              if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
-              try {
-                const j = JSON.parse(line.slice(6));
-                const delta = j.choices?.[0]?.delta?.content;
-                if (delta) rawTranslation += delta;
-              } catch { /* skip */ }
-            }
-
-            chunkCount++;
-            translatedChars += rawTranslation.length;
-            if (chunkCount % 5 === 0) {
-              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ progress: translatedChars })}\n\n`));
-            }
-          }
+          const completedChars = translatedChars;
+          const rawTranslation = await readTranslationStream(openaiRes.body, (batchChars) => {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ progress: completedChars + batchChars })}\n\n`));
+          });
+          translatedChars = completedChars + rawTranslation.length;
 
           const translations = parseNumberedTranslations(rawTranslation, batch.length);
           batch.forEach((b, j) => { allTranslations.set(b.idx, translations[j]); });
@@ -197,11 +166,11 @@ export async function POST(request) {
         }
         const bilingualContent = bilingualParts.join("\n\n");
 
-        // Save to Supabase
-        try {
-          const sb = getSupabase();
-          await applyReadScope(sb.from("saved_urls").update({ content: bilingualContent }).eq("id", article.id), scope);
-        } catch (e) { console.error("[translate] save failed:", e.message); }
+        // This legacy route still saves bilingual content in the legacy projection.
+        // Separate immutable translation artifacts are a subsequent canonical cutover.
+        const sb = getSupabase();
+        const { data: savedRows, error: saveError } = await applyReadScope(sb.from("saved_urls").update({ content: bilingualContent }).eq("id", article.id), scope).select("id");
+        if (saveError || !Array.isArray(savedRows) || savedRows.length !== 1 || savedRows[0].id !== article.id) throw new Error("TRANSLATION_SAVE_FAILED");
 
         // Enqueue Obsidian sync
         try {
