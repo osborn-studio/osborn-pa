@@ -51,6 +51,7 @@ export async function GET(request) {
       source_revision: source ? { item_id: source.item_id, revision_id: source.revision_id,
         body_hash: source.body_hash, capture_epoch: source.capture_epoch, target_language: source.target_language, recipe_version: source.recipe_version } : null,
       id: article.id,
+      user_id: userId,
       title: article.title,
       summary: article.summary || null,
       digest: article.digest || null,
