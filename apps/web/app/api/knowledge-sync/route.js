@@ -2,6 +2,7 @@
 // Called by Mac mini cron every 5 minutes (or manually)
 // POST /api/knowledge-sync  (Authorization: Bearer INBOX_TOKEN)
 
+import { legacyKnowledgeConsumerState } from "../../../lib/local/legacy-knowledge-consumer-policy.js";
 import { NextResponse } from "next/server";
 import { dequeue, markSynced } from "../lib/knowledge/supabase.js";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
@@ -18,6 +19,13 @@ async function auth(request) {
 export async function POST(request) {
   if (!(await auth(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const state = legacyKnowledgeConsumerState();
+  if (!state.active) {
+    return NextResponse.json({ ok: false, code: state.code }, {
+      status: state.code === "LEGACY_KNOWLEDGE_RETIRED" ? 410 : 503,
+    });
   }
 
   try {
