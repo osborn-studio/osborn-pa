@@ -74,6 +74,16 @@ describe('authenticated API', () => {
     expect(response.status).toBe(status); expect(await response.json()).toEqual({ ok: false, code: status === 410 ? 'LEGACY_KNOWLEDGE_RETIRED' : 'LEGACY_KNOWLEDGE_CONFIGURATION_ERROR' });
     expect(mocks.dequeue).not.toHaveBeenCalled(); expect(mocks.synced).not.toHaveBeenCalled(); expect(readdirSync(root)).toEqual([]);
   });
+  it('legacy mode still reaches the existing dequeue contract when marker is absent', async () => {
+    // Explicit seam on this test only; do not rely on the developer machine's marker.
+    const policy = await import('../lib/local/legacy-knowledge-consumer-policy.js');
+    vi.spyOn(policy, 'legacyKnowledgeConsumerState').mockReturnValue({ active: true, code: 'LEGACY_KNOWLEDGE_ACTIVE' });
+    mocks.dequeue.mockResolvedValue([]);
+    const { POST } = await import('../app/api/knowledge-sync/route.js');
+    const response = await POST(new Request('https://pa.invalid/api/knowledge-sync', { method: 'POST' }));
+    expect(response.status).toBe(200); expect(mocks.dequeue).toHaveBeenCalledWith(10);
+    expect(await response.json()).toEqual({ ok: true, synced: 0, message: 'No pending articles' });
+  });
   it('unauthorized callers see no retirement state', async () => {
     mocks.authorized.mockResolvedValue(false); const { POST } = await import('../app/api/knowledge-sync/route.js');
     const response = await POST(new Request('https://pa.invalid/api/knowledge-sync', { method: 'POST' }));
