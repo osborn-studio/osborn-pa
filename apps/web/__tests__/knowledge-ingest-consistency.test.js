@@ -12,7 +12,9 @@ vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveUserIdOrOwner: vi
 import { integrationBearerAuth } from '../app/api/lib/auth/integration-auth.js';
 import { POST } from '../app/api/knowledge-save/route.js';
 import { lstatSync } from 'node:fs';
-import { getServiceSupabase } from '../app/api/lib/knowledge/supabase.js';
+import { createReviewRepository } from '../app/api/lib/repositories/review-supabase.js';
+import { createActivityRepository } from '../app/api/lib/repositories/activity-supabase.js';
+import { getServiceSupabase, generateDigestOnSave } from '../app/api/lib/knowledge/supabase.js';
 import { createKnowledgeRepository } from '../app/api/lib/repositories/knowledge-supabase.js';
 import { saveKnowledge } from '../app/api/lib/services/knowledge-save.js';
 import { saveLegacyCapture } from '../app/api/lib/knowledge/legacy-capture-adapter.js';
@@ -37,6 +39,9 @@ describe('legacy ingest/consumer consistency', () => {
     expect(createKnowledgeRepository).not.toHaveBeenCalled();
     expect(saveKnowledge).not.toHaveBeenCalled();
     expect(saveLegacyCapture).not.toHaveBeenCalled();
+    expect(generateDigestOnSave).not.toHaveBeenCalled();
+    expect(createReviewRepository).not.toHaveBeenCalled();
+    expect(createActivityRepository).not.toHaveBeenCalled();
   });
   it('also rejects unscoped callers, not only the HTTP endpoint', async () => {
     vi.stubEnv('KNOWLEDGE_LEGACY_CONSUMER_MODE', 'retired');
@@ -93,5 +98,30 @@ describe('HTTP legacy save boundary with real service dispatch', () => {
     expect(response.status).toBe(401);
     expect(await response.json()).toEqual({ error: 'Unauthorized' });
     expect(getServiceSupabase).not.toHaveBeenCalled();
+  });
+});
+
+describe('canonical dispatch identity and failures', () => {
+  it.each(['owner', 'allowlist', 'on'])('does not grant a client to a null identity under %s', async mode => {
+    vi.stubEnv('KNOWLEDGE_LEGACY_INGEST_V2', mode);
+    vi.stubEnv('KNOWLEDGE_LEGACY_CONSUMER_MODE', 'retired');
+    expect(await createKnowledgeService().save(payload)).toMatchObject({ statusCode: 503 });
+    expect(saveLegacyCapture).not.toHaveBeenCalled();
+    expect(getServiceSupabase).not.toHaveBeenCalled();
+  });
+  it('passes the scoped client and principal into canonical ingest', async () => {
+    vi.stubEnv('KNOWLEDGE_LEGACY_INGEST_V2', 'owner');
+    await save();
+    expect(saveLegacyCapture).toHaveBeenCalledWith(payload, { db: getServiceSupabase.mock.results[0].value, userId: owner });
+  });
+  it('propagates a thrown canonical failure without fallback', async () => {
+    vi.stubEnv('KNOWLEDGE_LEGACY_INGEST_V2', 'owner');
+    saveLegacyCapture.mockRejectedValueOnce(new Error('unavailable'));
+    await expect(save()).rejects.toThrow('unavailable');
+    expect(saveKnowledge).not.toHaveBeenCalled();
+  });
+  it('preserves the unset-mode legacy default without claiming consumer liveness', async () => {
+    vi.stubEnv('KNOWLEDGE_LEGACY_CONSUMER_MODE', undefined);
+    expect(await save()).toEqual({ result: { status: 'saved' } });
   });
 });
