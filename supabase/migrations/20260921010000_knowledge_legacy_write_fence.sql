@@ -22,7 +22,8 @@ BEGIN
       OR EXISTS(SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid=rel AND NOT tgisinternal
         AND tgname NOT IN ('knowledge_legacy_write_guard','knowledge_legacy_no_truncate'))
       OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_attribute a ON a.attrelid=rel AND a.attname='user_id'
-        WHERE c.conrelid=rel AND c.contype='f' AND c.confrelid='auth.users'::regclass AND c.confdeltype='c' AND c.conkey=ARRAY[a.attnum])
+        WHERE c.conrelid=rel AND c.contype='f' AND c.confrelid='auth.users'::regclass AND c.confdeltype IN ('a','r','c') AND c.conkey=ARRAY[a.attnum]
+          AND c.confkey=ARRAY[(SELECT attnum FROM pg_catalog.pg_attribute WHERE attrelid='auth.users'::regclass AND attname='id' AND NOT attisdropped)])
       OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=rel AND attname='user_id'
         AND atttypid='uuid'::regtype AND attnotnull AND NOT attisdropped)
       OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=rel AND attname='id'
@@ -195,6 +196,16 @@ CREATE OR REPLACE TRIGGER knowledge_legacy_no_truncate BEFORE TRUNCATE ON public
   FOR EACH STATEMENT EXECUTE FUNCTION knowledge_fence_private.guard_write();
 CREATE OR REPLACE TRIGGER knowledge_legacy_no_truncate BEFORE TRUNCATE ON public.articles_queue
   FOR EACH STATEMENT EXECUTE FUNCTION knowledge_fence_private.guard_write();
+
+-- Keep guards active for replication/restore sessions too. Migration owners and
+-- superusers remain trusted: they can alter schema or author privileged SQL.
+ALTER TABLE public.saved_urls ENABLE ALWAYS TRIGGER knowledge_legacy_write_guard;
+ALTER TABLE public.saved_urls ENABLE ALWAYS TRIGGER knowledge_legacy_no_truncate;
+ALTER TABLE public.articles_queue ENABLE ALWAYS TRIGGER knowledge_legacy_write_guard;
+ALTER TABLE public.articles_queue ENABLE ALWAYS TRIGGER knowledge_legacy_no_truncate;
+ALTER TABLE public.knowledge_legacy_write_policies ENABLE ALWAYS TRIGGER knowledge_legacy_policy_guard;
+ALTER TABLE public.knowledge_legacy_write_policies ENABLE ALWAYS TRIGGER knowledge_legacy_policy_no_truncate;
+CREATE INDEX IF NOT EXISTS idx_content_item_fence_saved ON public.content_item(user_id,saved_url_id);
 
 -- Canonical document bytes must not depend on the caller session timezone.
 ALTER FUNCTION public.knowledge_materialization_snapshot(uuid,bigint,uuid) SET timezone='UTC';
