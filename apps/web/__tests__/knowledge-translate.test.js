@@ -120,9 +120,9 @@ describe("knowledge translate", () => {
     expect(sb.updateEq).toHaveBeenCalledOnce();
     expect(enqueue).toHaveBeenCalledOnce();
   });
-  async function translateFixture(payload, bytewise = false, saveError = null) {
+  async function translateFixture(payload, bytewise = false, saveError = null, zeroRows = false) {
     const article={id:'article-stream',title:'Stream test',url:'https://example.org/stream',content:'First original paragraph with enough words.\n\nSecond original paragraph with enough words.'};
-    const sb=makeSupabase(article);if(saveError)sb.updateEq.mockResolvedValue({error:saveError});getSupabase.mockReturnValue(sb);
+    const sb=makeSupabase(article);if(saveError)sb.updateEq.mockResolvedValue({error:saveError});if(zeroRows)sb.updateEq.mockResolvedValue({data:[],error:null});getSupabase.mockReturnValue(sb);
     const bytes=new TextEncoder().encode(payload);
     const stream=new ReadableStream({start(controller){
       if(bytewise) for(const byte of bytes) controller.enqueue(new Uint8Array([byte]));
@@ -173,6 +173,15 @@ describe("knowledge translate", () => {
     const chunk=text=>`data: ${JSON.stringify({choices:[{index:0,delta:{content:text}}]})}\n\n`;
     const {events}=await translateFixture(chunk(first)+chunk(second)+'data: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',true);
     expect(events.filter(e=>e.progress).map(e=>e.progress)).toEqual([first.length,first.length+second.length]);
+  });
+
+  it('does not report saved or enqueue when an update affects zero rows',async()=>{
+    const {events}=await translateFixture(providerFrames('[0] 一段\n[1] 二段'),false,null,true);
+    expect(events.at(-1).error).toBe('TRANSLATION_SAVE_FAILED');expect(enqueue).not.toHaveBeenCalled();
+  });
+  it('normalizes a null JSON event to a stable translation error',async()=>{
+    const {events,sb}=await translateFixture('data: null\n\ndata: [DONE]\n\n');
+    expect(events.at(-1).error).toBe('TRANSLATION_INVALID_EVENT');expect(sb.updateEq).not.toHaveBeenCalled();
   });
 
 });
