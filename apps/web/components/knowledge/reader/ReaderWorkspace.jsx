@@ -1,4 +1,5 @@
 "use client";
+import { scoreCoverageLabel } from "../../../lib/knowledge/score-coverage-label.mjs";
 import { useEffect, useRef, useState } from "react";
 import PersonalValueEditor from "./PersonalValueEditor";
 import ReaderDocument from "./ReaderDocument";
@@ -518,7 +519,7 @@ export default function ReaderWorkspace({ request = requestJson }) {
               <summary>
                 {record.score?.current_valid === true
                   ? `规则 ${record.score.level} · ${record.score.score}/110`
-                  : "规则评分尚不可用"}{" "}
+                  : `规则 ${scoreCoverageLabel(record.score).label}`}{" "}
                 · 查看依据
               </summary>
               <p>

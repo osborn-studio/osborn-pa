@@ -1,3 +1,5 @@
+import { COVERAGE_SCORING_IDENTITY } from './article-quality/coverage.js';
+import { isCurrentCoverageScore } from './article-quality/coverage-validity.js';
 import { isCurrentValidScore, SCORING_IDENTITY } from './article-quality/index.js';
 import { isCalendarDate } from './calendar-date.js';
 // Normalize timezone while retaining the six-digit PostgreSQL ordering key.
@@ -46,16 +48,20 @@ export function createReaderQueries(database,userId) {
     async item(id) {
       const item=await take(database.from('content_item').select(ITEM_FIELDS).eq('user_id',userId).eq('id',id).is('removed_at',null).maybeSingle());
       if(!item) return null;
-      const [revision,reader,values,scores,legacy]=await Promise.all([
+      const [revision,reader,values,scores,legacy,coverageScores]=await Promise.all([
         item.current_revision_id?take(owned('knowledge_content_revision').eq('item_id',id).eq('id',item.current_revision_id).maybeSingle()):null,
         take(owned('knowledge_reader_state').eq('item_id',id).maybeSingle()),
         take(owned('knowledge_value_feedback').eq('item_id',id)),
         item.current_revision_id?take(owned('knowledge_rule_score').eq('revision_id',item.current_revision_id).eq('engine_hash',SCORING_IDENTITY.engine_hash).eq('config_hash',SCORING_IDENTITY.config_hash).eq('normalization_version',SCORING_IDENTITY.normalization_version).order('created_at',{ascending:false}).limit(1)):[],
         item.saved_url_id?take(database.from('saved_urls').select('id,title,content,source_type,author').eq('user_id',userId).eq('id',item.saved_url_id).maybeSingle()):null,
+        item.current_revision_id?take(owned('knowledge_rule_score').eq('revision_id',item.current_revision_id).eq('engine_hash',COVERAGE_SCORING_IDENTITY.engine_hash).eq('config_hash',COVERAGE_SCORING_IDENTITY.config_hash).eq('normalization_version',COVERAGE_SCORING_IDENTITY.normalization_version).order('created_at',{ascending:false}).limit(1)):[],
       ]);
       const stored=scores[0]??null;
       const snapshot=stored?.result_snapshot ?? stored;
-      const score=snapshot?{...snapshot,current_valid:isCurrentValidScore(snapshot,revision)}:null;
+      let score=snapshot?{...snapshot,current_valid:isCurrentValidScore(snapshot,revision)}:null;
+      const coverage=coverageScores[0]?.result_snapshot;
+      if(score?.current_valid!==true && isCurrentCoverageScore(coverage,revision)) score={...coverage,coverage_current:true,current_valid:false};
+      if(score?.current_valid!==true && score?.coverage_current!==true && !revision?.body_text?.trim()) score={score:null,current_valid:false,coverage_current:false,scoring_state:'waiting_body'};
       return {item:{...item,title:legacy?.title||item.title_norm||item.url_norm||'未命名资料'},revision,reader,values,score,
         legacy_body:!revision&&legacy?.content?{text:legacy.content,provenance:'legacy_unverified',extraction_state:'unknown'}:null};
     },
