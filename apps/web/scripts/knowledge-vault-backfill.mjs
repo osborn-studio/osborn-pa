@@ -40,6 +40,8 @@ import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import dns from 'node:dns';
 
+import { assertLegacyKnowledgeConsumerActive } from "../lib/local/legacy-knowledge-consumer-policy.js";
+
 import { buildKnowledgeNote, shouldRewriteNote } from '../lib/local/materializers.js';
 import {
   loadManifest,
@@ -271,6 +273,8 @@ async function runConcurrent(items, n, worker) {
 // ── main ────────────────────────────────────────────────────────────────────
 async function main(argv) {
   const flags = parseArgs(argv);
+  loadScriptEnv();
+  assertLegacyKnowledgeConsumerActive();
   const ctx = getContext(flags);
   const log = flags.quiet ? () => {} : (...a) => console.log(...a);
 

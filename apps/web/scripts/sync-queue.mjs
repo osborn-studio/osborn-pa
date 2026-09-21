@@ -15,6 +15,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import dns from "node:dns";
 import { fileURLToPath } from "node:url";
+import { legacyKnowledgeConsumerState, assertLegacyKnowledgeConsumerActive } from "../lib/local/legacy-knowledge-consumer-policy.js";
 import { DEFAULT_TIMEZONE, shiftedDateISO } from "../lib/i18n/timezone.js";
 import { buildKnowledgeMarkdown } from "../app/api/lib/knowledge/markdown.js";
 import {
@@ -82,6 +83,8 @@ const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (
 
 // ── 1. Sync queue → vault ──
 async function syncQueue() {
+  loadScriptEnv();
+  assertLegacyKnowledgeConsumerActive();
   const { sb, VAULT } = getContext();
   const { data: items, error } = await sb
     .from("articles_queue")
@@ -117,6 +120,8 @@ async function syncQueue() {
 
 // ── 2. Extract wechat-pending articles ──
 async function extractPending() {
+  loadScriptEnv();
+  assertLegacyKnowledgeConsumerActive();
   const { sb, VAULT } = getContext();
   const { data: pending } = await sb
     .from("saved_urls")
@@ -176,6 +181,8 @@ async function extractPending() {
 
 // ── 3. Auto-fix articles with broken images (mmbiz URLs not replaced) ──
 async function fixBrokenImages() {
+  loadScriptEnv();
+  assertLegacyKnowledgeConsumerActive();
   const { sb } = getContext();
   // Find articles with WeChat image URLs still in content
   const { data: articles } = await sb
@@ -522,6 +529,8 @@ async function materializeSchedule({ daysBack = 30, daysAhead = 60 } = {}) {
 //
 // Window default 90 days; override via env KNOWLEDGE_MATERIALIZE_DAYS_BACK.
 async function materializeKnowledge() {
+  loadScriptEnv();
+  assertLegacyKnowledgeConsumerActive();
   const { sb, VAULT, KNOWLEDGE_VAULT } = getContext();
   // 2026-05-16 (design doc 29) — choose target vault + mode based on env.
   // KNOWLEDGE_VAULT_PATH set → dedicated vault, strip `05-knowledge/` prefix.
@@ -580,29 +589,44 @@ async function materializeKnowledge() {
 
 // ── Main ──
 async function main() {
-  const { sb } = getContext();
+  loadScriptEnv();
+  // Life sync remains available even when knowledge consumers are retired or
+  // misconfigured. In particular, do not initialize Supabase for skipped work.
+  await materializeGoals();
+  await materializeSchedule();
+  const state = legacyKnowledgeConsumerState();
+  if (!state.active) {
+    console.log(JSON.stringify({ knowledge: "skipped", code: state.code }));
+    if (state.code === "LEGACY_KNOWLEDGE_CONFIGURATION_ERROR") process.exitCode = 1;
+    return state;
+  }
   await syncQueue();
   await extractPending();
   await fixBrokenImages();
-  await materializeGoals();
-  await materializeSchedule();
   await materializeKnowledge();
 
-  // Silent if nothing to do
+  const { sb } = getContext();
   const { count: qC } = await sb.from("articles_queue").select("*", { count: "exact", head: true }).eq("status", "pending");
   const { count: pC } = await sb.from("saved_urls").select("*", { count: "exact", head: true }).eq("source_type", "wechat-pending");
   if (!qC && !pC) console.log("No pending articles.");
+  return state;
 }
 
 const isDirectRun = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isDirectRun) {
-  main().catch(console.error);
+  main().catch((error) => {
+    console.error("[sync-queue] failed", error.code || "SYNC_FAILED");
+    process.exitCode = 1;
+  });
 }
 
 // Exported for tests so we can assert the cron tick wires the knowledge
 // drift sync into the main loop alongside goals/schedule.
 export {
+  main,
+  extractPending,
+  fixBrokenImages,
   syncQueue,
   materializeGoals,
   materializeSchedule,
