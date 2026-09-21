@@ -21,6 +21,7 @@ describe('Go blog source adapter', () => {
     expect(result.body_text).toContain('Synthetic Author — 1 January 2026');
     expect(result.body_text).toContain(paragraph(3).trim());
     expect(result.body_text).toContain('Next article');
+    expect(result.body_text).toContain('[Synthetic next title](https://go.dev/blog/another)');
     expect(result.body_text).not.toContain('secret_sentinel');
     expect(result.body_text).not.toContain('Unrelated site header');
     expect(result.checks).toMatchObject({source_adapter:'go-blog-main-v1',source_template_matched:true,
@@ -62,6 +63,11 @@ describe('Go blog source adapter', () => {
   it('requires no images even when media sit outside the post inside main', async () => {
     const result=await parse({outside:'<figure><img src="/editor-diagram.png"><figcaption>Original diagram</figcaption></figure>'});
     expect(result.outcome).toBe('partial');expect(result.reason).toBe('images_omitted');
+  });
+  it('preserves relative links against document base and leaves executable URLs inert', async () => {
+    const result=await parse({head:'<base href="https://go.dev/doc/">',extra:'<p><a href="go1.24">Release notes</a> <a href="javascript:alert(1)">Inert label</a></p>'});
+    expect(result.outcome).toBe('complete');expect(result.body_text).toContain('[Release notes](https://go.dev/doc/go1.24)');
+    expect(result.body_text).toContain('Inert label');expect(result.body_text).not.toContain('javascript:');
   });
   it('honors body bounds', async () => {
     const result=await extractArticleFromHtml(html(),url,{limits:{...LIMITS,maxBodyBytes:64}});
