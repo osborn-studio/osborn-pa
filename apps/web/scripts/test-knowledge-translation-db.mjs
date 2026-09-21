@@ -90,7 +90,7 @@ try {
     fails(`SET ROLE ${role}; DELETE FROM knowledge_translation_artifact`);
     fails(`SET ROLE ${role}; TRUNCATE knowledge_translation_artifact`);
     fails(`SET ROLE ${role}; SELECT * FROM knowledge_translation_artifact`);
-    fails(`SET ROLE ${role}; SELECT knowledge_translation_private.source(${q(user)},${q(first.saved)})`);
+    fails(`SET ROLE ${role}; SELECT knowledge_translation_private.source(${q(user)},${q(first.saved)},false)`);
     if(role!=='service_role') {
       fails(`SET ROLE ${role}; SELECT knowledge_translation_preflight(${q(user)},${q(first.saved)},'bilingual-v1')`);
       fails(`SET ROLE ${role}; SELECT knowledge_translation_publish(${params(first.saved,first.source).join(',')})`);
@@ -116,13 +116,42 @@ try {
   assert.equal(new Set(deliveries.map(r=>r.artifact.id)).size,1);
   assert.equal(new Set(deliveries.map(r=>r.artifact.bilingual_body)).size,1);
 
+  // Hold shared preflight locks: another reader must finish while the first
+  // transaction is still open. An exclusive preflight would time out here.
+  const shared=parallelSql(`BEGIN; ${rpc('knowledge_translation_preflight',[q(user),q(first.saved),"'bilingual-v1'"])} SELECT pg_sleep(1); ROLLBACK;`);
+  for(let attempt=0;attempt<100;attempt++) {
+    if(sql(`SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND query LIKE 'BEGIN; SET ROLE service_role; SELECT public.knowledge_translation_preflight%' AND wait_event='PgSleep'`)==='1') break;
+    if(attempt===99) throw new Error('shared reader did not start');
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.equal(JSON.parse(sql(`SET statement_timeout='500ms'; ${rpc('knowledge_translation_preflight',[q(user),q(first.saved),"'bilingual-v1'"])}`)).ok,true);
+  await shared;
+  // A rolled-back first insert releases the account lock; the waiting writer
+  // inserts normally. No retry loop is necessary for ON CONFLICT DO NOTHING.
+  const aborted=fixture();
+  const firstAbort=parallelSql(`BEGIN; ${publishSql(aborted.saved,aborted.source,'Rolled back')} SELECT pg_sleep(0.5); ROLLBACK;`);
+  for(let attempt=0;attempt<100;attempt++) {
+    if(sql(`SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND query LIKE 'BEGIN; SET ROLE service_role; SELECT public.knowledge_translation_publish%' AND wait_event='PgSleep'`)==='1') break;
+    if(attempt===99) throw new Error('aborting writer did not start');
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  const afterAbort=await parallelSql(publishSql(aborted.saved,aborted.source,'Committed winner'));await firstAbort;
+  assert.equal(JSON.parse(afterAbort).artifact.bilingual_body,'Committed winner');
+  for(const overrides of [{provider:'other'},{model:'other'},{prompt:'b'.repeat(64)}])
+    assert.equal(publish(first.saved,first.source,undefined,overrides).code,'TRANSLATION_METADATA_CONFLICT');
+  assert.equal(publish(first.saved,first.source,'New recipe',{recipe:'sql-fixture-v2'}).ok,true);
+  assert.equal(preflight(first.saved).artifacts[0].id,stored.artifact.id,'old recipe history retained');
+
   const changed=fixture(); sql(`UPDATE saved_urls SET content='Changed legacy body' WHERE id=${q(changed.saved)}`);
   assert.equal(publish(changed.saved,changed.source).code,'TRANSLATION_SOURCE_CONFLICT');
   assert.equal(preflight(changed.saved).code,'TRANSLATION_SOURCE_CONFLICT');
   const identity=fixture(); sql(`UPDATE saved_urls SET url='https://synthetic.test/different' WHERE id=${q(identity.saved)}`);
-  assert.equal(publish(identity.saved,identity.source).code,'TRANSLATION_SOURCE_CONFLICT');
-  const metadata=fixture(); sql(`UPDATE saved_urls SET title='Changed legacy metadata' WHERE id=${q(metadata.saved)}`);
-  assert.equal(publish(metadata.saved,metadata.source).code,'TRANSLATION_SOURCE_CONFLICT');
+  assert.equal(publish(identity.saved,identity.source).ok,true,'URL metadata does not invalidate body');
+  const metadata=fixture(); sql(`UPDATE saved_urls SET title='Changed legacy metadata',read_at=now(),starred_at=now(),digest='{}',tags=ARRAY['new'] WHERE id=${q(metadata.saved)}`);
+  assert.equal(preflight(metadata.saved).ok,true,'metadata before translation accepted');
+  const metadataStored=publish(metadata.saved,metadata.source);assert.equal(metadataStored.ok,true,'metadata during paid work accepted');
+  sql(`UPDATE saved_urls SET title='Another title',read_at=now() WHERE id=${q(metadata.saved)}`);
+  assert.equal(preflight(metadata.saved).artifacts[0].id,metadataStored.artifact.id,'metadata reload retains artifact');
   const removed=fixture(); sql(`UPDATE content_item SET removed_at=now() WHERE id=${q(removed.source.item_id)}`);
   assert.equal(publish(removed.saved,removed.source).code,'TRANSLATION_SOURCE_CONFLICT');
   const deleted=fixture(); sql(`DELETE FROM saved_urls WHERE id=${q(deleted.saved)}`);
@@ -138,6 +167,7 @@ try {
 
   // A real lock wait must re-read the epoch after the account transaction commits.
   const epoch=fixture();
+  const oldEpochArtifact=publish(epoch.saved,epoch.source).artifact;
   const epochWrite=parallelSql(`BEGIN; UPDATE knowledge_capture_account SET capture_epoch=capture_epoch+1 WHERE user_id=${q(user)}; SELECT pg_sleep(0.5); COMMIT;`);
   // Wait for the writer to hold the row, rather than trusting a scheduling delay.
   for(let attempt=0;attempt<100;attempt++) {
@@ -147,6 +177,10 @@ try {
   }
   const afterEpoch=await parallelSql(publishSql(epoch.saved,epoch.source)); await epochWrite;
   assert.equal(JSON.parse(afterEpoch).code,'TRANSLATION_SOURCE_CONFLICT');
+  const freshEpoch=preflight(epoch.saved);
+  assert.equal(freshEpoch.capture_epoch,epoch.source.capture_epoch+1);
+  assert.equal(freshEpoch.artifacts[0].id,oldEpochArtifact.id);
+  assert.equal(publish(epoch.saved,freshEpoch).artifact.id,oldEpochArtifact.id,'fresh capability reuses old artifact epoch');
   // Keep this fixture-only epoch reset out of application code.
   sql(`UPDATE knowledge_capture_account SET capture_epoch=1 WHERE user_id=${q(user)}`);
 

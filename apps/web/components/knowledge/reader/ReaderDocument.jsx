@@ -3,8 +3,13 @@ import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-function sourceUrl(value, base) {
+function sourceUrl(value, base, vaultImages) {
   if (typeof value !== "string" || !value.trim()) return null;
+  if (vaultImages && value.startsWith('_attachments/')) {
+    const parts = value.split('/');
+    if (parts.some(part => part === '..' || part === '.' || /[%\\?#]/.test(part))) return null;
+    return `/api/vault-image?path=${encodeURIComponent(value)}`;
+  }
   if (/^#[a-zA-Z0-9_-]+$/.test(value)) return value;
   try {
     const url = new URL(value, base || undefined);
@@ -41,19 +46,22 @@ function SourceImage({ src, alt = "原文图片" }) {
       src={src}
       alt={alt}
       loading="lazy"
+      style={{ maxWidth: "100%", height: "auto" }}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}
     />
   );
 }
 
-export default function ReaderDocument({ text, source }) {
+export default function ReaderDocument({ text, source, vaultImages = false }) {
   return (
     <Markdown
       remarkPlugins={[remarkGfm]}
       // No rehype-raw or dangerouslySetInnerHTML: raw HTML stays escaped text.
-      urlTransform={(value) => sourceUrl(value, source) || ""}
+      urlTransform={(value) => sourceUrl(value, source, vaultImages) || ""}
       components={{
+        // Also used outside reader.module.css by the retained legacy panel.
+        pre: ({ children }) => <pre style={{ maxWidth: '100%', overflowX: 'auto', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{children}</pre>,
         h1: ({ children }) => <h3>{children}</h3>,
         h2: ({ children }) => <h4>{children}</h4>,
         h3: ({ children }) => <h5>{children}</h5>,

@@ -40,24 +40,34 @@ ALTER TABLE public.knowledge_translation_artifact ENABLE ALWAYS TRIGGER knowledg
 -- Invoker helper inherits only the enclosing RPC owner's privileges. The lock
 -- order matches import/capture: account -> original saved row -> canonical item.
 -- No fence permit is needed: neither legacy projection is ever mutated.
-CREATE OR REPLACE FUNCTION knowledge_translation_private.source(p_user uuid,p_saved_id uuid)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=pg_catalog SET timezone='UTC' AS $$
+CREATE OR REPLACE FUNCTION knowledge_translation_private.source(p_user uuid,p_saved_id uuid,p_exclusive boolean)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=pg_catalog SET timezone='UTC' SET lock_timeout='2s' AS $$
 DECLARE epoch bigint; s public.saved_urls; i public.content_item;
   m public.knowledge_legacy_import; r public.knowledge_content_revision;
 BEGIN
   IF p_user IS NULL OR p_saved_id IS NULL THEN RAISE EXCEPTION 'TRANSLATION_INVALID_INPUT' USING ERRCODE='22023'; END IF;
   IF current_setting('transaction_isolation')<>'read committed' THEN
     RAISE EXCEPTION 'TRANSLATION_READ_COMMITTED_REQUIRED' USING ERRCODE='0A000'; END IF;
-  SELECT capture_epoch INTO epoch FROM public.knowledge_capture_account WHERE user_id=p_user FOR UPDATE;
+  IF p_exclusive THEN
+    SELECT capture_epoch INTO epoch FROM public.knowledge_capture_account WHERE user_id=p_user FOR UPDATE;
+  ELSE
+    SELECT capture_epoch INTO epoch FROM public.knowledge_capture_account WHERE user_id=p_user FOR SHARE;
+  END IF;
   -- Do not create account state during preflight.
-  SELECT * INTO s FROM public.saved_urls WHERE user_id=p_user AND id=p_saved_id FOR UPDATE;
+  IF p_exclusive THEN
+    SELECT * INTO s FROM public.saved_urls WHERE user_id=p_user AND id=p_saved_id FOR UPDATE;
+  ELSE
+    SELECT * INTO s FROM public.saved_urls WHERE user_id=p_user AND id=p_saved_id FOR SHARE;
+  END IF;
   IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'code','TRANSLATION_NOT_FOUND'); END IF;
   SELECT * INTO m FROM public.knowledge_legacy_import WHERE user_id=p_user AND saved_url_id=p_saved_id;
   IF NOT FOUND OR epoch IS NULL THEN RETURN jsonb_build_object('ok',false,'code','CANONICAL_IMPORT_REQUIRED'); END IF;
-  SELECT * INTO i FROM public.content_item WHERE user_id=p_user AND id=m.item_id FOR UPDATE;
-  IF NOT FOUND OR i.removed_at IS NOT NULL OR i.saved_url_id IS DISTINCT FROM s.id
-    OR m.capture_epoch IS DISTINCT FROM epoch
-    OR m.source_hash IS DISTINCT FROM encode(sha256(convert_to(to_jsonb(s)::text,'UTF8')),'hex') THEN
+  IF p_exclusive THEN
+    SELECT * INTO i FROM public.content_item WHERE user_id=p_user AND id=m.item_id FOR UPDATE;
+  ELSE
+    SELECT * INTO i FROM public.content_item WHERE user_id=p_user AND id=m.item_id FOR SHARE;
+  END IF;
+  IF NOT FOUND OR i.removed_at IS NOT NULL OR i.saved_url_id IS DISTINCT FROM s.id THEN
     RETURN jsonb_build_object('ok',false,'code','TRANSLATION_SOURCE_CONFLICT'); END IF;
   SELECT * INTO r FROM public.knowledge_content_revision WHERE user_id=p_user AND item_id=i.id AND id=i.current_revision_id;
   IF NOT FOUND OR r.body_text IS DISTINCT FROM s.content OR r.body_hash IS DISTINCT FROM encode(sha256(convert_to(s.content,'UTF8')),'hex') THEN
@@ -67,23 +77,23 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE FUNCTION public.knowledge_translation_preflight(p_user uuid,p_saved_id uuid,p_recipe text)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' AS $$
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' SET lock_timeout='2s' AS $$
 DECLARE source jsonb; artifacts jsonb;
 BEGIN
   IF p_recipe IS NULL OR length(p_recipe) NOT BETWEEN 1 AND 100 THEN RAISE EXCEPTION 'TRANSLATION_INVALID_INPUT' USING ERRCODE='22023'; END IF;
-  source:=knowledge_translation_private.source(p_user,p_saved_id);
+  source:=knowledge_translation_private.source(p_user,p_saved_id,false);
   IF NOT (source->>'ok')::boolean THEN RETURN source; END IF;
   SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY a.target_language),'[]'::jsonb) INTO artifacts
     FROM public.knowledge_translation_artifact a WHERE a.user_id=p_user AND a.item_id=(source->>'item_id')::uuid
       AND a.revision_id=(source->>'revision_id')::uuid AND a.body_hash=source->>'body_hash'
-      AND a.capture_epoch=(source->>'capture_epoch')::bigint AND a.recipe_version=p_recipe;
+      AND a.recipe_version=p_recipe;
   RETURN source || jsonb_build_object('artifacts',artifacts);
 END $$;
 
 CREATE OR REPLACE FUNCTION public.knowledge_translation_publish(
   p_user uuid,p_saved_id uuid,p_item_id uuid,p_revision_id uuid,p_body_hash text,p_capture_epoch bigint,
   p_target text,p_recipe text,p_provider text,p_model text,p_prompt_hash text,p_body text
-) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' AS $$
+) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' SET lock_timeout='2s' AS $$
 DECLARE source jsonb; artifact public.knowledge_translation_artifact;
 BEGIN
   IF p_item_id IS NULL OR p_revision_id IS NULL OR p_body_hash IS NULL OR p_capture_epoch IS NULL
@@ -95,7 +105,7 @@ BEGIN
     OR p_prompt_hash IS NULL OR p_prompt_hash !~ '^[0-9a-f]{64}$'
     OR p_body IS NULL OR octet_length(p_body) NOT BETWEEN 1 AND 1048576 THEN
     RAISE EXCEPTION 'TRANSLATION_INVALID_INPUT' USING ERRCODE='22023'; END IF;
-  source:=knowledge_translation_private.source(p_user,p_saved_id);
+  source:=knowledge_translation_private.source(p_user,p_saved_id,true);
   IF NOT (source->>'ok')::boolean THEN RETURN source; END IF;
   -- Recheck the SAME pin after paid work, even when an artifact already exists.
   IF (source->>'item_id')::uuid IS DISTINCT FROM p_item_id
@@ -109,8 +119,11 @@ BEGIN
     ON CONFLICT(user_id,item_id,revision_id,target_language,recipe_version) DO NOTHING;
   SELECT * INTO artifact FROM public.knowledge_translation_artifact WHERE user_id=p_user AND item_id=p_item_id
     AND revision_id=p_revision_id AND target_language=p_target AND recipe_version=p_recipe;
-  IF artifact.capture_epoch IS DISTINCT FROM p_capture_epoch OR artifact.body_hash IS DISTINCT FROM p_body_hash THEN
+  IF artifact.body_hash IS DISTINCT FROM p_body_hash THEN
     RETURN jsonb_build_object('ok',false,'code','TRANSLATION_SOURCE_CONFLICT'); END IF;
+  IF artifact.provider IS DISTINCT FROM p_provider OR artifact.model IS DISTINCT FROM p_model
+    OR artifact.prompt_hash IS DISTINCT FROM p_prompt_hash THEN
+    RETURN jsonb_build_object('ok',false,'code','TRANSLATION_METADATA_CONFLICT'); END IF;
   RETURN jsonb_build_object('ok',true,'artifact',to_jsonb(artifact));
 END $$;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA knowledge_translation_private FROM PUBLIC,anon,authenticated,service_role;

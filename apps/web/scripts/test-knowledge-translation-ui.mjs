@@ -1,3 +1,4 @@
+import { TRANSLATION_RECIPE } from '../app/api/lib/knowledge/translation-artifacts.js';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -11,8 +12,8 @@ import { chromium } from 'playwright';
 const temp = await mkdtemp(join(tmpdir(),'pa-translation-ui-'));
 const out = resolve(process.env.KNOWLEDGE_UI_EVIDENCE || 'artifacts/knowledge-reader','translations');
 await mkdir(out,{recursive:true});
-const source={item_id:'item-a',revision_id:'revision-a',body_hash:'hash-a',capture_epoch:1};
-const artifact={id:'artifact-a',item_id:'item-a',capture_epoch:1,revision_id:'revision-a',body_hash:'hash-a',bilingual_body:'Original A\n\n双语译文 A'};
+const source={item_id:'item-a',revision_id:'revision-a',body_hash:'hash-a',capture_epoch:1,target_language:'zh',recipe_version:TRANSLATION_RECIPE};
+const artifact={id:'artifact-a',item_id:'item-a',capture_epoch:1,target_language:'zh',recipe_version:TRANSLATION_RECIPE,revision_id:'revision-a',body_hash:'hash-a',bilingual_body:'Original A\n\n双语译文 A\n\n```text\n' + 'x'.repeat(240) + '\n```\n\n<img src="/bad-image" onerror="document.documentElement.dataset.translationScriptExecuted=1">'};
 let holdLoad=false,holdTranslate=false,lateLoad,lateTranslate;
 const seen = async predicate => {
   for(let attempt=0;attempt<100;attempt++){if(predicate())return;await new Promise(resolve=>setTimeout(resolve,10));}
@@ -28,7 +29,7 @@ await build({
     function Fixture(){const [id,setId]=useState('A');const reader=useTranslationReader(id,{'Content-Type':'application/json'},repo);
       return <><nav><button onClick={()=>setId('A')}>Select A</button><button onClick={()=>setId('B')}>Select B</button></nav>
         <ReadingPanel article={{id,title:'Article '+id,read_at:'2026-09-21',tags:[]}} content={reader.content} loading={reader.loading}
-          translating={reader.translating} onTranslate={reader.translateArticle} translation={reader.translation}
+          translating={reader.translating} onTranslate={reader.translateArticle} translation={reader.translation} translationStatus={reader.translationStatus}
           contentVersion={reader.version} onContentVersion={reader.selectVersion} onClose={noop}
           onToggleRead={noop} onArchive={noop} onToggleStar={noop} onTtsToggle={noop} onTtsStop={noop} ttsState='idle'
           isMobile={innerWidth<700}/></>;
@@ -69,6 +70,11 @@ try {
     await page.getByRole('button',{name:'双语译文',exact:true}).click();
     await page.getByText('双语译文 A',{exact:true}).waitFor();
     assert.equal(await page.getByRole('group',{name:'阅读版本'}).getAttribute('data-source-revision'),'revision-a');
+    const codeLayout = await page.locator('pre').evaluate(el => ({ width: el.clientWidth, scroll: el.scrollWidth, overflow: getComputedStyle(el).overflowX }));
+    assert.ok(codeLayout.width >= codeLayout.scroll || ['auto','scroll'].includes(codeLayout.overflow), 'code wraps or scrolls rather than clipping');
+    assert.equal(await page.locator('html').getAttribute('data-translation-script-executed'), null, 'provider HTML never executes');
+    assert.equal(await page.locator('img').count(), 0, 'raw provider HTML never creates DOM images');
+
     await page.screenshot({path:join(out,`translation-${width}.png`),fullPage:true});
     await page.getByRole('button',{name:'原文',exact:true}).click();
     assert.equal(await page.getByText('双语译文 A',{exact:true}).count(),0);
@@ -88,7 +94,7 @@ try {
   assert.equal(await page.getByText('双语译文 A',{exact:true}).count(),0);
   assert.equal(await page.getByRole('group',{name:'阅读版本'}).count(),0);
   assert.deepEqual(errors,[]);
-  await writeFile(join(out,'verification.json'),JSON.stringify({passed:true,backend:'synthetic HTTP; no provider or real database',checks:['reload and original/translation selection at 390/1440','source revision metadata','stale load and translation after selection'],pageErrors:errors},null,2));
+  await writeFile(join(out,'verification.json'),JSON.stringify({passed:true,backend:'synthetic HTTP; no provider or real database',checks:['reload and original/translation selection at 390/1440','source revision metadata','stale load and translation after selection','untrusted HTML remains text','long code wraps or scrolls'],pageErrors:errors},null,2));
   console.log('PASS Chromium translation reader: reload, version switch, stale responses');
 } finally {
   lateLoad?.();lateTranslate?.();await browser?.close();server.closeAllConnections();
