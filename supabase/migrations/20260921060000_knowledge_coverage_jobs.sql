@@ -183,6 +183,9 @@ begin
 end $$;
 
 -- Enqueue exactly one immutable recipe per current revision. No body copies.
+-- Gate reads here are advisory: a concurrent flag-off may leave a dormant ready
+-- job. Claim and publication are fenced. Do not lock account after this trigger
+-- has already locked the item: capture locks account before item.
 -- Internal helper also checks the owner/current pointer, including trigger calls.
 create or replace function public.knowledge_coverage_enqueue(p_user uuid,p_item uuid)
 returns boolean language plpgsql security definer set search_path='' as $$
@@ -220,19 +223,20 @@ create trigger knowledge_coverage_on_current after insert or update of current_r
 -- an unbounded corpus scan). Caller repeats with next_cursor, then wraps to NULL.
 create or replace function public.knowledge_coverage_reconcile(p_user uuid,p_after uuid default null,p_limit integer default 5)
 returns jsonb language plpgsql security definer set search_path='' as $$
-declare i record; scanned integer:=0; enqueued integer:=0; waiting integer:=0; cursor_id uuid;
+declare i record; scanned integer:=0; enqueued integer:=0; waiting integer:=0; dead_count integer:=0; cursor_id uuid;
 begin
   if p_user is null then raise exception 'COVERAGE_OWNER_REQUIRED' using errcode='22023'; end if;
   perform 1 from public.knowledge_capture_account where user_id=p_user and coverage_enabled for share;
-  if not found then return jsonb_build_object('enabled',false,'scanned',0,'enqueued',0,'waiting_body',0,'next_cursor',null); end if;
+  if not found then return jsonb_build_object('enabled',false,'scanned',0,'enqueued',0,'waiting_body',0,'dead_jobs',0,'next_cursor',null); end if;
   for i in select id,current_revision_id from public.content_item where user_id=p_user
       and (p_after is null or id>p_after) order by id limit least(5,greatest(1,coalesce(p_limit,5)))
   loop
     scanned:=scanned+1; cursor_id:=i.id;
     if i.current_revision_id is null then waiting:=waiting+1;
+    elsif exists(select 1 from public.knowledge_job j where j.user_id=p_user and j.item_id=i.id and j.revision_id=i.current_revision_id and j.score_recipe='pa-article-quality-3' and j.state='dead') then dead_count:=dead_count+1;
     elsif public.knowledge_coverage_enqueue(p_user,i.id) then enqueued:=enqueued+1; end if;
   end loop;
-  return jsonb_build_object('enabled',true,'scanned',scanned,'enqueued',enqueued,'waiting_body',waiting,'next_cursor',cursor_id);
+  return jsonb_build_object('enabled',true,'scanned',scanned,'enqueued',enqueued,'waiting_body',waiting,'dead_jobs',dead_count,'next_cursor',cursor_id);
 end $$;
 
 -- Validate canonical identity/provenance independently of the service caller.

@@ -8,7 +8,7 @@ those documented in [article-quality-coverage.md](article-quality-coverage.md).
 
 ## Storage and compatibility
 
-Apply `supabase/migrations/20260921040000_knowledge_coverage_jobs.sql` after the
+Apply `supabase/migrations/20260921060000_knowledge_coverage_jobs.sql` after the
 canonical foundation, v2 score jobs, and revision hash guard. Existing capture and
 extraction migrations must precede it in environments using those writers.
 The new migration is transactional and replayable. It adds:
@@ -159,3 +159,11 @@ and extraction publication, two-owner/default-off checks, metadata/score spoofin
 all profiles, nonnumeric cases, history pagination, concurrent claims, stale and
 removed revisions, retries, duplicate results, and expiry during score/receipt
 writes. It does not contact production. Parent execution on 2026-09-21 passed the disposable PostgreSQL harness (29 data cases, including real capture/extraction publication, recipe isolation, lease expiry and removal races). The initial SQL CASE syntax and input-query alias errors were corrected before that run. CI must rerun this fixture on the final commit.
+
+## Independent audit dispositions
+
+The migration uses unique version `20260921060000`; CI checks every migration filename for collisions. A bounded reconciliation page reports `dead_jobs` independently of `enqueued` and `waiting_body`. Exhausted jobs remain immutable evidence for operator investigation, not silently revived; zero enqueued is not proof of full coverage. Inspect the documented owner-specific job counts before expansion.
+
+An enqueue racing flag-off can leave a dormant ready job. This is deliberate: claim/input/renew/commit enforce the account gate, and re-enable can resume it. Enqueue runs inside item-update triggers, so adding an account row lock there would invert the established account→item order used by capture. Flag-off guarantees no later score publication, not deletion of queued work.
+
+The service-role worker is the trusted pinned numerical evaluator; SQL validates identity, provenance and result grammar, not every vendor regex. Reader recomputation rejects incorrect snapshots. This is not protection against a compromised service role. No second-account enablement is authorized by this rollout.
