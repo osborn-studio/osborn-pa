@@ -14,6 +14,7 @@ BEGIN
       WHERE p.oid=fn AND r.rolname=current_user AND p.prosecdef) THEN
       RAISE EXCEPTION 'KNOWLEDGE_FENCE_OWNER_REQUIRED' USING ERRCODE='42501'; END IF;
   END LOOP;
+  IF to_regclass('public.knowledge_legacy_import') IS NULL THEN RAISE EXCEPTION 'KNOWLEDGE_FENCE_SCHEMA_REQUIRED'; END IF;
   FOREACH rel IN ARRAY ARRAY['public.saved_urls'::regclass,'public.articles_queue'::regclass] LOOP
     IF NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class WHERE oid=rel AND relkind='r')
       OR EXISTS(SELECT 1 FROM pg_catalog.pg_inherits WHERE inhrelid=rel OR inhparent=rel)
@@ -33,6 +34,7 @@ REVOKE ALL ON SCHEMA knowledge_fence_private FROM PUBLIC,anon,authenticated,serv
 CREATE TABLE IF NOT EXISTS public.knowledge_legacy_write_policies (
   user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   policy_version integer NOT NULL DEFAULT 1 CHECK(policy_version=1),
+  activated_capture_epoch bigint NOT NULL CHECK(activated_capture_epoch>=0),
   activated_at timestamptz NOT NULL DEFAULT now()
 );
 ALTER TABLE public.knowledge_legacy_write_policies ENABLE ROW LEVEL SECURITY;
@@ -77,7 +79,10 @@ CREATE OR REPLACE FUNCTION knowledge_fence_private.matches(p_op text,p_relation 
 RETURNS boolean LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog SET timezone='UTC' AS $$
 DECLARE keys text[]; rest jsonb; e record; defaults jsonb;
 BEGIN
-  IF p_new IS NULL OR NOT (p_new @> p_expected) THEN RETURN false; END IF;
+  IF p_new IS NULL THEN RETURN false; END IF;
+  FOR e IN SELECT key,value FROM jsonb_each(p_expected) LOOP
+    IF NOT(p_new ? e.key) OR p_new->e.key IS DISTINCT FROM e.value THEN RETURN false; END IF;
+  END LOOP;
   SELECT array_agg(key) INTO keys FROM jsonb_object_keys(p_expected) AS x(key);
   IF p_op='UPDATE' THEN
     RETURN p_new->'id'=p_old->'id' AND p_new->'user_id'=p_old->'user_id'
@@ -97,23 +102,28 @@ BEGIN
 END $$;
 
 CREATE OR REPLACE FUNCTION knowledge_fence_private.guard_policy()
-RETURNS trigger LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE u uuid;
+RETURNS trigger LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' AS $$
+DECLARE u uuid; epoch bigint;
 BEGIN
   IF TG_OP='TRUNCATE' THEN RAISE EXCEPTION 'KNOWLEDGE_FENCE_POLICY_IMMUTABLE' USING ERRCODE='PAK02'; END IF;
   IF current_setting('transaction_isolation')<>'read committed' THEN RAISE EXCEPTION 'KNOWLEDGE_FENCE_READ_COMMITTED_REQUIRED' USING ERRCODE='0A000'; END IF;
   u:=CASE WHEN TG_OP='INSERT' THEN NEW.user_id ELSE OLD.user_id END;
   -- Match canonical capture's account-row-first order. Do not lock saved/queue
   -- rows during validation; an in-flight legacy writer may already hold them.
-  PERFORM 1 FROM public.knowledge_capture_account WHERE user_id=u FOR UPDATE;
+  SELECT capture_epoch INTO epoch FROM public.knowledge_capture_account WHERE user_id=u FOR UPDATE;
   IF NOT FOUND AND TG_OP='INSERT' THEN RAISE EXCEPTION 'KNOWLEDGE_FENCE_ACCOUNT_REQUIRED'; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('knowledge-write-fence:'||u::text,0));
   IF TG_OP='DELETE' AND NOT EXISTS(SELECT 1 FROM auth.users WHERE id=u) THEN RETURN OLD; END IF;
   IF TG_OP<>'INSERT' THEN RAISE EXCEPTION 'KNOWLEDGE_FENCE_POLICY_IMMUTABLE' USING ERRCODE='PAK02'; END IF;
+  IF NEW.activated_capture_epoch IS DISTINCT FROM epoch THEN RAISE EXCEPTION 'KNOWLEDGE_FENCE_EPOCH_CHANGED'; END IF;
   IF NOT EXISTS(SELECT 1 FROM public.knowledge_legacy_write_policies WHERE user_id=u) THEN
     IF EXISTS(SELECT 1 FROM public.saved_urls s WHERE s.user_id=u AND
       (SELECT count(*) FROM public.content_item i WHERE i.user_id=u AND i.saved_url_id=s.id)<>1) THEN
       RAISE EXCEPTION 'KNOWLEDGE_FENCE_IMPORT_INCOMPLETE'; END IF;
+    IF EXISTS(SELECT 1 FROM public.knowledge_legacy_import m JOIN public.saved_urls s ON s.id=m.saved_url_id AND s.user_id=m.user_id
+      WHERE m.user_id=u AND (m.source_hash<>encode(sha256(convert_to(to_jsonb(s)::text,'UTF8')),'hex')
+        OR NOT EXISTS(SELECT 1 FROM public.content_item i WHERE i.user_id=u AND i.id=m.item_id AND i.saved_url_id=s.id))) THEN
+      RAISE EXCEPTION 'KNOWLEDGE_FENCE_IMPORTED_ROW_CHANGED'; END IF;
     IF EXISTS(SELECT 1 FROM public.articles_queue q WHERE q.user_id=u AND
       (q.status IN ('pending','processing','failed') OR (q.status='waiting_for_body' AND q.canonical_item_id IS NULL))) THEN
       RAISE EXCEPTION 'KNOWLEDGE_FENCE_QUEUE_RECONCILIATION_REQUIRED'; END IF;
@@ -124,13 +134,13 @@ CREATE OR REPLACE TRIGGER knowledge_legacy_policy_guard BEFORE INSERT OR UPDATE 
   FOR EACH ROW EXECUTE FUNCTION knowledge_fence_private.guard_policy();
 CREATE OR REPLACE TRIGGER knowledge_legacy_policy_no_truncate BEFORE TRUNCATE ON public.knowledge_legacy_write_policies
   FOR EACH STATEMENT EXECUTE FUNCTION knowledge_fence_private.guard_policy();
-CREATE OR REPLACE FUNCTION public.activate_knowledge_legacy_write_fence(p_user uuid)
+CREATE OR REPLACE FUNCTION public.activate_knowledge_legacy_write_fence(p_user uuid,p_expected_epoch bigint)
 RETURNS void LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path=pg_catalog AS $$
 BEGIN
-  IF p_user IS NULL THEN RAISE EXCEPTION 'KNOWLEDGE_FENCE_USER_REQUIRED' USING ERRCODE='22023'; END IF;
-  INSERT INTO public.knowledge_legacy_write_policies(user_id) VALUES(p_user) ON CONFLICT(user_id) DO NOTHING;
+  IF p_user IS NULL OR p_expected_epoch IS NULL OR p_expected_epoch<0 THEN RAISE EXCEPTION 'KNOWLEDGE_FENCE_USER_REQUIRED' USING ERRCODE='22023'; END IF;
+  INSERT INTO public.knowledge_legacy_write_policies(user_id,activated_capture_epoch) VALUES(p_user,p_expected_epoch) ON CONFLICT(user_id) DO NOTHING;
 END $$;
-REVOKE ALL ON FUNCTION public.activate_knowledge_legacy_write_fence(uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.activate_knowledge_legacy_write_fence(uuid,bigint) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION knowledge_fence_private.guard_write()
 RETURNS trigger LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog SET timezone='UTC' AS $$
@@ -183,6 +193,9 @@ CREATE OR REPLACE TRIGGER knowledge_legacy_no_truncate BEFORE TRUNCATE ON public
   FOR EACH STATEMENT EXECUTE FUNCTION knowledge_fence_private.guard_write();
 CREATE OR REPLACE TRIGGER knowledge_legacy_no_truncate BEFORE TRUNCATE ON public.articles_queue
   FOR EACH STATEMENT EXECUTE FUNCTION knowledge_fence_private.guard_write();
+
+-- Canonical document bytes must not depend on the caller session timezone.
+ALTER FUNCTION public.knowledge_materialization_snapshot(uuid,bigint,uuid) SET timezone='UTC';
 
 create or replace function public.knowledge_capture(p_user uuid,p_capture jsonb,p_origin_kind text)
 returns jsonb language plpgsql security definer set search_path='' set timezone='UTC' as $$
