@@ -55,3 +55,12 @@ operator's home-directory retirement marker cannot change their fixtures.
 On macOS, use a canonical (non-symlink) `TMPDIR` for the existing direct-CLI
 fixture: `/var` versus `/private/var` otherwise makes its direct-entrypoint
 comparison skip execution. This remains a separate CLI-path portability debt.
+
+Legacy client inspection: Chrome and Safari popup code displays `data.error`
+and re-enables Retry without clearing its in-memory `pageData`; Telegram's
+helper returns failure for non-2xx. None of these observations establishes a
+durable retry outbox across popup/browser restart. That client durability is a
+release prerequisite before intentionally exposing a prolonged ingest pause.
+The unset consumer mode retains legacy compatibility; it is not a liveness
+assertion. Empty/invalid values intentionally remain errors rather than silently
+reactivating a retired writer.
