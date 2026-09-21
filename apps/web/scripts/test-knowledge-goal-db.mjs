@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { promisify } from 'node:util';
 import assert from 'node:assert/strict';
+import { DEFAULT_TIMEZONE } from '../lib/i18n/timezone.js';
 import { parseCapture } from '../app/api/lib/knowledge/capture-contract.js';
 
 // Disposable local PostgreSQL only. No application environment, credentials,
@@ -146,10 +147,10 @@ try {
   sql("ALTER TABLE goals ALTER COLUMN timezone SET DEFAULT 'UTC', ALTER COLUMN rollover_policy SET DEFAULT 'pinned', ALTER COLUMN priority_score SET DEFAULT 73, ALTER COLUMN pinned_priority SET DEFAULT true");
   const defaultFixture=fixture(),defaultGoal=command(defaultFixture,intent(defaultFixture)).goal;
   assert.equal(defaultGoal.timezone,'UTC');assert.equal(defaultGoal.rollover_policy,'pinned');assert.equal(defaultGoal.priority_score,73);assert.equal(defaultGoal.pinned_priority,true);
-  const explicit=fixture(),explicitPayload=intent(explicit);explicitPayload.goal={...explicitPayload.goal,timezone:'Asia/Shanghai',rolloverPolicy:'manual',priorityScore:21,pinnedPriority:false};
+  const explicit=fixture(),explicitPayload=intent(explicit);explicitPayload.goal={...explicitPayload.goal,timezone:DEFAULT_TIMEZONE,rolloverPolicy:'manual',priorityScore:21,pinnedPriority:false};
   const explicitGoal=command(explicit,explicitPayload).goal;
-  assert.equal(explicitGoal.timezone,'Asia/Shanghai');assert.equal(explicitGoal.rollover_policy,'manual');assert.equal(explicitGoal.priority_score,21);assert.equal(explicitGoal.pinned_priority,false);
-  sql("ALTER TABLE goals ALTER COLUMN timezone SET DEFAULT 'Asia/Shanghai', ALTER COLUMN rollover_policy SET DEFAULT 'automatic', ALTER COLUMN priority_score DROP DEFAULT, ALTER COLUMN pinned_priority SET DEFAULT false");
+  assert.equal(explicitGoal.timezone,DEFAULT_TIMEZONE);assert.equal(explicitGoal.rollover_policy,'manual');assert.equal(explicitGoal.priority_score,21);assert.equal(explicitGoal.pinned_priority,false);
+  sql(`ALTER TABLE goals ALTER COLUMN timezone SET DEFAULT ${q(DEFAULT_TIMEZONE)}, ALTER COLUMN rollover_policy SET DEFAULT 'automatic', ALTER COLUMN priority_score DROP DEFAULT, ALTER COLUMN pinned_priority SET DEFAULT false`);
   // Actual current-pointer/review/epoch changes after preflight cannot silently rebase.
   const stale=fixture(), frozen=intent(stale);
   sql(`UPDATE knowledge_capture_account SET capture_epoch=2 WHERE user_id=${q(user)}`);
