@@ -10,7 +10,7 @@ const settings = { apiUrl: 'https://EXAMPLE.com:443/base/', apiToken: 'test-cred
 const pending = state => Object.entries(state).filter(([key]) => key.startsWith(prefix));
 const settle = async () => { for (let i = 0; i < 25; i++) await new Promise(resolve => setTimeout(resolve, 2)); };
 const ack = (status = 'saved', http = 200, extra = {}, overrides = {}) => {
-  const response = new Response(overrides.body ?? JSON.stringify({ ok: true, status, ...extra }), {
+  const response = new Response(http === 204 ? null : overrides.body ?? JSON.stringify({ ok: true, status, ...extra }), {
     status: http, headers: { 'content-type': overrides.contentType || 'application/json' },
   });
   Object.defineProperty(response, 'url', { value: overrides.url || 'https://example.com/base/api/knowledge-save' });
@@ -30,6 +30,7 @@ export async function testRecovery(platform) {
     const calls = [];
     const runtime = {};
     const storageListeners = [];
+    let injected = false;
     // Chrome callback API reports failures through runtime.lastError; Safari browser API rejects.
     const invoke = fn => (...args) => {
       const cb = typeof args.at(-1) === 'function' ? args.pop() : null;
@@ -46,17 +47,20 @@ export async function testRecovery(platform) {
       }, onChanged: { addListener(fn) { storageListeners.push(fn); } } },
       tabs: {
         query: invoke(() => { if (options.tabError) throw new Error('tab unavailable'); return options.noTab ? [] : [{ id: 1, url: options.url || 'https://article.test/one', title: 'Article' }]; }),
-        sendMessage: invoke(() => { if (options.extractionError) throw new Error('blocked'); return { ok: true, title: 'Article', content: options.content || 'Captured body' }; }),
+        sendMessage: invoke(() => { if (options.extractionError) throw new Error('blocked'); if (options.fallbackExtraction && !injected) return undefined; return { ok: true, title: 'Article', content: options.content || 'Captured body' }; }),
       },
-      scripting: { executeScript: invoke(() => { throw new Error('blocked'); }) },
+      scripting: { executeScript: invoke(() => { if (options.fallbackExtraction) { injected = true; return []; } throw new Error('blocked'); }) },
     };
     w[platform === 'safari' && !options.callbackSafari ? 'browser' : 'chrome'] = api;
-    Object.defineProperty(w, 'crypto', { value: webcrypto });
+    Object.defineProperty(w, 'crypto', { value: options.noRandomUUID ? { subtle: webcrypto.subtle, getRandomValues: webcrypto.getRandomValues.bind(webcrypto) } : webcrypto });
     w.TextEncoder = TextEncoder;
     w.TextDecoder = TextDecoder;
     w.createKnowledgeSavePayload = createKnowledgeSavePayload;
     w.fetch = async (url, init) => {
       calls.push({ url, init });
+      assert.equal(init.method, 'POST');
+      assert.equal(init.headers.Authorization, 'Bearer ' + state.apiToken.trim());
+      assert.equal(init.headers['Content-Type'], 'application/json');
       assert.equal(init.credentials, 'omit');
       assert.equal(init.redirect, 'error');
       assert.ok(pending(state).some(([, r]) => JSON.stringify(r.payload) === init.body), 'payload must be persisted before fetch');
@@ -110,7 +114,7 @@ export async function testRecovery(platform) {
     assert.equal(full.calls.length, 0);
     assert.equal(pending(fullState).length, 100, 'full queue must never evict');
     assert.match(full.text('status'), /100/);
-    for (const apiUrl of ['http://remote.test', 'https://user:password@example.com', 'https://example.com/?query=1', 'https://example.com/#fragment']) {
+    for (const apiUrl of ['http://remote.test', 'http://localhost.evil.test', 'http://127.0.0.2', 'https://user:password@example.com', 'https://example.com/?query=1', 'https://example.com/#fragment']) {
       const state = { apiUrl, apiToken: settings.apiToken };
       const popup = await open(state);
       await popup.click('save-btn');
@@ -143,7 +147,7 @@ export async function testRecovery(platform) {
     await changed.retry();
     assert.equal(changed.calls.length, 0);
 
-    for (const response of [ack('saved', 302), ack('saved', 307), ack('saved', 200, {}, { redirected: true }), ack('saved', 200, {}, { url: 'https://evil.test/api/knowledge-save' }), ack('saved', 200, {}, { contentType: 'text/html' }), ack('saved', 200, {}, { body: 'x'.repeat(65537) }), ack('saved', 500), ack('saved', 401), ack('saved', 429), ack('future'), ack('saved', 200, { error: 'failure' }), ack(undefined, 200, { status: undefined }), ack('saved', 200, { ok: 'true' }), ack('saved', 200, { ok: false }), { ok: true, status: 200, json: async () => null }, { ok: true, status: 200, json: async () => { throw new Error('malformed'); } }]) {
+    for (const response of [ack('saved', 200, {}, { body: '{' }), ack('saved', 204), ack('saved', 200, {}, { body: new Uint8Array([255]) }), ack('saved', 302), ack('saved', 307), ack('saved', 200, {}, { redirected: true }), ack('saved', 200, {}, { url: 'https://evil.test/api/knowledge-save' }), ack('saved', 200, {}, { contentType: 'text/html' }), ack('saved', 200, {}, { body: 'x'.repeat(65537) }), ack('saved', 500), ack('saved', 401), ack('saved', 429), ack('future'), ack('saved', 200, { error: 'failure' }), ack(undefined, 200, { status: undefined }), ack('saved', 200, { ok: 'true' }), ack('saved', 200, { ok: false }), ack('saved', 200, {}, { body: 'null' })]) {
       const state = { ...settings, [key]: structuredClone(record) };
       const popup = await open(state, { noTab: true, fetch: async () => response });
       await popup.retry();
@@ -155,7 +159,29 @@ export async function testRecovery(platform) {
       const popup = await open(state, { fetch: async () => ack(status) });
       await popup.retry();
       assert.equal(pending(state).length, 0, status + ' acknowledgement removes record');
+      assert.ok(popup.text('status').includes({ saved: '已保存', queued: '已进入云端队列', duplicate: '已保存过' }[status]));
     }
+
+    for (const apiUrl of ['http://localhost:3000', 'http://127.0.0.1', 'http://[::1]']) {
+      const state = { apiUrl, apiToken: settings.apiToken };
+      const popup = await open(state, { fetch: async url => ack('saved', 200, {}, { url }) });
+      await popup.click('save-btn');
+      assert.equal(popup.calls.length, 1);
+      assert.equal(pending(state).length, 0);
+    }
+    for (const options of [{ noRandomUUID: true }, { fallbackExtraction: true }]) {
+      const state = { ...settings };
+      const popup = await open(state, options);
+      await popup.click('save-btn');
+      assert.equal(popup.calls.length, 1, 'older WebKit ID and extraction fallback must work');
+      assert.equal(pending(state).length, 0);
+    }
+    const changedRows = { ...settings };
+    const notified = await open(changedRows, { noTab: true });
+    changedRows[key] = structuredClone(record);
+    await notified.storageChanged();
+    assert.match(notified.text('pending-list'), /Article/);
+    assert.equal(notified.calls.length, 0);
 
     // Real settings controls restore the original binding without automatically sending.
     const configuredState = { ...settings, apiToken: 'changed', [key]: structuredClone(record) };
