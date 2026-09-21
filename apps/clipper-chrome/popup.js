@@ -2,134 +2,219 @@
 import { createKnowledgeSavePayload } from "./knowledge-contract.js";
 
 const DEFAULT_API = "https://osbornpa.com";
+const PENDING_PREFIX = "capture.pending.v1.";
+const usesPromises = typeof browser !== "undefined" && !!browser.storage;
+const browserAPI = usesPromises ? browser : chrome;
 let pageData = null;
+let renderVersion = 0;
+const sending = new Set();
 
-async function loadSettings() {
-  const data = await chrome.storage.local.get(["apiUrl", "apiToken"]);
-  document.getElementById("api-url").value = data.apiUrl || "";
-  document.getElementById("api-token").value = data.apiToken || "";
+// Safari's browser API returns promises. Chrome callbacks expose quota and other
+// failures through runtime.lastError, which must be read during the callback.
+function extensionCall(target, method, ...args) {
+  if (usesPromises) return target[method](...args);
+  return new Promise((resolve, reject) => {
+    target[method](...args, result => {
+      const error = browserAPI.runtime.lastError;
+      if (error) reject(new Error(error.message || "扩展操作失败"));
+      else resolve(result);
+    });
+  });
+}
+const getLocal = keys => extensionCall(browserAPI.storage.local, "get", keys);
+const setLocal = values => extensionCall(browserAPI.storage.local, "set", values);
+const removeLocal = key => extensionCall(browserAPI.storage.local, "remove", key);
+
+function normalizeDestination(value) {
+  const url = new URL((value || DEFAULT_API).trim());
+  if (!["https:", "http:"].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    throw new Error("API URL 必须是无凭据、查询参数或片段的 HTTP(S) 地址");
+  }
+  return url.origin + url.pathname.replace(/\/+$/, "");
+}
+
+async function readBinding() {
+  const settings = await getLocal(["apiUrl", "apiToken"]);
+  const token = (settings.apiToken || "").trim();
+  if (!token) throw new Error("请先在设置中填入原 INBOX_TOKEN");
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
   return {
-    apiUrl: data.apiUrl || DEFAULT_API,
-    apiToken: data.apiToken || "",
+    destination: normalizeDestination(settings.apiUrl),
+    credentialFingerprint: Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join(""),
+    token,
   };
 }
 
+function matchesBinding(record, binding) {
+  return record.version === 1 && record.destination === binding.destination &&
+    record.credentialFingerprint === binding.credentialFingerprint;
+}
+
+async function persistCapture(payload) {
+  const binding = await readBinding();
+  // Records are immutable. Every capture gets a fresh key, even for the same URL.
+  // Retry never writes/replaces a record, so an older request cannot erase a new capture.
+  const key = PENDING_PREFIX + crypto.randomUUID();
+  const record = {
+    version: 1,
+    createdAt: new Date().toISOString(),
+    destination: binding.destination,
+    credentialFingerprint: binding.credentialFingerprint,
+    payload,
+  };
+  try {
+    await setLocal({ [key]: record });
+  } catch (error) {
+    throw new Error("本地存储失败，未发送。请释放扩展存储后重新剪藏: " + error.message);
+  }
+  return key;
+}
+
+async function sendPending(key) {
+  if (sending.has(key)) return;
+  sending.add(key);
+  refreshPending();
+  try {
+    const record = (await getLocal(key))[key];
+    if (!record) return;
+    const binding = await readBinding();
+    if (!matchesBinding(record, binding)) throw new Error("目标地址或凭据已改变，请恢复原设置后手动重试");
+    const response = await fetch(record.destination + "/api/knowledge-save", {
+      method: "POST",
+      redirect: "error",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + binding.token },
+      body: JSON.stringify(record.payload),
+    });
+    if (!response.ok || response.status < 200 || response.status >= 300) {
+      throw new Error("HTTP " + response.status);
+    }
+    const data = await response.json();
+    if (!data || data.ok !== true || data.error || !["saved", "queued", "duplicate"].includes(data.status)) {
+      throw new Error("服务器未返回有效的 saved/queued/duplicate 确认");
+    }
+    // Defensive snapshot check; our writers never reuse keys. Storage has no CAS,
+    // so correctness relies on that invariant, not a shared read/modify/write list.
+    const current = (await getLocal(key))[key];
+    if (current && JSON.stringify(current) !== JSON.stringify(record)) {
+      throw new Error("本地记录已改变，请检查待恢复列表");
+    }
+    if (current) await removeLocal(key);
+    const labels = { saved: "✅ 已保存", queued: "✅ 已进入云端队列", duplicate: "📎 已保存过" };
+    setStatus(labels[data.status] + (data.title ? ": " + data.title : ""), "success");
+  } catch (error) {
+    setStatus("待恢复记录已保留，请手动重试: " + error.message, "error");
+  } finally {
+    sending.delete(key);
+    await refreshPending();
+  }
+}
+
+async function refreshPending() {
+  const version = ++renderVersion;
+  const list = document.getElementById("pending-list");
+  const info = document.getElementById("pending-info");
+  try {
+    const values = await getLocal(null);
+    let binding;
+    try { binding = await readBinding(); } catch (_) { /* All rows remain visible but blocked. */ }
+    if (version !== renderVersion) return;
+    list.replaceChildren();
+    const entries = Object.entries(values).filter(([key]) => key.startsWith(PENDING_PREFIX));
+    entries.sort((a, b) => String(a[1]?.createdAt).localeCompare(String(b[1]?.createdAt)) || a[0].localeCompare(b[0]));
+    info.textContent = entries.length ? "待恢复 " + entries.length + " 项。仅手动重试；可能已被服务器接收。" : "没有待恢复的剪藏";
+    for (const [key, record] of entries) {
+      const row = document.createElement("li");
+      const title = document.createElement("div");
+      title.textContent = record?.payload?.extracted?.title || record?.payload?.content || "无法识别的待恢复记录";
+      const detail = document.createElement("small");
+      detail.textContent = (record?.destination || "未知目标") + " · " + (record?.createdAt || "未知时间");
+      const button = document.createElement("button");
+      const allowed = !!record && !!binding && matchesBinding(record, binding);
+      button.textContent = sending.has(key) ? "发送中…" : allowed ? "手动重试" : "恢复原地址和凭据后重试";
+      button.disabled = !allowed || sending.has(key);
+      button.addEventListener("click", async () => {
+        button.disabled = true;
+        button.textContent = "发送中…";
+        await sendPending(key);
+      });
+      row.append(title, detail, button);
+      list.append(row);
+    }
+  } catch (error) {
+    if (version === renderVersion) info.textContent = "无法读取待恢复记录（未自动发送）: " + error.message;
+  }
+}
+
+async function loadSettings() {
+  const data = await getLocal(["apiUrl", "apiToken"]);
+  document.getElementById("api-url").value = data.apiUrl || "";
+  document.getElementById("api-token").value = data.apiToken || "";
+}
+
 document.getElementById("save-settings").addEventListener("click", async () => {
-  const apiUrl = document.getElementById("api-url").value.trim();
-  const apiToken = document.getElementById("api-token").value.trim();
-  await chrome.storage.local.set({
-    apiUrl: apiUrl || DEFAULT_API,
-    apiToken,
-  });
-  setStatus("设置已保存", "success");
+  try {
+    const apiUrl = normalizeDestination(document.getElementById("api-url").value);
+    const apiToken = document.getElementById("api-token").value.trim();
+    await setLocal({ apiUrl, apiToken });
+    setStatus("设置已保存；待恢复记录不会自动发送", "success");
+    await refreshPending();
+  } catch (error) { setStatus("设置保存失败: " + error.message, "error"); }
 });
 
-async function extractPage() {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab) return;
+function updateExtractedPage(tab, response) {
+  pageData = { url: tab.url, title: response.title || tab.title, content: response.content, excerpt: response.excerpt };
+  const chars = response.content?.length || 0;
+  const imgInfo = response.imageCount ? " · " + response.imageCount + " 张图片" + (response.missedImages ? " (补充 " + response.missedImages + " 张)" : "") : "";
+  const warning = chars < 50 ? " ⚠️ 内容较少，Mac mini 将自动补充提取" : "";
+  document.getElementById("content-info").textContent = "已提取 " + (chars > 1000 ? Math.round(chars / 1000) + "K" : chars) + " 字符" + imgInfo + warning;
+  document.getElementById("page-title").textContent = pageData.title;
+  document.getElementById("save-btn").disabled = false;
+}
 
+async function extractPage() {
+  const [tab] = await extensionCall(browserAPI.tabs, "query", { active: true, currentWindow: true });
+  if (!tab) {
+    document.getElementById("content-info").textContent = "没有可剪藏的活动页面";
+    return;
+  }
   document.getElementById("page-title").textContent = tab.title || "无标题";
   document.getElementById("page-url").textContent = tab.url || "";
-
   try {
-    const response = await chrome.tabs.sendMessage(tab.id, { action: "extract" });
-    if (response?.ok) {
-      pageData = {
-        url: tab.url,
-        title: response.title || tab.title,
-        content: response.content,
-        excerpt: response.excerpt,
-      };
-      const chars = response.content?.length || 0;
-      const imgInfo = response.imageCount ? ` · ${response.imageCount} 张图片${response.missedImages ? ` (补充 ${response.missedImages} 张)` : ""}` : "";
-      const warning = chars < 50 ? " ⚠️ 内容较少，Mac mini 将自动补充提取" : "";
-      document.getElementById("content-info").textContent =
-        `已提取 ${chars > 1000 ? Math.round(chars / 1000) + "K" : chars} 字符${imgInfo}${warning}`;
-      document.getElementById("page-title").textContent = pageData.title;
-      document.getElementById("save-btn").disabled = false;
-    } else {
-      document.getElementById("content-info").textContent = "提取失败: " + (response?.error || "未知错误");
-    }
-  } catch (err) {
+    const response = await extensionCall(browserAPI.tabs, "sendMessage", tab.id, { action: "extract" });
+    if (response?.ok) updateExtractedPage(tab, response);
+    else document.getElementById("content-info").textContent = "提取失败: " + (response?.error || "未知错误");
+  } catch (_) {
     try {
-      await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        files: ["readability.js", "content.js"],
-      });
-      const response = await chrome.tabs.sendMessage(tab.id, { action: "extract" });
-      if (response?.ok) {
-        pageData = {
-          url: tab.url,
-          title: response.title || tab.title,
-          content: response.content,
-          excerpt: response.excerpt,
-        };
-        const chars = response.content?.length || 0;
-        document.getElementById("content-info").textContent =
-          `已提取 ${chars > 1000 ? Math.round(chars / 1000) + "K" : chars} 字符`;
-        document.getElementById("page-title").textContent = pageData.title;
-        document.getElementById("save-btn").disabled = false;
-      }
-    } catch (e2) {
-      document.getElementById("content-info").textContent = "无法提取此页面";
-    }
+      await extensionCall(browserAPI.scripting, "executeScript", { target: { tabId: tab.id }, files: ["readability.js", "content.js"] });
+      const response = await extensionCall(browserAPI.tabs, "sendMessage", tab.id, { action: "extract" });
+      if (response?.ok) updateExtractedPage(tab, response);
+      else document.getElementById("content-info").textContent = "无法提取此页面";
+    } catch (_) { document.getElementById("content-info").textContent = "无法提取此页面"; }
   }
 }
 
 document.getElementById("save-btn").addEventListener("click", async () => {
   if (!pageData) return;
-
   const btn = document.getElementById("save-btn");
   btn.disabled = true;
   btn.textContent = "保存中...";
-  setStatus("正在发送到知识库...", "saving");
-
-  const { apiUrl, apiToken } = await loadSettings();
-  if (!apiToken) {
-    setStatus("请先在设置中填入 INBOX_TOKEN", "error");
-    btn.disabled = false;
-    btn.textContent = "剪藏到知识库";
-    return;
-  }
-
+  setStatus("正在持久保存剪藏...", "saving");
   try {
     const payload = createKnowledgeSavePayload({
       type: "url",
       content: pageData.url,
       channel: "chrome_clipper",
-      extracted: {
-        title: pageData.title,
-        content: pageData.content,
-      },
+      extracted: { title: pageData.title, content: pageData.content },
     });
-
-    const res = await fetch(`${apiUrl}/api/knowledge-save`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiToken}`,
-      },
-      body: JSON.stringify(payload),
-    });
-
-    const data = await res.json();
-
-    if (data.ok) {
-      if (data.status === "duplicate") {
-        setStatus(`📎 已保存过: ${data.title}`, "success");
-      } else {
-        setStatus(`✅ 已保存到 ${data.folder} | ${data.title}`, "success");
-      }
-      btn.textContent = "✓ 已剪藏";
-    } else {
-      setStatus(`❌ ${data.error || "保存失败"}`, "error");
-      btn.disabled = false;
-      btn.textContent = "重试";
-    }
-  } catch (err) {
-    setStatus(`❌ 网络错误: ${err.message}`, "error");
+    const key = await persistCapture(payload);
+    // The record remains recoverable if this popup closes at any later point.
+    await sendPending(key);
+  } catch (error) {
+    setStatus(error.message, "error");
+  } finally {
     btn.disabled = false;
-    btn.textContent = "重试";
+    btn.textContent = "剪藏为新记录";
+    await refreshPending();
   }
 });
 
@@ -139,5 +224,10 @@ function setStatus(text, type) {
   el.className = "status " + (type || "");
 }
 
-loadSettings();
-extractPage();
+// Recovery is independent of active-tab access, extraction, and settings loading.
+refreshPending();
+loadSettings().catch(error => setStatus("无法读取设置: " + error.message, "error"));
+extractPage().catch(() => { document.getElementById("content-info").textContent = "无法提取此页面"; });
+browserAPI.storage.onChanged.addListener((changes, area) => {
+  if (area === "local") refreshPending();
+});

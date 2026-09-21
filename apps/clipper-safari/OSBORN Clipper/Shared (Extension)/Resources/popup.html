@@ -86,6 +86,14 @@ body {
 .status.success { color: #5dafb8; }
 .status.error { color: #e85d5d; }
 .status.saving { color: rgba(232,230,225,0.4); }
+.pending { margin-top: 14px; font-size: 11px; }
+.pending h2 { font-size: 13px; margin-bottom: 6px; }
+.pending p, .pending small { color: #a8b5c4; line-height: 1.5; }
+.pending ul { list-style: none; max-height: 240px; overflow-y: auto; }
+.pending li { border-top: 1px solid #354252; margin-top: 8px; padding-top: 8px; overflow-wrap: anywhere; }
+.pending small { display: block; }
+.pending button { margin-top: 4px; padding: 5px 8px; cursor: pointer; }
+.pending button:disabled { cursor: not-allowed; }
 .settings {
   margin-top: 12px;
   padding-top: 10px;
@@ -146,7 +154,13 @@ body {
     剪藏到知识库
   </button>
 
-  <div class="status" id="status"></div>
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+
+  <section class="pending" aria-labelledby="pending-heading">
+    <h2 id="pending-heading">待恢复剪藏</h2>
+    <p id="pending-info" role="status">正在读取本地记录…</p>
+    <ul id="pending-list"></ul>
+  </section>
 
   <details class="settings">
     <summary>设置</summary>

@@ -43,4 +43,13 @@ assert.match(safariPopup, /Safari popup is bundled as a plain script/);
 assert.doesNotMatch(safariPopup, /^import /m);
 assert.match(safariPopup, /channel: "safari_clipper"/);
 
+// The plain Safari bundle must embed the same recovery runtime, changing only channel.
+const safariRuntime = chromePopup
+  .replace('import { createKnowledgeSavePayload } from "./knowledge-contract.js";', "")
+  .replace('channel: "chrome_clipper"', 'channel: "safari_clipper"');
+assert.ok(safariPopup.includes(safariRuntime));
+assert.doesNotMatch(safariPopup, /^export /m);
+assert.match(chromeHtml, /id="pending-list"/);
+assert.match(safariHtml, /id="pending-list"/);
+
 console.log("clipper integrity ok");
