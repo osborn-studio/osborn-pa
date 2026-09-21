@@ -32,6 +32,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'no
 import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 
+import { assertLegacyKnowledgeConsumerActive } from "../lib/local/legacy-knowledge-consumer-policy.js";
+
 import { buildKnowledgeNote } from '../lib/local/materializers.js';
 
 // ── env loader (copied from the sibling script for self-containment) ────────
@@ -39,8 +41,8 @@ function loadScriptEnv() {
   const envPath = new URL('../.env.local', import.meta.url).pathname;
   if (!existsSync(envPath)) return;
   for (const line of readFileSync(envPath, 'utf-8').split('\n')) {
-    const m = line.match(/^([A-Z_]+)=(.+)$/);
-    if (m && !process.env[m[1]]) {
+    const m = line.match(/^([A-Z_]+)=(.*)$/);
+    if (m && process.env[m[1]] === undefined) {
       process.env[m[1]] = m[2].replace(/^["']|["']$/g, '').replace(/\\n$/, '');
     }
   }
@@ -109,6 +111,7 @@ function contentResponseToRow(c) {
 // ── main ────────────────────────────────────────────────────────────────────
 async function main() {
   loadScriptEnv();
+  assertLegacyKnowledgeConsumerActive();
   const flags = parseArgs(process.argv);
   const log = flags.quiet ? () => {} : (...a) => console.log(...a);
 
