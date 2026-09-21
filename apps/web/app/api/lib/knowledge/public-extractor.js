@@ -646,7 +646,7 @@ function parseDocument(bytes, url, { limits, contentType, JSDOM, VirtualConsole,
   const nextLink = Boolean(doc.querySelector('head link[rel="next"]'));
   // Inspect the source container BEFORE Readability prunes anything.
   const adapted = selectPublicSource(doc, url);
-  const container = adapted?.matched ? { kind: adapted.kind, node: adapted.node } : findArticleContainer(doc);
+  const container = adapted?.matched ? { kind: adapted.kind, node: adapted.evidenceNode } : findArticleContainer(doc);
   const source = container.node ? containerEvidence(container.node) : null;
   // A verified publisher template preserves the whole main without heuristic
   // pruning. Generic sources continue through Readability unchanged.
@@ -666,9 +666,11 @@ function parseDocument(bytes, url, { limits, contentType, JSDOM, VirtualConsole,
   // Visible article characters (Readability text), not link targets or markup.
   const chars = String(article.textContent ?? '').replace(/\s/g, '').length;
   const bodyCheck = adapted?.matched ? articleToMarkdown(adapted.articleBody) : null;
+  const classificationChars = bodyCheck ? containerEvidence(adapted.articleBody).text.length : chars;
+  const classificationParagraphs = bodyCheck ? bodyCheck.paragraphs : paragraphs;
   const readerable = paragraphs >= 2 && chars >= limits.minArticleChars
-    && (!bodyCheck || (bodyCheck.paragraphs >= 2 && containerEvidence(adapted.articleBody).text.length >= limits.minArticleChars));
-  Object.assign(checks, { readerable, continuation, text_chars: chars, paragraph_count: paragraphs, image_count: images });
+    && classificationParagraphs >= 2 && classificationChars >= limits.minArticleChars;
+  Object.assign(checks, { classification_text_chars: classificationChars, classification_paragraph_count: classificationParagraphs, readerable, continuation, text_chars: chars, paragraph_count: paragraphs, image_count: images });
   if (loginForm && chars < 500) return { outcome: 'blocked', reason: 'login_required', body_text: '', original_title: title, language, checks };
   if (!markdown || chars < limits.minArticleChars) return { outcome: 'failed', reason: 'no_article_found', body_text: '', original_title: title, language, checks };
   if (Buffer.byteLength(markdown, 'utf8') > limits.maxBodyBytes) return { outcome: 'blocked', reason: 'oversize', body_text: '', original_title: title, language, checks };
@@ -698,7 +700,7 @@ function parseDocument(bytes, url, { limits, contentType, JSDOM, VirtualConsole,
     else if (source.media) reason = 'media_omitted';
   }
   if (reason) return { outcome: 'partial', reason, body_text: markdown, original_title, language, checks };
-  const article_format = chars >= limits.longformChars && paragraphs >= limits.longformParagraphs ? 'longform' : 'short';
+  const article_format = classificationChars >= limits.longformChars && classificationParagraphs >= limits.longformParagraphs ? 'longform' : 'short';
   return { outcome: 'complete', reason: null, body_text: markdown, original_title, language, article_format, checks };
 }
 
