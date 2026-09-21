@@ -1,94 +1,61 @@
-// app/api/knowledge-read/route.js — Mark article as read/unread/archived
-// PATCH /api/knowledge-read  { id: "uuid", status: "read"|"unread"|"archive"|"unarchive" }
-// Auth: Bearer INBOX_TOKEN
+import { getServiceSupabase } from '../lib/knowledge/supabase.js';
+import { resolveAuthorizedUser } from '../lib/auth/resolve-user.js';
 
-import { NextResponse } from "next/server";
-import { getServiceSupabase, getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
-import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
-import { createActivityRepository } from "../lib/repositories/activity-supabase.js";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
+export const KNOWLEDGE_STATUS_EVENTS = Object.freeze({
+  read: 'knowledge.read', unread: 'knowledge.unread', archive: 'knowledge.archived',
+  unarchive: 'knowledge.unarchived', star: 'knowledge.starred', unstar: 'knowledge.unstarred',
+});
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const failure = (error, status) => Object.assign(new Error(error), { status, readerError: true });
 
-export const KNOWLEDGE_STATUS_EVENTS = {
-  read: "knowledge.read",
-  unread: "knowledge.unread",
-  archive: "knowledge.archived",
-  unarchive: "knowledge.unarchived",
-  star: "knowledge.starred",
-  unstar: "knowledge.unstarred",
-};
-
-async function auth(request) {
-  return privilegedAuth(request);
+async function readRequest(request) {
+  if (Number(request.headers.get('content-length')) > 4096) throw failure('READER_REQUEST_TOO_LARGE', 413);
+  const reader = request.body?.getReader();
+  if (!reader) throw failure('INVALID_READER_REQUEST', 400);
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+  let text = '', bytes = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > 4096) throw failure('READER_REQUEST_TOO_LARGE', 413);
+      text += decoder.decode(value, { stream: true });
+    }
+    const body = JSON.parse(text + decoder.decode());
+    if (!body || Array.isArray(body) || typeof body.id !== 'string' || !UUID.test(body.id)
+      || typeof body.status !== 'string' || !Object.hasOwn(KNOWLEDGE_STATUS_EVENTS, body.status)) throw new Error();
+    // Old external clients must upgrade; inventing a server UUID cannot make retries safe.
+    if (body.event_uuid === undefined) throw failure('READER_CLIENT_UPGRADE_REQUIRED', 426);
+    if (typeof body.event_uuid !== 'string' || !UUID.test(body.event_uuid)) throw new Error();
+    return body;
+  } catch (error) {
+    if (error.readerError) throw error;
+    throw failure('INVALID_READER_REQUEST', 400);
+  } finally {
+    try { await reader.cancel(); } catch { /* retain validation error */ }
+    reader.releaseLock();
+  }
 }
 
 export async function PATCH(request) {
-  if (!(await auth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  let body;
   try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
-  }
-
-  const { id, status } = body;
-  if (!id || !["read", "unread", "archive", "unarchive", "star", "unstar"].includes(status)) {
-    return NextResponse.json({ error: "id and status required" }, { status: 400 });
-  }
-  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (!uuidRe.test(id)) {
-    return NextResponse.json({ error: "id must be a valid UUID" }, { status: 400 });
-  }
-
-  const { userId } = await resolveUserIdOrOwner(request);
-  if (!userId) return NextResponse.json({ error: "user_scope_required" }, { status: 503 });
-  const scope = buildScope({ userId });
-
-  try {
-    const sb = getSupabase();
-    let update = {};
-
-    if (status === "read") {
-      update = { read_at: new Date().toISOString() };
-    } else if (status === "unread") {
-      update = { read_at: null };
-    } else if (status === "archive") {
-      update = { archived_at: new Date().toISOString(), read_at: new Date().toISOString() };
-    } else if (status === "unarchive") {
-      update = { archived_at: null };
-    } else if (status === "star") {
-      update = { starred_at: new Date().toISOString() };
-    } else if (status === "unstar") {
-      update = { starred_at: null };
+    const { userId } = await resolveAuthorizedUser(request);
+    if (!userId || !UUID.test(userId) || !process.env.OWNER_USER_ID || userId !== process.env.OWNER_USER_ID)
+      return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    const { id, status, event_uuid } = await readRequest(request);
+    const { data, error } = await getServiceSupabase().rpc('knowledge_legacy_reader_status', {
+      p_user: userId, p_saved: id, p_event: event_uuid, p_status: status,
+    });
+    if (error) {
+      const known = { READER_NOT_FOUND: 404, CANONICAL_IMPORT_REQUIRED: 409,
+        IDEMPOTENCY_CONFLICT: 409, LEGACY_READER_DRIFT: 409, INVALID_READER_STATUS: 400 };
+      if (Object.hasOwn(known, error.message)) throw failure(error.message, known[error.message]);
+      throw failure(['55P03', '40P01', '40001', '57014'].includes(error.code) ? 'READER_RETRY_REQUIRED' : 'READER_UNAVAILABLE', 503);
     }
-
-    const { data: updated, error } = await applyReadScope(
-      sb.from("saved_urls").update(update).eq("id", id),
-      scope,
-    ).select("id, channel").maybeSingle();
-    if (error) throw error;
-    if (!updated) return NextResponse.json({ error: "knowledge_not_found" }, { status: 404 });
-
-    // Fail-soft: activity_events arrives with migration 0012 — a status
-    // update must succeed even when event recording is unavailable.
-    try {
-      await createActivityRepository(getServiceSupabase()).append({
-        user_id: userId,
-        event_type: KNOWLEDGE_STATUS_EVENTS[status],
-        entity_type: "knowledge",
-        entity_id: id,
-        source_channel: updated.channel || null,
-        metadata: {},
-      });
-    } catch (err) {
-      console.warn("[knowledge-read] event recording skipped:", err.message);
-    }
-
-    return NextResponse.json({ ok: true, id, status });
-  } catch (err) {
-    console.error("[knowledge-read]", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    if (!data?.ok) throw failure('READER_UNAVAILABLE', 503);
+    return Response.json(data);
+  } catch (error) {
+    return Response.json({ error: error.readerError ? error.message : 'READER_UNAVAILABLE' }, { status: error.readerError ? error.status : 503 });
   }
 }

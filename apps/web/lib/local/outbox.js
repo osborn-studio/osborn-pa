@@ -73,6 +73,63 @@ function stringifyBody(obj) {
   return typeof obj === 'string' ? obj : JSON.stringify(obj);
 }
 
+// Reader receipts make attempted requests immutable. Keep this specialization
+// local to knowledge-read; other retained queues keep their existing semantics.
+function isReader(entry) {
+  return entry?.request?.url === '/api/knowledge-read';
+}
+function readerItem(entry) { return parseBody(entry.request.body).id; }
+function readerAttempted(entry) {
+  return !!(entry.knowledge_attempted || entry.attempts || entry.last_attempt_at
+    || entry.status === OUTBOX_STATUS.inFlight || entry.status === OUTBOX_STATUS.dead);
+}
+async function enqueueReader(db, entry) {
+  const body = parseBody(entry.request.body);
+  const request = { ...entry.request, body: stringifyBody({ ...body, event_uuid: body.event_uuid || globalThis.crypto.randomUUID() }) };
+  let seq = null;
+  const written = await safeWrite(async () => db.transaction('rw', db.table('outbox'), async () => {
+    const rows = await db.table('outbox').filter(r => isReader(r) && readerItem(r) === body.id && r.status !== OUTBOX_STATUS.synced).toArray();
+    const last = rows.sort((a, b) => b.seq - a.seq)[0];
+    const stamp = new Date().toISOString();
+    // Only the tail can coalesce: archive also changes read, so crossing a
+    // different bucket would change the meaning/order of the user's intents.
+    if (last && last.status === OUTBOX_STATUS.pending && !readerAttempted(last) && last.dedupe_key === entry.dedupe_key) {
+      seq = last.seq;
+      await db.table('outbox').put({ ...last, request, updated_at: stamp });
+    } else {
+      seq = await db.table('outbox').add({ ...entry, request, status: OUTBOX_STATUS.pending,
+        attempts: 0, created_at: stamp, updated_at: stamp });
+    }
+  }));
+  if (written !== true) return null;
+  const persisted = await safeRead(db2 => db2.table('outbox').get(seq), null);
+  notify();
+  return persisted?.request.body === request.body ? seq : null;
+}
+
+// Upgrade legacy bodies and mark the attempt in one durable transaction BEFORE
+// fetch. Read back because safeWrite absorbs failures. Re-read the current tail
+// body rather than sending a stale replay snapshot after a concurrent enqueue.
+async function prepareReader(seq, now) {
+  let prepared = null;
+  const written = await safeWrite(async db => db.transaction('rw', db.table('outbox'), async () => {
+    const current = await db.table('outbox').get(seq);
+    if (!current || current.status !== OUTBOX_STATUS.pending) return;
+    const earlier = await db.table('outbox').filter(r => isReader(r) && readerItem(r) === readerItem(current)
+      && r.seq < seq && r.status !== OUTBOX_STATUS.synced).first();
+    if (earlier) return;
+    const body = parseBody(current.request.body);
+    prepared = { ...current, knowledge_attempted: true, status: OUTBOX_STATUS.inFlight,
+      last_attempt_at: new Date(now).toISOString(),
+      request: { ...current.request, body: stringifyBody({ ...body, event_uuid: body.event_uuid || globalThis.crypto.randomUUID() }) } };
+    await db.table('outbox').put(prepared);
+  }));
+  if (written !== true || !prepared) return null;
+  const persisted = await safeRead(db => db.table('outbox').get(seq), null);
+  return persisted?.status === OUTBOX_STATUS.inFlight && persisted.knowledge_attempted
+    && persisted.request.body === prepared.request.body ? persisted : null;
+}
+
 function isLegacyUnversionedGoalColumnPatch(entry) {
   if (entry?.entity !== 'goals' || entry?.op !== 'patch') return false;
   const method = String(entry.request?.method || '').toUpperCase();
@@ -104,6 +161,7 @@ export async function enqueue({ entity, op, ref_id = null, request, dedupeBucket
   if (!db) return null; // SSR / no IDB — caller should have already attempted optimistic UI
 
   const dedupeKey = makeDedupeKey({ entity, op, ref_id, dedupeBucket });
+  if (isReader({ request })) return enqueueReader(db, { entity, op, ref_id, request, dedupe_key: dedupeKey });
   const now = new Date().toISOString();
 
   let resultSeq = null;
@@ -217,6 +275,7 @@ async function recoverInFlight() {
     await db.table('outbox').bulkPut(rows.map((row) => ({
       ...row,
       status: OUTBOX_STATUS.pending,
+      ...(isReader(row) ? { knowledge_attempted: true } : {}),
       last_error: null,
       updated_at: now,
     })));
@@ -226,8 +285,18 @@ async function recoverInFlight() {
 /**
  * Drop a dead-letter entry (user clicked discard).
  */
+export function canDiscard(row) {
+  return !(isReader(row) && readerAttempted(row) && row.status !== OUTBOX_STATUS.synced);
+}
+
 export async function discard(seq) {
   await safeWrite(async (db) => {
+    const row = await db.table('outbox').get(seq);
+    // An ambiguous receipt cannot be discarded and then overtaken by successors.
+    if (isReader(row) && readerAttempted(row) && row.status !== OUTBOX_STATUS.synced) {
+      await db.table('outbox').put({ ...row, last_error: 'Reader status is unresolved. Retry this request before later changes to this item can sync.' });
+      return;
+    }
     await db.table('outbox').delete(seq);
   });
   notify();
@@ -242,6 +311,7 @@ export async function retry(seq) {
     if (!cur) return;
     await db.table('outbox').put({
       ...cur,
+      ...(isReader(cur) && readerAttempted(cur) ? { knowledge_attempted: true } : {}),
       status: OUTBOX_STATUS.pending,
       attempts: 0,
       last_error: null,
@@ -304,7 +374,14 @@ let _replayInFlight = null;
 export async function replay(opts = {}) {
   // Single-flight: coalesce concurrent calls onto the same promise.
   if (_replayInFlight) return _replayInFlight;
-  _replayInFlight = _replayImpl(opts).finally(() => { _replayInFlight = null; });
+  _replayInFlight = (async () => {
+    // Lock before reading the queue: another tab can enqueue while this tab
+    // starts replay. An unlocked empty-queue check would race recovery.
+    if (globalThis.navigator?.locks?.request) {
+      return navigator.locks.request('osborn-knowledge-reader-outbox', () => _replayImpl(opts));
+    }
+    return _replayImpl(opts);
+  })().finally(() => { _replayInFlight = null; });
   return _replayInFlight;
 }
 
@@ -321,8 +398,12 @@ async function _replayImpl({
   const pending = await listPending();
   const summary = { attempted: 0, synced: 0, failed: 0, dead: 0 };
 
-  for (const entry of pending) {
+  for (let entry of pending) {
     if (!isReady(entry, now, { ignoreBackoff })) continue;
+    if (isReader(entry)) {
+      entry = await prepareReader(entry.seq, now);
+      if (!entry) continue;
+    }
     summary.attempted += 1;
 
     if (isLegacyUnversionedGoalColumnPatch(entry)) {
@@ -337,18 +418,26 @@ async function _replayImpl({
       continue;
     }
 
-    await markStatus(entry.seq, { status: OUTBOX_STATUS.inFlight }, now);
+    if (!isReader(entry)) await markStatus(entry.seq, { status: OUTBOX_STATUS.inFlight }, now);
     notify();
 
     let ok = false;
     let error = null;
     let res = null;
+    let terminal = false;
     try {
       const { url, method, headers, body } = entry.request;
       res = await fetcher(url, { method, headers, body: body ?? undefined });
       ok = res && res.ok;
       if (!ok) {
         error = `HTTP ${res?.status ?? 'unknown'}`;
+        if (isReader(entry) && res?.status >= 400 && res.status < 500 && ![408,429].includes(res.status)) {
+          terminal = true;
+          try {
+            const detail = await res.json();
+            if (typeof detail?.error === 'string' && /^[A-Z_]{1,80}$/.test(detail.error)) error = detail.error;
+          } catch { /* keep bounded HTTP status when the response is not our API */ }
+        }
       }
     } catch (e) {
       ok = false;
@@ -365,7 +454,7 @@ async function _replayImpl({
       summary.synced += 1;
       // Notify any per-entry callback the caller registered out-of-band.
     } else {
-      const nextAttempts = (entry.attempts || 0) + 1;
+      const nextAttempts = terminal ? MAX_ATTEMPTS : (entry.attempts || 0) + 1;
       const next = nextAttempts >= MAX_ATTEMPTS
         ? { status: OUTBOX_STATUS.dead, attempts: nextAttempts, last_attempt_at: stamp, last_error: error }
         : { status: OUTBOX_STATUS.pending, attempts: nextAttempts, last_attempt_at: stamp, last_error: error };
@@ -394,6 +483,7 @@ const outbox = {
   deadCount,
   retry,
   discard,
+  canDiscard,
   replay,
   subscribe,
   gcSynced,
