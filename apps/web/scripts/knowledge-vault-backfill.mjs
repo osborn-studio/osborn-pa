@@ -59,8 +59,8 @@ function loadScriptEnv() {
   const envPath = new URL('../.env.local', import.meta.url).pathname;
   if (!existsSync(envPath)) return;
   for (const line of readFileSync(envPath, 'utf-8').split('\n')) {
-    const m = line.match(/^([A-Z_]+)=(.+)$/);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+    const m = line.match(/^([A-Z_]+)=(.*)$/);
+    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
   }
 }
 
@@ -177,6 +177,8 @@ async function* iterateSavedUrls({ sb, since, until, ids, limit }) {
 
 // ── per-row processor ───────────────────────────────────────────────────────
 async function processRow(row, ctx, flags) {
+  loadScriptEnv();
+  assertLegacyKnowledgeConsumerActive();
   let note;
   try {
     note = buildKnowledgeNote(row, { vault: ctx.vaultMode });

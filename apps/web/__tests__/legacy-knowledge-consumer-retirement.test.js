@@ -1,12 +1,12 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, readdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, readdirSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { legacyKnowledgeConsumerState, assertLegacyKnowledgeConsumerActive } from '../lib/local/legacy-knowledge-consumer-policy.js';
 
-const mocks = vi.hoisted(() => ({ from: vi.fn(), goals: vi.fn(), schedule: vi.fn(), authorized: vi.fn(), dequeue: vi.fn(), synced: vi.fn() }));
-vi.mock('@supabase/supabase-js', () => ({ createClient: vi.fn(() => ({ from: mocks.from })) }));
+const mocks = vi.hoisted(() => ({ client: vi.fn(), from: vi.fn(), goals: vi.fn(), schedule: vi.fn(), authorized: vi.fn(), dequeue: vi.fn(), synced: vi.fn() }));
+vi.mock('@supabase/supabase-js', () => ({ createClient: (...args) => { mocks.client(...args); return { from: mocks.from }; } }));
 vi.mock('../app/api/lib/runtime/composition.js', () => ({ createGoalService: () => ({ list: mocks.goals }), createScheduleService: () => ({ list: mocks.schedule }) }));
 vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ privilegedAuth: mocks.authorized }));
 vi.mock('../app/api/lib/knowledge/supabase.js', () => ({ dequeue: mocks.dequeue, markSynced: mocks.synced }));
@@ -50,6 +50,7 @@ describe('local retirement policy', () => {
 describe('worker behavior', () => {
   it.each(['retired', 'typo'])('writes goal/calendar notes but preserves knowledge bytes with %s', async mode => {
     vi.resetModules(); vi.stubEnv('KNOWLEDGE_LEGACY_CONSUMER_MODE', mode);
+    vi.stubEnv('SUPABASE_URL', ''); vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', ''); vi.stubEnv('SUPABASE_ANON_KEY', '');
     const existing = join(root, 'personal-knowledge.md'); writeFileSync(existing, 'my edited original\n');
     mocks.goals.mockResolvedValue([{ id: 'goal-123', title: 'Today goal', dueDate: '2026-09-21' }]);
     mocks.schedule.mockResolvedValue([{ id: 'event-123', title: 'Calendar meeting', date: '2026-09-21' }]);
@@ -60,7 +61,13 @@ describe('worker behavior', () => {
     expect(readFileSync(join(root, '02-goals/2026/Q3/Today-goal-goal123.md'), 'utf8')).toContain('Today goal');
     expect(readFileSync(join(root, '03-schedule/2026-09-21/Calendar-meeting-event123.md'), 'utf8')).toContain('Calendar meeting');
     expect(readdirSync(root).sort()).toEqual(['02-goals', '03-schedule', 'personal-knowledge.md']);
+    expect(mocks.client).not.toHaveBeenCalled();
     if (mode === 'typo') expect(process.exitCode).toBe(1);
+  });
+  it('rejects direct backfill processRow imports before touching context/vault', async () => {
+    const { processRow } = await import('../scripts/knowledge-vault-backfill.mjs');
+    await expect(processRow({}, {}, { force: true })).rejects.toThrow('LEGACY_KNOWLEDGE_RETIRED');
+    expect(readdirSync(root)).toEqual([]);
   });
   it.each(['syncQueue', 'extractPending', 'fixBrokenImages', 'materializeKnowledge'])('guards direct %s before context/network/vault', async name => {
     vi.resetModules(); const module = await import('../scripts/sync-queue.mjs');
@@ -91,6 +98,20 @@ describe('authenticated API', () => {
   });
 });
 describe('actual CLIs', () => {
+  it.each(['knowledge-vault-backfill.mjs', 'knowledge-vault-backfill-http.mjs'])('blank .env.local mode fails closed in actual %s process', script => {
+    // Temporary bootstrap layout makes this a real loader test, with no private env.
+    const fixture = join(root, 'web'); mkdirSync(join(fixture, 'scripts'), { recursive: true });
+    writeFileSync(join(fixture, 'package.json'), '{"type":"module"}');
+    writeFileSync(join(fixture, '.env.local'), 'KNOWLEDGE_LEGACY_CONSUMER_MODE=\n');
+    copyFileSync(resolve('scripts', script), join(fixture, 'scripts', script));
+    symlinkSync(resolve('lib'), join(fixture, 'lib'), 'dir');
+    symlinkSync(resolve('../../node_modules'), join(fixture, 'node_modules'), 'dir');
+    const env = { ...process.env, HOME: root }; delete env.KNOWLEDGE_LEGACY_CONSUMER_MODE;
+    const result = spawnSync(process.execPath, [join(fixture, 'scripts', script), '--vault=' + join(root, 'absent')], { env, encoding: 'utf8', timeout: 10000 });
+    expect(result.error).toBeUndefined(); expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('LEGACY_KNOWLEDGE_CONFIGURATION_ERROR');
+    expect(result.stderr).not.toMatch(/[Vv]ault (path|directory) does not exist/);
+  });
   it.each(['knowledge-vault-backfill.mjs', 'knowledge-vault-backfill-http.mjs'])('rejects %s before accessing vault, even force/dry-run', script => {
     const result = spawnSync(process.execPath, [resolve('scripts', script), '--vault=' + join(root, 'absent'), '--force', '--dry-run'], { env: { ...process.env, KNOWLEDGE_LEGACY_CONSUMER_MODE: 'retired' }, encoding: 'utf8', timeout: 10000 });
     expect(result.error).toBeUndefined(); expect(result.status).not.toBe(0); expect(result.stderr).toContain('LEGACY_KNOWLEDGE_RETIRED'); expect(result.stderr).not.toMatch(/[Vv]ault (path|directory) does not exist/); expect(readdirSync(root)).toEqual([]);

@@ -24,6 +24,11 @@ Guarded entry points:
 - Authenticated `POST /api/knowledge-sync`: 410 with `LEGACY_KNOWLEDGE_RETIRED`, or
   503 on invalid configuration, before dequeue. Unauthorized remains 401.
 
+Goal/calendar file writing resolves the vault independently of the Supabase client.
+The life services may still need their own configured storage credentials. Script
+env loading preserves an explicitly blank mode so it fails closed. The direct
+backfill `processRow` export is guarded as well as its CLI.
+
 Retired combined sync returns successfully after its life phases. Invalid policy
 sets a nonzero exit status after the life phases. Direct knowledge calls throw a
 stable code. Existing life services retain their previous skip/error behavior;

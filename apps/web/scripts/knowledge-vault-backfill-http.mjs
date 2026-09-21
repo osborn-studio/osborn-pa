@@ -41,8 +41,8 @@ function loadScriptEnv() {
   const envPath = new URL('../.env.local', import.meta.url).pathname;
   if (!existsSync(envPath)) return;
   for (const line of readFileSync(envPath, 'utf-8').split('\n')) {
-    const m = line.match(/^([A-Z_]+)=(.+)$/);
-    if (m && !process.env[m[1]]) {
+    const m = line.match(/^([A-Z_]+)=(.*)$/);
+    if (m && process.env[m[1]] === undefined) {
       process.env[m[1]] = m[2].replace(/^["']|["']$/g, '').replace(/\\n$/, '');
     }
   }
