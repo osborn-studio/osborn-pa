@@ -27,7 +27,7 @@ describe("/ → Workspace redirect", () => {
 describe("/workspace shell", () => {
   it("renders the TideCalendar shell", () => {
     const src = read("app/workspace/page.js");
-    expect(src).toMatch(/<TideCalendar surface="workspace" \/>/);
+    expect(src).toMatch(/<TideCalendar surface="workspace" queryView=\{queryView\} \/>/);
   });
   it("header module links point at /workspace, not /", () => {
     // 2026-07-12 Task 2 — the header link cluster (including the /workspace

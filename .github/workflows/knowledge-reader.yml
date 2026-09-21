@@ -49,6 +49,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client xvfb
           npx playwright install --with-deps chromium
+      - name: Workspace query navigation browser regression
+        run: node apps/web/scripts/test-workspace-view-navigation-browser.mjs
       - name: Web unit and contract tests
         run: npm test --workspace human-calendar
       - name: PostgreSQL app-state conditional writes
