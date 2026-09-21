@@ -15,6 +15,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import dns from "node:dns";
 import { fileURLToPath } from "node:url";
+import { resolveLegacyVaultFile } from "../lib/local/legacy-vault-path.js";
 import { legacyKnowledgeConsumerState, assertLegacyKnowledgeConsumerActive } from "../lib/local/legacy-knowledge-consumer-policy.js";
 import { DEFAULT_TIMEZONE, shiftedDateISO } from "../lib/i18n/timezone.js";
 import { buildKnowledgeMarkdown } from "../app/api/lib/knowledge/markdown.js";
@@ -107,8 +108,7 @@ async function syncQueue() {
   let synced = 0;
   for (const item of items) {
     try {
-      const filePath = resolve(VAULT, item.folder, item.filename);
-      if (!filePath.startsWith(VAULT)) continue;
+      const filePath = resolveLegacyVaultFile(VAULT, item.folder, item.filename);
       const dir = dirname(filePath);
       if (!existsSync(dir)) await mkdir(dir, { recursive: true });
       await writeFile(filePath, item.content, "utf-8");
@@ -168,7 +168,7 @@ async function extractPending() {
             obsidianPath: record.obsidian_path,
             createdAt: record.created_at,
           });
-          const filePath = resolve(VAULT, record.obsidian_path);
+          const filePath = resolveLegacyVaultFile(VAULT, record.obsidian_path);
           if (!existsSync(dirname(filePath))) await mkdir(dirname(filePath), { recursive: true });
           await writeFile(filePath, md, "utf-8");
         }
@@ -454,8 +454,7 @@ async function readFileOrNull(absPath) {
 async function writeNoteIdempotent({ canonical_path, content }, { vaultOverride } = {}) {
   const ctx = getVaultContext();
   const vaultRoot = vaultOverride || ctx.VAULT;
-  const filePath = resolve(vaultRoot, canonical_path);
-  if (!filePath.startsWith(vaultRoot)) return { written: false, reason: "path_escape" };
+  const filePath = resolveLegacyVaultFile(vaultRoot, canonical_path);
   const existing = await readFileOrNull(filePath);
   if (!shouldRewriteNote(existing, content)) return { written: false, reason: "unchanged" };
   await mkdir(dirname(filePath), { recursive: true });
