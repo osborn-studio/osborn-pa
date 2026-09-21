@@ -38,6 +38,10 @@ describe('owner legacy reader command API', () => {
     mocks.session.mockResolvedValue({ data: { user: null } });
     expect((await PATCH(request(body(), 'private'))).status).toBe(200);
   });
+  it('accepts retained browser owner session with its public inbox header', async () => {
+    expect((await PATCH(request(body(), 'public'))).status).toBe(200);
+    expect(mocks.rpc.mock.calls[0][1].p_user).toBe(owner);
+  });
   it.each([null, [], 'broken', { ...body(), id: 'bad' }, { ...body(), event_uuid: null }, { ...body(), event_uuid: 1 },
     { ...body(), status: 'toString' }, { ...body(), status: 'completed' }])('rejects malformed body %j', async payload => {
     expect((await PATCH(request(payload))).status).toBe(400); expect(mocks.db).not.toHaveBeenCalled();

@@ -277,7 +277,14 @@ try {
   const captureBefore=snapshot(immutableTables);
   assert.equal(command(capturedSaved,'star',randomUUID(),capturedUser).changed,true);
   assert.equal(command(capturedSaved,'read',randomUUID(),capturedUser).changed,true);
+  for(const status of ['unread','unstar','archive','unarchive']) assert.equal(command(capturedSaved,status,randomUUID(),capturedUser).changed,true);
   assert.equal(snapshot(immutableTables),captureBefore,'status neither changes captured body/queue nor fabricates import or heatmap');
+  const retainedSource=sql(`SELECT to_jsonb(s) FROM saved_urls s WHERE id=${q(capturedSaved)}`);
+  assert.equal(sql(`SELECT count(*) FROM knowledge_legacy_reader_receipt WHERE user_id=${q(capturedUser)}`),'6');
+  sql(`DELETE FROM content_item WHERE user_id=${q(capturedUser)} AND id=${q(captured.canonical.content_item_id)}`);
+  assert.equal(sql(`SELECT count(*) FROM knowledge_legacy_reader_receipt WHERE user_id=${q(capturedUser)}`),'0','canonical deletion cascades owned receipts like reader events');
+  assert.equal(sql(`SELECT count(*) FROM knowledge_reader_state WHERE user_id=${q(capturedUser)}`),'0');
+  assert.equal(sql(`SELECT to_jsonb(s) FROM saved_urls s WHERE id=${q(capturedSaved)}`),retainedSource,'receipt cascade does not delete or change original legacy row');
 
   // Actual status transitions retain the original baseline hash, so activation
   // still needs a separately reviewed metadata reconciliation increment.

@@ -52,22 +52,32 @@ failures prevent sending. This cannot retroactively prove whether a request to
 the old, receipt-free endpoint ran before deployment; guarantees begin with the
 first durably upgraded request.
 
-New UI intents generate their UUID once. Only an unattempted tail entry in the
+New UI intents generate their UUID once using randomUUID or a secure
+getRandomValues RFC4122-v4 fallback. Unavailable secure randomness or durable
+queue failure shows a save-error message; no success is implied. Only an unattempted tail entry in the
 same read/star/archive bucket can coalesce, taking the new intent's UUID.
 `archive` and `unarchive` share a bucket. No coalescing crosses another same-item
 intent because archive also affects read. Attempt markers survive recovery,
 manual retry, reload and dead-letter transitions. Browser Web Locks serialize
-replay/recovery across current tabs where available. Chromium 390/1440 verification covers lost responses, reload
+reader-only replay/recovery across current tabs where available. Chromium 390/1440 verification covers lost responses, reload
 and two-tab ordering using real IndexedDB; actual account/device acceptance
 remains a rollout gate. Close stale tabs during rollout.
 
-An unresolved predecessor blocks all later statuses for that item, even during
-backoff or after its attempt budget is exhausted. Other items can sync. Retry
-preserves the original request/UUID. Discard of an attempted unresolved reader
-request retains it and explains the block in the existing error inspector.
+An ambiguous predecessor blocks later statuses for that item, even during
+backoff or after its attempt budget is exhausted. A definite first-attempt 4xx
+rejection can be discarded and does not block successors. A 4xx after an earlier
+ambiguous delivery remains protected: the earlier attempt could have committed.
+Newer intent durably supersedes old definitively rejected intent so manual retry
+cannot resurrect it after the newer state (including after cache garbage collection).
+Retry preserves request/UUID; unresolved ambiguous requests remain protected in
+the error inspector. Schedule/goals replay happens outside the reader lock. A
+busy lock skips promptly for a later replay; reader fetch has a bounded timeout
+and treats timeout as ambiguous. Old unversioned queue entries are not coalesced
+away during upgrade.
 Nonretryable 4xx errors (except 408/429) stop automatic retries immediately and
-retain the server error code. Attempted unresolved rows display a disabled
-‘待确认’ discard action; they cannot silently disappear.
+retain the server error code. Ambiguous unresolved rows display a disabled
+‘待确认’ discard action; they cannot silently disappear. Superseded rejected
+requests cannot be retried and can be discarded.
 Resolve the first command's schema/auth/import/drift problem and retry it; do
 not manually delete/reorder its outbox rows to unblock successors. A dedicated
 operator resolution flow is outside this increment.
@@ -155,3 +165,20 @@ Receipt ownership is bound to the canonical `(user_id,item_id)` foreign key.
 The private command validates saved-row ownership and the live mapping on every
 call; direct application-role receipt access is denied. `saved_url_id` records
 the legacy request identity, not a dependency on a historical-import row.
+
+## Caller and deletion boundaries
+
+Repository source inventory for `/api/knowledge-read`: the retained knowledge
+page calls `knowledgeReaderMutation`; outbox transports that request. No bot,
+clipper or shortcut source in apps/packages/scripts calls the endpoint. External
+untracked clients remain an explicit upgrade gate, not a proven absence.
+`hdrs` includes NEXT_PUBLIC_INBOX_TOKEN when configured; auth checks the real
+owner session first. Tests cover owner session plus that public header. The old
+route already used privilegedAuth (public inbox bearer alone was rejected); its
+old INBOX_TOKEN header comment was stale.
+
+Receipts cascade only with their canonical item, matching knowledge_reader_event;
+an index supports that ownership FK. Real PG deletion of a newly captured item
+removes owned reader state/receipts and retains the legacy saved row. This adds
+no workaround to old import/user NO ACTION constraints; full account deletion
+and legacy data lifecycle remain separate gates. No production data is deleted.
