@@ -81,6 +81,12 @@ jobs:
         run: node apps/web/scripts/test-knowledge-write-fence-db.mjs
       - name: PostgreSQL immutable translation artifacts and source fencing
         run: node apps/web/scripts/test-knowledge-translation-db.mjs
+      - name: Focused bounded canonical digest contracts
+        run: npm test --workspace human-calendar -- __tests__/knowledge-digest-api.test.js __tests__/knowledge-digest-retired.test.js __tests__/knowledge-digest-reader.test.jsx __tests__/knowledge-digest-card.test.jsx
+      - name: PostgreSQL bounded digest artifacts and lease fencing
+        run: node apps/web/scripts/test-knowledge-digest-db.mjs
+      - name: Retained digest reader generation and cached reload in Chromium
+        run: node apps/web/scripts/test-knowledge-digest-browser.mjs
       - name: PostgreSQL canonical legacy reader status and receipt ordering
         run: node apps/web/scripts/test-knowledge-reader-status-db.mjs
       - name: Reader status lost response, reload and two-tab ordering in Chromium

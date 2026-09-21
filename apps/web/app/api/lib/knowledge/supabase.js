@@ -151,73 +151,9 @@ export async function recordSavedUrl({
   return null;
 }
 
-/**
- * Auto-generate content digest on save (background, non-blocking).
- * Produces structured digest: oneLiner, keyPoints, outline, takeaway.
- */
-export async function generateDigestOnSave({ url, title, summary, content }, scope = {}) {
-  const { chatCompletion } = await import("./llm.js");
-
-  const text = content || summary || title || "";
-  if (text.length < 20) return;
-
-  const truncated = text.slice(0, 8000);
-  const cn = (truncated.match(/[\u4e00-\u9fff]/g) || []).length;
-  const isZh = cn / truncated.replace(/\s/g, "").length > 0.15;
-  const lang = isZh ? "zh" : "en";
-  const charCount = text.replace(/\s/g, "").length;
-  const readMinutes = Math.max(1, Math.round(charCount / (isZh ? 400 : 1000)));
-
-  const prompt = isZh
-    ? `你是一个阅读助手。为这篇文章生成「内容梗概」，帮助读者在阅读前快速建立认知框架。
-
-严格按 JSON 格式输出：
-{
-  "oneLiner": "一句话概括全文核心（30-40字）",
-  "keyPoints": ["核心观点1（20字内）", "核心观点2", "核心观点3"],
-  "outline": ["段落概述1（15字内）", "段落概述2", "..."],
-  "takeaway": "读完的收获（一句话）"
-}
-
-要求：oneLiner 要有信息量，不是副标题。keyPoints 3-5个。outline 按原文顺序，最多8项。`
-    : `Generate a bilingual "Content Digest" for pre-reading. The article is in English, but the reader is Chinese. Output BOTH English and Chinese for each field.
-
-Output JSON only:
-{
-  "oneLiner": "English core summary (max 40 words)",
-  "oneLinerCn": "中文一句话概括（30-40字，有信息量）",
-  "keyPoints": ["EN key point 1", "EN key point 2", "EN key point 3"],
-  "keyPointsCn": ["中文核心观点1", "中文核心观点2", "中文核心观点3"],
-  "outline": ["EN section 1", "EN section 2"],
-  "outlineCn": ["中文段落1", "中文段落2"],
-  "takeaway": "English takeaway (one sentence)",
-  "takeawayCn": "中文收获（一句话）"
-}
-keyPoints: 3-5 items. outline: max 8 items in reading order. Chinese translations should be natural, not literal.`;
-
-  try {
-    const raw = await chatCompletion({
-      messages: [
-        { role: "system", content: prompt },
-        { role: "user", content: `标题: ${title || "无标题"}\n\n${truncated}` },
-      ],
-      max_tokens: 1024,
-      temperature: 0.3,
-      response_format: { type: "json_object" },
-    });
-
-    const digest = JSON.parse(raw);
-    digest.readMinutes = readMinutes;
-    digest.charCount = charCount;
-    digest.lang = lang;
-
-    const sb = getSupabase();
-    const effectiveUrl = url || `note://${Date.now()}`;
-    await applyReadScope(sb.from("saved_urls").update({ digest }).eq("url", effectiveUrl), scope);
-    console.log("[digest-auto] generated for:", title?.slice(0, 40));
-  } catch (e) {
-    console.error("[digest-auto] failed:", e.message);
-  }
+/** Retired before any configuration, provider or database access. */
+export async function generateDigestOnSave() {
+  return { ok: false, state: 'retired', code: 'DIGEST_AUTOMATION_RETIRED' };
 }
 
 /**
