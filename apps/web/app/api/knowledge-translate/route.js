@@ -1,14 +1,13 @@
 // app/api/knowledge-translate/route.js — Translate article to bilingual EN/CN
 // POST /api/knowledge-translate { id }
-// Streams OpenAI response through to client to avoid Vercel timeout.
+// Streams progress, then returns the validated persisted artifact.
 // Auth: concrete session user or private integration principal; no owner fallback.
 
-import { readTranslationStream, parseCompleteTranslations, MAX_TRANSLATION_PARAGRAPHS } from "../lib/knowledge/translation-stream.js";
-import { createHash } from "node:crypto";
-import { getSupabase } from "../lib/knowledge/supabase.js";
+import { readTranslationStream, parseCompleteTranslations } from "../lib/knowledge/translation-stream.js";
+import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
 import { TRANSLATION_RECIPE, TRANSLATION_MODEL, MAX_SOURCE_BYTES, MAX_ARTIFACT_BYTES, UUID,
-  byteLength, translationError, translationPreflight, readTranslationRequest } from "../lib/knowledge/translation-artifacts.js";
+  TRANSLATION_CONTRACT, artifactMatches, translationPromptHash, rpcFailure, byteLength, translationError, translationPreflight, readTranslationRequest } from "../lib/knowledge/translation-artifacts.js";
 
 function splitParagraphs(text) {
   if (!text) return [];
@@ -39,15 +38,9 @@ function splitParagraphs(text) {
   return blocks;
 }
 
-function isChinese(text) {
-  const cn = (text.match(/[\u4e00-\u9fff]/g) || []).length;
-  const total = text.replace(/\s/g, "").length || 1;
-  return cn / total > 0.3;
-}
+export const maxDuration = 300; // Provider work remains subject to the platform duration limit.
 
-export const maxDuration = 300; // 5 min — streaming keeps it alive
-
-export function createTranslationBatches(blocks, batchSize = MAX_TRANSLATION_PARAGRAPHS) {
+export function createTranslationBatches(blocks, batchSize = TRANSLATION_CONTRACT.batchSize) {
   const batches = [];
   for (let start = 0; start < blocks.length; start += batchSize) {
     const batch = blocks.slice(start, start + batchSize);
@@ -65,41 +58,31 @@ export function parseNumberedTranslations(rawTranslation, expectedCount) {
 
 export async function POST(request) {
   const { userId } = await resolveAuthorizedUser(request);
-  if (!userId || !UUID.test(userId)) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (!userId || !UUID.test(userId) || !process.env.OWNER_USER_ID || userId !== process.env.OWNER_USER_ID) return Response.json({ error: "Unauthorized" }, { status: 401 });
   let id, source, sb;
   try {
     id = await readTranslationRequest(request);
-    sb = getSupabase();
+    sb = getServiceSupabase();
     source = await translationPreflight(sb, userId, id);
-    if (!source.body.trim()) throw translationError('No content to translate', 400);
+    if (!source.body.trim()) throw translationError('NOTHING_TO_TRANSLATE', 422);
     if (byteLength(source.body) > MAX_SOURCE_BYTES) throw translationError('TRANSLATION_SOURCE_TOO_LARGE', 413);
   } catch (err) {
-    return Response.json({ error: err.status ? err.message : 'TRANSLATION_SCHEMA_UNAVAILABLE' }, { status: err.status || 503 });
+    return Response.json({ error: err.status ? err.message : 'TRANSLATION_UNAVAILABLE' }, { status: err.status || 503 });
   }
 
   const content = source.body;
-  const isZh = isChinese(content);
-  const fromLang = isZh ? "zh" : "en";
-  const toLang = isZh ? "en" : "zh";
-  const fromLabel = fromLang === "zh" ? "Chinese" : "English";
-  const toLabel = toLang === "zh" ? "Chinese" : "English";
+  const toLang = source.target_language;
+  const fromLang = toLang === 'zh' ? 'en' : 'zh';
 
   const blocks = splitParagraphs(content);
   const translatableBlocks = blocks.map((b, i) => ({ ...b, idx: i })).filter(b => b.type === "p" && b.text.trim().length > 5);
 
   if (translatableBlocks.length > 500) return Response.json({ error: 'TRANSLATION_TOO_MANY_PARAGRAPHS' }, { status: 413 });
 
-  const systemPrompt = [
-    `You are a professional translator. Translate from ${fromLabel} to ${toLabel}.`,
-    `The input contains numbered paragraphs like [0], [1], etc.`,
-    `Output the translation for each paragraph with the same numbering.`,
-    `Preserve the original meaning, tone, and any Markdown formatting.`,
-    `Do NOT translate proper nouns, brand names, URLs, or code snippets.`,
-    `Output ONLY the translations with their numbers, nothing else.`,
-  ].join("\n");
-
-  const promptHash = createHash('sha256').update(systemPrompt).digest('hex');
-  const existing = source.artifacts.find(a => a.target_language === toLang && a.recipe_version === TRANSLATION_RECIPE && a.revision_id === source.revision_id);
+  if (!translatableBlocks.length) return Response.json({ error: 'NOTHING_TO_TRANSLATE' }, { status: 422 });
+  const systemPrompt = TRANSLATION_CONTRACT.prompts[toLang];
+  const promptHash = translationPromptHash(toLang);
+  const existing = source.artifacts.find(a => artifactMatches(a, source, toLang));
   const apiKey = process.env.OPENAI_API_KEY;
   if (!existing && translatableBlocks.length && !apiKey) return Response.json({ error: "OPENAI_API_KEY not configured" }, { status: 503 });
   const publish = async body => {
@@ -107,22 +90,19 @@ export async function POST(request) {
     const { data, error } = await sb.rpc('knowledge_translation_publish', {
       p_user: userId, p_saved_id: id, p_item_id: source.item_id, p_revision_id: source.revision_id,
       p_body_hash: source.body_hash, p_capture_epoch: source.capture_epoch,
-      p_target: toLang, p_recipe: TRANSLATION_RECIPE, p_provider: translatableBlocks.length ? 'openai' : 'none', p_model: translatableBlocks.length ? TRANSLATION_MODEL : 'identity',
+      p_target: toLang, p_recipe: TRANSLATION_RECIPE, p_provider: TRANSLATION_CONTRACT.provider, p_model: TRANSLATION_MODEL,
       p_prompt_hash: promptHash, p_body: body,
     });
-    if (error || !data) throw new Error('TRANSLATION_SAVE_FAILED');
+    if (error) throw rpcFailure(error);
+    if (!data) throw new Error('TRANSLATION_SAVE_FAILED');
     if (!data.ok) throw new Error(data.code || 'TRANSLATION_SOURCE_CONFLICT');
-    if (!data.artifact?.id || data.artifact.revision_id !== source.revision_id
-      || data.artifact.body_hash !== source.body_hash || data.artifact.item_id !== source.item_id
-      || data.artifact.capture_epoch !== source.capture_epoch || data.artifact.target_language !== toLang
-      || data.artifact.recipe_version !== TRANSLATION_RECIPE || typeof data.artifact.bilingual_body !== 'string') throw new Error('TRANSLATION_SAVE_FAILED');
+    if (!data.artifact?.id || !artifactMatches(data.artifact, source, toLang)) throw new Error('TRANSLATION_SAVE_FAILED');
     return { ok: true, direction: `${fromLang}→${toLang}`, content: data.artifact.bilingual_body,
       artifact: data.artifact, source_revision: { item_id: source.item_id, revision_id: source.revision_id,
-        body_hash: source.body_hash, capture_epoch: source.capture_epoch }, materialization: 'not_implemented' };
+        body_hash: source.body_hash, capture_epoch: source.capture_epoch, target_language: toLang, recipe_version: TRANSLATION_RECIPE }, materialization: 'not_implemented' };
   };
 
-  // Stream OpenAI response through to client as SSE.
-  // This keeps the Vercel function alive — no timeout as long as data flows.
+  // SSE progress does not extend the platform duration limit.
   const encoder = new TextEncoder();
 
   const stream = new ReadableStream({
@@ -138,6 +118,7 @@ export async function POST(request) {
         const batches = createTranslationBatches(translatableBlocks);
         const allTranslations = new Map();
         let translatedChars = 0;
+        let outputBytes = byteLength(blocks.map(b => b.text).join('\n\n'));
 
         for (const { batch, numbered } of batches) {
           const openaiRes = await fetch("https://api.openai.com/v1/chat/completions", {
@@ -146,9 +127,7 @@ export async function POST(request) {
             headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
             body: JSON.stringify({
               model: TRANSLATION_MODEL,
-              max_tokens: 16384,
-              temperature: 0.3,
-              stream: true,
+              ...TRANSLATION_CONTRACT.parameters,
               messages: [
                 { role: "system", content: systemPrompt },
                 { role: "user", content: numbered },
@@ -167,9 +146,10 @@ export async function POST(request) {
             controller.enqueue(encoder.encode(`data: ${JSON.stringify({ progress: completedChars + batchChars })}\n\n`));
           });
           translatedChars = completedChars + rawTranslation.length;
-          if (translatedChars > MAX_ARTIFACT_BYTES) throw new Error('TRANSLATION_TOO_LARGE');
 
           const translations = parseNumberedTranslations(rawTranslation, batch.length);
+          outputBytes += translations.reduce((sum, value) => sum + byteLength(value) + 4, 0);
+          if (outputBytes > MAX_ARTIFACT_BYTES) throw new Error('TRANSLATION_TOO_LARGE');
           batch.forEach((b, j) => { allTranslations.set(b.idx, translations[j]); });
         }
 
@@ -184,7 +164,6 @@ export async function POST(request) {
         }
         const bilingualContent = bilingualParts.join("\n\n");
 
-        if (request.signal.aborted) throw new Error('TRANSLATION_CANCELLED');
         const result = await publish(bilingualContent);
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(result)}\n\n`));
         controller.close();

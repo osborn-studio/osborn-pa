@@ -1,26 +1,25 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 
-const empty = { original: null, translation: null, version: 'original', source: null, loadedArticle: null, loading: false, translating: false };
+const empty = { original: null, translation: null, version: 'original', source: null, loadedArticle: null, loading: false, translating: false, translationStatus: null };
 function matches(artifact, source) {
-  return !!artifact && !!source && artifact.revision_id === source.revision_id && artifact.body_hash === source.body_hash
-    && artifact.item_id === source.item_id && artifact.capture_epoch === source.capture_epoch;
+  return !!artifact && !!source && ['en', 'zh'].includes(source.target_language)
+    && typeof source.recipe_version === 'string' && artifact.revision_id === source.revision_id && artifact.body_hash === source.body_hash
+    && artifact.item_id === source.item_id && artifact.target_language === source.target_language && artifact.recipe_version === source.recipe_version;
 }
 
-// Selection generations reject A -> B -> A races as well as simple A -> B.
+// Committed session identities reject A -> B -> A races as well as simple A -> B.
 // Original-only offline cache can never win over an authoritative response.
 export function useTranslationReader(selectedId, headers, repo) {
-  const selection = useRef({ id: selectedId, generation: 0 });
-  if (selection.current.id !== selectedId) selection.current = { id: selectedId, generation: selection.current.generation + 1 };
-  const generation = selection.current.generation;
-  const headersRef = useRef(headers); headersRef.current = headers;
+  const headersRef = useRef(headers);
+  useLayoutEffect(() => { headersRef.current = headers; });
   const active = useRef(null);
   const [state, setState] = useState(empty);
-  useEffect(() => {
-    const session = { generation, cancelled: false, loaded: false, pending: null, translating: false, abort: new AbortController() };
+  useLayoutEffect(() => {
+    const session = { id: selectedId, cancelled: false, loaded: false, pending: null, translating: false, abort: new AbortController() };
     active.current = session;
-    const valid = () => !session.cancelled && selection.current.generation === generation;
-    setState({ ...empty, generation, loading: !!selectedId });
+    const valid = () => !session.cancelled && active.current === session;
+    setState({ ...empty, session, loading: !!selectedId });
     if (!selectedId) return () => { session.cancelled = true; };
     repo.getCachedArticleContent(selectedId).then(body => {
       if (valid() && !session.loaded && body) setState(s => ({ ...s, original: body }));
@@ -34,20 +33,21 @@ export function useTranslationReader(selectedId, headers, repo) {
         session.loaded = true;
         const original = data.content || data.summary || null;
         const source = data.source_revision || null;
+        session.source = source;
         const completed = matches(session.pending?.artifact, source) ? session.pending.artifact : null;
         const translation = completed || (data.translations || []).find(a => matches(a, source)) || null;
-        setState(s => ({ ...s, original, source, translation, loadedArticle: data, loading: false, version: completed ? 'translation' : 'original' }));
+        setState(s => ({ ...s, original, source, translation, loadedArticle: data, loading: false, version: completed ? 'translation' : 'original', translationStatus: session.pending && !completed ? 'stale' : data.translation_status }));
         if (original) repo.setArticleContent(selectedId, original).catch(() => {});
       }).catch(() => {
         if (valid()) { session.loaded = true; setState(s => ({ ...s, loading: false })); }
       });
     return () => { session.cancelled = true; session.abort.abort(); };
-  }, [selectedId, generation, repo]);
+  }, [selectedId, repo]);
 
   const translateArticle = useCallback(async article => {
     const session = active.current;
-    if (!session || session.cancelled || session.translating || article.id !== selection.current.id) return;
-    const valid = () => !session.cancelled && selection.current.generation === session.generation;
+    if (!session || session.cancelled || session.translating || article.id !== session.id) return;
+    const valid = () => !session.cancelled && active.current === session;
     session.translating = true;
     setState(s => ({ ...s, translating: true }));
     try {
@@ -82,9 +82,13 @@ export function useTranslationReader(selectedId, headers, repo) {
       if (!valid()) return;
       if (terminal?.error) throw new Error(terminal.error);
       if (!terminal?.ok || !matches(terminal.artifact, terminal.source_revision)) throw new Error('TRANSLATION_INCOMPLETE');
+      if (session.loaded && !matches(terminal.artifact, session.source)) {
+        setState(s => ({ ...s, translationStatus: 'stale' }));
+        return;
+      }
       session.pending = terminal;
       setState(s => matches(terminal.artifact, s.source)
-        ? { ...s, translation: terminal.artifact, version: 'translation' } : s);
+        ? { ...s, translation: terminal.artifact, version: 'translation', translationStatus: 'available' } : s);
     } catch (error) {
       if (valid()) alert(`翻译失败: ${error.message}`);
     } finally {
@@ -93,6 +97,6 @@ export function useTranslationReader(selectedId, headers, repo) {
     }
   }, []);
   const selectVersion = useCallback(version => setState(s => ({ ...s, version: version === 'translation' && s.translation ? 'translation' : 'original' })), []);
-  const visible = state.generation === generation ? state : empty;
+  const visible = state.session === active.current && state.session?.id === selectedId ? state : empty;
   return { ...visible, content: visible.version === 'translation' ? visible.translation?.bilingual_body : visible.original, translateArticle, selectVersion };
 }

@@ -206,6 +206,7 @@ export default function KnowledgePage() {
         onTranslate={translateArticle}
         translating={translating}
         translation={reader.translation}
+        translationStatus={reader.translationStatus}
         contentVersion={reader.version}
         onContentVersion={reader.selectVersion}
         digest={digest}
@@ -295,6 +296,7 @@ export default function KnowledgePage() {
             onTranslate={translateArticle}
             translating={translating}
             translation={reader.translation}
+            translationStatus={reader.translationStatus}
             contentVersion={reader.version}
             onContentVersion={reader.selectVersion}
             digest={digest}
