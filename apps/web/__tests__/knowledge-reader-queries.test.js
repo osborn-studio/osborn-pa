@@ -1,3 +1,4 @@
+import { scoreAvailableArticleRevision, COVERAGE_SCORING_IDENTITY } from '../app/api/lib/knowledge/article-quality/coverage.js';
 import { describe, it, expect } from 'vitest';
 import { SCORING_IDENTITY } from '../app/api/lib/knowledge/article-quality/index.js';
 import { createReaderQueries } from '../app/api/lib/knowledge/reader-queries.js';
@@ -39,5 +40,28 @@ describe('reader queries',()=>{
     {user:'a',version:1,scope:'collection',expires:Date.now()+60000,id:own,time:'2026-02-30T00:00:00Z'}])('classifies malformed cursor as a client error: %j',async anchor=>{
     const cursor=Buffer.from(JSON.stringify(anchor)).toString('base64url');
     await expect(createReaderQueries(database(),'a').list({cursor})).rejects.toThrow('CURSOR_EXPIRED');
+  });
+});
+
+describe('coverage score reader identity',()=>{
+  const revision={id:'rev-a',item_id:own,user_id:'a',body_text:'Available historical text '.repeat(30),extraction_state:'partial',format:'markdown',language:'en',domain:'unknown',source_metadata:{original_title:'Original',content_kind:'unverified'}};
+  const snapshot=scoreAvailableArticleRevision(revision);
+  const query=async(result=snapshot,rev=revision,user='a')=>createReaderQueries(database({knowledge_content_revision:[rev],knowledge_rule_score:[{user_id:user,revision_id:'rev-a',...COVERAGE_SCORING_IDENTITY,result_snapshot:result}]}),'a').item(own);
+  it('shows available text scores without granting trusted reading eligibility',async()=>{
+    const result=await query();
+    expect(result.score).toMatchObject({coverage_current:true,current_valid:false,quality_basis:'available_text',score:snapshot.score});
+  });
+  it('rejects another owner and a different immutable body',async()=>{
+    expect((await query(snapshot,revision,'b')).score).toBeNull();
+    expect((await query(snapshot,{...revision,body_text:revision.body_text+' changed'})).score).toBeNull();
+  });
+  it.each(['score','level','quality_basis','details','title_hash','engine_hash'])('does not display tampered %s',async field=>{
+    expect((await query({...snapshot,[field]:field==='score'?110:'tampered'})).score).toBeNull();
+  });
+  it('keeps missing body distinct from a valid zero',async()=>{
+    const empty={...revision,body_text:''};
+    expect((await query(scoreAvailableArticleRevision(empty),empty)).score).toMatchObject({score:null,scoring_state:'waiting_body'});
+    const short={...revision,body_text:'short original'};
+    expect((await query(scoreAvailableArticleRevision(short),short)).score).toMatchObject({score:0,level:'C',coverage_current:true});
   });
 });
