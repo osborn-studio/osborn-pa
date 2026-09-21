@@ -29,3 +29,6 @@ assert.deepEqual(canonical, {
 });
 
 console.log("safari clipper knowledge contract ok");
+
+const { testRecovery } = await import('../clipper-recovery.test.mjs');
+await testRecovery('safari');
