@@ -3,7 +3,7 @@
 // Streams OpenAI response through to client to avoid Vercel timeout.
 // Auth: Bearer INBOX_TOKEN
 
-import { readTranslationStream, parseCompleteTranslations } from "../lib/knowledge/translation-stream.js";
+import { readTranslationStream, parseCompleteTranslations, MAX_TRANSLATION_PARAGRAPHS } from "../lib/knowledge/translation-stream.js";
 import { getSupabase, enqueue, applyReadScope } from "../lib/knowledge/supabase.js";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
 import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
@@ -49,7 +49,7 @@ function isChinese(text) {
 
 export const maxDuration = 300; // 5 min — streaming keeps it alive
 
-export function createTranslationBatches(blocks, batchSize = 25) {
+export function createTranslationBatches(blocks, batchSize = MAX_TRANSLATION_PARAGRAPHS) {
   const batches = [];
   for (let start = 0; start < blocks.length; start += batchSize) {
     const batch = blocks.slice(start, start + batchSize);
@@ -100,7 +100,6 @@ export async function POST(request) {
     return Response.json({ ok: true, direction: `${fromLang}→${toLang}`, content });
   }
 
-  const MAX_PARAGRAPHS = 25;
   const systemPrompt = [
     `You are a professional translator. Translate from ${fromLabel} to ${toLabel}.`,
     `The input contains numbered paragraphs like [0], [1], etc.`,
@@ -120,7 +119,7 @@ export async function POST(request) {
   const stream = new ReadableStream({
     async start(controller) {
       try {
-        const batches = createTranslationBatches(translatableBlocks, MAX_PARAGRAPHS);
+        const batches = createTranslationBatches(translatableBlocks);
         const allTranslations = new Map();
         let translatedChars = 0;
 
@@ -170,8 +169,8 @@ export async function POST(request) {
         // This legacy route still saves bilingual content in the legacy projection.
         // Separate immutable translation artifacts are a subsequent canonical cutover.
         const sb = getSupabase();
-        const { error: saveError } = await applyReadScope(sb.from("saved_urls").update({ content: bilingualContent }).eq("id", article.id), scope);
-        if (saveError) throw new Error("TRANSLATION_SAVE_FAILED");
+        const { data: savedRows, error: saveError } = await applyReadScope(sb.from("saved_urls").update({ content: bilingualContent }).eq("id", article.id), scope).select("id");
+        if (saveError || !Array.isArray(savedRows) || savedRows.length !== 1 || savedRows[0].id !== article.id) throw new Error("TRANSLATION_SAVE_FAILED");
 
         // Enqueue Obsidian sync
         try {
