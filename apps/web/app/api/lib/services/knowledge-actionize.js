@@ -9,13 +9,6 @@ const ACTION_TARGETS = {
 async function createTarget(input, deps) {
   const type = ACTION_TARGETS[input.action];
   if (!type) throw new Error(`Unsupported knowledge action: ${input.action}`);
-  if (input.action === "create_goal") {
-    const goal = await deps.goalService.create({
-      ...input.input,
-      source: input.input?.source || "knowledge",
-    });
-    return { type, id: goal?.id ?? null };
-  }
   if (input.action === "create_calendar") {
     const event = await deps.scheduleService.create({
       ...input.input,
@@ -27,6 +20,9 @@ async function createTarget(input, deps) {
 }
 
 export async function actionizeKnowledge(input, deps) {
+  if (input.action === "create_goal") {
+    throw Object.assign(new Error("GOAL_CONFIRMATION_REQUIRED"), { statusCode: 409 });
+  }
   const existing = await deps.linkRepo.findByDecision(input);
   if (existing) return { idempotent: true, link: existing };
 
