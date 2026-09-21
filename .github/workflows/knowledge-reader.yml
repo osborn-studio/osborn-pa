@@ -81,6 +81,10 @@ jobs:
         run: node apps/web/scripts/test-knowledge-write-fence-db.mjs
       - name: PostgreSQL immutable translation artifacts and source fencing
         run: node apps/web/scripts/test-knowledge-translation-db.mjs
+      - name: PostgreSQL canonical legacy reader status and receipt ordering
+        run: node apps/web/scripts/test-knowledge-reader-status-db.mjs
+      - name: Reader status lost response, reload and two-tab ordering in Chromium
+        run: node apps/web/scripts/test-knowledge-reader-status-browser.mjs
       - name: Translation reader original, reload, and delayed responses in Chromium
         run: node apps/web/scripts/test-knowledge-translation-ui.mjs
       - name: Canonical local materializer filesystem and recovery

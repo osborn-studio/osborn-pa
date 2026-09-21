@@ -1,4 +1,5 @@
 'use client';
+import { knowledgeReaderMutation } from '../../lib/local/knowledge-reader-status.js';
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslationReader } from '../../components/knowledge/useTranslationReader.js';
 import knowledgeRepo from '../../lib/local/repos/knowledge';
@@ -121,20 +122,7 @@ export default function KnowledgePage() {
   // Phase B: knowledge mutations 走 outbox。Optimistic UI + IDB → enqueue → 立即尝试 replay。
   // dedupeBucket 区分 read/star/archive，避免 toggleRead 和 toggleStar 的 patch 互相覆盖。
   const enqueueKnowledgeMutation = useCallback(async (id, status) => {
-    await outbox.enqueue({
-      entity: 'knowledge',
-      op: 'patch',
-      ref_id: id,
-      dedupeBucket: status === 'star' || status === 'unstar' ? 'star'
-        : status === 'archive' ? 'archive'
-        : 'read',
-      request: {
-        url: '/api/knowledge-read',
-        method: 'PATCH',
-        headers: hdrs,
-        body: { id, status },
-      },
-    });
+    await outbox.enqueue(knowledgeReaderMutation(id, status, hdrs));
     outbox.replay({ fetcher: fetch }).catch(() => {});
   }, []);
 
