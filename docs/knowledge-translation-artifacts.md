@@ -34,8 +34,8 @@ RLS has no browser policies: internal service-role-only RPCs mediate access and 
 From `apps/web`:
 
 ```sh
-node_modules/.bin/vitest run --configLoader native --no-cache --maxWorkers 4 __tests__/knowledge-translate.test.js __tests__/knowledge-content-artifacts.test.js __tests__/knowledge-translation-reader.test.jsx __tests__/knowledge-translation-auth.test.js __tests__/knowledge-translation-panel.test.jsx
-node_modules/.bin/vitest run --configLoader native --no-cache --maxWorkers 4
+../../node_modules/.bin/vitest run --configLoader native --no-cache --maxWorkers 4 __tests__/knowledge-translate.test.js __tests__/knowledge-content-artifacts.test.js __tests__/knowledge-translation-reader.test.jsx __tests__/knowledge-translation-auth.test.js __tests__/knowledge-translation-panel.test.jsx
+../../node_modules/.bin/vitest run --configLoader native --no-cache --maxWorkers 4
 ```
 
 From repository root (synthetic fixtures only):
@@ -53,3 +53,5 @@ node scripts/workspace-readonly.test.mjs
 The database harness requires disposable local PostgreSQL at `127.0.0.1:55439` with database creation rights and creates/drops only a random test database. It clears PG connection/credential environment, disables pgpass, and uses no application credentials. It checks actual full-row snapshots/fingerprints, revision/import/pointer and queue preservation, role denials, cross-account FKs, source drift, stale revision/epoch, deletion/ownership loss, concurrent first-writer behavior, epoch lock waits, active legacy fence compatibility, and rollback retention. Mocked route tests do not substitute for these checks. The browser harness uses actual hook/ReadingPanel with synthetic HTTP, records screenshots and checks responsive selection/reload/stale requests; it does not exercise real auth or a real provider.
 
 Parent reported baseline validation: real PostgreSQL harness, retained ReadingPanel Chromium smoke at 1440/390, and 197 files / 4,519 tests with fresh locked dependencies. Those results predate these bounded fixes. This pass passed 89 tests across five focused Vitest files on Node 22, plus `git diff --check`; updated SQL concurrency/abort tests and retained browser harness need parent reruns. Fullsource, fence activation and phone release remain pending. No real credentials, provider call, production SQL or deployment is part of this pass.
+
+Uppercase saved UUIDs are normalized before snapshot matching. The original response also retains the structured digest consumed by the existing panel; missing digest still returns null.

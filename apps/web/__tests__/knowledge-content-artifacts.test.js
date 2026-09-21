@@ -54,3 +54,17 @@ it.each(['provider','model','prompt_hash','target_language','body_hash','recipe_
   const body=await (await GET(request())).json();expect(body.translations).toEqual([]);
   expect(body.source_revision.target_language).toBe('zh');
 });
+
+it('normalizes accepted uppercase UUID before source snapshot comparison', async () => {
+  const body = await (await GET(request(ID.toUpperCase()))).json();
+  expect(body.translation_status).toBe('available');
+  expect(body.translations).toHaveLength(1);
+  expect(sb.eq).toHaveBeenCalledWith('id', ID);
+});
+it.each([false, true])('retains the structured digest with unavailable schema=%s', async unavailable => {
+  const digest = { oneLiner: 'Structured overview', keyPoints: ['Point one'] };
+  article.digest = digest; source.original.digest = digest;
+  if (unavailable) sb.rpc.mockResolvedValue({ error: { code: 'PGRST202' } });
+  const body = await (await GET(request())).json();
+  expect(body.digest).toEqual(digest);
+});
