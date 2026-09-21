@@ -19,6 +19,15 @@ export function selectPublicSource(doc, sourceUrl) {
       || children[3].tagName !== 'DIV' || !children[3].classList.contains('markdown')
       || !children[1].textContent.trim() || !children[2].textContent.trim()
       || children[1].textContent.length > 1024) return changed;
-  return { name: 'go-blog-main-v1', matched: true, kind: 'go_blog_main', node: mains[0].cloneNode(true),
+  const root = mains[0].cloneNode(true);
+  // Readability normally absolutizes relative links. The direct template path
+  // must do this itself or the Markdown converter would retain only labels.
+  for (const anchor of root.querySelectorAll('a[href]')) {
+    try {
+      const target = new URL(anchor.getAttribute('href'), doc.baseURI);
+      if (target.protocol === 'https:' || target.protocol === 'http:') anchor.setAttribute('href', target.href);
+    } catch { /* Invalid/non-web links remain inert labels in the converter. */ }
+  }
+  return { name: 'go-blog-main-v1', matched: true, kind: 'go_blog_main', node: root,
     title: children[1].textContent, articleBody: children[3].cloneNode(true) };
 }
