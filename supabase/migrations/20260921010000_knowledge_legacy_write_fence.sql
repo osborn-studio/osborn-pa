@@ -21,6 +21,8 @@ BEGIN
       OR EXISTS(SELECT 1 FROM pg_catalog.pg_rewrite WHERE ev_class=rel)
       OR EXISTS(SELECT 1 FROM pg_catalog.pg_trigger WHERE tgrelid=rel AND NOT tgisinternal
         AND tgname NOT IN ('knowledge_legacy_write_guard','knowledge_legacy_no_truncate'))
+      OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_constraint c JOIN pg_catalog.pg_attribute a ON a.attrelid=rel AND a.attname='user_id'
+        WHERE c.conrelid=rel AND c.contype='f' AND c.confrelid='auth.users'::regclass AND c.confdeltype='c' AND c.conkey=ARRAY[a.attnum])
       OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=rel AND attname='user_id'
         AND atttypid='uuid'::regtype AND attnotnull AND NOT attisdropped)
       OR NOT EXISTS(SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid=rel AND attname='id'

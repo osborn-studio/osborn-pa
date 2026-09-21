@@ -131,7 +131,9 @@ try {
   sql(file('../../../supabase/migrations/20260920170000_knowledge_legacy_capture.sql'));
   for(const role of ['anon','authenticated']) fails(`SET ROLE ${role};SELECT public.knowledge_capture_legacy(${quote(users[0])}::uuid,'{}','{}')`,/permission denied/);
 
-  sql(`ALTER TABLE articles_queue ADD COLUMN synced_at timestamptz;
+  sql(`ALTER TABLE saved_urls ADD CONSTRAINT fixture_saved_owner FOREIGN KEY(user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+    ALTER TABLE articles_queue ADD CONSTRAINT fixture_queue_owner FOREIGN KEY(user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+    ALTER TABLE articles_queue ADD COLUMN synced_at timestamptz;
     GRANT SELECT,INSERT,UPDATE,DELETE,TRUNCATE ON saved_urls,articles_queue TO service_role;`);
   sql(file('../../../supabase/migrations/20260921000000_knowledge_materialization.sql'));
   const fenceMigration = '../../../supabase/migrations/20260921010000_knowledge_legacy_write_fence.sql';
@@ -212,6 +214,40 @@ try {
   }
   await Promise.all([racingWriter,parallelSql(`SET lock_timeout='3s'; SELECT activate_knowledge_legacy_write_fence(${quote(users[1])},1)`)]);
   fails(`SET ROLE service_role; SELECT old_writer(${quote(oldId)})`,/KNOWLEDGE_CANONICAL_WRITE_REQUIRED/);
+  noPermits();
+
+
+  // Concurrent canonical capture uses account-row-first order too, not only old DML.
+  const racingUser=randomUUID();sql(`INSERT INTO auth.users VALUES(${quote(racingUser)}); INSERT INTO knowledge_capture_account(user_id) VALUES(${quote(racingUser)})`);
+  const racingInput=normalized(input('https://example.org/racing-canonical','Concurrent original'));
+  const canonicalWriter=parallelSql(`SET application_name='pa-fence-canonical-writer'; BEGIN; SET LOCAL ROLE service_role;
+    SELECT knowledge_capture(${quote(racingUser)},${json(racingInput)},'manual'); SELECT pg_sleep(0.6); COMMIT;`);
+  const raceDeadline=Date.now()+3000;
+  while(sql(`SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.application_name='pa-fence-canonical-writer' AND l.locktype='advisory' AND l.granted`) === '0') {
+    assert.ok(Date.now()<raceDeadline,'canonical lock barrier');await new Promise(r=>setTimeout(r,20));
+  }
+  await Promise.all([canonicalWriter,parallelSql(`SET lock_timeout='3s'; SELECT activate_knowledge_legacy_write_fence(${quote(racingUser)},1)`)]);
+  const racedItem=JSON.parse(sql(`SELECT to_jsonb(i) FROM content_item i WHERE user_id=${quote(racingUser)}`));
+  fails(`SET ROLE service_role; UPDATE saved_urls SET title='after activation' WHERE user_id=${quote(racingUser)}`,/KNOWLEDGE_CANONICAL_WRITE_REQUIRED/);
+  // Deleting the owning canonical item cascades queue rows with live auth/policy.
+  assert.ok(count('articles_queue',`user_id=${quote(racingUser)}`)>0);
+  sql(`DELETE FROM content_item WHERE id=${quote(racedItem.id)}`);
+  assert.equal(count('articles_queue',`user_id=${quote(racingUser)}`),0);
+  // Account erasure then cascades saved projection and policy; not a depth bypass.
+  sql(`DELETE FROM auth.users WHERE id=${quote(racingUser)}`);
+  assert.equal(count('saved_urls',`user_id=${quote(racingUser)}`),0);assert.equal(count('knowledge_legacy_write_policies',`user_id=${quote(racingUser)}`),0);
+
+  // Full-row import fingerprints are rechecked at activation, under UTC.
+  const importUser=randomUUID(),importId=randomUUID();
+  sql(`INSERT INTO auth.users VALUES(${quote(importUser)}); INSERT INTO knowledge_capture_account(user_id) VALUES(${quote(importUser)});
+    INSERT INTO saved_urls(id,user_id,url,title,obsidian_path) VALUES(${quote(importId)},${quote(importUser)},'https://example.org/imported-activation','Original','old/fingerprint.md')`);
+  const importPlan=rpcNow('knowledge_legacy_import_plan',{p_user:importUser});
+  const imported=rpcNow('knowledge_legacy_import_apply',{p_user:importUser,p_saved_id:importId,p_source_hash:importPlan.rows[0].source_hash,p_url_norm:'https://example.org/imported-activation',p_capture_epoch:1});
+  assert.equal(imported.ok,true);
+  sql(`UPDATE saved_urls SET title='drifted since import' WHERE id=${quote(importId)}`);
+  fails(`SELECT activate_knowledge_legacy_write_fence(${quote(importUser)},1)`,/KNOWLEDGE_FENCE_IMPORTED_ROW_CHANGED/);
+  sql(`UPDATE saved_urls SET title='Original' WHERE id=${quote(importId)};
+    SET timezone='Asia/Shanghai'; SELECT activate_knowledge_legacy_write_fence(${quote(importUser)},1);`);
   noPermits();
 
   // Synthetic owner-seeded trusted revision solely exercises protected ACK writes.
