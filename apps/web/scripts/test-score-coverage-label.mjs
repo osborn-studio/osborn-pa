@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {scoreCoverageLabel as label} from '../lib/knowledge/score-coverage-label.mjs';
 const valid={coverage_current:true,applicability:'applicable',scoring_state:'complete',score:85,level:'S',max_score:110,quality_basis:'verified_original',language_coverage:'validated',category_match:'exact'};
@@ -21,3 +22,10 @@ assert.deepEqual(output.warnings,['基于已取得的正文评分，适用范围
 assert.equal(JSON.stringify(partial),before);
 assert.deepEqual(label({...valid,quality_basis:'available_text',category_match:'fuzzy'}).warnings,['基于已取得的正文评分，适用范围有限。','按近似领域匹配规则。']);
 console.log('score coverage labels: 16 assertions passed');
+
+const config=JSON.parse(readFileSync(new URL('../app/api/lib/knowledge/article-quality/vendor/assets/rating-config.json',import.meta.url),'utf8'));
+for(let n=0;n<=config.max_score;n++){
+ const grade=n>=config.thresholds.levels.S?'S':n>=config.thresholds.levels.A?'A':n>=config.thresholds.levels.B?'B':config.thresholds.below;
+ assert.equal(label({...valid,score:n,level:grade,max_score:config.max_score}).label,`${grade} · ${n}/${config.max_score}`);
+}
+console.log('all pinned-config grade boundaries agree with coverage labels');

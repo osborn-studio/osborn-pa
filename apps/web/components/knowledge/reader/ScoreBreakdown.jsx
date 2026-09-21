@@ -65,7 +65,7 @@ export default function ScoreBreakdown({ score }) {
   const coverage=scoreCoverageLabel(score);
   if (score?.current_valid !== true && !["scored","provisional"].includes(coverage.state))
     return (
-      <p>{reasons[score?.reason_code] || coverage.label}</p>
+      <p>{score?.coverage_current===true ? (score.reason_code==="unsupported_format" ? "当前正文格式不支持评分。" : coverage.label) : (reasons[score?.reason_code] || coverage.label)}</p>
     );
   if (score.fast_rejected)
     return (

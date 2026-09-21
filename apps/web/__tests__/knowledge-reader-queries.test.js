@@ -1,6 +1,6 @@
 import { scoreAvailableArticleRevision, COVERAGE_SCORING_IDENTITY } from '../app/api/lib/knowledge/article-quality/coverage.js';
 import { describe, it, expect } from 'vitest';
-import { SCORING_IDENTITY } from '../app/api/lib/knowledge/article-quality/index.js';
+import { scoreArticleRevision, SCORING_IDENTITY } from '../app/api/lib/knowledge/article-quality/index.js';
 import { createReaderQueries } from '../app/api/lib/knowledge/reader-queries.js';
 const own='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', other='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 function database(overrides={}) {
@@ -64,4 +64,15 @@ describe('coverage score reader identity',()=>{
     const short={...revision,body_text:'short original'};
     expect((await query(scoreAvailableArticleRevision(short),short)).score).toMatchObject({score:0,level:'C',coverage_current:true});
   });
+});
+
+it('retains a valid v2 attestation when v3 also exists',async()=>{
+ const revision={id:'rev-a',item_id:own,user_id:'a',body_text:'技术研究与证据。'.repeat(100),extraction_state:'complete',format:'markdown',language:'zh',domain:'technology',source_metadata:{original_title:'Original',content_kind:'original',article_format:'longform'}};
+ const v2=scoreArticleRevision(revision),v3=scoreAvailableArticleRevision(revision);
+ const db=database({knowledge_content_revision:[revision],knowledge_rule_score:[v2,v3].map(s=>({...s,user_id:'a',result_snapshot:s}))});
+ expect((await createReaderQueries(db,'a').item(own)).score).toEqual({...v2,current_valid:true});
+});
+it('empty body with stale v2 score still awaits retrieval',async()=>{
+ const db=database({knowledge_content_revision:[{id:'rev-a',item_id:own,user_id:'a',body_text:''}]});
+ expect((await createReaderQueries(db,'a').item(own)).score).toMatchObject({score:null,scoring_state:'waiting_body'});
 });

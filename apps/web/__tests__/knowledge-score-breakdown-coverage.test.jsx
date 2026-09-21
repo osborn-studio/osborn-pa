@@ -17,3 +17,8 @@ describe('coverage breakdown',()=>{
   expect(renderToStaticMarkup(<ScoreBreakdown score={{scoring_state:'waiting_body'}}/>)).toContain('待获取正文');
  });
 });
+
+it('coverage format rejection does not claim Chinese-only rules',()=>{
+ const html=renderToStaticMarkup(<ScoreBreakdown score={{coverage_current:true,current_valid:false,scoring_state:'not_applicable',reason_code:'unsupported_format'}}/>);
+ expect(html).toContain('当前正文格式不支持评分');expect(html).not.toContain('中文长文');
+});
