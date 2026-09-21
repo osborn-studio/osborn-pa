@@ -38,8 +38,8 @@ locks and require READ COMMITTED. Activation first locks the existing capture
 account row, then the exclusive account advisory lock, matching canonical capture
 order. Validation does not acquire saved/queue row locks. A VOLATILE trigger sees
 the fresh policy after waiting. Both source and destination accounts are checked
-on ownership moves. Existing NOT NULL UUID ownership and cascading auth FKs are
-preflight requirements; NULL writes never form an unfenced escape lane.
+on ownership moves. Existing NOT NULL UUID ownership and auth.users(id) FKs using NO ACTION, RESTRICT
+or CASCADE are preflight requirements; SET NULL/DEFAULT are rejected; NULL writes never form an unfenced escape lane.
 
 Unprotected legacy writes continue. Installation still changes two global
 contracts: non-READ-COMMITTED writes are rejected, and TRUNCATE is always denied.
@@ -81,3 +81,33 @@ canonical writers, account/item cascades, materialization ACK/replay, stale epoc
 unknown trigger drift and cross-timezone snapshot hashes. Imported-row gating uses
 the actual legacy plan/apply RPC. The complete original used for ACK is explicitly
 a synthetic owner-seeded fixture, not evidence of real extraction or phone capture.
+
+## Fable audit follow-up and operational limits
+
+The suite now starts from the read-only 2026-09-20 production pg_catalog snapshot
+in `scripts/fixtures/knowledge-legacy-catalog-20260920.sql`, with only the historical
+owner UUID default anonymized. No production row data is copied. It applies the
+real queue-status prerequisite and later migrations, rather than assuming the
+expanded status constraint. Workspace membership helpers remain empty stubs.
+This is a dated schema snapshot, not proof that today's live schema is unchanged.
+
+That snapshot revealed saved_urls has a NO ACTION auth FK. The fence preserves
+this FK: account erasure with saved rows remains blocked by that existing FK and
+rolls back the policy cascade. A separate local CASCADE variant verifies the
+supported cascade path. An explicit reviewed erasure command remains an activation
+gate; this migration does not silently change deletion semantics or authorize
+individual saved-row deletion. Erasure followed by re-creation of the same UUID
+starts unfenced because policies are intentionally removed with auth deletion.
+
+All six guards use ENABLE ALWAYS, including replication-mode tests. Owners and
+superusers who can change schema or author SECURITY DEFINER SQL remain trusted;
+the pg_proc literal-caller assertion is only a regression tripwire, not proof
+against dynamic owner-authored SQL. An account/saved-row reference index supports
+the activation mapping check. Import completeness still needs a final fresh
+reconciliation: adding a saved_urls column or canonically restoring an imported
+archive changes the full-row import fingerprint and requires reviewed recovery.
+
+Do not mix direct legacy DML followed by canonical RPCs in one transaction: that
+reverses the account-row/advisory lock order and can deadlock with activation.
+PostgreSQL aborts a participant; clients must not retry partially outside the
+transaction. The fence does not serialize unreviewed direct canonical-core writers.

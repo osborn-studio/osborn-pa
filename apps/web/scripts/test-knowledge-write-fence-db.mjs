@@ -102,18 +102,17 @@ try {
     DO $$ BEGIN CREATE ROLE service_role BYPASSRLS; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
     GRANT USAGE ON SCHEMA public,auth TO anon,authenticated,service_role;
     INSERT INTO auth.users VALUES (${quote(users[0])}),(${quote(users[1])});
-    CREATE TABLE saved_urls(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),url text NOT NULL UNIQUE,user_id uuid NOT NULL,
-      created_at timestamptz DEFAULT now(),obsidian_path text,title text,content text,source_type text,channel text,tags text[],author text,read_at timestamptz,starred_at timestamptz,summary text);
-    CREATE TABLE articles_queue(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),title text NOT NULL,content text NOT NULL,
-      folder text NOT NULL,filename text NOT NULL,user_id uuid NOT NULL,source_url text,status text DEFAULT 'pending',
-      tags text[],input_type text CHECK(input_type IN ('article','note_clip')),channel text,retry_count integer DEFAULT 0,
-      CONSTRAINT articles_queue_status_check ${statusCheck});`);
+    CREATE TABLE public.workspace(id uuid PRIMARY KEY);
+    CREATE FUNCTION public.my_workspace_ids() RETURNS SETOF uuid LANGUAGE sql STABLE AS $$ SELECT null::uuid WHERE false $$;
+    CREATE FUNCTION public.my_writable_workspace_ids() RETURNS SETOF uuid LANGUAGE sql STABLE AS $$ SELECT null::uuid WHERE false $$;`);
+  sql(file('fixtures/knowledge-legacy-catalog-20260920.sql'));
   sql(file('migrations/0020-knowledge-canonical-tables.sql'));
   for (const name of ['20260913160000_knowledge_foundation.sql', '20260913161000_knowledge_reader_commands.sql', '20260913162000_knowledge_score_jobs.sql',
     '20260913163000_knowledge_activity.sql', '20260913163500_knowledge_revision_hash_guard.sql', '20260913164000_knowledge_read_policy.sql']) {
     sql(file('../../../supabase/migrations/' + name));
   }
   sql(file('migrations/0018-saved-urls-user-unique.sql'));
+  sql(file('../../../supabase/migrations/20260913164500_knowledge_queue_status.sql'));
   sql(file('../../../supabase/migrations/20260913165000_knowledge_capture.sql'));
   sql(file(migration)); sql(file(migration)); sql(file(rollback)); sql(file(migration));
   for (const role of ['anon','authenticated']) {
@@ -121,24 +120,18 @@ try {
     fails(`SET ROLE ${role}; SELECT public.knowledge_legacy_import_apply(${quote(users[0])}::uuid,gen_random_uuid(),repeat('a',64),'https://example.org/',1)`, /permission denied/);
   }
   fails('SET ROLE service_role; SELECT * FROM public.knowledge_legacy_import', /permission denied/);
-  fails(file('../../../supabase/migrations/20260920170000_knowledge_legacy_capture.sql'),/KNOWLEDGE_LEGACY_SCHEMA_REQUIRED/);
-  sql(`ALTER TABLE saved_urls ADD COLUMN archived_at timestamptz, ADD COLUMN external_id text,
-    ADD COLUMN source_path text, ADD COLUMN source_name text, ADD COLUMN imported_at timestamptz,
-    ADD COLUMN corpus_state text DEFAULT 'pending', ADD COLUMN action_state text DEFAULT 'pending';
-    CREATE UNIQUE INDEX saved_external_unique ON saved_urls(user_id,channel,external_id) WHERE external_id IS NOT NULL;`);
   sql(file('../../../supabase/migrations/20260920150000_knowledge_extraction_jobs.sql'));
   sql(file('../../../supabase/migrations/20260920170000_knowledge_legacy_capture.sql'));
   sql(file('../../../supabase/migrations/20260920170000_knowledge_legacy_capture.sql'));
   for(const role of ['anon','authenticated']) fails(`SET ROLE ${role};SELECT public.knowledge_capture_legacy(${quote(users[0])}::uuid,'{}','{}')`,/permission denied/);
 
-  sql(`ALTER TABLE saved_urls ADD CONSTRAINT fixture_saved_owner FOREIGN KEY(user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
-    ALTER TABLE articles_queue ADD CONSTRAINT fixture_queue_owner FOREIGN KEY(user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
-    ALTER TABLE articles_queue ADD COLUMN synced_at timestamptz;
-    GRANT SELECT,INSERT,UPDATE,DELETE,TRUNCATE ON saved_urls,articles_queue TO service_role;`);
+  sql(`GRANT SELECT,INSERT,UPDATE,DELETE,TRUNCATE ON saved_urls,articles_queue TO service_role;`);
   sql(file('../../../supabase/migrations/20260921000000_knowledge_materialization.sql'));
   const fenceMigration = '../../../supabase/migrations/20260921010000_knowledge_legacy_write_fence.sql';
   sql(file(fenceMigration)); sql(file(fenceMigration));
   assert.equal(count('knowledge_legacy_write_policies'),0,'migration never activates');
+  assert.equal(sql(`SELECT count(*) FROM pg_trigger WHERE tgname LIKE 'knowledge_legacy_%' AND tgenabled='A'`),'6');
+  assert.equal(sql(`SELECT count(*) FROM pg_indexes WHERE indexname='idx_content_item_fence_saved'`),'1');
   const noPermits=()=>assert.equal(count('knowledge_fence_private.write_context'),0,'no reusable permit remains');
   for (const role of ['anon','authenticated','service_role']) {
     fails(`SET ROLE ${role}; SELECT public.activate_knowledge_legacy_write_fence(${quote(users[0])},1)`,/permission denied/);
@@ -160,6 +153,15 @@ try {
   const tzInput=input('https://example.org/timezone-fenced','Time zone fixture');
   const tz=JSON.parse(sql(`SET timezone='Asia/Shanghai'; ${rpcSql('knowledge_capture_legacy',{p_user:users[0],p_capture:normalized({...tzInput,capture:{...tzInput.capture,intent:'import',processing_mode:'async'}}),p_options:{strategy:'auto',title:'Timezone title',external:{id:'tz-new',imported_at:'2026-09-20T10:30:00+08:00'}}})}`));
   assert.equal(tz.ok,true);assert.notEqual(tz.canonical.id,legacy.canonical.id);noPermits();
+  // Legacy duplicate restore and overwrite retain original bytes/identity while protected.
+  sql(`BEGIN; SET LOCAL timezone='UTC'; SELECT knowledge_fence_private.permit(${quote(users[0])},'saved_urls','UPDATE',${quote(savedId)},jsonb_build_object('archived_at',now()));
+    UPDATE saved_urls SET archived_at=now() WHERE id=${quote(savedId)}; COMMIT`);
+  const legacyOptions=strategy=>{ const raw=input('https://example.org/fenced','Refresh supplied bytes'); raw.capture.intent='import'; raw.capture.processing_mode='async'; return rpcNow('knowledge_capture_legacy',{p_user:users[0],p_capture:normalized(raw),p_options:{strategy,title:'Refresh title'}}); };
+  assert.equal(legacyOptions('auto').status,'duplicate');
+  assert.equal(sql(`SELECT archived_at IS NULL FROM saved_urls WHERE id=${quote(savedId)}`),'t');
+  const originalProjection=sql(`SELECT content FROM saved_urls WHERE id=${quote(savedId)}`);
+  const overwrite=legacyOptions('overwrite');assert.equal(overwrite.status,'queued');assert.equal(overwrite.overwrite.applied,false);
+  assert.equal(overwrite.canonical.id,savedId);assert.equal(sql(`SELECT content FROM saved_urls WHERE id=${quote(savedId)}`),originalProjection);noPermits();
   const savedJSON=()=>sql(`SELECT to_jsonb(s) FROM saved_urls s WHERE id=${quote(savedId)}`);
   const before=savedJSON();
   fails(`SELECT activate_knowledge_legacy_write_fence(${quote(users[0])},0)`,/KNOWLEDGE_FENCE_EPOCH_CHANGED/);
@@ -170,6 +172,7 @@ try {
   fails(`SET ROLE service_role; INSERT INTO saved_urls(user_id,url,title) VALUES(${quote(users[0])},'https://example.org/direct','Direct')`,/KNOWLEDGE_CANONICAL_WRITE_REQUIRED/);
   fails(`SET ROLE service_role; UPDATE articles_queue SET status='pending' WHERE user_id=${quote(users[0])}`,/KNOWLEDGE_CANONICAL_WRITE_REQUIRED/);
   fails(`SET ROLE service_role; DELETE FROM articles_queue WHERE user_id=${quote(users[0])}`,/KNOWLEDGE_CANONICAL_WRITE_REQUIRED/);
+  fails(`SET session_replication_role='replica'; UPDATE saved_urls SET title='replica bypass' WHERE id=${quote(savedId)}`,/KNOWLEDGE_CANONICAL_WRITE_REQUIRED/);
   assert.equal(savedJSON(),before);noPermits();
   sql(`CREATE FUNCTION public.old_writer(p_id uuid) RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$ UPDATE public.saved_urls SET content='old definer bypass' WHERE id=p_id $$;
     GRANT EXECUTE ON FUNCTION public.old_writer(uuid) TO service_role;`);
@@ -198,6 +201,7 @@ try {
   const oldId=randomUUID();
   sql(`SET ROLE service_role; INSERT INTO saved_urls(id,user_id,url,title) VALUES(${quote(oldId)},${quote(users[1])},'https://example.org/old','Legacy');
     UPDATE saved_urls SET summary='still compatible' WHERE id=${quote(oldId)}`);
+  fails(`SET ROLE service_role; UPDATE saved_urls SET user_id=${quote(users[0])} WHERE id=${quote(oldId)}`,/KNOWLEDGE_CANONICAL_WRITE_REQUIRED/);
   fails(`SELECT activate_knowledge_legacy_write_fence(${quote(users[1])},1)`,/KNOWLEDGE_FENCE_IMPORT_INCOMPLETE/);
   sql(`INSERT INTO content_item(user_id,canonical_id,saved_url_id,title_norm) VALUES(${quote(users[1])},gen_random_uuid(),${quote(oldId)},'Mapped fixture');
     INSERT INTO articles_queue(user_id,title,content,folder,filename,status) VALUES(${quote(users[1])},'Pending','body','inbox','old.md','pending')`);
@@ -217,6 +221,22 @@ try {
   noPermits();
 
 
+  // Activation wins first: waiting legacy writer must see the committed policy,
+  // and concurrent activation is idempotent after the same lock barrier.
+  const firstUser=randomUUID();sql(`INSERT INTO auth.users VALUES(${quote(firstUser)}); INSERT INTO knowledge_capture_account(user_id) VALUES(${quote(firstUser)})`);
+  const firstActivation=parallelSql(`SET application_name='pa-fence-activation-first'; BEGIN;
+    SELECT activate_knowledge_legacy_write_fence(${quote(firstUser)},1); SELECT pg_sleep(0.6); COMMIT;`);
+  const firstDeadline=Date.now()+3000;
+  while(sql(`SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.application_name='pa-fence-activation-first' AND l.locktype='advisory' AND l.granted`) === '0') {
+    assert.ok(Date.now()<firstDeadline,'activation lock barrier');await new Promise(r=>setTimeout(r,20));
+  }
+  const outcomes=await Promise.allSettled([firstActivation,
+    parallelSql(`SET lock_timeout='3s'; SET ROLE service_role; INSERT INTO saved_urls(user_id,url) VALUES(${quote(firstUser)},'https://example.org/late-writer')`),
+    parallelSql(`SET lock_timeout='3s'; SELECT activate_knowledge_legacy_write_fence(${quote(firstUser)},1)`)]);
+  assert.equal(outcomes[0].status,'fulfilled');assert.equal(outcomes[2].status,'fulfilled');
+  assert.equal(outcomes[1].status,'rejected');assert.match(outcomes[1].reason.stderr,/KNOWLEDGE_CANONICAL_WRITE_REQUIRED/);
+  assert.equal(count('knowledge_legacy_write_policies',`user_id=${quote(firstUser)}`),1);assert.equal(count('saved_urls',`user_id=${quote(firstUser)}`),0);
+
   // Concurrent canonical capture uses account-row-first order too, not only old DML.
   const racingUser=randomUUID();sql(`INSERT INTO auth.users VALUES(${quote(racingUser)}); INSERT INTO knowledge_capture_account(user_id) VALUES(${quote(racingUser)})`);
   const racingInput=normalized(input('https://example.org/racing-canonical','Concurrent original'));
@@ -234,7 +254,14 @@ try {
   sql(`DELETE FROM content_item WHERE id=${quote(racedItem.id)}`);
   assert.equal(count('articles_queue',`user_id=${quote(racingUser)}`),0);
   // Account erasure then cascades saved projection and policy; not a depth bypass.
-  sql(`DELETE FROM auth.users WHERE id=${quote(racingUser)}`);
+  // Actual production saved_urls FK is NO ACTION, so preserve/reveal its existing
+  // account-erasure block; do not silently rewrite the production FK in a fence.
+  fails(`DELETE FROM auth.users WHERE id=${quote(racingUser)}`,/foreign key constraint/);
+  assert.equal(count('knowledge_legacy_write_policies',`user_id=${quote(racingUser)}`),1);
+  // A separate local-only CASCADE variant verifies the narrowly allowed erasure.
+  sql(`ALTER TABLE saved_urls DROP CONSTRAINT saved_urls_user_id_fkey;
+    ALTER TABLE saved_urls ADD CONSTRAINT saved_urls_user_id_fkey FOREIGN KEY(user_id) REFERENCES auth.users(id) ON DELETE CASCADE;
+    DELETE FROM auth.users WHERE id=${quote(racingUser)}`);
   assert.equal(count('saved_urls',`user_id=${quote(racingUser)}`),0);assert.equal(count('knowledge_legacy_write_policies',`user_id=${quote(racingUser)}`),0);
 
   // Full-row import fingerprints are rechecked at activation, under UTC.
