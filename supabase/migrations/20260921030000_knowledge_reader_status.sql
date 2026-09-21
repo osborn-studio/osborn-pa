@@ -31,7 +31,6 @@ create table if not exists public.knowledge_legacy_reader_receipt (
   item_id uuid not null, status text not null check(status in ('read','unread','archive','unarchive','star','unstar')),
   result jsonb not null, created_at timestamptz not null default now(),
   primary key(user_id,event_uuid),
-  foreign key(user_id,saved_url_id) references public.knowledge_legacy_import(user_id,saved_url_id),
   foreign key(user_id,item_id) references public.content_item(user_id,id)
 );
 alter table public.knowledge_legacy_reader_receipt enable row level security;
@@ -41,7 +40,7 @@ create or replace function public.knowledge_legacy_reader_status(p_user uuid,p_s
 returns jsonb language plpgsql security definer set search_path='' set timezone='UTC' set lock_timeout='5s' as $$
 declare
   s public.saved_urls; i public.content_item; r public.knowledge_reader_state;
-  prior public.knowledge_legacy_reader_receipt; mapped uuid; fingerprint text;
+  prior public.knowledge_legacy_reader_receipt; mapped uuid; imported uuid; mapping_count bigint; fingerprint text;
   changed boolean:=false; permit_id uuid; result jsonb; event_type text;
 begin
   if current_setting('transaction_isolation')<>'read committed' then
@@ -49,7 +48,7 @@ begin
   if p_user is null or p_saved is null or p_event is null or p_status is null
     or p_status not in ('read','unread','archive','unarchive','star','unstar') then
     raise exception 'INVALID_READER_STATUS' using errcode='22023'; end if;
-  -- Import must already have provisioned the account. Serialize even different
+  -- Import or capture must already have provisioned the account. Serialize even different
   -- items reusing the same request UUID before looking up a receipt.
   perform 1 from public.knowledge_capture_account where user_id=p_user for update;
   if not found then raise exception 'READER_NOT_FOUND' using errcode='P0002'; end if;
@@ -58,8 +57,14 @@ begin
     raise exception 'IDEMPOTENCY_CONFLICT' using errcode='P0001'; end if;
   select * into s from public.saved_urls where user_id=p_user and id=p_saved for update;
   if not found then raise exception 'READER_NOT_FOUND' using errcode='P0002'; end if;
-  select item_id into mapped from public.knowledge_legacy_import where user_id=p_user and saved_url_id=p_saved;
-  if not found then raise exception 'CANONICAL_IMPORT_REQUIRED' using errcode='P0001'; end if;
+  -- Canonical capture creates content_item.saved_url_id without an import row.
+  -- Resolve the canonical relation for both new captures and imported history.
+  select count(*),min(id::text)::uuid into mapping_count,mapped from public.content_item
+    where user_id=p_user and saved_url_id=p_saved and removed_at is null;
+  if mapping_count=0 then raise exception 'CANONICAL_IMPORT_REQUIRED' using errcode='P0001'; end if;
+  if mapping_count<>1 then raise exception 'READER_MAPPING_CONFLICT' using errcode='P0001'; end if;
+  select item_id into imported from public.knowledge_legacy_import where user_id=p_user and saved_url_id=p_saved;
+  if found and imported is distinct from mapped then raise exception 'READER_MAPPING_CONFLICT' using errcode='P0001'; end if;
   select * into i from public.content_item where user_id=p_user and id=mapped and saved_url_id=p_saved and removed_at is null for update;
   if not found then raise exception 'READER_NOT_FOUND' using errcode='P0002'; end if;
   if prior.event_uuid is not null then return prior.result; end if;
