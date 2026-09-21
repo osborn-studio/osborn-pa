@@ -74,7 +74,7 @@ const fixture = (patch={}, user=users[0], item=null) => {
     UPDATE content_item SET current_revision_id='${r.id}' WHERE id='${id}'`);
   return r;
 };
-const migration='../../../supabase/migrations/20260921040000_knowledge_coverage_jobs.sql';
+const migration='../../../supabase/migrations/20260921060000_knowledge_coverage_jobs.sql';
 const statusCheck = "CHECK ((status = ANY (ARRAY['pending'::text, 'processing'::text, 'synced'::text, 'failed'::text, 'waiting_for_body'::text])))";
 let created = false;
 try {
@@ -210,6 +210,10 @@ try {
     sql(`UPDATE knowledge_job SET next_run_at=now()-interval '1 second' WHERE id='${newer.job_id}'`);
     const j=claim()[0]; rpcNow('knowledge_coverage_job_fail',fence(j)); assert.equal(row('knowledge_job',j.job_id).state,attempt===5?'dead':'retry_wait');
   }
+  let deadCursor=null,deadSeen=0;
+  do { const page=await reconcileCoverage({rpc,userId:users[0],after:deadCursor});deadSeen+=page.dead_jobs;deadCursor=page.next_cursor; } while(deadCursor);
+  assert.equal(deadSeen,1,'bounded sweep must report exhausted jobs, not imply full coverage');
+  cancelAll(); // The sweep may revive unrelated cancelled current-revision fixtures.
   // Foreign owner/revision injection is blocked by composite FKs.
   fails(`INSERT INTO knowledge_job(user_id,item_id,revision_id,kind,dedupe_key,score_recipe) VALUES('${users[0]}','${foreign.item_id}','${foreign.id}','score','foreign','pa-article-quality-3')`,/foreign key/);
   assert.equal(rpcNow('knowledge_coverage_enqueue',{p_user:users[0],p_item:foreign.item_id}),false);
@@ -217,6 +221,7 @@ try {
     VALUES('${randomUUID()}','${users[0]}','${historical.item_id}','body','spoofed','text','partial','fixture')`,/knowledge_revision_body_hash_matches/);
   // A real removal transaction winning the item lock fences a waiting commit.
   const racing=fixture(); const racingJob=claim()[0];
+  assert.equal(row('knowledge_job',racingJob.job_id).revision_id,racing.id);
   const remover=parallelSql(`BEGIN; SELECT id FROM content_item WHERE id='${racing.item_id}' FOR UPDATE;
     SELECT pg_sleep(1); UPDATE content_item SET removed_at=now() WHERE id='${racing.item_id}'; COMMIT;`);
   for(let i=0;i<100;i++){

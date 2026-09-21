@@ -65,6 +65,8 @@ jobs:
         run: node apps/web/scripts/test-knowledge-db.mjs
       - name: PostgreSQL score lease fencing
         run: node apps/web/scripts/test-knowledge-score-jobs-db.mjs
+      - name: Unique migration versions
+        run: node scripts/check-migration-versions.mjs
       - name: Skill coverage labels
         run: node apps/web/scripts/test-score-coverage-label.mjs
       - name: PostgreSQL Skill coverage isolation and bounded backfill
