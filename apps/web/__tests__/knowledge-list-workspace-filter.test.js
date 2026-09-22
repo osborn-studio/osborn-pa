@@ -28,7 +28,8 @@ describe("knowledge page wires the switcher to the list filter", () => {
     expect(SRC).toMatch(/if \(workspaceFilterId\) p\.set\('workspace', workspaceFilterId\)/);
   });
   it("switching a workspace resets the page and refetches", () => {
-    expect(SRC).toMatch(/onChange=\{\(ws\) => \{ setActiveWorkspace\(ws\); setPage\(1\); \}\}/);
+    expect(SRC).toContain('onChange={handleWorkspaceChange}');
+    expect(SRC).toContain('useCallback((ws) => { setActiveWorkspace(ws); setPage(1); }, [])');
     expect(SRC).toMatch(/workspaceFilterId, requestedOpenId/); // in fetchArticles deps
   });
   it("skips the offline cache prelude under a workspace filter", () => {
