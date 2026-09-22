@@ -1,5 +1,7 @@
 # OSBORN PA implementation status — 2026-09-13
 
+> Historical implementation record. For later deployment scope, see the [2026-09-22 release snapshot](../releases/2026-09-22-capture-binding.md) and [documentation index](../README.md).
+
 This is an implementation record, not a production release declaration. The 42-task / 3–6 month roadmap remains the governing backlog. A local passing test is not a real-device, staging, or production acceptance result.
 
 ## Workspaces and isolation
