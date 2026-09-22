@@ -220,7 +220,11 @@ async function recoverInFlight() {
  */
 export async function discard(seq) {
   await safeWrite(async (db) => {
-    await db.table('outbox').delete(seq);
+    const row = await db.table('outbox').get(seq);
+    if (row?.entity === 'knowledge' && row.status === OUTBOX_STATUS.dead && row.dedupe_key?.startsWith('knowledge:event:')) {
+      const dependent = await db.table('outbox').filter(r => r.ref_id === row.ref_id && r.seq >= seq && r.dedupe_key?.startsWith('knowledge:event:') && ['pending','dead'].includes(r.status)).primaryKeys();
+      await db.table('outbox').bulkDelete(dependent);
+    } else await db.table('outbox').delete(seq);
   });
   notify();
 }
@@ -231,7 +235,7 @@ export async function discard(seq) {
 export async function retry(seq) {
   await safeWrite(async (db) => {
     const cur = await db.table('outbox').get(seq);
-    if (!cur) return;
+    if (!cur || cur.retryable === false) return;
     await db.table('outbox').put({
       ...cur,
       status: OUTBOX_STATUS.pending,
@@ -313,7 +317,11 @@ async function _replayImpl({
   const pending = await listPending();
   const summary = { attempted: 0, synced: 0, failed: 0, dead: 0 };
 
+  const blockedKnowledge = new Set((await listDead()).filter(r => r.entity === 'knowledge' && r.dedupe_key?.startsWith('knowledge:event:')).map(r => r.ref_id));
   for (const entry of pending) {
+    const reliableKnowledge = entry.entity === 'knowledge' && entry.dedupe_key?.startsWith('knowledge:event:');
+    if (reliableKnowledge && blockedKnowledge.has(entry.ref_id)) { summary.blocked = (summary.blocked || 0) + 1; continue; }
+    if (reliableKnowledge && !isReady(entry, now, { ignoreBackoff })) blockedKnowledge.add(entry.ref_id);
     if (!isReady(entry, now, { ignoreBackoff })) continue;
     summary.attempted += 1;
 
@@ -323,12 +331,33 @@ async function _replayImpl({
     let ok = false;
     let error = null;
     let res = null;
+    let errorCode = null, recovery = null;
     try {
       const { url, method, headers, body } = entry.request;
       res = await fetcher(url, { method, headers, body: body ?? undefined });
       ok = res && res.ok;
+      if (ok && reliableKnowledge) {
+        const receipt = await res.json();
+        const requestBody = JSON.parse(body);
+        if (receipt?.event?.event_id !== requestBody.event_id || !Number.isSafeInteger(receipt.event.state_revision)) throw new Error('Invalid reliable receipt');
+        await db.transaction('rw', db.table('sync_state'), db.table('knowledge'), async () => {
+          const key = `knowledge-revision:${entry.ref_id}`;
+          const previous = await db.table('sync_state').get(key);
+          const revision = Math.max(previous?.state_revision || 0, receipt.event.state_revision);
+          await db.table('sync_state').put({ entity: key, state_revision: revision });
+          await db.table('knowledge').update(entry.ref_id, { bridge_revision: revision });
+        });
+      }
       if (!ok) {
         error = `HTTP ${res?.status ?? 'unknown'}`;
+        if (reliableKnowledge && res?.json) {
+          try {
+            const problem = await res.json();
+            if (/^[a-z_]{1,64}$/.test(problem.error || '')) errorCode = problem.error;
+            recovery = typeof problem.recovery === 'string' ? problem.recovery.slice(0,256) : null;
+            if (errorCode) error = `${errorCode}${recovery ? ': '+recovery : ''}`;
+          } catch { /* retain status for malformed server responses */ }
+        }
       }
     } catch (e) {
       ok = false;
@@ -345,11 +374,13 @@ async function _replayImpl({
       summary.synced += 1;
       // Notify any per-entry callback the caller registered out-of-band.
     } else {
+      if (reliableKnowledge) blockedKnowledge.add(entry.ref_id);
       const nextAttempts = (entry.attempts || 0) + 1;
-      const next = nextAttempts >= MAX_ATTEMPTS
+      const terminal = reliableKnowledge && [400,401,403,409,422].includes(res?.status);
+      const next = terminal || nextAttempts >= MAX_ATTEMPTS
         ? { status: OUTBOX_STATUS.dead, attempts: nextAttempts, last_attempt_at: stamp, last_error: error }
         : { status: OUTBOX_STATUS.pending, attempts: nextAttempts, last_attempt_at: stamp, last_error: error };
-      await markStatus(entry.seq, next, now);
+      await markStatus(entry.seq, { ...next, ...(reliableKnowledge ? { last_error_code: errorCode, recovery, retryable: !terminal } : {}) }, now);
       if (next.status === OUTBOX_STATUS.dead) summary.dead += 1;
       else summary.failed += 1;
     }

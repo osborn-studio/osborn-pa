@@ -242,6 +242,8 @@ export default function SyncStatus() {
                 </div>
                 <button
                   type="button"
+                  disabled={row.retryable === false}
+                  title={row.retryable === false ? "请丢弃冲突操作，刷新后重新执行" : "重试原操作"}
                   onClick={async () => { await outbox.retry(row.seq); await refreshAll(); }}
                   style={{
                     padding: '5px 10px',
@@ -253,7 +255,7 @@ export default function SyncStatus() {
                     cursor: 'pointer',
                   }}
                 >
-                  重试
+                  {row.retryable === false ? "需重新操作" : "重试"}
                 </button>
                 <button
                   type="button"
@@ -268,7 +270,7 @@ export default function SyncStatus() {
                     cursor: 'pointer',
                   }}
                 >
-                  丢弃
+                  {row.entity === "knowledge" && row.dedupe_key?.startsWith("knowledge:event:") ? "丢弃该条目待同步操作" : "丢弃"}
                 </button>
               </div>
             ))}

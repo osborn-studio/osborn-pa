@@ -2,9 +2,10 @@
 // PATCH /api/knowledge-read  { id: "uuid", status: "read"|"unread"|"archive"|"unarchive" }
 // Auth: Bearer INBOX_TOKEN
 
+import { recordBridgeEvent, bridgeError } from "../lib/bridge/service.js";
 import { NextResponse } from "next/server";
 import { getServiceSupabase, getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
-import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
+import { resolveUserIdOrOwner, resolveAuthorizedUser, buildScope } from "../lib/auth/resolve-user.js";
 import { createActivityRepository } from "../lib/repositories/activity-supabase.js";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
 
@@ -40,6 +41,20 @@ export async function PATCH(request) {
   const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (!uuidRe.test(id)) {
     return NextResponse.json({ error: "id must be a valid UUID" }, { status: 400 });
+  }
+
+  if (body.event_id !== undefined) {
+    const { userId } = await resolveAuthorizedUser(request);
+    if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    try {
+      const result = await recordBridgeEvent(getServiceSupabase(), {
+        userId, id, event_id: body.event_id, event_type: KNOWLEDGE_STATUS_EVENTS[status], expected_revision: body.expected_revision, occurred_at: body.occurred_at,
+      });
+      return NextResponse.json({ ...result, receipt_status: result.status, id, status });
+    } catch (error) {
+      const response = bridgeError(error);
+      return NextResponse.json(response.body, { status: response.status });
+    }
   }
 
   const { userId } = await resolveUserIdOrOwner(request);
@@ -86,7 +101,7 @@ export async function PATCH(request) {
       console.warn("[knowledge-read] event recording skipped:", err.message);
     }
 
-    return NextResponse.json({ ok: true, id, status });
+    return NextResponse.json({ ok: true, id, status, history_completeness: "unknown", delivery: "legacy_untracked" });
   } catch (err) {
     console.error("[knowledge-read]", err);
     return NextResponse.json({ error: err.message }, { status: 500 });

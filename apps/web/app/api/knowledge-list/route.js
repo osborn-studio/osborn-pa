@@ -3,6 +3,8 @@
 //     &workspace=<id> - restrict to articles shared into that workspace (M4)
 // Auth: owner session or private integration bearer.
 
+import { bridgeEnabled, requireBridge } from "../lib/bridge/service.js";
+import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { NextResponse } from "next/server";
 import { getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
@@ -54,7 +56,12 @@ export async function GET(request) {
 
     const sb = getSupabase();
     const lifecycleReady = await hasLifecycleColumns(sb);
-    const baseCols = "id, url, title, summary, tags, obsidian_path, channel, source_type, author, source_name, created_at, read_at, starred_at";
+    let bridgeReady = false;
+    if (bridgeEnabled()) {
+      try { await requireBridge(getServiceSupabase()); bridgeReady = true; }
+      catch { /* Reading stays available; new reliable mutations remain blocked. */ }
+    }
+    const baseCols = "id, url, title, summary, tags, obsidian_path, channel, source_type, author, source_name, created_at, read_at, starred_at" + (bridgeReady ? ", bridge_revision" : "");
 
     // Workspace filter (M4): restrict to articles shared into `workspace`.
     // Membership authorizes shared rows even when they are owned by another
@@ -159,6 +166,8 @@ export async function GET(request) {
 
     return NextResponse.json({
       articles,
+      bridge_status: bridgeReady ? "ready" : "unavailable",
+      history_completeness: "unknown",
       total: count || 0,
       page,
       limit,
