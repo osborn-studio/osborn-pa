@@ -43,7 +43,7 @@ export async function prepareDelivery(sb,userId,workspace=null,retry=false) {
       await mark(sb,userId,event,'pending'); events.push(event);
     } catch(e) {await mark(sb,userId,event,'blocked',null,e.code||'bridge_unavailable');blocked.push({event_id:event.event_id,error:e.code||'bridge_unavailable'});}
   }
-  return {schema_name:'pa-feedback-transfer',schema_version:'1.0',owner_scope:{user_id:userId,workspace_id:workspace},events,blocked,cursor:state.cursor,delivery:'pending_consumer_commit'};
+  return {schema_name:'pa-feedback-transfer',schema_version:'1.0',owner_scope:{user_id:userId,workspace_id:workspace},events,blocked:Array.from(new Map(blocked.filter(b=>!events.some(e=>e.event_id===b.event_id)).map(b=>[b.event_id,b])).values()),cursor:state.cursor,delivery:'pending_consumer_commit'};
 }
 export async function acknowledgeDelivery(sb,userId,receipts) {
   await requireReader(sb);
@@ -51,6 +51,7 @@ export async function acknowledgeDelivery(sb,userId,receipts) {
   const validated=[];
   const accepted=[];
   for(const receipt of receipts) {
+    if(!receipt||typeof receipt!=='object'||Array.isArray(receipt))fail('invalid_receipt');
     const r=await sb.from('pa_bridge_outbox').select('envelope').eq('user_id',userId).eq('event_id',receipt.input_pack_or_event_id).maybeSingle();
     if(r.error||!r.data) fail('scope_denied');
     validateReceipt(receipt,r.data.envelope);

@@ -1,5 +1,5 @@
-import {describe,it,expect} from 'vitest';
-import {projectResult,validateReceipt} from '../app/api/lib/bridge/reader.js';
+import {describe,it,expect,vi} from 'vitest';
+import {projectResult,validateReceipt,importResult} from '../app/api/lib/bridge/reader.js';
 import {canonicalize,digest,sha256} from '../app/api/lib/bridge/json.js';
 import {readPackDirectory} from '../app/api/lib/bridge/files.js';
 import {verifyResultPack} from '../app/api/lib/bridge/result-pack.js';
@@ -24,5 +24,20 @@ describe('standalone Alpha candidate pack',()=>{
   expect(()=>buildCandidatePack(args)).toThrow('explicit_export_confirmation_required');
   const out=buildCandidatePack({...args,confirmExport:true});expect(verifyCandidatePack(out.files,{trustedConfig,scope}).candidate.entity_candidates).toEqual([]);
   out.files['candidate.json']='{}';expect(()=>verifyCandidatePack(out.files,{trustedConfig,scope})).toThrow('hash_mismatch');
+ });
+});
+
+describe('result import boundary',()=>{
+ it('rejects wrong workspace and treats concurrent identical imports as duplicates',async()=>{
+  vi.stubEnv('PA_BRIDGE_ENABLED','on');vi.stubEnv('PA_READER_BRIDGE_ENABLED','on');vi.stubEnv('PA_READER_BRIDGE_DEPLOYMENT','local_conformance');
+  try {
+   const f=await fixture(),pack=f.pack;
+   const files={'manifest.json':canonicalize(pack.manifest),'result.json':canonicalize(pack.result),'references.json':canonicalize(pack.references),'rights.json':canonicalize(pack.rights),'grants.json':canonicalize(pack.grants),'research-candidates.json':canonicalize(pack.researchCandidates),'display.txt':pack.displayText};
+   for(const key of Object.keys(files))files[key]=Buffer.from(files[key]);
+   let reads=0;
+   const sb={rpc:async name=>({data:name==='pa_reader_context'?f.context:name==='pa_bridge_ready'?{ready:true,version:'1.0'}:true}),from(name){const q={select:()=>q,eq:()=>q,limit:()=>q,maybeSingle:async()=>({data:name==='pa_source_version'?{content_item_id:'owned'}:name==='pa_source_link'?{saved_url_id:f.options.savedId}:++reads===1?null:{payload_digest:pack.manifest.payload_digest}}),insert:async()=>({error:{code:'23505'}})};return q;}};
+   f.context.sources[0].workspace_id='another';await expect(importResult(sb,f.options.userId,files)).rejects.toThrow('scope_denied');
+   f.context.sources[0].workspace_id=null;await expect(importResult(sb,f.options.userId,files)).resolves.toMatchObject({status:'duplicate'});
+  }finally{vi.unstubAllEnvs();}
  });
 });
