@@ -1,0 +1,13 @@
+
+> human-calendar@0.1.1 test
+> vitest run
+
+
+ RUN  v4.1.10 /Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA/apps/web
+
+
+ Test Files  145 passed (145)
+      Tests  1694 passed (1694)
+   Start at  02:06:21
+   Duration  13.20s (transform 21.43s, setup 0ms, import 38.52s, tests 16.34s, environment 24ms)
+
