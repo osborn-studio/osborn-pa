@@ -1,0 +1,14 @@
+{
+  "passed": 8,
+  "checks": [
+    "session-only reader opens without NEXT_PUBLIC_INBOX_TOKEN",
+    "network retry preserves complete event body and ID",
+    "read → unread → read produces new IDs and advancing CAS revisions",
+    "persisted revision survives reload with stale list revision",
+    "terminal conflict becomes dead and displays recovery guidance",
+    "session-only bulk content cache works",
+    "S3 actual Reader displays mocked Brain result, queues value feedback, and hides body after permission denial",
+    "missing session redirects to login; all reader API requests omit bearer"
+  ],
+  "evidence": "/var/folders/97/wmwg4qzx02j74c3n73nh438w0000gn/T/pa-reader-browser-EWPBuu"
+}

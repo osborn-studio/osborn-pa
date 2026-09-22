@@ -1,0 +1,6 @@
+{
+  "candidate_contract": "4a16eed9ac9fc20aba0c5a6379c1744de6b3fe9c344fba1743039b30167053c0",
+  "payload": "d59c334cf30c16d094f5c912f19c870ac5dcee3ef8caa5500acea7fd1a1b2e29",
+  "producer_commit": "c0fe11cdaa5ab91fb4c923339e5b7f316e3ec0e2",
+  "test_only": true
+}
