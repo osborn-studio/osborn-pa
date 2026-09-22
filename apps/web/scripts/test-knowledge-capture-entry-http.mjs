@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import { Readable } from 'node:stream';
 import assert from 'node:assert/strict';
 import { createCaptureEntryHandler } from '../app/api/lib/knowledge/capture-entry.js';
+import { freezeDelivery, deliverCaptureBatch } from './capture-delivery.mjs';
 
 // Same disposable PG17 fixture/migration pattern as test-knowledge-capture-db.
 // No URLs, env files, providers, Supabase sessions or application credentials.
@@ -178,6 +179,48 @@ try {
   const imported = await send(integration, { token: 'synthetic-private-http' });
   assert.equal(imported.status, 200); assert.equal(imported.body.capture.first_manual_collection, false);
   assert.equal(sql(`SELECT origin_kind FROM knowledge_capture_receipt WHERE id=${quote(imported.body.capture.receipt_id)}`), 'legacy_unknown');
+
+  // Actual HTTP/PG receipt recovery after the server commits but its response is lost.
+  const deliveryInput = input(); deliveryInput.content += '/durable-delivery'; deliveryInput.capture.intent = 'import';
+  const deliveryEndpoint = 'https://capture-harness.invalid/api/knowledge-save';
+  const manifest = freezeDelivery({ endpoint: deliveryEndpoint, principal: users[0], capture_epoch: 1,
+    entries: [{ source_id: 'synthetic-import-one', request: deliveryInput }] });
+  let discardResponse = true, checkpoint;
+  const deliveryOptions = { manifest, endpoint: deliveryEndpoint, principal: users[0], token: 'synthetic-private-http',
+    checkpoint: async state => { checkpoint = state; }, fetchImpl: async (url, options) => {
+      assert.equal(url, deliveryEndpoint);
+      const result = await fetch(`${origin}/api/knowledge-save`, options);
+      if (options.method === 'POST' && discardResponse) {
+        discardResponse = false; await result.arrayBuffer(); throw Error('synthetic response lost after commit');
+      }
+      return result;
+    } };
+  const eventsBeforeImport = sql('SELECT count(*) FROM knowledge_collection_event');
+  const lost = await deliverCaptureBatch(deliveryOptions);
+  assert.equal(lost.stop_code, 'DELIVERY_UNCERTAIN'); assert.equal(lost.accepted, 0); assert.equal(checkpoint, undefined);
+  const committedAfterLostReply = snapshot();
+  const replayed = await deliverCaptureBatch(deliveryOptions);
+  assert.equal(replayed.accepted, 1); assert.equal(replayed.remaining, 0);
+  assert.deepEqual(snapshot(), committedAfterLostReply, 'replay must create no second revision/receipt/job/queue');
+  assert.equal(sql('SELECT count(*) FROM knowledge_collection_event'), eventsBeforeImport, 'imports do not create manual heatmap activity');
+  assert.equal((await deliverCaptureBatch({ ...deliveryOptions, state: checkpoint, fetchImpl: () => { throw Error('no network after local receipt'); } })).remaining, 0);
+
+  const secondEvent = structuredClone(deliveryInput); secondEvent.capture.client_event_uuid = randomUUID();
+  const repeatedUrl = freezeDelivery({ endpoint: deliveryEndpoint, principal: users[0], capture_epoch: 1,
+    entries: [{ source_id: 'synthetic-import-two', request: secondEvent }] });
+  const duplicateDelivery = await deliverCaptureBatch({ ...deliveryOptions, manifest: repeatedUrl });
+  assert.equal(duplicateDelivery.accepted, 1);
+  const duplicateReceipt = Object.values(duplicateDelivery.state.receipts)[0];
+  const originalReceipt = Object.values(replayed.state.receipts)[0];
+  assert.equal(duplicateReceipt.status, 'duplicate');
+  assert.equal(duplicateReceipt.item_id, originalReceipt.item_id);
+  assert.notEqual(duplicateReceipt.receipt_id, originalReceipt.receipt_id);
+
+  const shortLink = structuredClone(deliveryInput); shortLink.content = 'https://xhslink.com/delivery-fixture'; shortLink.capture.client_event_uuid = randomUUID();
+  const shortManifest = freezeDelivery({ endpoint: deliveryEndpoint, principal: users[0], capture_epoch: 1,
+    entries: [{ source_id: 'synthetic-short-link', request: shortLink }] });
+  assert.equal((await deliverCaptureBatch({ ...deliveryOptions, manifest: shortManifest })).accepted, 1);
+  assert.equal(sql('SELECT count(*) FROM knowledge_collection_event'), eventsBeforeImport);
   assert.equal(sql('SELECT count(*) FROM knowledge_collection_event'), '2');
 
   sql(`UPDATE knowledge_capture_account SET capture_epoch=2 WHERE user_id=${quote(users[0])}`);
@@ -199,6 +242,7 @@ try {
       'frozen retry one receipt/event', 'changed content conflict unchanged', 'stale epoch before replay',
       'separate identities', 'duplicate semantics', 'full_page stays unverified; no score',
       'private integration cannot self-attest adoption', 'database failure rollback and bounded 503',
+      'durable delivery recovery after committed response loss without duplicate rows or manual heatmap activity',
     ] }));
 } finally {
   if (server.listening) {
