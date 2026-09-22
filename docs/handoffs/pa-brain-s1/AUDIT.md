@@ -53,3 +53,18 @@
 最后一轮“trustedConfig 未检查”的备注来自局部摘录：完整 verifySourcePack 在 authorize 前已有 `if (!options?.trustedConfig || ...) fail('policy_blocked')`，且缺配置测试通过，不构成遗漏。关于增加第二 ref_id/synced-row 的额外负控制为非阻塞后续测试建议；现有过滤器明确限定同 ref、pending/dead，最终收口认可无新 P1。
 
 独立审计辅助判断，实际命令与限制以 [VERIFICATION](VERIFICATION.md) 为准。没有将本地通过表述为生产部署通过。
+
+
+## 第六轮：reader 浏览器补验
+
+[Opus 5 原文](audits/06-browser-followup.md)与[模型回执](audits/06-browser-followup-receipt.json)保留。主模型 claude-opus-5，CLI 有辅助 Haiku 用量。静态审计未自行执行测试。处置：
+
+- H1 为条件猜测，经全文核查不成立：reader 使用 helpers.js 的 hdrs，TOKEN 为空时就是 {}，没有 Bearer undefined。补验现记录并断言全部 reader API 请求均无 bearer。
+- H2 按审计要求直接核查：list/content/read 均调用 privilegedAuth，integration-auth.js 明确允许已配置 OWNER_USER_ID 的 owner cookie session，拒绝非 owner、无 owner 配置与无会话；已有 integration-auth 测试覆盖。浏览器 API mock 不冒充后端认证验证。
+- M2 不成立：knowledge-load-all.test.js 已有 every fetch carries Authorization 的正例，未删除。
+- M3/G1 已处理：路由回调只记录 headers，主测试流程统一断言，避免断言导致请求悬挂。
+- G2 已补无 cookie 的真实页面导航负控，必须跳转 /login。
+- M1 为既有列表请求失败缺少专门会话过期提示的 UX 限制；服务端继续拒绝未授权请求。本轮不扩展登录 UX。M4 的非 hoisted 安装、L4/L5 的测试进程退出/端口竞争作为 harness 可移植性限制，当前仓 npm hoisted 环境实际运行通过。
+- G3：外部资源被本地空响应拦截，因此不验证外部客户端认证；证据仅声明本地 mock auth/API 的 UI 集成，不宣称生产登录全链路。L3 的证据已复制进仓库，临时目录不是唯一副本。
+
+续验截图额外发现冲突提示作为 flex 子项挤偏列表；已改为独立定位提示，并以列表标题横坐标断言防回归。冻结契约与源包摘要不变，不阻塞第二站导入。
