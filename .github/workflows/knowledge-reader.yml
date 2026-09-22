@@ -53,6 +53,8 @@ jobs:
         run: npm test --workspace human-calendar
       - name: Offline IMA import planning
         run: node --test apps/web/scripts/test-ima-import-plan.mjs
+      - name: Durable capture delivery and local checkpoint recovery
+        run: node --test apps/web/scripts/test-capture-delivery.mjs
       - name: PostgreSQL app-state conditional writes
         run: node apps/web/scripts/test-app-state-cas-db.mjs
       - name: PostgreSQL app-state operation receipts
