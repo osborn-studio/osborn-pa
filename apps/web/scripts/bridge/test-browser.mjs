@@ -12,6 +12,7 @@ import { chromium } from 'playwright';
 const require = createRequire(import.meta.url);
 const app = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const root = resolve(app, '../..');
+const s3 = process.env.PA_TEST_S3 === '1';
 const temp = await mkdtemp(resolve(tmpdir(), 'pa-reader-browser-'));
 const output = resolve(process.argv[2] || temp);
 await mkdir(output, { recursive: true });
@@ -32,7 +33,7 @@ const port = reservation.address().port;
 await new Promise(r => reservation.close(r));
 const base = `http://127.0.0.1:${port}`;
 const env = Object.fromEntries(['PATH', 'HOME', 'TMPDIR'].filter(k => process.env[k]).map(k => [k, process.env[k]]));
-Object.assign(env, { NEXT_TELEMETRY_DISABLED: '1', NEXT_PUBLIC_PA_BRIDGE_ENABLED: 'on', NEXT_PUBLIC_SUPABASE_URL: authURL, NEXT_PUBLIC_SUPABASE_ANON_KEY: 'synthetic-anon', NEXT_PUBLIC_INBOX_TOKEN: '' });
+Object.assign(env, { NEXT_TELEMETRY_DISABLED: '1', NEXT_PUBLIC_PA_BRIDGE_ENABLED: 'on', NEXT_PUBLIC_PA_READER_BRIDGE_ENABLED: s3 ? 'on' : '', NEXT_PUBLIC_SUPABASE_URL: authURL, NEXT_PUBLIC_SUPABASE_ANON_KEY: 'synthetic-anon', NEXT_PUBLIC_INBOX_TOKEN: '' });
 const server = spawn(process.execPath, [require.resolve('next/dist/bin/next'), 'dev', '--webpack', '--hostname', '127.0.0.1', '--port', String(port)], { cwd: resolve(temp, 'web'), env, stdio: ['ignore', 'pipe', 'pipe'] });
 let log = ''; server.stdout.on('data', b => log += b); server.stderr.on('data', b => log += b);
 let browser;
@@ -48,7 +49,7 @@ try {
   const session = { access_token: jwt, refresh_token: 'synthetic', expires_at: Math.floor(Date.now()/1000)+3600, expires_in: 3600, token_type: 'bearer', user };
   await context.addCookies([{ name: 'sb-127-auth-token', value: 'base64-'+Buffer.from(JSON.stringify(session)).toString('base64url'), url: base }]);
   const article = { id: '22222222-2222-4222-8222-222222222222', title: 'Synthetic S1 engineering sample', summary: 'Local browser verification only', tags: [], created_at: new Date().toISOString(), bridge_revision: 0, read_at: null, starred_at: null };
-  let failNext = true, conflict = false;
+  let failNext = true, conflict = false, brainStatus = 'current';
   await context.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url());
     if (url.origin !== base) return route.fulfill({ status: 200, body: '' }); // no external browser traffic
@@ -58,7 +59,10 @@ try {
     if (url.pathname === '/api/knowledge-list') body = { articles: [article], total: 1, pages: 1, filters: { tags: [], folders: [] } };
     else if (url.pathname === '/api/knowledge/workspaces') body = { workspaces: [] };
     else if (url.pathname === '/api/knowledge-content') body = { content: 'Synthetic engineering body.' };
-    else if (url.pathname === '/api/knowledge-read') {
+    else if (url.pathname === '/api/knowledge-brain' && req.method()==='GET') {
+      body = {status:brainStatus,owner_scope:{user_id:uid,workspace_id:null},export_grants:[],result:{revision_id:'33333333-3333-4333-8333-333333333333',previous_revision_id:null,generated_at:new Date().toISOString(),text:'Synthetic Brain UI conformance body',references:[]}};
+    }
+    else if (url.pathname === '/api/knowledge-read' || (url.pathname === '/api/knowledge-brain' && req.postDataJSON()?.action==='value')) {
       const action = req.postDataJSON(); requests.push(action);
       if (failNext) { failNext = false; return route.abort('failed'); }
       if (conflict) return route.fulfill({ status: 409, json: { error: 'revision_conflict', recovery: 'refresh_then_new_event' } });
@@ -105,6 +109,23 @@ try {
   await page.getByText('✓ 已载入 1 篇', { exact: true }).waitFor(); checks.push('session-only bulk content cache works');
   assert.deepEqual(errors, []);
   assert.ok(apiHeaders.every(r => r.authorization === null), 'session-only API requests must omit bearer');
+  if (s3) {
+    // New item avoids the deliberately blocked S1 dependency chain.
+    article.id='99999999-9999-4999-8999-999999999999';conflict=false;
+    await page.reload();await title.waitFor();await title.click();
+    await page.getByText('Synthetic Brain UI conformance body',{exact:true}).waitFor();
+    await page.getByText('记录阅读价值',{exact:true}).click();
+    await page.getByLabel('价值判断',{exact:true}).selectOption('changed_view');
+    await page.getByLabel('反馈理由',{exact:true}).fill('Synthetic browser conformance judgment');
+    await page.getByRole('button',{name:'保存价值反馈',exact:true}).click();
+    await until(async()=> (await rows()).some(r=>r.ref_id===article.id && r.status==='synced'));
+    assert.equal(requests.at(-1).action,'value');assert.equal(requests.at(-1).value,'changed_view');assert.equal(requests.at(-1).phase,'after_reading');
+    assert.equal(requests.at(-1).expected_revision,0);
+    brainStatus='policy_blocked';
+    await page.reload();await page.getByText('没有当前有效的展示许可',{exact:true}).waitFor();
+    assert.equal(await page.getByText('Synthetic Brain UI conformance body',{exact:true}).count(),0);
+    checks.push('S3 actual Reader displays mocked Brain result, queues value feedback, and hides body after permission denial');
+  }
   const anonymous = await browser.newContext({ serviceWorkers: 'block' });
   await anonymous.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.fulfill({ body: '' }));
   const loginPage = await anonymous.newPage();

@@ -4,6 +4,7 @@ import { ytId, md2html, fl, ago } from './helpers';
 import { I } from './icons';
 import { S } from './styles';
 import DigestCard from './DigestCard';
+import BrainResult from './BrainResult';
 import TtsPlayerBar from './TtsPlayerBar';
 import WorkspaceAssign from './WorkspaceAssign';
 
@@ -91,6 +92,8 @@ export default function ReadingPanel({ article, content, loading, onClose, onTog
 
         {/* Share to a workspace (M4 enterprise-view) */}
         <WorkspaceAssign article={article} />
+
+        {process.env.NEXT_PUBLIC_PA_READER_BRIDGE_ENABLED === 'on' && <BrainResult key={article.id} article={article} />}
 
         {/* AI 摘要 — digest (structured) or legacy summary (plain text) */}
         {digest ? (

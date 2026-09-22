@@ -51,6 +51,18 @@ describe('reliable reader queue', () => {
     await outbox.discard(dead.seq);
     expect(await outbox.listDead()).toHaveLength(0);expect(await outbox.listPending()).toHaveLength(0);
   });
+  it('serializes behavior and value feedback with immutable retry IDs', async () => {
+    await enqueueKnowledgeAction({id:'item',status:'read',revision:0});
+    await enqueueKnowledgeAction({id:'item',revision:0,valueFeedback:{value:'changed_view',reason:'Synthetic reasoning',phase:'after_reading'}});
+    await enqueueKnowledgeAction({id:'item',status:'star',revision:0});
+    const rows=await outbox.listPending(),bodies=rows.map(r=>JSON.parse(r.request.body));
+    expect(bodies.map(b=>b.expected_revision)).toEqual([0,1,2]);
+    expect(rows[1].request.url).toBe('/api/knowledge-brain');
+    const seen=[];let failValue=true;
+    const fetcher=async(url,o)=>{const b=JSON.parse(o.body);seen.push(b);if(b.action==='value'&&failValue){failValue=false;return {ok:false,status:503};}return {ok:true,json:async()=>({event:{event_id:b.event_id,state_revision:b.expected_revision+1}})};};
+    await outbox.replay({fetcher});expect(seen).toHaveLength(2);
+    await outbox.replay({fetcher,ignoreBackoff:true});expect(seen).toHaveLength(4);expect(seen[1]).toEqual(seen[2]);expect(seen[3].expected_revision).toBe(2);
+  });
   it('blocks without a known revision instead of inventing history', async () => {
     await expect(enqueueKnowledgeAction({id:'item',status:'read',headers:{}})).rejects.toThrow();
     expect(await outbox.listPending()).toHaveLength(0);
