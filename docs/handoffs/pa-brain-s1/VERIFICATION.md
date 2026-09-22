@@ -33,7 +33,7 @@
 | 将 golden 全目录复制到新临时目录，再运行同一 check-golden | 0 | 不连接 PA DB/API，成功读取和拒绝所有负例 |
 | `git diff --check` | 0 | 无空白错误 |
 
-完整真实输出在 [evidence](evidence/)；最后 PostgreSQL 运行目录 `/tmp/pa-s1-pg.oERGyC`，该实例已经停止。`evidence/concurrent-a.json` / `concurrent-b.json` 显示一个 accepted、一个 duplicate，相同事件无重复 outbox。`events.json` 是真实 SQL 输出，不是 JS mock 构造。
+真实命令输出在 [evidence](evidence/)（只清理终端日志的行尾空白/进度回车，原文快照字节保持不变并以 .gitattributes 禁止 Git 换行转换）；最后 PostgreSQL 运行目录 `/tmp/pa-s1-pg.oERGyC`，该实例已经停止。`evidence/concurrent-a.json` / `concurrent-b.json` 显示一个 accepted、一个 duplicate，相同事件无重复 outbox。`events.json` 是真实 SQL 输出，不是 JS mock 构造。
 
 验证方法：先跑已有知识测试，再跑新增边界测试；使用真实 PostgreSQL BEFORE INSERT 异常使事件插入失败，断言状态 revision 和 scope sequence 一起回滚。测试重放乱序/重复事件时只接受更高 state_revision；archive 事件不补造 read。五个目录负例为 damaged bytes、withdrawn、denied、wrong scope、unsupported version；另有路径遍历、符号/硬链接、超限、缺授权、非法 JSON/Unicode 等代码测试。
 
