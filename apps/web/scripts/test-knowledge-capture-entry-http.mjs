@@ -204,6 +204,23 @@ try {
   assert.deepEqual(snapshot(), committedAfterLostReply, 'replay must create no second revision/receipt/job/queue');
   assert.equal(sql('SELECT count(*) FROM knowledge_collection_event'), eventsBeforeImport, 'imports do not create manual heatmap activity');
   assert.equal((await deliverCaptureBatch({ ...deliveryOptions, state: checkpoint, fetchImpl: () => { throw Error('no network after local receipt'); } })).remaining, 0);
+
+  const secondEvent = structuredClone(deliveryInput); secondEvent.capture.client_event_uuid = randomUUID();
+  const repeatedUrl = freezeDelivery({ endpoint: deliveryEndpoint, principal: users[0], capture_epoch: 1,
+    entries: [{ source_id: 'synthetic-import-two', request: secondEvent }] });
+  const duplicateDelivery = await deliverCaptureBatch({ ...deliveryOptions, manifest: repeatedUrl });
+  assert.equal(duplicateDelivery.accepted, 1);
+  const duplicateReceipt = Object.values(duplicateDelivery.state.receipts)[0];
+  const originalReceipt = Object.values(replayed.state.receipts)[0];
+  assert.equal(duplicateReceipt.status, 'duplicate');
+  assert.equal(duplicateReceipt.item_id, originalReceipt.item_id);
+  assert.notEqual(duplicateReceipt.receipt_id, originalReceipt.receipt_id);
+
+  const shortLink = structuredClone(deliveryInput); shortLink.content = 'https://xhslink.com/delivery-fixture'; shortLink.capture.client_event_uuid = randomUUID();
+  const shortManifest = freezeDelivery({ endpoint: deliveryEndpoint, principal: users[0], capture_epoch: 1,
+    entries: [{ source_id: 'synthetic-short-link', request: shortLink }] });
+  assert.equal((await deliverCaptureBatch({ ...deliveryOptions, manifest: shortManifest })).accepted, 1);
+  assert.equal(sql('SELECT count(*) FROM knowledge_collection_event'), eventsBeforeImport);
   assert.equal(sql('SELECT count(*) FROM knowledge_collection_event'), '2');
 
   sql(`UPDATE knowledge_capture_account SET capture_epoch=2 WHERE user_id=${quote(users[0])}`);

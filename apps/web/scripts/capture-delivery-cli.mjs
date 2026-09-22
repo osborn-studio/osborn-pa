@@ -29,8 +29,10 @@ async function directory(path) {
   const actual = await realpath(path);
   if (actual !== resolve(path)) throw Error('INVALID_PRIVATE_DIRECTORY');
   const handle = await open(actual, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
-  if (((await handle.stat()).mode & 0o077) !== 0) { await handle.close(); throw Error('INVALID_PRIVATE_DIRECTORY'); }
-  return handle;
+  try {
+    if (((await handle.stat()).mode & 0o077) !== 0) throw Error('INVALID_PRIVATE_DIRECTORY');
+    return handle;
+  } catch (error) { await handle.close(); throw error; }
 }
 
 async function writeNew(path, value) {

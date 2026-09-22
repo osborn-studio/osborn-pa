@@ -41,7 +41,8 @@ export function freezeDelivery({ endpoint, principal, capture_epoch, entries }) 
 
 function receipt(body) {
   if (body?.ok !== true || !['queued', 'duplicate'].includes(body.status) || body.capture?.durable !== true ||
-      body.capture.first_manual_collection !== false) return null;
+      !(body.capture.first_manual_collection === false ||
+        (body.capture.first_manual_collection === null && body.processing?.identity_state === 'pending_resolution'))) return null;
   const result = { status: body.status, receipt_id: body.capture.receipt_id, item_id: body.canonical?.content_item_id,
     canonical_id: body.canonical?.canonical_id, saved_id: body.canonical?.id, queue_id: body.materialization?.pending_queue_id };
   return Object.entries(result).every(([key, value]) => key === 'status' || UUID.test(value || '')) ? result : null;
@@ -95,6 +96,7 @@ export async function deliverCaptureBatch({ manifest, endpoint, principal, token
   let meta;
   try { meta = await request(); } catch { return summary('METADATA_UNAVAILABLE'); }
   if (rejected(meta)) return summary(rejected(meta));
+  if (meta.status !== 200) return summary('METADATA_UNAVAILABLE');
   if (meta.principal !== principal) return summary('PRINCIPAL_MISMATCH');
   if (meta.status !== 200 || meta.body?.protocol !== 'capture-v2' || meta.body.contract_version !== 2 ||
       meta.body.expected_principal_required !== true || meta.body.max_capture_bytes !== MAX_CAPTURE_BYTES ||

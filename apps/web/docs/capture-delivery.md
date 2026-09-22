@@ -14,11 +14,15 @@ The IMA shadow report is not a delivery manifest and cannot be passed to this CL
   redirect with the private bearer credential.
 - Post at most five unacknowledged entries per invocation. An uncertain response
   stops the batch; re-run the **same manifest** and recover the server's receipt.
+- Responses larger than 64 KiB or malformed receipts remain uncertain. Never
+  treat a rejected/unparseable response as evidence that the server rolled back.
 - Persist each validated receipt before attempting the next item. Filesystem or
   checkpoint errors stop execution. No cursor advances across unresolved entries.
 - `accepted` is cumulative capture receipts for this manifest, **not** completed
   extraction, trusted original content, scoring, Obsidian sync, or current access.
   Locally stored receipts are historical; an all-accepted manifest performs no HTTP.
+  A pending short-link identity can have an accepted receipt while resolution is
+  still queued; it is not evidence that the original article has been fetched.
 
 Canonical transaction idempotency supplies at-least-once safety. This is not an
 exactly-once scheduler. If two instances race on the same manifest, a last-writer
@@ -26,6 +30,13 @@ checkpoint can lose local progress; replaying the same event IDs recovers it. No
 new event is generated to escape an error. Distinct manifests must not represent
 the same logical source event with fresh IDs; a future source scheduler must own
 that durable event assignment and source revision reconciliation.
+
+A definite per-entry conflict stops the current batch. To process independent
+entries, an operator may retain the original manifest and record the held source
+in a review queue, then prepare a separate subset manifest preserving **every
+remaining event UUID, timestamp, epoch and request**. Start its own checkpoint;
+already accepted events replay safely. Do not silently drop the held source or
+change its identity to force it through. This CLI does not automate quarantine.
 
 ## Input contract
 
