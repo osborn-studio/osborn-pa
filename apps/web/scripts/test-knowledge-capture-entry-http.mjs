@@ -212,9 +212,11 @@ try {
   assert.equal(duplicateDelivery.accepted, 1);
   const duplicateReceipt = Object.values(duplicateDelivery.state.receipts)[0];
   const originalReceipt = Object.values(replayed.state.receipts)[0];
+  assert.equal(originalReceipt.client_event_uuid, deliveryInput.capture.client_event_uuid);
   assert.equal(duplicateReceipt.status, 'duplicate');
   assert.equal(duplicateReceipt.item_id, originalReceipt.item_id);
   assert.notEqual(duplicateReceipt.receipt_id, originalReceipt.receipt_id);
+  assert.equal(duplicateReceipt.client_event_uuid, secondEvent.capture.client_event_uuid);
 
   const shortLink = structuredClone(deliveryInput); shortLink.content = 'https://xhslink.com/delivery-fixture'; shortLink.capture.client_event_uuid = randomUUID();
   const shortManifest = freezeDelivery({ endpoint: deliveryEndpoint, principal: users[0], capture_epoch: 1,

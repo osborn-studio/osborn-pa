@@ -120,3 +120,33 @@ cutover and independent failure monitoring. Existing retired writers remain
 retired. Keep the production capture flag off until the whole selected path is
 accepted. Stop this delivery worker by clearing its apply flag; preserve manifests
 and receipts for later replay. No destructive rollback is needed.
+
+
+## Event-bound receipts and upgrade recovery
+
+The canonical RPC guarantees one receipt per `(user_id, client_event_uuid)`: identical
+requests replay that receipt, while changed hashes conflict. After durable RPC
+success, the server adapter adds the normalized `capture.client_event_uuid` to the
+HTTP response, including replays of receipts stored before this field existed.
+This is additive response metadata; it does not rewrite stored receipts or require
+a migration. Deploy the server adapter before activating the updated delivery CLI.
+
+The CLI checks exact event equality before checkpointing and persists that event
+UUID beside the receipt ID. It also checks the stored UUID against the checkpoint
+map key before trusting a prior acknowledgement. Missing/mismatched stored UUIDs
+fail closed with `INVALID_DELIVERY`. For an old checkpoint, stop all runners for
+that manifest, archive its checkpoint securely, and replay the **unchanged original
+manifest** into a fresh private state directory. Never mint new events or rebase
+an epoch to recover. The server must still accept the original epoch; otherwise
+hold for review. Archiving is an operator action, not automatic deletion.
+
+Stop codes now distinguish malformed 200 receipt shapes (`RECEIPT_UNRECOGNIZED`),
+missing/mismatched event echoes (`RECEIPT_EVENT_MISMATCH`), reused receipt IDs across
+events (`RECEIPT_REUSED`), and account mismatch (`PRINCIPAL_MISMATCH`). These require
+inspection, not an unbounded retry loop. Transport failure or a non-200 response
+without a recognized rejection remains `DELIVERY_UNCERTAIN`: the server may have
+committed, so retries must retain the original event and bytes.
+
+Tests exercise rejected endpoint URLs directly and real loopback HTTP 302 responses
+on both metadata and POST. The redirect target receives no requests. This proves
+fetch redirect behavior, not production TLS or owner authentication acceptance.
