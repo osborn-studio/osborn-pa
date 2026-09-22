@@ -127,7 +127,7 @@ and receipts for later replay. No destructive rollback is needed.
 The canonical RPC guarantees one receipt per `(user_id, client_event_uuid)`: identical
 requests replay that receipt, while changed hashes conflict. After durable RPC
 success, the server adapter adds the normalized `capture.client_event_uuid` to the
-HTTP response, including replays of receipts stored before this field existed.
+HTTP response (UUID normalized to lowercase), including replays of receipts stored before this field existed.
 This is additive response metadata; it does not rewrite stored receipts or require
 a migration. Deploy the server adapter before activating the updated delivery CLI.
 
@@ -142,8 +142,11 @@ hold for review. Archiving is an operator action, not automatic deletion.
 
 Stop codes now distinguish malformed 200 receipt shapes (`RECEIPT_UNRECOGNIZED`),
 missing/mismatched event echoes (`RECEIPT_EVENT_MISMATCH`), reused receipt IDs across
-events (`RECEIPT_REUSED`), and account mismatch (`PRINCIPAL_MISMATCH`). These require
-inspection, not an unbounded retry loop. Transport failure or a non-200 response
+events (`RECEIPT_REUSED`), and a 200 response with an account mismatch (`RECEIPT_PRINCIPAL_MISMATCH`). These require
+inspection, not an unbounded retry loop. **All of these receipt errors may occur
+after a server commit. Preserve the original event UUID and request bytes; never
+rebuild the batch with new event IDs.** The separate `PRINCIPAL_MISMATCH` code
+remains the metadata preflight or an explicit server rejection. Transport failure or a non-200 response
 without a recognized rejection remains `DELIVERY_UNCERTAIN`: the server may have
 committed, so retries must retain the original event and bytes.
 
