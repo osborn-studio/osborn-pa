@@ -1,0 +1,114 @@
+
+> human-calendar@0.1.1 build
+> next build
+
+▲ Next.js 16.2.11 (Turbopack)
+- Environments: .env.local
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 15.8s
+  Running TypeScript ...
+  Finished TypeScript in 269ms ...
+  Collecting page data using 9 workers ...
+  Generating static pages using 9 workers (0/78) ...
+  Generating static pages using 9 workers (19/78) 
+  Generating static pages using 9 workers (38/78) 
+  Generating static pages using 9 workers (58/78) 
+✓ Generating static pages using 9 workers (78/78) in 375ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /
+├ ƒ /_not-found
+├ ƒ /api/app-state
+├ ƒ /api/auth
+├ ƒ /api/auto-gantt
+├ ƒ /api/auto-shift
+├ ƒ /api/brain-today
+├ ƒ /api/calendar-feed-urls
+├ ƒ /api/calendar.ics
+├ ƒ /api/clipper-safari-health
+├ ƒ /api/discord/interactions
+├ ƒ /api/facebook/webhook
+├ ƒ /api/feishu/webhook
+├ ƒ /api/inbox
+├ ƒ /api/journal
+├ ƒ /api/knowledge-actionize
+├ ƒ /api/knowledge-bridge
+├ ƒ /api/knowledge-briefing
+├ ƒ /api/knowledge-content
+├ ƒ /api/knowledge-digest
+├ ƒ /api/knowledge-digest-article
+├ ƒ /api/knowledge-extract
+├ ƒ /api/knowledge-list
+├ ƒ /api/knowledge-read
+├ ƒ /api/knowledge-save
+├ ƒ /api/knowledge-stats
+├ ƒ /api/knowledge-sync
+├ ƒ /api/knowledge-translate
+├ ƒ /api/knowledge-tts
+├ ƒ /api/knowledge/search
+├ ƒ /api/knowledge/workspaces
+├ ƒ /api/knowledge/workspaces/assign
+├ ƒ /api/knowledge/workspaces/members
+├ ƒ /api/life-horizon/actions
+├ ƒ /api/life-horizon/daily-decision
+├ ƒ /api/life-horizon/feedback
+├ ƒ /api/life/calendar
+├ ƒ /api/life/commands
+├ ƒ /api/life/energy
+├ ƒ /api/life/goals
+├ ƒ /api/life/links
+├ ƒ /api/life/priorities
+├ ƒ /api/life/reviews
+├ ƒ /api/life/tasks
+├ ƒ /api/notify
+├ ƒ /api/notion-goals
+├ ƒ /api/notion-schedule
+├ ƒ /api/obsidian-write
+├ ƒ /api/obsidian-write/health
+├ ƒ /api/portal-agents
+├ ƒ /api/portal-history
+├ ƒ /api/portal-save
+├ ƒ /api/portal-translate
+├ ƒ /api/product-metrics
+├ ƒ /api/reschedule
+├ ƒ /api/review-queue
+├ ƒ /api/strategic-radar/corpus
+├ ƒ /api/strategic-radar/current
+├ ƒ /api/strategic-radar/decisions
+├ ƒ /api/strategic-radar/history
+├ ƒ /api/strategic-radar/ingest
+├ ƒ /api/strategic-radar/run
+├ ƒ /api/strategic-radar/signals
+├ ƒ /api/sync/upsert-from-vault
+├ ƒ /api/timeline
+├ ƒ /api/understand
+├ ƒ /api/vault-image
+├ ƒ /api/voice-command
+├ ƒ /api/voice-diary
+├ ƒ /api/webhook
+├ ƒ /auth/callback
+├ ƒ /auth/reset
+├ ƒ /calendar
+├ ƒ /clip
+├ ƒ /goal
+├ ƒ /knowledge
+├ ƒ /login
+├ ƒ /morning
+├ ƒ /portal
+├ ƒ /register
+├ ƒ /review
+├ ƒ /settings/account
+├ ƒ /settings/clipper
+├ ƒ /strategic-radar
+├ ƒ /summary
+├ ƒ /today
+├ ƒ /today/health
+└ ƒ /workspace
+
+
+ƒ Proxy (Middleware)
+
+ƒ  (Dynamic)  server-rendered on demand
+
