@@ -271,8 +271,14 @@ describe('loadAllArticles — per-article error tolerance', () => {
     ).rejects.toThrow(/knowledge-list failed/);
   });
 
-  it('throws when inboxToken missing', async () => {
-    await expect(loadAllArticles({})).rejects.toThrow(/inboxToken required/);
+  it('uses same-origin session auth without a public token', async () => {
+    const repo = makeRepo();
+    const { fetchImpl, calls } = makeFetch({ totalArticles: 5 });
+    const result = await loadAllArticles({ fetchImpl, repoImpl: repo });
+    expect(result.fetched).toBe(5);
+    for (const c of [...calls.list, ...calls.content]) {
+      expect(c.opts.headers).not.toHaveProperty('Authorization');
+    }
   });
 });
 
