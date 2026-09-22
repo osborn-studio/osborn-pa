@@ -1,10 +1,6 @@
 # OSBORN PA Cloud Docs
 
-This folder is the canonical documentation set for the OSBORN PA Cloud refactor.
-
-The previous documents in the repo are still useful historical inputs, but this
-folder is the new working map for product, architecture, implementation, tests,
-agents, and operations.
+This folder preserves the OSBORN PA Cloud design collection and dated operational records. For current development and release entry points, start at the [documentation index](../README.md). Designs describe intent; individual implementation and deployment records establish what was delivered.
 
 ## Reading Order
 

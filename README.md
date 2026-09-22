@@ -1,80 +1,62 @@
-# OSBORN PA Monorepo Bootstrap
+# OSBORN PA
 
-This directory is the target monorepo shell for the OSBORN Personal Assistant refactor.
+[简体中文](README.zh-CN.md) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Website](https://www.osbornpa.com)
 
-Current state:
+OSBORN PA is a personal assistant that connects planning, calendars, task boards and a personal knowledge library. Its knowledge workflow brings captured content into PA Cloud, evaluates article quality, supports focused reading, and materializes durable Markdown in Obsidian.
 
-- legacy source of truth still lives in sibling directories under `/Users/osborn/Developer/ClaudeCode/01_active`
-- this workspace is intentionally bootstrapped as a non-destructive target structure
-- migration should proceed by syncing code into this structure in bounded steps rather than moving every folder at once
+**PA Cloud is the canonical memory authority. Obsidian is the durable local knowledge surface.** Capture clients stay thin; cloud services own identity, deduplication and processing contracts.
 
-Planned layout:
+## What is here
 
-```text
-osborn-pa/
-  apps/
-    web/
-    bot-telegram/
-    clipper-chrome/
-    clipper-safari/
-  packages/
-    domain/
-    sdk/
-    prompt-kit/
-  docs/
-    product/
-    architecture/
-    migration/
-  archive/
-    skill-prototype/
-    github-mirrors/
+- Web application: workspace, calendar, priority matrix, journal and goal boards, including Inbox, today, tomorrow, this week, next week, this month, next month, this year and lifetime.
+- Knowledge library: reader, quality scores, reading queues, collection activity and source policies. Features depend on account permissions and rollout flags.
+- Capture clients: Chrome/Safari clippers and Telegram integration; a knowledge MCP workspace and shared domain/SDK packages.
+- Reliability foundations: canonical receipts, immutable revisions, bounded workers, durable delivery checkpoints and event UUID verification.
+
+**Code availability is not production activation.** The verified release snapshot is [2026-09-22 UTC](docs/releases/2026-09-22-capture-binding.md). It includes the receipt fixes from PR #44, but production capture-v2 remains disabled. Daily IMA → PA → scoring → Obsidian automation, source metadata integration, and full mobile-channel acceptance are still unfinished. `main` contains additional work that is not in that production release.
+
+## Quick start
+
+Requires Node.js **22+** and npm. CI validates Node 22 and 24.
+
+```bash
+git clone https://github.com/osborn-studio/osborn-pa.git
+cd osborn-pa
+npm ci
+cp -n apps/web/.env.example apps/web/.env.local
+# Configure a development Supabase project; see the account runbook below.
+npm run dev --workspace human-calendar
 ```
 
-See:
+Open http://localhost:3000. The workspace package is named `human-calendar`; it is the OSBORN PA Web application. The example environment is a starting template, not a complete production configuration. Authentication and cloud features require the appropriate services, schema and credentials: follow the [account setup runbook](docs/osborn-pa-cloud/41_ACCOUNT_SYSTEM_RUNBOOK.md). Keep credentials out of Git and leave rollout flags disabled until their validation gates pass. Local tests do not require production credentials.
 
-- `/Users/osborn/Developer/ClaudeCode/01_active/osborn-pa/docs/migration/BOOTSTRAP_STATUS.md`
-- `/Users/osborn/Developer/ClaudeCode/01_active/osborn-pa/docs/migration/MIGRATION_MAP.md`
-- `/Users/osborn/Developer/ClaudeCode/01_active/osborn-pa/docs/migration/DEVELOPER_WORKFLOW.md`
-- `/Users/osborn/Developer/ClaudeCode/01_active/osborn-pa/docs/architecture/GENERATED_ASSETS.md`
+## Repository map
 
-Useful commands:
+| Path | Responsibility |
+| --- | --- |
+| [apps/web](apps/web) | Next.js Web application, APIs, local state and operational scripts |
+| [apps/clipper-chrome](apps/clipper-chrome/README.md), [apps/clipper-safari](apps/clipper-safari/README.md) | Browser capture clients |
+| [apps/bot-telegram](apps/bot-telegram) | Telegram integration |
+| [apps/knowledge-mcp](apps/knowledge-mcp/README.md) | Knowledge MCP workspace |
+| [packages](packages) | Domain, Life Horizon, SDK and prompt-kit packages |
+| [supabase](supabase) | Versioned migrations and database contracts |
+| [scripts](scripts) | Workspace governance, generated assets and validation |
+| [docs](docs/README.md) | Current entry points, subsystem contracts and historical records |
+| [archive](archive) | Historical prototypes and source mirrors; not the default development source |
 
-- `npm run bootstrap:status`
-- `npm run status:workspace`
-- `npm run report:workspace`
-- `npm run check:workspace-report`
-- `npm run doctor:workspace`
-- `npm run sync:safe`
-- `npm run sync:packages:force`
-- `npm run verify:generated`
-- `npm run verify:workspace`
-- `npm run ci:workspace`
-- `npm run ci:all`
-- `npm run refresh:workspace`
-- `npm run test:sync-policy`
-- `npm run test:bootstrap-status`
-- `npm run test:doctor-workspace`
-- `npm run test:script-integrity`
-- `npm run test:workspace-readonly`
-- `npm run test:workflow-integrity`
-- `npm run test:governance`
-- `npm run sync:packages`
-- `npm run sync:archive`
+## Development checks
 
-Important:
+```bash
+npm run ci:workspace                 # Workspace governance and shared packages
+npm run test:web                     # Web unit and contract tests
+node --test apps/web/scripts/test-ima-import-plan.mjs apps/web/scripts/test-capture-delivery.mjs
+npm run build --workspace human-calendar
+```
 
-- `sync:packages` / `sync:web` / `sync:bot` / `sync:clipper` / `sync:all` are now protected because they can overwrite target-only monorepo adaptations
-- `sync:safe` currently syncs only `archive`, so it is safe to use as a daily refresh building block
-- use the `:force` variants only when you intentionally want a destructive legacy overwrite sync
-- `refresh:workspace` is the recommended day-to-day entrypoint when you want to pull safe legacy updates into `osborn-pa`
-- `doctor:workspace` is the recommended read-only health pass when you want status, report, and verification in one run
-- GitHub Actions workflow at `/Users/osborn/Developer/ClaudeCode/01_active/osborn-pa/.github/workflows/monorepo-health.yml` runs `ci:governance`, `ci:workspace`, and `ci:all` on push, pull request, and manual dispatch
-- `test:workflow-integrity` protects that workflow from drifting away from the actual `ci:*` command chain
-- `status:workspace` and `report:workspace` now also surface workflow health, so local status snapshots include remote CI readiness
-- `bootstrap:status` now also checks that the workflow file, CI baseline doc, and workflow guard script are present
-- `test:bootstrap-status` keeps that bootstrap contract under regression test
-- `check:workspace-report` is the read-only drift guard for `WORKSPACE_STATUS.md` and `WORKSPACE_STATUS.json`
-- `bootstrap:status` now also supports `--json`, and `status:workspace` consumes that structured result instead of relying on plain-text parsing
-- `test:doctor-workspace` keeps the one-shot health entrypoint under regression test too
-- `ci:governance` now uses `test:workspace-readonly`, so the CI governance lane stays genuinely read-only
-- `test:script-integrity` locks down the intended root script topology, including the CI read-only boundary
+Database/browser integration tests use disposable PostgreSQL 17 at `127.0.0.1:55439` and Playwright. See the [knowledge validation guide](docs/knowledge-implementation/README.md) and [CI workflow](.github/workflows/knowledge-reader.yml). Never point these harnesses at an application database.
+
+## Working on the repository
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). Use this repository for active development. Legacy sync commands are migration utilities, not a routine update step; the `:force` variants can overwrite current work. Preserve generated-asset ownership and original Vault notes. Plans, successful tests, merged commits and deployed releases are distinct evidence states.
+
+The latest automation contracts are [IMA preflight](apps/web/docs/ima-import-automation.md) and [durable capture delivery](apps/web/docs/capture-delivery.md). The latter documents server-first rollout, error classes and recovery of old checkpoints without changing event IDs.
