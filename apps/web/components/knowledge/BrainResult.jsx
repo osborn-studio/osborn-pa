@@ -3,8 +3,10 @@ import {useEffect,useState} from 'react';
 import {enqueueKnowledgeAction} from '../../lib/local/knowledge-bridge';
 import outbox from '../../lib/local/outbox';
 const labels={deployment_not_configured:'云端传输与授权尚未配置；当前仅支持隔离文件验收',no_result:'尚未导入 Brain 成果',source_unavailable:'来源尚未完成快照',version_mismatch:'来源已更新，请重新加工',withdrawn:'来源或共享权限已撤回',stale:'成果已失效，请重新加工',scope_denied:'当前作用域无权查看',policy_blocked:'没有当前有效的展示许可',not_daily_baseline:'此成果尚未满足日常展示条件',citation_invalid:'引用校验未通过',reader_bridge_disabled:'Brain 回接尚未启用',bridge_not_ready:'Brain 回接尚未完成迁移'};
+Object.assign(labels,{hash_mismatch:'成果文件完整性校验未通过',build_provenance_required:'缺少当前版本标识，请联系管理员',fixture_not_operational:'工程测试包不能作为真实成果导入',invalid_receipt:'Brain 回执与待送事件不一致',unprepared_receipt:'请先导出对应反馈再导入回执',explicit_export_confirmation_required:'请填写候选理由并确认导出',offline:'离线，暂时无法核对成果'});
+const message=code=>Object.hasOwn(labels,code)?labels[code]:'请求未完成，请检查同步状态。';
 const values=[['worth_reading','值得读'],['defer','稍后读'],['not_relevant','不相关'],['changed_view','改变判断'],['action_taken','促成行动']];
-async function api(body){const r=await fetch('/api/knowledge-brain',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(d.error||'请求失败');return d;}
+async function api(body){const r=await fetch('/api/knowledge-brain',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw new Error(message(d.error));return d;}
 function download(name,data){const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 export default function BrainResult({article}){
  const [view,setView]=useState(null),[error,setError]=useState(''),[notice,setNotice]=useState(''),[value,setValue]=useState('worth_reading'),[reason,setReason]=useState(''),[phase,setPhase]=useState('after_reading'),[candidateReason,setCandidateReason]=useState(''),[company,setCompany]=useState(''),[grant,setGrant]=useState(''),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false),[receipt,setReceipt]=useState(null),[citation,setCitation]=useState(null),[syncScope,setSyncScope]=useState(''),[scopes,setScopes]=useState([]),[reload,setReload]=useState(0);
@@ -25,7 +27,7 @@ export default function BrainResult({article}){
  return <section aria-label="Brain 知识成果" style={{border:'1px solid rgba(78,205,196,.25)',padding:16,borderRadius:8,margin:'20px 0',overflowWrap:'anywhere'}}>
   <h2 style={{fontSize:16}}>Brain 知识成果</h2>
   <p style={{fontSize:12}}>以下为派生解释；原文仍由 PA 保存。</p>
-  {!view?<p>正在核对来源与权限…</p>:view.status!=='current'?<p role="status">{labels[view.status]||'暂时无法核对成果，请联网刷新。'}</p>:<>
+  {!view?<p>正在核对来源与权限…</p>:view.status!=='current'?<p role="status">{message(view.status)}</p>:<>
    <p>修订 {view.result.revision_id} · 更新于 {view.result.generated_at}</p>
    <p>{view.result.previous_revision_id?`替代修订 ${view.result.previous_revision_id}`:'首次修订'}</p>
    <div style={{whiteSpace:'pre-wrap'}}>{view.result.text}</div>

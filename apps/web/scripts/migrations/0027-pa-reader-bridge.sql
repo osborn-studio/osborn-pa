@@ -128,7 +128,7 @@ begin
  insert into public.pa_brain_cursor(scope_key,user_id) values(e.scope_key,p_user) on conflict do nothing;
  select cursor into cur from public.pa_brain_cursor where scope_key=e.scope_key for update;
  loop
-   exit when not exists(select 1 from public.pa_brain_delivery where scope_key=e.scope_key and producer_sequence=cur+1 and status='delivered');
+   exit when not exists(select 1 from public.pa_brain_delivery where user_id=p_user and scope_key=e.scope_key and producer_sequence=cur+1 and status='delivered');
    cur:=cur+1;
  end loop;
  update public.pa_brain_cursor set cursor=cur where scope_key=e.scope_key;
@@ -143,14 +143,14 @@ create function public.pa_reader_delivery_state(p_user uuid,p_workspace uuid) re
  where e.user_id=p_user and e.scope_key=p_user::text||':'||coalesce(p_workspace::text,'personal')
  ), visible as (select * from rows order by case status when 'blocked' then 0 when 'pending' then 1 else 2 end,producer_sequence desc limit 100)
  select jsonb_build_object('cursor',coalesce((select cursor from public.pa_brain_cursor where user_id=p_user and scope_key=p_user::text||':'||coalesce(p_workspace::text,'personal')),0),
- 'deliveries',(select coalesce(jsonb_agg(to_jsonb(visible)),'[]') from visible),
+ 'deliveries',(select coalesce(jsonb_agg(to_jsonb(visible) order by case status when 'blocked' then 0 when 'pending' then 1 else 2 end,producer_sequence desc),'[]') from visible),
  'blocked_count',(select count(*) from rows where status='blocked'),'pending_count',(select count(*) from rows where status='pending'),'delivered_count',(select count(*) from rows where status='delivered'));
 $$;
 revoke all on function public.pa_reader_delivery_state(uuid,uuid) from public,anon,authenticated;
 grant execute on function public.pa_reader_delivery_state(uuid,uuid) to service_role;
 create function public.pa_reader_pending(p_user uuid,p_workspace uuid,p_retry boolean default false) returns jsonb language sql stable security definer set search_path='' as $$
- select coalesce(jsonb_agg(to_jsonb(batch)),'[]') from (
- select e.envelope,d.status,d.attempts from public.pa_bridge_outbox e
+ select coalesce(jsonb_agg(to_jsonb(batch) order by batch.attempted_at,batch.producer_sequence),'[]') from (
+ select e.envelope,d.status,d.attempts,coalesce(d.updated_at,e.created_at) attempted_at,e.producer_sequence from public.pa_bridge_outbox e
  left join public.pa_brain_delivery d on d.user_id=e.user_id and d.event_id=e.event_id
  where e.user_id=p_user and e.scope_key=p_user::text||':'||coalesce(p_workspace::text,'personal')
  and d.status is distinct from 'delivered'

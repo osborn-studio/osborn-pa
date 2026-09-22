@@ -23,6 +23,8 @@ export async function importResult(sb, userId, files) {
   const alias=await sb.from('pa_source_link').select('saved_url_id').eq('user_id',userId).eq('content_item_id',link.data.content_item_id).eq('version_id',ref.version_id).limit(1).maybeSingle();
   if(alias.error||!alias.data)fail('source_unavailable');
   const context=await readerContext(sb,userId,alias.data.saved_url_id);
+  const current=context.sources.find(s=>s.saved_id===alias.data.saved_url_id);
+  if(!current || !same(pack.result.owner_scope,{user_id:userId,workspace_id:current.workspace_id||null}))fail('scope_denied');
   if(pack.displayText!==null || pack.references.claims.some(c=>c.quote!==null||c.text!==null) || pack.researchCandidates.length) {
     const projection=projectResult({...context,results:[pack]},{userId,savedId:alias.data.saved_url_id});
     if(projection.status!=='current')fail(projection.status);
@@ -36,7 +38,13 @@ export async function importResult(sb, userId, files) {
     return { status:'duplicate', revision_id:row.revision_id };
   }
   const result = await sb.from('pa_brain_result').insert(row);
-  if (result.error) fail(result.error.code === '23505' ? 'revision_conflict' : 'bridge_unavailable');
+  if (result.error?.code==='23505') {
+    const concurrent=await sb.from('pa_brain_result').select('payload_digest').eq('user_id',userId).eq('revision_id',row.revision_id).maybeSingle();
+    if(concurrent.error||!concurrent.data)fail('bridge_unavailable');
+    if(concurrent.data.payload_digest!==row.payload_digest)fail('idempotency_conflict');
+    return {status:'duplicate',revision_id:row.revision_id};
+  }
+  if(result.error)fail('bridge_unavailable');
   return { status:'accepted', revision_id:row.revision_id, visibility:'requires_current_authorization' };
 }
 export function projectResult(context, {userId,savedId,now=new Date()}) {
