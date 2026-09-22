@@ -17,3 +17,8 @@
 Reproduction commands: [HANDOFF.md](HANDOFF.md). Test outputs and real synthetic consumer receipts: [evidence/](evidence/). Candidate fixture: [golden/](golden/). Independent audits: [AUDIT.md](AUDIT.md).
 
 No claim of actual user-authorized PA display/Alpha export, S3.4 completion, cloud transport conformance, deployment, or S4 readiness is made. Test fixtures are not permission grants. The complete application/database/Brain GUI walkthrough requires the outstanding new-purpose authorization and an explicitly isolated service setup.
+
+
+## Subsequent authorized S3.4 run
+
+The previous pending-purpose statement describes the earlier audit snapshot and is superseded by the user's explicit approval. [Authorized walkthrough](walkthrough/README.md) now passed on `db842d3`; 149 files / 1,719 tests and build passed after real-UI fixes. Real Next business routes, PostgREST/PG, original Brain consumer and browser downloads/receipts were exercised. Auth remains an isolated signed-session adapter. S3.4 closes for this synthetic engineering sample; cloud D1 and production acceptance remain separate.

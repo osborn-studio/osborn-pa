@@ -1,0 +1,196 @@
+{
+  "status": "passed",
+  "method": "Real Next Reader/API + PostgREST + PostgreSQL + unchanged Brain; isolated signed-session auth adapter",
+  "versions": {
+    "postgrest": "PostgREST 16.3",
+    "postgres": "PostgreSQL 17.10 (Homebrew) on aarch64-apple-darwin25.4.0, compiled by Apple clang version 21.0.0 (clang-2100.0.123.102), 64-bit"
+  },
+  "authorization": "explicit user instruction; agent-mediated execution",
+  "commit": "db842d3a88cc87074bc67c1935159bcb75e5ba9e",
+  "brainCommit": "3f7f48582fac52efb16de9aa1a451d1b0a7426e5",
+  "scope": {
+    "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+    "workspace_id": null
+  },
+  "saved_id": "78cb9400-a4b9-4d7e-907f-24bbd1cb666b",
+  "source_id": "faa1578d-b6ae-494d-9473-030473428f57",
+  "checks": [
+    "actual PA source export → unchanged Brain baseline generation and accepted revision",
+    "actual Reader imported authorized baseline and resolved citation via authenticated PA route",
+    "behavior + value through real SQL outbox → durable Brain receipts → PA acknowledgement; restart replay is duplicate",
+    "actual Reader explicit confirmation → baseline candidate with source snapshot/Wiki link → standalone Alpha verification",
+    "Reader reload restores real persisted result"
+  ],
+  "behavior_event_id": "52d4da50-d4b3-4e4a-9372-a0d684969a16",
+  "value_event_id": "e965ad76-755d-491f-9da8-f6e6d4314bef",
+  "candidate_payload_digest": "d54fc67a3f91335990c1eb5b72bbf00bed214d779973428db917ccd7d2246cc1",
+  "requests": [
+    {
+      "path": "/api/knowledge/workspaces",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-list",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-read",
+      "status": 200,
+      "method": "PATCH"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-content",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-list",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "POST"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "POST"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "POST"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "POST"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "POST"
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-list",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-list",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-content",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "status": 200,
+      "method": "GET"
+    },
+    {
+      "path": "/api/knowledge-list",
+      "status": 200,
+      "method": "GET"
+    }
+  ],
+  "pageErrors": [],
+  "blockedExternalOrigins": [
+    "https://api.fontshare.com",
+    "https://fonts.googleapis.com",
+    "https://api.fontshare.com",
+    "https://fonts.googleapis.com"
+  ],
+  "external_processing": "deny",
+  "model_generation": "offline-quoted-extract; no model provider configured; not an OS-level egress audit",
+  "auth_coverage": "isolated signed session only; not production identity or full tenant-isolation acceptance",
+  "retention": "temporary synthetic stores retained for debugging; no tokens persisted in artifacts; web copy removed at exit",
+  "production": false
+}
