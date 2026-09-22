@@ -40,7 +40,10 @@ export async function persistCapture({ db, userId, input, provenance, parseOptio
       !UUID.test(data.capture.receipt_id || '') || !UUID.test(data.canonical?.content_item_id || '') ||
       !UUID.test(data.canonical?.canonical_id || '') || !UUID.test(data.canonical?.id || '') ||
       !UUID.test(data.materialization?.pending_queue_id || '')) fail('CAPTURE_PERSISTENCE_FAILED', 500);
-  return data;
+  // The canonical RPC commits or replays by (user_id, client_event_uuid), and
+  // rejects a changed request hash. Echo only after its durable success, including
+  // old stored receipts that predate this additive HTTP response field.
+  return { ...data, capture: { ...data.capture, client_event_uuid: capture.client_event_uuid } };
 }
 
 /** Read-only metadata: a missing account has the schema default epoch, not a write. */
