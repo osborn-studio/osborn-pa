@@ -83,7 +83,8 @@ describe('v2 boundary using real authorization resolver with synthetic auth/DB c
     const res = await route.POST(request(input, v2headers));
     expect(res.status).toBe(200);
     expect(res.headers.get('X-PA-Principal')).toBe(owner);
-    expect(await res.json()).toEqual((await db.rpc.mock.results[0].value).data);
+    const stored = (await db.rpc.mock.results[0].value).data;
+    expect(await res.json()).toEqual({ ...stored, capture: { ...stored.capture, client_event_uuid: input.capture.client_event_uuid.toLowerCase() } });
     expect(db.rpc).toHaveBeenCalledExactlyOnceWith('knowledge_capture', {
       p_user: owner, p_capture: parseCapture(input), p_origin_kind: 'legacy_unknown',
     });
