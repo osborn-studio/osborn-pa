@@ -23,6 +23,10 @@ SQL
 "${psql_cmd[@]}" -f "$repo_root/apps/web/scripts/migrations/0021-knowledge-grains.sql" > "$run_dir/0021.log"
 "${psql_cmd[@]}" -f "$repo_root/apps/web/scripts/migrations/0024-workspaces.sql" > "$run_dir/0024.log"
 "${psql_cmd[@]}" -f "$repo_root/apps/web/scripts/migrations/0026-pa-bridge.sql" > "$run_dir/0026.log"
+if [[ "${PA_TEST_S3:-}" == "1" ]]; then
+ cmp "$repo_root/apps/web/scripts/migrations/0027-pa-reader-bridge.sql" "$repo_root/supabase/migrations/20260922120000_pa_reader_bridge.sql"
+ "${psql_cmd[@]}" -f "$repo_root/apps/web/scripts/migrations/0027-pa-reader-bridge.sql" > "$run_dir/0027.log"
+fi
 "${psql_cmd[@]}" -f "$repo_root/apps/web/scripts/bridge/postgres-test.sql" > "$run_dir/transactions.log"
 "${psql_cmd[@]}" -Atc "select payload from s1_export_fixture" > "$run_dir/export-snapshot.json"
 "${psql_cmd[@]}" -Atc "select row_to_json(v) from pa_source_version v order by ingested_at desc limit 1" > "$run_dir/persisted-version.json"
@@ -36,6 +40,14 @@ second_pid=$!
 wait "$first_pid"; wait "$second_pid"
 "${psql_cmd[@]}" -Atc "select count(*)=1 from pa_bridge_outbox where event_id='ffffffff-ffff-4fff-8fff-ffffffffffff'" | grep -qx t
 node "$repo_root/apps/web/scripts/bridge/verify-postgres.mjs" "$run_dir"
+if [[ "${PA_TEST_S3:-}" == "1" ]]; then
+ node "$repo_root/apps/web/scripts/bridge/test-reader-jsonb.mjs" "$pg_bin/psql" "$run_dir/socket" > "$run_dir/reader-jsonb.log"
+ "${psql_cmd[@]}" -f "$repo_root/apps/web/scripts/bridge/reader-postgres-test.sql" > "$run_dir/reader-transactions.log"
+ "${psql_cmd[@]}" -Atc "select json_agg(envelope order by producer_sequence) from pa_bridge_outbox where user_id='66666666-6666-4666-8666-666666666666' and producer_sequence<=5" > "$run_dir/reader-events.json"
+ "${psql_cmd[@]}" -Atc "select row_to_json(v) from pa_source_version v where user_id='66666666-6666-4666-8666-666666666666'" > "$run_dir/reader-source.json"
+ if [[ -n "${PA_TEST_BRAIN_ROOT:-}" ]]; then bun --no-env-file "$repo_root/apps/web/scripts/bridge/test-brain-consumer.mjs" "$PA_TEST_BRAIN_ROOT" "$run_dir"; fi
+ "${psql_cmd[@]}" -f "$repo_root/apps/web/scripts/migrations/0027-pa-reader-bridge.rollback.sql" > "$run_dir/reader-rollback.log"
+fi
 "${psql_cmd[@]}" -f "$repo_root/apps/web/scripts/migrations/0026-pa-bridge.rollback.sql" > "$run_dir/rollback.log"
 "${psql_cmd[@]}" -Atc "select not has_function_privilege('service_role','public.pa_bridge_event(uuid,uuid,uuid,text,bigint,jsonb,timestamptz)','EXECUTE')" | grep -qx t
 printf 'PASS: PostgreSQL integration, standalone source pack, rollback. Evidence: %s\n' "$run_dir"
