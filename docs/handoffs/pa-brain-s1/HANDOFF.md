@@ -95,3 +95,10 @@ scope 域白名单是精确的规范化 hostname，不自动允许子域、后�
 冲突恢复：同步面板保存具体错误码/恢复说明；revision/idempotency/auth 等终止错误禁用原请求重试。丢弃该条目操作会同时清理其后尚未同步的依赖操作，然后在线刷新列表，再发起新的真实意图（新 UUID）。不改写已发送请求的 revision。
 
 在 Brain 仓只读本 HANDOFF、schema、golden，先运行同一 golden 校验，再实现 S2 消费者并用 PA 身份建立本地 mapping。必须拒绝失败 golden、检查外部可信 scope/grant、先处理控制事件，不直接消费未知旧历史或把 fixture 显示成 baseline。本任务停在第一站。
+
+
+### Reader 补验更新
+
+2026-09-22 续验修复 cookie session 用户被公开 INBOX_TOKEN 门槛拦截，以及错误提示挤偏布局的问题；真实 Chromium + Next/IndexedDB 的七项检查通过。运行 `npm run test:bridge:browser --workspace human-calendar` 可重现。认证/API 为本机合成接口，数据库事务另由 PostgreSQL harness 验证；不宣称真实账户端到端验收。详见 [VERIFICATION](VERIFICATION.md) 的补验章节。冻结包的源码 SHA/摘要保持原记录，本次 reader 修复不更改源包契约。
+
+Reader 补验源码提交：`37a1f3b`。第二站已按用户指令交给现有任务“osborn brain”，指定工作目录 `Osborn-brain-studio`；不改写历史源包 producer_commit。

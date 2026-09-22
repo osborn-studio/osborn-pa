@@ -5,7 +5,7 @@
 - [执行与迁移说明](HANDOFF.md)
 - [权威/身份/快照 ADR](ADR-001.md)
 - [实际验证结果与源码/包摘要](VERIFICATION.md)
-- [Claude CLI Opus 5 五次审计与处置](AUDIT.md)
+- [Claude CLI Opus 5 六次审计与处置](AUDIT.md)
 - [冻结 schema](golden/contracts.schema.json)
 - [golden 包清单](golden/source-pack/manifest.json)
 - [真实 PostgreSQL 持久化样例清单](persisted-sample/manifest.json)
