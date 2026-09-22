@@ -1,7 +1,12 @@
-# Product Documentation
+# Product documentation / 产品文档
 
-The current OSBORN PA Cloud product documentation lives in
-`docs/osborn-pa-cloud/`.
+Start with the [repository overview](../../README.md) or [中文介绍](../../README.zh-CN.md).
 
-This directory is kept as a stable bootstrap anchor for workspace governance
-checks and future product docs.
+- [Cloud product design](../osborn-pa-cloud/README.md): vision, product requirements and design history.
+- [Knowledge GUI and flows](../knowledge-implementation/gui-and-flows.md): integrated reading and PA interaction design.
+- [Backlog](../knowledge-implementation/backlog.md): delivery scope and remaining gates.
+- [Verified release snapshot](../releases/2026-09-22-capture-binding.md): deployed scope, distinct from plans.
+
+Product plans are not acceptance evidence. / 产品方案不等于已实现或已发布；以带日期的验证与发布记录为准。
+
+This directory also remains a stable anchor for workspace governance checks. / 此目录同时保留为工作区治理检查的稳定入口。
