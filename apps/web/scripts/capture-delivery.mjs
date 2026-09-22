@@ -47,8 +47,9 @@ function receipt(body) {
     canonical_id: body.canonical?.canonical_id, saved_id: body.canonical?.id, queue_id: body.materialization?.pending_queue_id };
   return Object.entries(result).every(([key, value]) => key === 'status' || UUID.test(value || '')) ? result : null;
 }
-function validStoredReceipt(value) {
-  return keys(value, ['status', 'receipt_id', 'item_id', 'canonical_id', 'saved_id', 'queue_id']) &&
+function validStoredReceipt(value, event) {
+  return keys(value, ['status', 'receipt_id', 'item_id', 'canonical_id', 'saved_id', 'queue_id', 'client_event_uuid']) &&
+    value.client_event_uuid === event &&
     ['queued', 'duplicate'].includes(value.status) && ['receipt_id', 'item_id', 'canonical_id', 'saved_id', 'queue_id'].every(key => UUID.test(value[key] || ''));
 }
 async function boundedJson(response) {
@@ -78,7 +79,7 @@ export async function deliverCaptureBatch({ manifest, endpoint, principal, token
   const progress = state === undefined ? { manifest_digest: frozen.digest, receipts: {} } : copy(state);
   const eventIds = new Set(frozen.entries.map(entry => entry.request.capture.client_event_uuid));
   if (!keys(progress, ['manifest_digest', 'receipts']) || progress.manifest_digest !== frozen.digest || !plain(progress.receipts) ||
-      Object.entries(progress.receipts).some(([event, value]) => !eventIds.has(event) || !validStoredReceipt(value))) invalid();
+      Object.entries(progress.receipts).some(([event, value]) => !eventIds.has(event) || !validStoredReceipt(value, event))) invalid();
   const receiptIds = new Set(Object.values(progress.receipts).map(value => value.receipt_id));
   if (receiptIds.size !== Object.keys(progress.receipts).length) invalid();
   const summary = stop_code => ({ scope: 'capture_receipts_only', accepted: Object.keys(progress.receipts).length,
@@ -111,7 +112,12 @@ export async function deliverCaptureBatch({ manifest, endpoint, principal, token
     try { result = await request(entry.request); } catch { return summary('DELIVERY_UNCERTAIN'); }
     if (rejected(result)) return summary(rejected(result));
     const accepted = receipt(result.body);
-    if (result.status !== 200 || result.principal !== principal || !accepted || receiptIds.has(accepted.receipt_id)) return summary('DELIVERY_UNCERTAIN');
+    if (result.status !== 200) return summary('DELIVERY_UNCERTAIN');
+    if (result.principal !== principal) return summary('RECEIPT_PRINCIPAL_MISMATCH');
+    if (!accepted) return summary('RECEIPT_UNRECOGNIZED');
+    if (result.body.capture.client_event_uuid !== event) return summary('RECEIPT_EVENT_MISMATCH');
+    if (receiptIds.has(accepted.receipt_id)) return summary('RECEIPT_REUSED');
+    accepted.client_event_uuid = event;
     progress.receipts[event] = accepted;
     try { await checkpoint(copy(progress)); } catch { throw Error('CHECKPOINT_FAILED'); }
     receiptIds.add(accepted.receipt_id);
