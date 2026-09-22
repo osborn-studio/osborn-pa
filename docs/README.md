@@ -7,6 +7,7 @@ Start with the [English README](../README.md) or [中文 README](../README.zh-CN
 | Need / 目的 | Read / 文档 |
 | --- | --- |
 | Verified release scope / 已核验发布范围 | [2026-09-22 production snapshot](releases/2026-09-22-capture-binding.md) |
+| Workspace maintenance tools / 工作区维护命令 | [Command behavior and overwrite boundaries](maintenance/workspace-tools.md) |
 | Code ownership and architecture / 代码职责 | [AGENTS.md](../AGENTS.md), [generated assets](architecture/GENERATED_ASSETS.md) |
 | Knowledge development and validation / 知识功能开发验证 | [Knowledge implementation](knowledge-implementation/README.md) |
 | Capture retry and event binding / 投递重试与事件绑定 | [Durable capture delivery](../apps/web/docs/capture-delivery.md) |

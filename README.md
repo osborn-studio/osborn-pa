@@ -23,7 +23,7 @@ Requires Node.js **22+** and npm. CI validates Node 22 and 24.
 git clone https://github.com/osborn-studio/osborn-pa.git
 cd osborn-pa
 npm ci
-cp apps/web/.env.example apps/web/.env.local
+cp -n apps/web/.env.example apps/web/.env.local
 # Configure a development Supabase project; see the account runbook below.
 npm run dev --workspace human-calendar
 ```

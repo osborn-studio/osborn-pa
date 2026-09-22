@@ -23,7 +23,7 @@ OSBORN PA 是连接个人规划、日历、任务看板与知识库的个人智�
 git clone https://github.com/osborn-studio/osborn-pa.git
 cd osborn-pa
 npm ci
-cp apps/web/.env.example apps/web/.env.local
+cp -n apps/web/.env.example apps/web/.env.local
 # 按下方账号运行手册配置开发用 Supabase 项目。
 npm run dev --workspace human-calendar
 ```
