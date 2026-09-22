@@ -40,6 +40,7 @@ export default function KnowledgePage() {
   // Active workspace (from the switcher). Only ORG workspaces filter the list;
   // personal keeps the full library. Compare by id so the fetch memo is stable.
   const [activeWorkspace, setActiveWorkspace] = useState(null);
+  const handleWorkspaceChange = useCallback((ws) => { setActiveWorkspace(ws); setPage(1); }, []);
   const workspaceFilterId = activeWorkspace?.kind === 'org' ? activeWorkspace.id : null;
 
   // Responsive
@@ -300,7 +301,7 @@ export default function KnowledgePage() {
           </div>
 
           {/* Workspace switcher (M4 enterprise-view) — switching an org workspace filters the list */}
-          <WorkspaceSwitcher onChange={(ws) => { setActiveWorkspace(ws); setPage(1); }} />
+          <WorkspaceSwitcher onChange={handleWorkspaceChange} />
 
           {/* Search + Filters */}
           <FilterBar

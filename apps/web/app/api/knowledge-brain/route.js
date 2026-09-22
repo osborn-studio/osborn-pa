@@ -24,7 +24,8 @@ export async function GET(request){try{
 }catch(e){return errorResponse(e);}}
 export async function POST(request){try{
   const origin=request.headers.get('origin');
-  if(origin && origin!==new URL(request.url).origin)fail('scope_denied');
+  const publicOrigin=process.env.PA_READER_PUBLIC_ORIGIN ? new URL(process.env.PA_READER_PUBLIC_ORIGIN).origin : new URL(request.url).origin;
+  if(origin && origin!==publicOrigin)fail('scope_denied');
   if(!/^application\/json(?:;\s*charset=utf-8)?$/i.test(request.headers.get('content-type')||''))fail('invalid_schema');
   const userId=await identity(request),sb=getServiceSupabase();
   const stream=request.body?.getReader();if(!stream)fail('invalid_schema');let size=0;const chunks=[];
