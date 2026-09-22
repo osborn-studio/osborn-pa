@@ -104,7 +104,7 @@ describe("resolveOrCreateContentItem", () => {
     );
     const ownership = state.calls.find((c) => c.table === "saved_urls");
     expect(ownership.filters).toEqual({ id: "saved-1", user_id: "user-9" });
-    const upsert = state.calls.find((c) => c.table === "content_item");
+    const upsert = state.calls.find((c) => c.table === "content_item" && c.op === "upsert");
     expect(upsert.payload.saved_url_id).toBe("saved-1");
   });
 
@@ -115,7 +115,7 @@ describe("resolveOrCreateContentItem", () => {
       { title: "Unowned", url: "https://e.com/unowned", savedUrlId: "other-user-row" },
       { userId: "user-9" },
     );
-    const upsert = state.calls.find((c) => c.table === "content_item");
+    const upsert = state.calls.find((c) => c.table === "content_item" && c.op === "upsert");
     expect(upsert.payload).not.toHaveProperty("saved_url_id");
   });
 });
@@ -167,7 +167,7 @@ describe("persistCanonical (orchestration)", () => {
 
     expect(out).toMatchObject({ contentItemId: "ci-1", assetId: "sa-1" }); // + workspaceId (M4, best-effort)
     // url_norm passed to content_item must be the tracking-stripped form
-    const itemCall = state.calls.find((c) => c.table === "content_item");
+    const itemCall = state.calls.find((c) => c.table === "content_item" && c.op === "upsert");
     expect(itemCall.payload.url_norm).toBe("https://e.com/a");
     expect(itemCall.payload.identity_signal).toBe("url");
     expect(itemCall.payload.saved_url_id).toBe("row-1");
@@ -187,4 +187,15 @@ describe("persistCanonical (orchestration)", () => {
     expect(out).toBeNull();
     expect(state.calls).toHaveLength(0);
   });
+});
+
+it("preserves stored canonical identity across title changes", async () => {
+  state.existing = { canonical_id: "original-canonical" };
+  state.upsertResult = { id: "ci-1", canonical_id: "original-canonical" };
+  state.insertResult = { data: { id: "sa-1" }, error: null };
+  const result = await persistCanonical({ identity: { canonicalId: "new-title-derived", signal: "url" }, title: "Renamed", url: "https://e.com/a", content: "body", savedUrlId: "saved-1" }, { userId: "owner-1" });
+  expect(result.canonicalId).toBe("original-canonical");
+  const write = state.calls.find(c => c.op === "upsert");
+  expect(write.payload.canonical_id).toBe("original-canonical");
+  expect(state.calls.find(c => c.op === null).filters.user_id).toBe("owner-1");
 });
