@@ -113,7 +113,7 @@ export async function deliverCaptureBatch({ manifest, endpoint, principal, token
     if (rejected(result)) return summary(rejected(result));
     const accepted = receipt(result.body);
     if (result.status !== 200) return summary('DELIVERY_UNCERTAIN');
-    if (result.principal !== principal) return summary('PRINCIPAL_MISMATCH');
+    if (result.principal !== principal) return summary('RECEIPT_PRINCIPAL_MISMATCH');
     if (!accepted) return summary('RECEIPT_UNRECOGNIZED');
     if (result.body.capture.client_event_uuid !== event) return summary('RECEIPT_EVENT_MISMATCH');
     if (receiptIds.has(accepted.receipt_id)) return summary('RECEIPT_REUSED');

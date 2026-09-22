@@ -93,11 +93,13 @@ test('pending short-link identity remains an accepted capture, not a completed e
 });
 
 test('malformed or cross-principal ACK never advances progress', async () => {
-  for (const answer of [response({ status: 'saved' }), response(ack(), 200, randomUUID()), response({ ok: false, code: 'CAPTURE_UNAVAILABLE' }, 503)]) {
+  for (const [answer, code] of [[response({ status: 'saved' }), 'RECEIPT_UNRECOGNIZED'],
+    [response(ack(), 200, randomUUID()), 'RECEIPT_PRINCIPAL_MISMATCH'],
+    [response({ ok: false, code: 'CAPTURE_UNAVAILABLE' }, 503), 'DELIVERY_UNCERTAIN']]) {
     let checkpoints = 0;
     const result = await deliverCaptureBatch({ ...options(manifest()), fetchImpl: async (_url, init) => init.method === 'GET' ? metadata() : answer,
       checkpoint: async () => { checkpoints++; } });
-    assert.equal(checkpoints, 0); assert.equal(result.remaining, 2); assert.ok(result.stop_code);
+    assert.equal(checkpoints, 0); assert.equal(result.remaining, 2); assert.equal(result.stop_code, code);
   }
 });
 
