@@ -71,6 +71,25 @@ test('epoch and account changes stop before POST without rebasing', async () => 
   }
 });
 
+test('unavailable metadata is not misreported as an account mismatch', async () => {
+  const result = await deliverCaptureBatch({ ...options(manifest()), fetchImpl: async () =>
+    Response.json({ ok: false, status: 503, code: 'CAPTURE_UNAVAILABLE' }, { status: 503 }) });
+  assert.equal(result.stop_code, 'METADATA_UNAVAILABLE');
+});
+
+test('a durable duplicate acknowledgement is accepted without claiming a new article', async () => {
+  const result = await deliverCaptureBatch({ ...options(manifest(1)), fetchImpl: async (_url, init) =>
+    init.method === 'GET' ? metadata() : response({ ...ack(), status: 'duplicate' }) });
+  assert.equal(result.accepted, 1);
+  assert.equal(Object.values(result.state.receipts)[0].status, 'duplicate');
+});
+
+test('pending short-link identity remains an accepted capture, not a completed extraction', async () => {
+  const answer = ack(); answer.capture.first_manual_collection = null; answer.processing.identity_state = 'pending_resolution';
+  const result = await deliverCaptureBatch({ ...options(manifest(1)), fetchImpl: async (_url, init) => init.method === 'GET' ? metadata() : response(answer) });
+  assert.equal(result.accepted, 1); assert.equal(result.scope, 'capture_receipts_only');
+});
+
 test('malformed or cross-principal ACK never advances progress', async () => {
   for (const answer of [response({ status: 'saved' }), response(ack(), 200, randomUUID()), response({ ok: false, code: 'CAPTURE_UNAVAILABLE' }, 503)]) {
     let checkpoints = 0;
@@ -126,10 +145,34 @@ test('modifying the caller manifest while metadata is in flight cannot change th
 test('wrong binding, tampered manifests and cross-batch state perform no network', async () => {
   const m = manifest(); let calls = 0; const fetchImpl = async () => { calls++; };
   for (const patch of [{ principal: randomUUID() }, { state: { manifest_digest: 'other', receipts: {} } },
+    { state: { manifest_digest: m.digest, receipts: { [randomUUID()]: {} } } },
+    { state: { manifest_digest: m.digest, receipts: { [m.entries[0].request.capture.client_event_uuid]: {} } } },
     { manifest: { ...m, entries: [entry()] } }, { endpoint: 'http://pa.example/api/knowledge-save' }]) {
     await assert.rejects(deliverCaptureBatch({ ...options(m), ...patch, fetchImpl }), /INVALID_DELIVERY/);
   }
   assert.equal(calls, 0);
+});
+
+test('concurrent stale checkpoints recover through same-event replay', async () => {
+  const m = manifest(), committed = new Map(); let disk;
+  const fetchImpl = async (_url, init) => {
+    if (init.method === 'GET') return metadata();
+    const event = JSON.parse(init.body).capture.client_event_uuid;
+    if (!committed.has(event)) committed.set(event, ack());
+    return response(committed.get(event));
+  };
+  let release, reached;
+  const parked = new Promise(resolve => { reached = resolve; });
+  const wait = new Promise(resolve => { release = resolve; });
+  const slow = deliverCaptureBatch({ ...options(m), fetchImpl, maxItems: 1,
+    checkpoint: async state => { reached(); await wait; disk = state; } });
+  await parked;
+  await deliverCaptureBatch({ ...options(m), fetchImpl, checkpoint: async state => { disk = state; } });
+  assert.equal(Object.keys(disk.receipts).length, 2);
+  release(); await slow;
+  assert.equal(Object.keys(disk.receipts).length, 1);
+  const recovered = await deliverCaptureBatch({ ...options(m), fetchImpl, state: disk, checkpoint: async state => { disk = state; } });
+  assert.equal(recovered.accepted, 2); assert.equal(committed.size, 2);
 });
 
 test('CLI persists receipts and resumes from disk without re-sending accepted events', async () => {
@@ -148,12 +191,13 @@ test('CLI persists receipts and resumes from disk without re-sending accepted ev
     await assert.rejects(runDeliveryCli(['apply', output, root], {}, fetchImpl), /CAPTURE_DELIVERY_DISABLED/);
     assert.equal(posts, 0);
     const env = { KNOWLEDGE_CAPTURE_DELIVERY: 'apply', KNOWLEDGE_DELIVERY_ENDPOINT: endpoint, KNOWLEDGE_DELIVERY_PRINCIPAL: principal, INTEGRATION_TOKEN: 'private-token' };
+    await writeFile(join(root, '.capture-orphan.tmp'), 'retained crash evidence', { mode: 0o600 });
     const first = await runDeliveryCli(['apply', output, root], env, fetchImpl);
     assert.equal(first.accepted, 5); assert.equal(first.remaining, 1);
     const next = await runDeliveryCli(['apply', output, root], env, fetchImpl);
     assert.equal(next.accepted, 6); assert.equal(next.remaining, 0); assert.equal(posts, 6);
     assert.deepEqual(await runDeliveryCli(['apply', output, root], env, () => { throw Error('already delivered'); }), next);
-    const files = await readdir(root); assert.equal(files.filter(file => file.endsWith('.tmp')).length, 0);
+    const files = await readdir(root); assert.deepEqual(files.filter(file => file.endsWith('.tmp')), ['.capture-orphan.tmp']);
     const progress = await readFile(join(root, `capture-${m.digest}.json`), 'utf8');
     for (const secret of ['PRIVATE_BODY', 'PRIVATE_TITLE', 'private-token']) assert.equal(progress.includes(secret), false);
     await chmod(output, 0o644);
