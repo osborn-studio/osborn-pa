@@ -57,7 +57,6 @@ export default function KnowledgePage() {
   }, []);
 
   const fetchArticles = useCallback(async () => {
-    if (!TOKEN) return;
     setLoading(true);
     const filterShape = {
       folder: activeFolder || undefined,
@@ -259,13 +258,11 @@ export default function KnowledgePage() {
   const hasFilters = activeFolder || activeTag || activeStatus || activeCorpusState || activeActionState || searchQuery;
   const selected = articles.find(a => a.id === selectedId);
 
-  if (!TOKEN) return <div style={S.shell}><p style={{ color: 'rgba(232,230,225,0.5)', textAlign: 'center', marginTop: 80 }}>未配置 INBOX_TOKEN</p></div>;
-
   // ── Mobile: show reading view fullscreen ──
   if (isMobile && selected) {
     return (
       <>
-      {mutationError && <p role="alert">{mutationError}</p>}
+      {mutationError && <p role="alert" style={S.mutationAlert}>{mutationError}</p>}
       <ReadingPanel
         article={selected}
         content={content}
@@ -289,7 +286,7 @@ export default function KnowledgePage() {
 
   return (
     <div style={S.shell}>
-      {mutationError && <p role="alert">{mutationError}</p>}
+      {mutationError && <p role="alert" style={S.mutationAlert}>{mutationError}</p>}
       {/* ── Left Panel: List ── */}
       <div style={isMobile ? S.listFull : S.listPanel}>
         {/* Header */}

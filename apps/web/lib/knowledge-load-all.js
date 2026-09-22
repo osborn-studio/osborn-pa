@@ -31,7 +31,7 @@ const DEFAULT_CONCURRENCY = 4;
 
 /**
  * @param {Object} opts
- * @param {string} opts.inboxToken           Bearer token for /api/*
+ * @param {string} opts.inboxToken           Optional legacy Bearer token; same-origin session cookies otherwise
  * @param {(p:Object)=>void} [opts.onProgress] called repeatedly during the run
  * @param {Function} [opts.fetchImpl]        defaults to global.fetch
  * @param {Object}   [opts.repoImpl]         defaults to knowledgeRepo
@@ -47,11 +47,6 @@ export async function loadAllArticles({
   pageSize = DEFAULT_PAGE_SIZE,
   concurrency = DEFAULT_CONCURRENCY,
 } = {}) {
-  if (!inboxToken) {
-    const err = new Error('inboxToken required');
-    err.code = 'no_auth';
-    throw err;
-  }
   const fetchFn = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
   if (!fetchFn) {
     const err = new Error('no fetch available in this environment');
@@ -61,7 +56,7 @@ export async function loadAllArticles({
   const repo = repoImpl || defaultKnowledgeRepo;
   const headers = {
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${inboxToken}`,
+    ...(inboxToken ? { Authorization: `Bearer ${inboxToken}` } : {}),
   };
   const emit = (payload) => {
     try { onProgress && onProgress(payload); } catch { /* listener errors are not fatal */ }
