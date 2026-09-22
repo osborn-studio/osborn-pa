@@ -19,7 +19,7 @@ const run = (overrides = {}) => persistCapture({ db: db(), userId, input: input(
 describe('dark canonical capture adapter', () => {
   it('passes authenticated user, normalized capture and explicit trusted origin to one RPC', async () => {
     const client = db(); const body = input();
-    expect(await run({ db: client, input: body })).toEqual(result);
+    expect(await run({ db: client, input: body })).toEqual({ ...result, capture: { ...result.capture, client_event_uuid: body.capture.client_event_uuid } });
     expect(client.rpc).toHaveBeenCalledExactlyOnceWith('knowledge_capture', {
       p_user: userId, p_capture: parseCapture(body, options), p_origin_kind: 'manual',
     });
@@ -61,9 +61,11 @@ describe('dark canonical capture adapter', () => {
     await expect(run({ db: client, input: body })).rejects.toMatchObject({ code: 'INVALID_CAPTURE' });
     expect(client.rpc).not.toHaveBeenCalled();
   });
-  it('returns frozen duplicates unchanged', async () => {
+  it('adds event binding to old frozen duplicates without mutating their fields', async () => {
     const duplicate = { ...result, status: 'duplicate' };
-    expect(await run({ db: db(duplicate) })).toEqual(duplicate);
+    const body = input();
+    expect(await run({ db: db(duplicate), input: body })).toEqual({ ...duplicate, capture: { ...duplicate.capture, client_event_uuid: body.capture.client_event_uuid } });
+    expect(duplicate.capture).not.toHaveProperty('client_event_uuid');
   });
   it.each(['IDEMPOTENCY_CONFLICT', 'CAPTURE_EPOCH_CHANGED', 'LEGACY_IDENTITY_BACKFILL_REQUIRED', 'LEGACY_PROJECTION_BACKFILL_REQUIRED',
     'IDENTITY_REVIEW_REQUIRED', 'ITEM_REMOVED', 'LEGACY_CAPTURE_DISABLED'])('preserves safe conflict %s', async code => {
@@ -81,7 +83,8 @@ describe('dark canonical capture adapter', () => {
       canonical: { ...result.canonical, revision_id: randomUUID(), candidate_revision_id: randomUUID() },
       processing: { extraction_state: 'complete', candidate_extraction_state: 'partial', scoring: 'not_requested' },
       materialization: { ...result.materialization, status: 'duplicate', sync_status: 'already_exists', queue_state: 'synced' } };
-    expect(await run({ db: db(complete) })).toEqual(complete);
+    const body = input();
+    expect(await run({ db: db(complete), input: body })).toEqual({ ...complete, capture: { ...complete.capture, client_event_uuid: body.capture.client_event_uuid } });
     await expect(run({ db: db({ ...complete, materialization: { status: 'duplicate', sync_status: 'already_exists', queue_id: null, pending_queue_id: null } }) })).rejects.toMatchObject({ code: 'CAPTURE_PERSISTENCE_FAILED' });
   });
   it('never returns durable success for a failed or malformed projection', async () => {

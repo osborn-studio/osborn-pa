@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, readdir, writeFile, chmod, rm } from 'node:fs/promises';
@@ -13,7 +15,7 @@ const entry = () => ({ source_id: randomUUID(), request: { type: 'url', content:
   supplied_body: { text: 'PRIVATE_BODY', format: 'markdown', coverage: 'unknown' },
 } } });
 const manifest = (count = 2) => freezeDelivery({ endpoint, principal, capture_epoch: 1, entries: Array.from({ length: count }, entry) });
-const ack = () => ({ ok: true, status: 'queued', capture: { durable: true, receipt_id: randomUUID(), first_manual_collection: false },
+const ack = (event) => ({ ok: true, status: 'queued', capture: { client_event_uuid: event, durable: true, receipt_id: randomUUID(), first_manual_collection: false },
   canonical: { content_item_id: randomUUID(), canonical_id: randomUUID(), id: randomUUID() },
   materialization: { pending_queue_id: randomUUID() }, processing: { scoring: 'not_requested' }, title: 'PRIVATE_TITLE' });
 const response = (body, status = 200, user = principal) => Response.json(body, { status, headers: { 'X-PA-Principal': user } });
@@ -35,7 +37,7 @@ test('durable acknowledgement is checkpointed before the next POST; summary neve
     assert.equal(init.redirect, 'error');
     assert.equal(init.headers['X-PA-Expected-Principal'], principal);
     if (init.method === 'GET') return metadata();
-    order.push('post'); return response(ack());
+    order.push('post'); return response(ack(JSON.parse(init.body).capture.client_event_uuid));
   }, checkpoint: async state => { order.push('checkpoint'); assert.equal(state.manifest_digest, m.digest); } });
   assert.deepEqual(order, ['post', 'checkpoint', 'post', 'checkpoint']);
   assert.equal(result.accepted, 2);
@@ -45,12 +47,12 @@ test('durable acknowledgement is checkpointed before the next POST; summary neve
 });
 
 test('lost reply stops the batch and retries the identical frozen event after restart', async () => {
-  const m = manifest(), requests = [], receipt = ack(); let dropped = false, checkpoint;
+  const m = manifest(), requests = [], receipt = ack(m.entries[0].request.capture.client_event_uuid); let dropped = false, checkpoint;
   const fetchImpl = async (_url, init) => {
     if (init.method === 'GET') return metadata();
     requests.push(init.body);
     if (!dropped) { dropped = true; throw Error('secret provider body'); }
-    return response(JSON.parse(init.body).capture.client_event_uuid === m.entries[0].request.capture.client_event_uuid ? receipt : ack());
+    return response(JSON.parse(init.body).capture.client_event_uuid === m.entries[0].request.capture.client_event_uuid ? receipt : ack(JSON.parse(init.body).capture.client_event_uuid));
   };
   const first = await deliverCaptureBatch({ ...options(m), fetchImpl });
   assert.equal(first.stop_code, 'DELIVERY_UNCERTAIN');
@@ -79,38 +81,40 @@ test('unavailable metadata is not misreported as an account mismatch', async () 
 
 test('a durable duplicate acknowledgement is accepted without claiming a new article', async () => {
   const result = await deliverCaptureBatch({ ...options(manifest(1)), fetchImpl: async (_url, init) =>
-    init.method === 'GET' ? metadata() : response({ ...ack(), status: 'duplicate' }) });
+    init.method === 'GET' ? metadata() : response({ ...ack(JSON.parse(init.body).capture.client_event_uuid), status: 'duplicate' }) });
   assert.equal(result.accepted, 1);
   assert.equal(Object.values(result.state.receipts)[0].status, 'duplicate');
 });
 
 test('pending short-link identity remains an accepted capture, not a completed extraction', async () => {
-  const answer = ack(); answer.capture.first_manual_collection = null; answer.processing.identity_state = 'pending_resolution';
-  const result = await deliverCaptureBatch({ ...options(manifest(1)), fetchImpl: async (_url, init) => init.method === 'GET' ? metadata() : response(answer) });
+  const m = manifest(1), answer = ack(m.entries[0].request.capture.client_event_uuid); answer.capture.first_manual_collection = null; answer.processing.identity_state = 'pending_resolution';
+  const result = await deliverCaptureBatch({ ...options(m), fetchImpl: async (_url, init) => init.method === 'GET' ? metadata() : response(answer) });
   assert.equal(result.accepted, 1); assert.equal(result.scope, 'capture_receipts_only');
 });
 
 test('malformed or cross-principal ACK never advances progress', async () => {
-  for (const answer of [response({ status: 'saved' }), response(ack(), 200, randomUUID()), response({ ok: false, code: 'CAPTURE_UNAVAILABLE' }, 503)]) {
+  for (const [answer, code] of [[response({ status: 'saved' }), 'RECEIPT_UNRECOGNIZED'],
+    [response(ack(), 200, randomUUID()), 'RECEIPT_PRINCIPAL_MISMATCH'],
+    [response({ ok: false, code: 'CAPTURE_UNAVAILABLE' }, 503), 'DELIVERY_UNCERTAIN']]) {
     let checkpoints = 0;
     const result = await deliverCaptureBatch({ ...options(manifest()), fetchImpl: async (_url, init) => init.method === 'GET' ? metadata() : answer,
       checkpoint: async () => { checkpoints++; } });
-    assert.equal(checkpoints, 0); assert.equal(result.remaining, 2); assert.ok(result.stop_code);
+    assert.equal(checkpoints, 0); assert.equal(result.remaining, 2); assert.equal(result.stop_code, code);
   }
 });
 
 test('checkpoint failure stops immediately, allowing same receipt replay', async () => {
   let posts = 0;
   await assert.rejects(deliverCaptureBatch({ ...options(manifest()), fetchImpl: async (_url, init) => {
-    if (init.method === 'GET') return metadata(); posts++; return response(ack());
+    if (init.method === 'GET') return metadata(); posts++; return response(ack(JSON.parse(init.body).capture.client_event_uuid));
   }, checkpoint: async () => { throw Error('PRIVATE_PATH'); } }), /CHECKPOINT_FAILED/);
   assert.equal(posts, 1);
 });
 
 test('a receipt recycled for a different event is not counted twice', async () => {
   const receipt = ack();
-  const result = await deliverCaptureBatch({ ...options(manifest()), fetchImpl: async (_url, init) => init.method === 'GET' ? metadata() : response(receipt) });
-  assert.equal(result.accepted, 1); assert.equal(result.remaining, 1); assert.equal(result.stop_code, 'DELIVERY_UNCERTAIN');
+  const result = await deliverCaptureBatch({ ...options(manifest()), fetchImpl: async (_url, init) => init.method === 'GET' ? metadata() : response({ ...receipt, capture: { ...receipt.capture, client_event_uuid: JSON.parse(init.body).capture.client_event_uuid } }) });
+  assert.equal(result.accepted, 1); assert.equal(result.remaining, 1); assert.equal(result.stop_code, 'RECEIPT_REUSED');
 });
 
 test('disabled admission and oversized responses stop without advancing a receipt', async () => {
@@ -137,7 +141,7 @@ test('modifying the caller manifest while metadata is in flight cannot change th
   const m = manifest(1), expected = JSON.stringify(m.entries[0].request);
   const result = await deliverCaptureBatch({ ...options(m), fetchImpl: async (_url, init) => {
     if (init.method === 'GET') { m.entries[0].request.capture.supplied_body.text = 'tampered'; return metadata(); }
-    assert.equal(init.body, expected); return response(ack());
+    assert.equal(init.body, expected); return response(ack(JSON.parse(init.body).capture.client_event_uuid));
   } });
   assert.equal(result.accepted, 1);
 });
@@ -158,7 +162,7 @@ test('concurrent stale checkpoints recover through same-event replay', async () 
   const fetchImpl = async (_url, init) => {
     if (init.method === 'GET') return metadata();
     const event = JSON.parse(init.body).capture.client_event_uuid;
-    if (!committed.has(event)) committed.set(event, ack());
+    if (!committed.has(event)) committed.set(event, ack(event));
     return response(committed.get(event));
   };
   let release, reached;
@@ -187,7 +191,7 @@ test('CLI persists receipts and resumes from disk without re-sending accepted ev
     assert.equal(prepared.entries, 6);
     await assert.rejects(runDeliveryCli(['prepare', input, output], {}), { code: 'EEXIST' });
     let posts = 0;
-    const fetchImpl = async (_url, init) => { if (init.method === 'GET') return metadata(); posts++; return response(ack()); };
+    const fetchImpl = async (_url, init) => { if (init.method === 'GET') return metadata(); posts++; return response(ack(JSON.parse(init.body).capture.client_event_uuid)); };
     await assert.rejects(runDeliveryCli(['apply', output, root], {}, fetchImpl), /CAPTURE_DELIVERY_DISABLED/);
     assert.equal(posts, 0);
     const env = { KNOWLEDGE_CAPTURE_DELIVERY: 'apply', KNOWLEDGE_DELIVERY_ENDPOINT: endpoint, KNOWLEDGE_DELIVERY_PRINCIPAL: principal, INTEGRATION_TOKEN: 'private-token' };
@@ -203,4 +207,60 @@ test('CLI persists receipts and resumes from disk without re-sending accepted ev
     await chmod(output, 0o644);
     await assert.rejects(runDeliveryCli(['apply', output, root], env, fetchImpl), /INVALID_PRIVATE_FILE/);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+
+test('freeze rejects unsafe or noncanonical endpoint URLs directly', () => {
+  const m = manifest(1);
+  for (const endpoint of ['http://pa.example/api/knowledge-save', 'https://u:p@pa.example/api/knowledge-save',
+    'https://pa.example/api/knowledge-save?a=1', 'https://pa.example/api/knowledge-save#f',
+    'https://pa.example/api/other', 'https://pa.example/api/knowledge-save/']) {
+    assert.throws(() => freezeDelivery({ ...m, endpoint }), /INVALID_DELIVERY/);
+  }
+});
+
+test('unrecognized receipts and missing or mismatched event binding never checkpoint', async () => {
+  const m = manifest(1), event = m.entries[0].request.capture.client_event_uuid;
+  for (const [answer, code] of [[{ status: 'saved' }, 'RECEIPT_UNRECOGNIZED'],
+    [ack(), 'RECEIPT_EVENT_MISMATCH'], [ack(randomUUID()), 'RECEIPT_EVENT_MISMATCH']]) {
+    let writes = 0;
+    const result = await deliverCaptureBatch({ ...options(m), checkpoint: async () => { writes++; },
+      fetchImpl: async (_url, init) => init.method === 'GET' ? metadata() : response(answer) });
+    assert.equal(result.stop_code, code); assert.equal(result.accepted, 0); assert.equal(writes, 0);
+  }
+  const good = await deliverCaptureBatch({ ...options(m), fetchImpl: async (_url, init) => init.method === 'GET' ? metadata() : response(ack(event)) });
+  assert.equal(good.state.receipts[event].client_event_uuid, event);
+  for (const value of [undefined, randomUUID()]) {
+    const bad = structuredClone(good.state); bad.receipts[event].client_event_uuid = value;
+    await assert.rejects(deliverCaptureBatch({ ...options(m), state: bad, fetchImpl: () => { throw Error('must not request'); } }), /INVALID_DELIVERY/);
+  }
+});
+
+test('real redirects are refused for metadata and POST without forwarding credentials or content', async () => {
+  let targetHits = 0, originPosts = 0, phase;
+  const target = createServer((_req, res) => { targetHits++; res.end('unexpected'); });
+  const origin = createServer((req, res) => {
+    if (req.method === 'POST') originPosts++;
+    if (phase === 'metadata' || req.method === 'POST') {
+      res.writeHead(302, { Location: `http://127.0.0.1:${target.address().port}/leak` }); res.end();
+    } else {
+      res.setHeader('X-PA-Principal', principal); res.setHeader('Content-Type', 'application/json');
+      metadata().text().then(body => res.end(body));
+    }
+  });
+  target.listen(0, '127.0.0.1'); await once(target, 'listening');
+  origin.listen(0, '127.0.0.1'); await once(origin, 'listening');
+  try {
+    for (phase of ['metadata', 'post']) {
+      let checkpoints = 0;
+      const result = await deliverCaptureBatch({ ...options(manifest(1)), checkpoint: async () => { checkpoints++; },
+        fetchImpl: (_url, init) => fetch(`http://127.0.0.1:${origin.address().port}/api/knowledge-save`, init) });
+      assert.equal(result.stop_code, phase === 'metadata' ? 'METADATA_UNAVAILABLE' : 'DELIVERY_UNCERTAIN');
+      assert.equal(result.accepted, 0); assert.equal(checkpoints, 0); assert.equal(targetHits, 0);
+      assert.equal(originPosts, phase === 'metadata' ? 0 : 1);
+    }
+  } finally {
+    origin.closeAllConnections(); target.closeAllConnections();
+    await Promise.all([new Promise(r => origin.close(r)), new Promise(r => target.close(r))]);
+  }
 });
