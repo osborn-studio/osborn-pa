@@ -53,6 +53,8 @@ jobs:
         run: node apps/web/scripts/test-workspace-view-navigation-browser.mjs
       - name: Web unit and contract tests
         run: npm test --workspace human-calendar
+      - name: Offline IMA import planning
+        run: node --test apps/web/scripts/test-ima-import-plan.mjs
       - name: PostgreSQL app-state conditional writes
         run: node apps/web/scripts/test-app-state-cas-db.mjs
       - name: PostgreSQL app-state operation receipts
