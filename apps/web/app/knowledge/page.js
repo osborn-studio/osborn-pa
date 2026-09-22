@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import knowledgeRepo from '../../lib/local/repos/knowledge';
 import outbox from '../../lib/local/outbox';
+import { enqueueKnowledgeAction } from '../../lib/local/knowledge-bridge';
 import { TOKEN, hdrs } from '../../components/knowledge/helpers';
 import { I } from '../../components/knowledge/icons';
 import { S } from '../../components/knowledge/styles';
@@ -15,6 +16,7 @@ import WorkspaceSwitcher from '../../components/knowledge/WorkspaceSwitcher';
 
 // ── Main ──
 export default function KnowledgePage() {
+  const [mutationError, setMutationError] = useState(null);
   const [articles, setArticles] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -155,7 +157,12 @@ export default function KnowledgePage() {
 
   // Phase B: knowledge mutations 走 outbox。Optimistic UI + IDB → enqueue → 立即尝试 replay。
   // dedupeBucket 区分 read/star/archive，避免 toggleRead 和 toggleStar 的 patch 互相覆盖。
-  const enqueueKnowledgeMutation = useCallback(async (id, status) => {
+  const enqueueKnowledgeMutation = useCallback(async (id, status, revision) => {
+    if (process.env.NEXT_PUBLIC_PA_BRIDGE_ENABLED === 'on') {
+      await enqueueKnowledgeAction({ id, status, revision, headers: hdrs });
+      outbox.replay({ fetcher: fetch }).then(result => { if (result.dead || result.blocked) setMutationError('操作未同步：请在同步状态中检查并丢弃冲突操作，刷新列表后重新执行。'); }).catch(() => {});
+      return;
+    }
     await outbox.enqueue({
       entity: 'knowledge',
       op: 'patch',
@@ -176,29 +183,32 @@ export default function KnowledgePage() {
   const toggleRead = useCallback(async (article, force) => {
     const ns = force ? 'read' : (article.read_at ? 'unread' : 'read');
     if (force && article.read_at) return;
+    try { await enqueueKnowledgeMutation(article.id, ns, article.bridge_revision); setMutationError(null); }
+    catch (e) { setMutationError(e.message); return; }
     const nextReadAt = ns === 'read' ? new Date().toISOString() : null;
     setArticles(prev => prev.map(a => a.id === article.id ? { ...a, read_at: nextReadAt } : a));
     knowledgeRepo.patchArticle(article.id, { read_at: nextReadAt }).catch(() => {});
-    try { await enqueueKnowledgeMutation(article.id, ns); }
-    catch (e) { console.error(e); }
+
   }, [enqueueKnowledgeMutation]);
 
   const archiveArticle = useCallback(async (article) => {
+    try { await enqueueKnowledgeMutation(article.id, 'archive', article.bridge_revision); setMutationError(null); }
+    catch (e) { setMutationError(e.message); return; }
     setArticles(prev => prev.filter(a => a.id !== article.id));
     setSelectedId(null);
     setTotal(t => Math.max(0, t - 1));
     knowledgeRepo.removeArticle(article.id).catch(() => {});
-    try { await enqueueKnowledgeMutation(article.id, 'archive'); }
-    catch (e) { console.error(e); }
+
   }, [enqueueKnowledgeMutation]);
 
   const toggleStar = useCallback(async (article) => {
     const ns = article.starred_at ? 'unstar' : 'star';
+    try { await enqueueKnowledgeMutation(article.id, ns, article.bridge_revision); setMutationError(null); }
+    catch (e) { setMutationError(e.message); return; }
     const nextStarredAt = ns === 'star' ? new Date().toISOString() : null;
     setArticles(prev => prev.map(a => a.id === article.id ? { ...a, starred_at: nextStarredAt } : a));
     knowledgeRepo.patchArticle(article.id, { starred_at: nextStarredAt }).catch(() => {});
-    try { await enqueueKnowledgeMutation(article.id, ns); }
-    catch (e) { console.error(e); }
+
   }, [enqueueKnowledgeMutation]);
 
   const [translating, setTranslating] = useState(false);
@@ -254,6 +264,8 @@ export default function KnowledgePage() {
   // ── Mobile: show reading view fullscreen ──
   if (isMobile && selected) {
     return (
+      <>
+      {mutationError && <p role="alert">{mutationError}</p>}
       <ReadingPanel
         article={selected}
         content={content}
@@ -271,11 +283,13 @@ export default function KnowledgePage() {
         ttsProps={{ progress: ttsProgress, speed, voice: ttsVoice, seekTo, skipForward, cycleSpeed, changeVoice }}
         isMobile
       />
+      </>
     );
   }
 
   return (
     <div style={S.shell}>
+      {mutationError && <p role="alert">{mutationError}</p>}
       {/* ── Left Panel: List ── */}
       <div style={isMobile ? S.listFull : S.listPanel}>
         {/* Header */}
