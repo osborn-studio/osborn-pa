@@ -1,6 +1,6 @@
 # PA Reader → Brain feedback → Alpha candidate — S3
 
-Status: implementation and isolated engineering conformance; **not operational acceptance or production deployment**. S3.4's authorized user walkthrough remains outstanding. The synthetic source processing permission from S1 does not grant PA display or Alpha export. The additional purpose question remains unanswered. Test grants below are test doubles, not owner decisions.
+Status: S3 implementation and **authorized synthetic S3.4 walkthrough passed**. See [walkthrough/README.md](walkthrough/README.md) for the new permission, real business API/DB/consumer/UI receipts and boundaries. The old `golden/` remains test-only. Production/cloud enablement is still blocked separately by D1.
 
 ## Delivered behavior
 
@@ -33,11 +33,11 @@ node apps/web/scripts/bridge/reader-cli.mjs verify-candidate docs/handoffs/pa-br
 
 The PostgreSQL harness creates/stops a fresh Unix-socket database and never loads `.env` or production credentials. Brain tests use new temporary databases and disable fetch. Browser tests use actual Next/Chromium/IndexedDB but mock server responses; they are not a live deployed PA→Brain walkthrough. JSONB roundtrip tests exercise real cache/config serialization but use test source context, not operational owner grants.
 
-Authenticated PA route `/api/knowledge-brain`: GET result/claim, delivery status, owned scopes; POST import, value, prepare, ack, candidate, purge. POST limit 2 MiB, strict JSON, same-origin browser mutations; no-store responses. Use the UI's explicit scope selector for historical workspace feedback. CLI network operations require explicit `PA_BRIDGE_URL` and private `PA_BRIDGE_TOKEN`; there is no default service address. Import the CLI's UTF-8 `result-transport` file in Reader. Transfer → injected Brain consumer → durable receipt file → PA ack; export alone is never delivery.
+Authenticated PA route `/api/knowledge-brain`: GET result/claim, delivery status, owned scopes; POST import, value, prepare, ack, candidate, purge. POST limit 2 MiB, strict JSON, same-origin browser mutations (`PA_READER_PUBLIC_ORIGIN` sets the single trusted public origin behind a proxy); no-store responses. Use the UI's explicit scope selector for historical workspace feedback. CLI network operations require explicit `PA_BRIDGE_URL` and private `PA_BRIDGE_TOKEN`; there is no default service address. Import the CLI's UTF-8 `result-transport` file in Reader. Transfer → injected Brain consumer → durable receipt file → PA ack; export alone is never delivery.
 
-## Exit conditions still open
+## Remaining deployment conditions
 
-1. Owner authorizes the new synthetic sample's PA Reader display and local Alpha export purposes, then perform and record S3.4's actual user walkthrough (behavior receipt + value receipt + candidate).
+1. S3.4 closed with explicit user authorization and agent-mediated synthetic operation; fourth-station handoff is ready. This is not an independent human research label.
 2. D1 jointly freezes cloud deployment authorization, endpoint/auth/scope/receipt/limits and transport conformance. Frozen `local_brain_processing` / `brain-local` do not authorize cloud usage; any deployment mode except `local_conformance` is blocked.
 3. Target PA/Brain are separate services on the same cloud host, separate credentials/storage. Mac mini is only lightweight IMA capture/optional copies. Production enablement remains gated by v1.2.1 deployment requirements. No production migration, Jev, OSStack development, Alpha/DSH relocation or S4 implementation occurred here.
 

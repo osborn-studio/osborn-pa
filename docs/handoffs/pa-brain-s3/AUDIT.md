@@ -52,3 +52,8 @@ A third focused Opus 5 invocation checks the corrected P1 paths with the previou
 [Original final review](audit/opus-5-final.md), [actual model receipt](audit/opus-5-final-receipt.json). Claude verdict: **PASS (local engineering)**; **No P0/P1 remaining in these paths**. This is a scoped independent code-review conclusion, not a warranty or a deployment approval. The source-selector check was already in the frozen S2 verifier; the final reviewer’s “now requires” describes newly supplied evidence, not a contract change.
 
 Non-blocking notes retained: missing citation source fails closed (generic status); metadata-only multi-source imports have weaker ingress checking but cannot expose content and every display is revalidated; transfer blocked list is a bounded sample (full counts in delivery status); explicit retries may increase attempts indefinitely. Migration parity was verified by the actual harness. Final host regression: 149 files / 1,718 tests, build, browser, PostgreSQL and unchanged Brain consumer all passed.
+
+
+## Authorized S3.4 follow-up
+
+User subsequently granted local synthetic display/export. Actual business-route walkthrough found and fixed public-origin configuration and an unstable workspace callback in `db842d3`. [Evidence and follow-up Opus 5 reviews](walkthrough/README.md). Final production-delta review reports no concrete P0/P1; host verification passed 1,719 tests, build and real browser/PostgREST/PG/Brain flow. The earlier pending authorization statements are historical, superseded by the recorded explicit consent.
