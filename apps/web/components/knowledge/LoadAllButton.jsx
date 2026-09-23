@@ -34,11 +34,6 @@ export default function LoadAllButton({ inboxToken, isMobile = false }) {
     // Hard gate: only idle or error can start. done locks the button
     // for DONE_FLASH_MS so the user actually sees the completion state.
     if (state.phase !== 'idle' && state.phase !== 'error') return;
-    if (!inboxToken) {
-      setState({ phase: 'error', label: '未登录' });
-      setTip('缺少 INBOX_TOKEN，无法访问云端 API');
-      return;
-    }
     setState({ phase: 'enumerate', label: '枚举中…' });
     setTip('正在从云端获取文章清单');
     try {

@@ -1,0 +1,15 @@
+{
+  "schema_name": "pa-s34-authorization-record",
+  "schema_version": "1.0",
+  "recorded_on": "2026-09-22",
+  "basis": "Explicit user confirmation in this Codex task",
+  "request": "是否允许本次合成工程样例用于本机 PA Reader 展示，并导出给 Alpha 本地验收？私人材料和外部模型处理继续不在授权范围内。",
+  "reply": "Okay，go ahead",
+  "material": "Newly authored synthetic engineering sample only",
+  "purposes": ["local_brain_processing", "pa_reader_display", "alpha_research_import"],
+  "recipients": ["brain-local", "pa-reader", "alpha-local"],
+  "external_processing": "deny",
+  "private_material": "excluded",
+  "production_deployment": "not_authorized",
+  "operator": "Codex acting on the user's explicit instruction; not evidence of an independent human research judgment"
+}

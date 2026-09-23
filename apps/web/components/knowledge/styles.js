@@ -1,5 +1,6 @@
 // ── Styles ──
 export const S = {
+  mutationAlert: { position: 'fixed', bottom: 76, left: 16, right: 16, zIndex: 200, maxWidth: 560, margin: 0, padding: '12px 16px', borderRadius: 8, background: 'var(--bg-1)', border: '1px solid var(--accent)', color: 'var(--text)', fontSize: 13 },
   // Shell
   shell: { display: 'flex', minHeight: '100vh', background: 'linear-gradient(170deg,var(--bg-0),var(--bg-1) 40%,var(--bg-2))', fontFamily: "var(--font-body)", color: 'var(--text)' },
 

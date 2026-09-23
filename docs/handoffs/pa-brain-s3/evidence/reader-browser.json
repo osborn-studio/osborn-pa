@@ -1,0 +1,302 @@
+{
+  "method": "real Chromium / actual Next app / mocked local auth+API / real IndexedDB",
+  "checks": [
+    "session-only reader opens without NEXT_PUBLIC_INBOX_TOKEN",
+    "network retry preserves complete event body and ID",
+    "read → unread → read produces new IDs and advancing CAS revisions",
+    "persisted revision survives reload with stale list revision",
+    "terminal conflict becomes dead and displays recovery guidance",
+    "session-only bulk content cache works",
+    "S3 actual Reader displays mocked Brain result, queues value feedback, and hides body after permission denial",
+    "missing session redirects to login; all reader API requests omit bearer"
+  ],
+  "requests": [
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "status": "read",
+      "event_id": "4a1331a9-c983-4842-a592-ab76fa51d934",
+      "expected_revision": 0,
+      "occurred_at": "2026-09-22T12:51:05.900Z"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "status": "read",
+      "event_id": "4a1331a9-c983-4842-a592-ab76fa51d934",
+      "expected_revision": 0,
+      "occurred_at": "2026-09-22T12:51:05.900Z"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "status": "unread",
+      "event_id": "77e2b6e0-c5c0-414d-bcf1-a08448359c65",
+      "expected_revision": 1,
+      "occurred_at": "2026-09-22T12:51:06.150Z"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "status": "read",
+      "event_id": "ca7a1399-db1a-48de-b8bd-60d4dea4c87e",
+      "expected_revision": 2,
+      "occurred_at": "2026-09-22T12:51:06.250Z"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "status": "star",
+      "event_id": "654e9f68-3185-428c-abb9-18f214de7fc3",
+      "expected_revision": 3,
+      "occurred_at": "2026-09-22T12:51:06.885Z"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "status": "unstar",
+      "event_id": "aa2be078-e79f-49c7-93c0-553c9bd2c049",
+      "expected_revision": 4,
+      "occurred_at": "2026-09-22T12:51:06.983Z"
+    },
+    {
+      "id": "99999999-9999-4999-8999-999999999999",
+      "action": "value",
+      "value": "changed_view",
+      "phase": "after_reading",
+      "reason": "Synthetic browser conformance judgment",
+      "event_id": "65d2af58-d176-4388-9f51-65a93912d3c2",
+      "expected_revision": 0,
+      "occurred_at": "2026-09-22T12:51:07.801Z"
+    }
+  ],
+  "apiHeaders": [
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-list",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-read",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-read",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-read",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-read",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-list",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-read",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-read",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-list",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-content",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-list",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-content",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-list",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-list",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-list",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-content",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-brain",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-list",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    }
+  ],
+  "pageErrors": []
+}

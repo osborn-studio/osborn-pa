@@ -1,3 +1,4 @@
+import { recordBridgeEvent, bridgeError } from '../lib/bridge/service.js';
 import { getServiceSupabase } from '../lib/knowledge/supabase.js';
 import { resolveAuthorizedUser } from '../lib/auth/resolve-user.js';
 
@@ -26,6 +27,10 @@ async function readRequest(request) {
     if (!body || Array.isArray(body) || typeof body.id !== 'string' || !UUID.test(body.id)
       || typeof body.status !== 'string' || !Object.hasOwn(KNOWLEDGE_STATUS_EVENTS, body.status)) throw new Error();
     // Old external clients must upgrade; inventing a server UUID cannot make retries safe.
+    if (body.event_id !== undefined) {
+      if (body.event_uuid !== undefined || typeof body.event_id !== 'string' || !UUID.test(body.event_id)) throw new Error();
+      return body;
+    }
     if (body.event_uuid === undefined) throw failure('READER_CLIENT_UPGRADE_REQUIRED', 426);
     if (typeof body.event_uuid !== 'string' || !UUID.test(body.event_uuid)) throw new Error();
     return body;
@@ -43,7 +48,20 @@ export async function PATCH(request) {
     const { userId } = await resolveAuthorizedUser(request);
     if (!userId || !UUID.test(userId) || !process.env.OWNER_USER_ID || userId !== process.env.OWNER_USER_ID)
       return Response.json({ error: 'Unauthorized' }, { status: 401 });
-    const { id, status, event_uuid } = await readRequest(request);
+    const body = await readRequest(request);
+    const { id, status, event_uuid } = body;
+    if (body.event_id !== undefined) {
+      try {
+        const result = await recordBridgeEvent(getServiceSupabase(), {
+          userId, id, event_id: body.event_id, event_type: KNOWLEDGE_STATUS_EVENTS[status],
+          expected_revision: body.expected_revision, occurred_at: body.occurred_at,
+        });
+        return Response.json({ ...result, receipt_status: result.status, id, status });
+      } catch (error) {
+        const response = bridgeError(error);
+        return Response.json(response.body, { status: response.status });
+      }
+    }
     const { data, error } = await getServiceSupabase().rpc('knowledge_legacy_reader_status', {
       p_user: userId, p_saved: id, p_event: event_uuid, p_status: status,
     });
