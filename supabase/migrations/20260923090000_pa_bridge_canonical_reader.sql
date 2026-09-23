@@ -272,5 +272,6 @@ begin
     values(p_user,p_event,s.id,i.id,p_status,result);
   return result;
 end $$;
+revoke all on function public.pa_bridge_capture(uuid,uuid,uuid,text,text,text,text,uuid,boolean),public.pa_bridge_event(uuid,uuid,uuid,text,bigint,jsonb,timestamptz) from public,anon,authenticated;
 grant execute on function public.pa_bridge_capture(uuid,uuid,uuid,text,text,text,text,uuid,boolean),public.pa_bridge_event(uuid,uuid,uuid,text,bigint,jsonb,timestamptz) to service_role;
 commit;
