@@ -1,0 +1,143 @@
+{
+  "method": "real Chromium / actual Next app / mocked local auth+API / real IndexedDB",
+  "checks": [
+    "session-only reader opens without NEXT_PUBLIC_INBOX_TOKEN",
+    "network retry preserves complete event body and ID",
+    "read → unread → read produces new IDs and advancing CAS revisions",
+    "persisted revision survives reload with stale list revision",
+    "terminal conflict becomes dead and displays recovery guidance",
+    "session-only bulk content cache works",
+    "missing session redirects to login; all reader API requests omit bearer"
+  ],
+  "requests": [
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "status": "read",
+      "event_id": "e4b26967-9c11-441b-928a-bdba48d21b3e",
+      "expected_revision": 0,
+      "occurred_at": "2026-09-22T10:00:13.738Z"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "status": "read",
+      "event_id": "e4b26967-9c11-441b-928a-bdba48d21b3e",
+      "expected_revision": 0,
+      "occurred_at": "2026-09-22T10:00:13.738Z"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "status": "unread",
+      "event_id": "a2a67cdc-cc7d-480e-8381-199150f0a9b3",
+      "expected_revision": 1,
+      "occurred_at": "2026-09-22T10:00:13.962Z"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "status": "read",
+      "event_id": "e85d1332-69aa-4d79-8952-60a3e9462fa2",
+      "expected_revision": 2,
+      "occurred_at": "2026-09-22T10:00:14.061Z"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "status": "star",
+      "event_id": "25122b8f-3798-4fe6-a617-58e5871f42ff",
+      "expected_revision": 3,
+      "occurred_at": "2026-09-22T10:00:14.845Z"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "status": "unstar",
+      "event_id": "2866b15f-fb17-43eb-a915-51fdf2d2ac98",
+      "expected_revision": 4,
+      "occurred_at": "2026-09-22T10:00:14.946Z"
+    }
+  ],
+  "apiHeaders": [
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-list",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-read",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-read",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-read",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-read",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-list",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-read",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-read",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge/workspaces",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-list",
+      "authorization": null
+    },
+    {
+      "path": "/api/knowledge-content",
+      "authorization": null
+    }
+  ],
+  "pageErrors": []
+}

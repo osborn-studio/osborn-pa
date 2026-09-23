@@ -1,0 +1,1 @@
+{"status":"passed","check":"real JSONB result cache and trusted config roundtrip; grant removal hides body","test_only":true}

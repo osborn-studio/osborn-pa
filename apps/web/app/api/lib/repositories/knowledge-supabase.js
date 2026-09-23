@@ -27,6 +27,17 @@ export function createKnowledgeRepository(scope = {}, { supabase = null } = {}) 
       }
       return record;
     },
+    replaceOwned: async (id, input) => {
+      if (!scope.userId) throw new Error("user_scope_required");
+      const sb = supabase || getSupabase();
+      const { data, error } = await sb.from("saved_urls").update({
+        title: input.title, tags: input.tags || [], obsidian_path: input.obsidianPath,
+        summary: input.summary || null, content: input.content || null, source_type: input.sourceType || null,
+      }).eq("id", id).eq("user_id", scope.userId).select("id, url, title, tags, obsidian_path, created_at, channel, source_type").maybeSingle();
+      if (error) throw error;
+      if (!data) throw new Error("knowledge_not_found");
+      return data;
+    },
     update: async (url, patch) => {
       const sb = supabase || getSupabase();
       const { error } = await applyReadScope(

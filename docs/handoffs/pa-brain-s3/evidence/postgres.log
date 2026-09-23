@@ -1,0 +1,14 @@
+psql:/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA/apps/web/scripts/migrations/0020-knowledge-canonical-tables.sql:52: NOTICE:  policy "own content_item" for relation "content_item" does not exist, skipping
+psql:/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA/apps/web/scripts/migrations/0020-knowledge-canonical-tables.sql:75: NOTICE:  policy "own source_asset" for relation "source_asset" does not exist, skipping
+psql:/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA/apps/web/scripts/migrations/0021-knowledge-grains.sql:39: NOTICE:  policy "own grain" for relation "grain" does not exist, skipping
+psql:/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA/apps/web/scripts/migrations/0024-workspaces.sql:65: NOTICE:  policy "read member workspaces" for relation "workspace" does not exist, skipping
+psql:/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA/apps/web/scripts/migrations/0024-workspaces.sql:68: NOTICE:  policy "owner writes workspace" for relation "workspace" does not exist, skipping
+psql:/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA/apps/web/scripts/migrations/0024-workspaces.sql:73: NOTICE:  policy "read own memberships" for relation "workspace_member" does not exist, skipping
+psql:/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA/apps/web/scripts/migrations/0024-workspaces.sql:77: NOTICE:  policy "owner manages membership" for relation "workspace_member" does not exist, skipping
+psql:/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA/apps/web/scripts/migrations/0024-workspaces.sql:89: NOTICE:  policy "workspace read content_item" for relation "content_item" does not exist, skipping
+psql:/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA/apps/web/scripts/migrations/0024-workspaces.sql:92: NOTICE:  policy "workspace write content_item" for relation "content_item" does not exist, skipping
+psql:/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA/apps/web/scripts/migrations/0024-workspaces.sql:96: NOTICE:  policy "workspace read grain" for relation "grain" does not exist, skipping
+psql:/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA/apps/web/scripts/migrations/0024-workspaces.sql:99: NOTICE:  policy "workspace write grain" for relation "grain" does not exist, skipping
+{"status":"accepted","payload_digest":"008a0e9c7d23224d1ae8e101b0147d97a85770935ca36252931a9838d545ccba","source_ref":{"owner_scope":{"user_id":"11111111-1111-4111-8111-111111111111","workspace_id":null},"owner_system":"pa","raw_sha256":"08e377bc0d3c75f5c6ea44bc4a225dbeed30ff3be913a3d9e55a3cf25c515589","source_id":"22222222-2222-4222-8222-222222222222","version_id":"6287d8af-7592-4f7e-8f20-975318957e02"},"content_status":"available","history_completeness":"unknown"}
+{"status":"passed","labels":5,"restart_replay":"duplicate","brainRoot":"/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-brain-studio","root":"/tmp/pa-s1-pg.2Wj2J3/brain-consumer-Cp71Rh"}
+PASS: PostgreSQL integration, standalone source pack, rollback. Evidence: /tmp/pa-s1-pg.2Wj2J3

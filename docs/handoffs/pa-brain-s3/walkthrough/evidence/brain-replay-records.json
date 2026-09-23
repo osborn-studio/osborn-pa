@@ -1,0 +1,105 @@
+{
+  "receipts": {
+    "receipts": [
+      {
+        "receipt_id": "5facb3f4-9a3f-4517-b7f5-9b08cb94c064",
+        "consumer": "brain-local",
+        "input_pack_or_event_id": "52d4da50-d4b3-4e4a-9372-a0d684969a16",
+        "input_sha256": "d2444c51f203e5eb26f631c1e51c6e089ad794e798f103ec244e3181d3630893",
+        "received_at": "2026-09-22T13:29:11.025Z",
+        "status": "duplicate",
+        "consumer_record_refs": [
+          "52d4da50-d4b3-4e4a-9372-a0d684969a16"
+        ],
+        "next_cursor": 2,
+        "observed_max_sequence": 2,
+        "missing_sequence_ranges": []
+      },
+      {
+        "receipt_id": "b36c6ab3-ec3f-437c-bcbf-56c3f0797a42",
+        "consumer": "brain-local",
+        "input_pack_or_event_id": "e965ad76-755d-491f-9da8-f6e6d4314bef",
+        "input_sha256": "34227dce93a660f6c32549e7eef9e6f5f9d2e433e30c843499d5ab546a018b00",
+        "received_at": "2026-09-22T13:29:11.028Z",
+        "status": "duplicate",
+        "consumer_record_refs": [
+          "e965ad76-755d-491f-9da8-f6e6d4314bef",
+          "ee5038c5-2942-4fe3-9664-bdc39e617419"
+        ],
+        "next_cursor": 2,
+        "observed_max_sequence": 2,
+        "missing_sequence_ranges": []
+      }
+    ],
+    "errors": [],
+    "status": "accepted",
+    "next_cursor": 2
+  },
+  "behavior": [
+    {
+      "event_id": "52d4da50-d4b3-4e4a-9372-a0d684969a16",
+      "event_type": "knowledge.read",
+      "actor_ref": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+      "local_actor_ref": "owner",
+      "owner_scope": {
+        "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+        "workspace_id": null
+      },
+      "source_ref": {
+        "source_id": "faa1578d-b6ae-494d-9473-030473428f57",
+        "raw_sha256": "9ca778b245c889f4219efeaf8f7ae77853cd3ec706f88337843cb08e67c0a074",
+        "version_id": "cf544c48-2b50-4400-8dc6-d3cb656b3873",
+        "owner_scope": {
+          "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+          "workspace_id": null
+        },
+        "owner_system": "pa"
+      },
+      "pa_item_id": "78cb9400-a4b9-4d7e-907f-24bbd1cb666b",
+      "state_after": {
+        "read_at": "2026-09-22T13:29:09.875584Z",
+        "starred_at": null,
+        "archived_at": null,
+        "withdrawn_at": null,
+        "scope_revoked": false,
+        "rights_policy_ref": null
+      },
+      "occurred_at": "2026-09-22T13:29:09.709000Z",
+      "received_at": "2026-09-22T13:29:11.025Z",
+      "producer_sequence": 1
+    }
+  ],
+  "value": [
+    {
+      "feedback_id": "ee5038c5-2942-4fe3-9664-bdc39e617419",
+      "event_id": "e965ad76-755d-491f-9da8-f6e6d4314bef",
+      "origin": "pa_reader",
+      "plan_id": null,
+      "source_ref": {
+        "source_id": "faa1578d-b6ae-494d-9473-030473428f57",
+        "raw_sha256": "9ca778b245c889f4219efeaf8f7ae77853cd3ec706f88337843cb08e67c0a074",
+        "version_id": "cf544c48-2b50-4400-8dc6-d3cb656b3873",
+        "owner_scope": {
+          "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+          "workspace_id": null
+        },
+        "owner_system": "pa"
+      },
+      "local_version_id": "ver_3038a06a-ba37-4d0d-9330-3d55e672d39d",
+      "owner_scope": {
+        "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+        "workspace_id": null
+      },
+      "actor_ref": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+      "local_actor_ref": "owner",
+      "decision": "reading.value.changed_view",
+      "phase": "after_reading",
+      "reason": "Synthetic walkthrough: durable receipts distinguish export from confirmed delivery.",
+      "rubric_version": "pa-reading-value/1.0",
+      "occurred_at": "2026-09-22T13:29:10.776000Z",
+      "received_at": "2026-09-22T13:29:11.028Z",
+      "producer_sequence": 2,
+      "supersedes_event_id": null
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+{
+  "schema_name": "pa-feedback-transfer",
+  "schema_version": "1.0",
+  "owner_scope": {
+    "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+    "workspace_id": null
+  },
+  "events": [
+    {
+      "origin": "pa_reader",
+      "plan_id": null,
+      "event_id": "52d4da50-d4b3-4e4a-9372-a0d684969a16",
+      "producer": "pa",
+      "actor_ref": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+      "event_type": "knowledge.read",
+      "extensions": {
+        "pa.control_config": null,
+        "pa.occurred_at_basis": "client_reported"
+      },
+      "pa_item_id": "78cb9400-a4b9-4d7e-907f-24bbd1cb666b",
+      "source_ref": {
+        "source_id": "faa1578d-b6ae-494d-9473-030473428f57",
+        "raw_sha256": "9ca778b245c889f4219efeaf8f7ae77853cd3ec706f88337843cb08e67c0a074",
+        "version_id": "cf544c48-2b50-4400-8dc6-d3cb656b3873",
+        "owner_scope": {
+          "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+          "workspace_id": null
+        },
+        "owner_system": "pa"
+      },
+      "occurred_at": "2026-09-22T13:29:09.709000Z",
+      "owner_scope": {
+        "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+        "workspace_id": null
+      },
+      "received_at": "2026-09-22T13:29:09.875670Z",
+      "schema_name": "feedback-envelope",
+      "state_after": {
+        "read_at": "2026-09-22T13:29:09.875584Z",
+        "starred_at": null,
+        "archived_at": null,
+        "withdrawn_at": null,
+        "scope_revoked": false,
+        "rights_policy_ref": null
+      },
+      "schema_version": "1.0",
+      "state_revision": 1,
+      "idempotency_key": "52d4da50-d4b3-4e4a-9372-a0d684969a16",
+      "semantic_version": "1.0",
+      "producer_sequence": 1,
+      "history_completeness": "partial"
+    },
+    {
+      "phase": "after_reading",
+      "origin": "pa_reader",
+      "reason": "Synthetic walkthrough: durable receipts distinguish export from confirmed delivery.",
+      "plan_id": null,
+      "event_id": "e965ad76-755d-491f-9da8-f6e6d4314bef",
+      "producer": "pa",
+      "actor_ref": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+      "event_type": "reading.value.changed_view",
+      "extensions": {
+        "pa.control_config": null,
+        "pa.occurred_at_basis": "client_reported"
+      },
+      "pa_item_id": "78cb9400-a4b9-4d7e-907f-24bbd1cb666b",
+      "source_ref": {
+        "source_id": "faa1578d-b6ae-494d-9473-030473428f57",
+        "raw_sha256": "9ca778b245c889f4219efeaf8f7ae77853cd3ec706f88337843cb08e67c0a074",
+        "version_id": "cf544c48-2b50-4400-8dc6-d3cb656b3873",
+        "owner_scope": {
+          "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+          "workspace_id": null
+        },
+        "owner_system": "pa"
+      },
+      "occurred_at": "2026-09-22T13:29:10.776000Z",
+      "owner_scope": {
+        "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+        "workspace_id": null
+      },
+      "received_at": "2026-09-22T13:29:10.799146Z",
+      "schema_name": "feedback-envelope",
+      "state_after": {
+        "read_at": "2026-09-22T13:29:09.875584Z",
+        "starred_at": null,
+        "archived_at": null,
+        "withdrawn_at": null,
+        "scope_revoked": false,
+        "rights_policy_ref": null
+      },
+      "rubric_version": "pa-reading-value/1.0",
+      "schema_version": "1.0",
+      "state_revision": 2,
+      "idempotency_key": "e965ad76-755d-491f-9da8-f6e6d4314bef",
+      "semantic_version": "1.0",
+      "producer_sequence": 2,
+      "supersedes_event_id": null,
+      "history_completeness": "partial"
+    }
+  ],
+  "blocked": [],
+  "cursor": 0,
+  "delivery": "pending_consumer_commit"
+}

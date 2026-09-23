@@ -1,0 +1,141 @@
+{
+  "schema_name": "pa-s34-authorization-record",
+  "schema_version": "1.0",
+  "recorded_on": "2026-09-22",
+  "basis": "Explicit user confirmation in this Codex task",
+  "request": "是否允许本次合成工程样例用于本机 PA Reader 展示，并导出给 Alpha 本地验收？私人材料和外部模型处理继续不在授权范围内。",
+  "reply": "Okay，go ahead",
+  "material": "Newly authored synthetic engineering sample only",
+  "purposes": [
+    "local_brain_processing",
+    "pa_reader_display",
+    "alpha_research_import"
+  ],
+  "recipients": [
+    "brain-local",
+    "pa-reader",
+    "alpha-local"
+  ],
+  "external_processing": "deny",
+  "private_material": "excluded",
+  "production_deployment": "not_authorized",
+  "operator": "Codex acting on the user's explicit instruction; not evidence of an independent human research judgment",
+  "scope": {
+    "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+    "workspace_id": null
+  },
+  "source_id": "faa1578d-b6ae-494d-9473-030473428f57",
+  "configs": [
+    {
+      "rights": {
+        "policy_id": "cf4b5585-03d0-4ed5-8131-adf13db7396a",
+        "version": "1.0",
+        "owner_scope": {
+          "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+          "workspace_id": null
+        },
+        "classification": "public",
+        "external_processing": "deny",
+        "allowed_processors": [],
+        "redistribution": "allowed",
+        "basis_ref": "codex-task:user-explicit-s34-authorization-2026-09-22",
+        "approved_by": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+        "approved_at": "2026-09-22T13:29:04.251Z",
+        "valid_until": "2026-09-29T13:29:04.252Z"
+      },
+      "grant": {
+        "grant_id": "30804415-fdd3-48ab-a122-e1faf2c9f739",
+        "scope": {
+          "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+          "workspace_id": null
+        },
+        "input_selector": {
+          "source_ids": [
+            "faa1578d-b6ae-494d-9473-030473428f57"
+          ],
+          "domains": []
+        },
+        "purpose": "local_brain_processing",
+        "recipient_system": "brain-local",
+        "valid_until": "2026-09-29T13:29:04.252Z",
+        "basis_ref": "codex-task:user-explicit-s34-authorization-2026-09-22",
+        "confirmed_by": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+        "confirmed_at": "2026-09-22T13:29:04.251Z"
+      }
+    },
+    {
+      "rights": {
+        "policy_id": "cf4b5585-03d0-4ed5-8131-adf13db7396a",
+        "version": "1.0",
+        "owner_scope": {
+          "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+          "workspace_id": null
+        },
+        "classification": "public",
+        "external_processing": "deny",
+        "allowed_processors": [],
+        "redistribution": "allowed",
+        "basis_ref": "codex-task:user-explicit-s34-authorization-2026-09-22",
+        "approved_by": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+        "approved_at": "2026-09-22T13:29:04.251Z",
+        "valid_until": "2026-09-29T13:29:04.252Z"
+      },
+      "grant": {
+        "grant_id": "b4b45a59-687f-41cc-8867-211a6847fec1",
+        "scope": {
+          "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+          "workspace_id": null
+        },
+        "input_selector": {
+          "source_ids": [
+            "faa1578d-b6ae-494d-9473-030473428f57"
+          ],
+          "domains": []
+        },
+        "purpose": "pa_reader_display",
+        "recipient_system": "pa-reader",
+        "valid_until": "2026-09-29T13:29:04.252Z",
+        "basis_ref": "codex-task:user-explicit-s34-authorization-2026-09-22",
+        "confirmed_by": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+        "confirmed_at": "2026-09-22T13:29:04.251Z"
+      }
+    },
+    {
+      "rights": {
+        "policy_id": "cf4b5585-03d0-4ed5-8131-adf13db7396a",
+        "version": "1.0",
+        "owner_scope": {
+          "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+          "workspace_id": null
+        },
+        "classification": "public",
+        "external_processing": "deny",
+        "allowed_processors": [],
+        "redistribution": "allowed",
+        "basis_ref": "codex-task:user-explicit-s34-authorization-2026-09-22",
+        "approved_by": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+        "approved_at": "2026-09-22T13:29:04.251Z",
+        "valid_until": "2026-09-29T13:29:04.252Z"
+      },
+      "grant": {
+        "grant_id": "13c6d0e1-089e-458e-acc9-b4d26119a74d",
+        "scope": {
+          "user_id": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+          "workspace_id": null
+        },
+        "input_selector": {
+          "source_ids": [
+            "faa1578d-b6ae-494d-9473-030473428f57"
+          ],
+          "domains": []
+        },
+        "purpose": "alpha_research_import",
+        "recipient_system": "alpha-local",
+        "valid_until": "2026-09-29T13:29:04.252Z",
+        "basis_ref": "codex-task:user-explicit-s34-authorization-2026-09-22",
+        "confirmed_by": "0ddca898-7445-4c18-9ef2-1ce85378c879",
+        "confirmed_at": "2026-09-22T13:29:04.251Z"
+      }
+    }
+  ]
+}
