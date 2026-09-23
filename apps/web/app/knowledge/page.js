@@ -212,6 +212,9 @@ export default function KnowledgePage() {
       <ReadingPanel
         article={selected}
         content={content}
+        machineOriginal={reader.loading ? undefined : reader.original}
+        machineSource={reader.source}
+        machineAccount={reader.loadedArticle?.user_id}
         loading={contentLoading}
         onClose={() => setSelectedId(null)}
         onToggleRead={toggleRead}
@@ -305,6 +308,9 @@ export default function KnowledgePage() {
           <ReadingPanel
             article={selected}
             content={content}
+        machineOriginal={reader.loading ? undefined : reader.original}
+        machineSource={reader.source}
+        machineAccount={reader.loadedArticle?.user_id}
             loading={contentLoading}
             onClose={() => setSelectedId(null)}
             onToggleRead={toggleRead}

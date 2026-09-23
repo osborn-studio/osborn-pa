@@ -31,7 +31,9 @@ export function useTranslationReader(selectedId, headers, repo) {
       }).then(data => {
         if (!valid()) return;
         session.loaded = true;
-        const original = data.content || data.summary || null;
+        const original = data.content_status === 'canonical_unavailable' ? null
+          : ['canonical','legacy_unverified'].includes(data.content_status) ? (typeof data.content === 'string' ? data.content : null)
+          : data.content || data.summary || null;
         const source = data.source_revision || null;
         session.source = source;
         const completed = matches(session.pending?.artifact, source) ? session.pending.artifact : null;
