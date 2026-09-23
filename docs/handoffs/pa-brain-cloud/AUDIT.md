@@ -31,3 +31,13 @@ None establishes cloud transport or end-to-end processing acceptance.
 Verified locally: 4,940 web tests, production build, workspace CI and disposable
 PostgreSQL integration. No production PA flags/database changed. Cloud model
 credentials and cross-host automatic transport remain separate unfinished work.
+
+## CI browser fixture correction — 2026-09-23
+
+PR #47 remote Chromium checks exposed missing compile-time definitions for the
+new public Brain feature flags in the standalone esbuild fixtures. Without Next
+replacing those flags, the browser evaluated an undefined `process` object before
+rendering the Reader. Both standalone fixtures now explicitly set the bridge
+flags off, matching the retained canonical Reader scenario under test.
+The digest and reader-status browser scripts pass at 390 px and 1440 px.
+This does not enable any production bridge flags.
