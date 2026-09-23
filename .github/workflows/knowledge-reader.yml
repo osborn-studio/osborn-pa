@@ -103,6 +103,8 @@ jobs:
         run: node apps/web/scripts/test-knowledge-digest-browser.mjs
       - name: PostgreSQL canonical legacy reader status and receipt ordering
         run: node apps/web/scripts/test-knowledge-reader-status-db.mjs
+      - name: PostgreSQL Brain bridge canonical fence and durable receipt integration
+        run: node apps/web/scripts/test-pa-bridge-canonical-db.mjs
       - name: Reader status lost response, reload and two-tab ordering in Chromium
         run: node apps/web/scripts/test-knowledge-reader-status-browser.mjs
       - name: Workspace query navigation browser regression
