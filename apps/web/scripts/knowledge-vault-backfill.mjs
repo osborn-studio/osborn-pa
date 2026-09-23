@@ -32,7 +32,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { writeFile, mkdir, readFile, rename } from 'node:fs/promises';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, realpathSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
@@ -362,7 +362,7 @@ async function main(argv) {
 // Run only when invoked directly (keeps file importable for tests).
 const invokedDirectly = (() => {
   try {
-    return process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+    return process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(process.argv[1]));
   } catch { return false; }
 })();
 

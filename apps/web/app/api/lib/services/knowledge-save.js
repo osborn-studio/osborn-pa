@@ -45,13 +45,15 @@ function buildCanonicalMetadata({
     // M1: stable canonical identity — deterministic from the dedup signals, so
     // the same source keeps one canonical_id across re-saves, overwrites, and
     // note renames (unlike `id`, which is the mutable saved_urls row PK).
-    canonical_id: identity?.canonicalId || null,
+    canonical_id: canonicalRecord?.canonicalId || (process.env.PA_BRIDGE_ENABLED === "on" ? null : identity?.canonicalId) || null,
     canonical_key: identity?.canonicalKey || null,
     identity_signal: identity?.signal || null,
     // content_item / source_asset row ids, present when the canonical layer
     // persisted successfully (best-effort; null when it didn't run or failed).
     content_item_id: canonicalRecord?.contentItemId || null,
     source_asset_id: canonicalRecord?.assetId || null,
+    version_id: canonicalRecord?.versionId || null,
+    bridge_state: canonicalRecord?.bridgeState || "snapshot_required",
     source_url: sourceUrl || null,
     obsidian_path: obsidianPath || null,
     canonical_path: obsidianPath || null,
@@ -138,8 +140,8 @@ async function writeToObsidian(path, content) {
   return res.ok;
 }
 
-async function persistKnowledge({ repo, sourceUrl, title, summary, content, folder, filename, tags, channel, inputType, sourceType, obsidianPath, userId, external }) {
-  const savedRecord = await repo.create({
+async function persistKnowledge({ repo, sourceUrl, title, summary, content, folder, filename, tags, channel, inputType, sourceType, obsidianPath, userId, external, overwriteId = null }) {
+  const input = {
     url: sourceUrl,
     title,
     tags,
@@ -150,7 +152,8 @@ async function persistKnowledge({ repo, sourceUrl, title, summary, content, fold
     sourceType,
     userId,
     external,
-  });
+  };
+  const savedRecord = overwriteId ? await repo.replaceOwned(overwriteId, input) : await repo.create(input);
 
   const markdown = buildKnowledgeMarkdown({
     id: savedRecord?.id || null,
@@ -344,6 +347,7 @@ export async function saveKnowledge(payload, deps = {}) {
       filename,
       tags,
       channel,
+      overwriteId: deps.__overwriteExistingId || null,
       inputType: "article",
       sourceType: extracted.source_type,
       obsidianPath,

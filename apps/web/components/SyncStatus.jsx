@@ -248,7 +248,7 @@ export default function SyncStatus() {
                 <button
                   type="button"
                   disabled={!outbox.canRetry(row)}
-                  title={!outbox.canRetry(row) ? '已有更新的阅读操作，重试旧操作会覆盖新状态；请丢弃旧操作' : '重试这次操作'}
+                  title={!outbox.canRetry(row) ? '该操作无法重试，请检查冲突并刷新列表' : '重试这次操作'}
                   onClick={async () => { await outbox.retry(row.seq); await refreshAll(); }}
                   style={{
                     padding: '5px 10px',
@@ -261,7 +261,7 @@ export default function SyncStatus() {
                     opacity: outbox.canRetry(row) ? 1 : 0.5,
                   }}
                 >
-                  重试
+                  {row.retryable === false ? "需重新操作" : "重试"}
                 </button>
                 <button
                   type="button"
@@ -278,7 +278,7 @@ export default function SyncStatus() {
                     cursor: 'pointer',
                   }}
                 >
-                  {outbox.canDiscard(row) ? '丢弃' : '待确认'}
+                  {!outbox.canDiscard(row) ? '待确认' : row.dedupe_key?.startsWith('knowledge:event:') ? '丢弃该条目待同步操作' : '丢弃'}
                 </button>
               </div>
             ))}

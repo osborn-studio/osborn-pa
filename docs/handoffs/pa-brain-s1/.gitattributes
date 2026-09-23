@@ -1,0 +1,2 @@
+# Raw snapshots are byte-hashed evidence. Never normalize CRLF or show whitespace fixes.
+**/snapshots/raw.txt -text -diff

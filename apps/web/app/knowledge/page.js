@@ -5,6 +5,7 @@ import { useDigestReader } from '../../components/knowledge/useDigestReader.js';
 import { useTranslationReader } from '../../components/knowledge/useTranslationReader.js';
 import knowledgeRepo from '../../lib/local/repos/knowledge';
 import outbox from '../../lib/local/outbox';
+import { enqueueKnowledgeAction } from '../../lib/local/knowledge-bridge';
 import { TOKEN, hdrs } from '../../components/knowledge/helpers';
 import { I } from '../../components/knowledge/icons';
 import { S } from '../../components/knowledge/styles';
@@ -42,6 +43,7 @@ export default function KnowledgePage() {
   // Active workspace (from the switcher). Only ORG workspaces filter the list;
   // personal keeps the full library. Compare by id so the fetch memo is stable.
   const [activeWorkspace, setActiveWorkspace] = useState(null);
+  const handleWorkspaceChange = useCallback((ws) => { setActiveWorkspace(ws); setPage(1); }, []);
   const workspaceFilterId = activeWorkspace?.kind === 'org' ? activeWorkspace.id : null;
 
   // Responsive
@@ -59,7 +61,6 @@ export default function KnowledgePage() {
   }, []);
 
   const fetchArticles = useCallback(async () => {
-    if (!TOKEN) return;
     setLoading(true);
     const filterShape = {
       folder: activeFolder || undefined,
@@ -123,8 +124,16 @@ export default function KnowledgePage() {
 
   // Persist the intent before optimistic UI/cache changes; no network wait.
   // dedupeBucket 区分 read/star/archive，避免 toggleRead 和 toggleStar 的 patch 互相覆盖。
-  const enqueueKnowledgeMutation = useCallback(async (id, status) => {
+  const enqueueKnowledgeMutation = useCallback(async (id, status, revision) => {
     try {
+      if (process.env.NEXT_PUBLIC_PA_BRIDGE_ENABLED === 'on') {
+        await enqueueKnowledgeAction({ id, status, revision });
+        setSaveError('');
+        outbox.replay({ fetcher: fetch }).then(result => {
+          if (result.dead || result.blocked) setSaveError('操作未同步：请检查同步状态，刷新列表后处理冲突。');
+        }).catch(() => {});
+        return true;
+      }
       const seq = await outbox.enqueue(knowledgeReaderMutation(id, status, hdrs));
       if (seq == null) throw new Error('无法将阅读操作保存到本地队列');
       setSaveError('');
@@ -140,14 +149,14 @@ export default function KnowledgePage() {
   const toggleRead = useCallback(async (article, force) => {
     const ns = force ? 'read' : (article.read_at ? 'unread' : 'read');
     if (force && article.read_at) return;
-    if (!await enqueueKnowledgeMutation(article.id, ns)) return;
+    if (!await enqueueKnowledgeMutation(article.id, ns, article.bridge_revision)) return;
     const nextReadAt = ns === 'read' ? new Date().toISOString() : null;
     setArticles(prev => prev.map(a => a.id === article.id ? { ...a, read_at: nextReadAt } : a));
     knowledgeRepo.patchArticle(article.id, { read_at: nextReadAt }).catch(() => {});
   }, [enqueueKnowledgeMutation]);
 
   const archiveArticle = useCallback(async (article) => {
-    if (!await enqueueKnowledgeMutation(article.id, 'archive')) return;
+    if (!await enqueueKnowledgeMutation(article.id, 'archive', article.bridge_revision)) return;
     setArticles(prev => prev.filter(a => a.id !== article.id));
     setSelectedId(null);
     setTotal(t => Math.max(0, t - 1));
@@ -156,7 +165,7 @@ export default function KnowledgePage() {
 
   const toggleStar = useCallback(async (article) => {
     const ns = article.starred_at ? 'unstar' : 'star';
-    if (!await enqueueKnowledgeMutation(article.id, ns)) return;
+    if (!await enqueueKnowledgeMutation(article.id, ns, article.bridge_revision)) return;
     const nextStarredAt = ns === 'star' ? new Date().toISOString() : null;
     setArticles(prev => prev.map(a => a.id === article.id ? { ...a, starred_at: nextStarredAt } : a));
     knowledgeRepo.patchArticle(article.id, { starred_at: nextStarredAt }).catch(() => {});
@@ -187,7 +196,6 @@ export default function KnowledgePage() {
   const hasFilters = activeFolder || activeTag || activeStatus || activeCorpusState || activeActionState || searchQuery;
   const selected = articles.find(a => a.id === selectedId);
 
-  if (!TOKEN) return <div style={S.shell}><p style={{ color: 'rgba(232,230,225,0.5)', textAlign: 'center', marginTop: 80 }}>未配置 INBOX_TOKEN</p></div>;
 
   const saveFailure = saveError && (
     <div role="alert" style={{ position: 'fixed', top: 12, left: 16, right: 16, zIndex: 300, padding: 12, background: '#3b2026', color: '#ffd3d3', borderRadius: 8 }}>
@@ -243,7 +251,7 @@ export default function KnowledgePage() {
           </div>
 
           {/* Workspace switcher (M4 enterprise-view) — switching an org workspace filters the list */}
-          <WorkspaceSwitcher onChange={(ws) => { setActiveWorkspace(ws); setPage(1); }} />
+          <WorkspaceSwitcher onChange={handleWorkspaceChange} />
 
           {/* Search + Filters */}
           <FilterBar

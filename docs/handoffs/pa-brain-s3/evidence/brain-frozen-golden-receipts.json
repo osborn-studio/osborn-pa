@@ -1,0 +1,96 @@
+{
+  "receipts": [
+    {
+      "receipt_id": "c303736e-31eb-438e-b6a6-9683a8e33fad",
+      "consumer": "brain-local",
+      "input_pack_or_event_id": "66666666-6666-4666-8666-666666666666",
+      "input_sha256": "438b232384d39249825a9848d0fa3dc1bf095c311704836ef5aa56a24ca12a9e",
+      "received_at": "2026-09-22T12:50:14.482Z",
+      "status": "accepted",
+      "consumer_record_refs": [
+        "66666666-6666-4666-8666-666666666666"
+      ],
+      "next_cursor": 1,
+      "observed_max_sequence": 1,
+      "missing_sequence_ranges": []
+    },
+    {
+      "receipt_id": "fead34b8-213c-4e01-af45-a905dc3020bb",
+      "consumer": "brain-local",
+      "input_pack_or_event_id": "7c88b588-b21a-4e7e-b89a-8d5130f4b993",
+      "input_sha256": "2393cc7b297f44b36ea72f58b8d15f271f514b3627b344292cb28c2bc277ff09",
+      "received_at": "2026-09-22T12:50:14.483Z",
+      "status": "accepted",
+      "consumer_record_refs": [
+        "7c88b588-b21a-4e7e-b89a-8d5130f4b993",
+        "0f359d94-f815-45bb-818e-854c551d48a7"
+      ],
+      "next_cursor": 2,
+      "observed_max_sequence": 2,
+      "missing_sequence_ranges": []
+    },
+    {
+      "receipt_id": "53a7c639-258d-4602-b00d-7b26d5e38fab",
+      "consumer": "brain-local",
+      "input_pack_or_event_id": "6d417666-72be-40fb-945b-724f57d90636",
+      "input_sha256": "572366ca63fefdc5a0378badbf1697ff4b08de22f298c1821d3b2abd2f5ea63c",
+      "received_at": "2026-09-22T12:50:14.483Z",
+      "status": "accepted",
+      "consumer_record_refs": [
+        "6d417666-72be-40fb-945b-724f57d90636",
+        "534719dc-9ac3-4beb-a182-05a8716020e5"
+      ],
+      "next_cursor": 3,
+      "observed_max_sequence": 3,
+      "missing_sequence_ranges": []
+    },
+    {
+      "receipt_id": "80fbee78-936b-400d-8931-b58d1cd3ec2d",
+      "consumer": "brain-local",
+      "input_pack_or_event_id": "0b20b746-1e0b-41be-be11-350cbbedd407",
+      "input_sha256": "16af88bc1b7f3b5ce3a090acc6c8bdb8b8129b7718a43a316ebb4349660beec5",
+      "received_at": "2026-09-22T12:50:14.484Z",
+      "status": "accepted",
+      "consumer_record_refs": [
+        "0b20b746-1e0b-41be-be11-350cbbedd407",
+        "db1d1452-2aa9-4aea-9fc6-04611db9e665"
+      ],
+      "next_cursor": 4,
+      "observed_max_sequence": 4,
+      "missing_sequence_ranges": []
+    },
+    {
+      "receipt_id": "4bc97922-ff4e-4b20-b4f1-f4bb099a9315",
+      "consumer": "brain-local",
+      "input_pack_or_event_id": "c3c6e6eb-f916-498d-864a-1b644c80f201",
+      "input_sha256": "27772d9089ea8ee7960d74cfda18687b4e3279839d71e457b641e5db159bb286",
+      "received_at": "2026-09-22T12:50:14.484Z",
+      "status": "accepted",
+      "consumer_record_refs": [
+        "c3c6e6eb-f916-498d-864a-1b644c80f201",
+        "bfde7651-84dc-4788-864d-1f39571297d6"
+      ],
+      "next_cursor": 5,
+      "observed_max_sequence": 5,
+      "missing_sequence_ranges": []
+    },
+    {
+      "receipt_id": "9309b842-65ea-480e-b263-bc9004580a8c",
+      "consumer": "brain-local",
+      "input_pack_or_event_id": "7dd293dc-7dde-4b1f-a197-1c71b4cf8518",
+      "input_sha256": "ed9fd44da268d8bd4167184914133ad76e891f66bee2ac51a10327a767ae3e20",
+      "received_at": "2026-09-22T12:50:14.485Z",
+      "status": "accepted",
+      "consumer_record_refs": [
+        "7dd293dc-7dde-4b1f-a197-1c71b4cf8518",
+        "8502954d-3953-4692-99e4-b3d6f6bd64b9"
+      ],
+      "next_cursor": 6,
+      "observed_max_sequence": 6,
+      "missing_sequence_ranges": []
+    }
+  ],
+  "errors": [],
+  "status": "accepted",
+  "next_cursor": 6
+}

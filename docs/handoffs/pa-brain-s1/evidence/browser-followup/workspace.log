@@ -1,0 +1,62 @@
+
+> osborn-pa@0.1.1 ci:workspace
+> npm run ci:governance && npm run test:shared
+
+
+> osborn-pa@0.1.1 ci:governance
+> npm run bootstrap:status && npm run test:bootstrap-status && npm run check:contracts && npm run check:workspace-report && npm run test:sync-policy && npm run test:workspace-readonly && npm run test:workflow-integrity
+
+
+> osborn-pa@0.1.1 bootstrap:status
+> node scripts/bootstrap-status.mjs
+
+osborn-pa bootstrap ready
+
+> osborn-pa@0.1.1 test:bootstrap-status
+> node scripts/bootstrap-status.test.mjs
+
+bootstrap status ok
+
+> osborn-pa@0.1.1 check:contracts
+> node scripts/export-domain-artifacts.mjs --check
+
+domain contract artifacts are up to date
+
+> osborn-pa@0.1.1 check:workspace-report
+> node scripts/workspace-report.mjs --check
+
+workspace status report is up to date
+
+> osborn-pa@0.1.1 test:sync-policy
+> node scripts/sync-policy.test.mjs
+
+sync policy ok
+
+> osborn-pa@0.1.1 test:workspace-readonly
+> node scripts/workspace-readonly.test.mjs
+
+workspace readonly ok
+
+> osborn-pa@0.1.1 test:workflow-integrity
+> node scripts/workflow-integrity.test.mjs
+
+workflow integrity ok
+
+> osborn-pa@0.1.1 test:shared
+> npm run test:domain && npm run test:sdk && npm run test:prompt-kit
+
+
+> osborn-pa@0.1.1 test:domain
+> node packages/domain/domain.test.mjs
+
+domain package ok
+
+> osborn-pa@0.1.1 test:sdk
+> node packages/sdk/sdk.test.mjs
+
+sdk package ok
+
+> osborn-pa@0.1.1 test:prompt-kit
+> node packages/prompt-kit/prompt-kit.test.mjs
+
+prompt-kit package ok

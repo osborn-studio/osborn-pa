@@ -10,10 +10,11 @@
 // (required — content_item.user_id is NOT NULL with no default), scope.scopeReads
 // gates the read filter.
 
+import { bridgeEnabled, requireBridge } from "../bridge/service.js";
 import { getServiceSupabase, applyReadScope } from "./supabase.js";
 import { normalizeTitle, normalizeUrl, contentHash } from "./dedup.js";
 import { deriveCanonicalIdentity } from "./canonical-identity.js";
-import { stampPersonalWorkspaceIfUnassigned } from "./workspace-store.js";
+import { stampPersonalWorkspaceIfUnassigned, ensurePersonalWorkspace } from "./workspace-store.js";
 
 /**
  * Resolve (get-or-create) the canonical content_item for an article the UI
@@ -167,10 +168,38 @@ export async function persistCanonical(args, scope = {}) {
 
     const urlNorm = normalizeUrl(url) || null;
     const hash = contentHash(content);
+    if (bridgeEnabled()) {
+      const sb = getServiceSupabase();
+      await requireBridge(sb);
+      const workspace = await ensurePersonalWorkspace(scope);
+      const { data, error } = await sb.rpc("pa_bridge_capture", {
+        p_user: scope.userId, p_saved: savedUrlId, p_candidate: identity.canonicalId,
+        p_title: normalizeTitle(title), p_url: urlNorm, p_channel: channel || null,
+        p_signal: identity.signal, p_workspace: workspace?.id || null, p_available: !!content && sourceType !== "bookmark",
+      });
+      if (error) throw error;
+      return data;
+    }
 
+
+    // Reuse the persisted owner's identity when titles or paths change.
+    let stableIdentity = identity.canonicalId;
+    if (scope.userId && (savedUrlId || urlNorm)) {
+      const sb = getServiceSupabase();
+      let query = sb.from("content_item").select("canonical_id").eq("user_id", scope.userId);
+      query = savedUrlId ? query.eq("saved_url_id", savedUrlId) : query.eq("url_norm", urlNorm);
+      let { data, error } = await query.maybeSingle();
+      if (error) throw error;
+      if (!data && urlNorm) {
+        const match = await sb.from("content_item").select("canonical_id").eq("user_id", scope.userId).eq("url_norm", urlNorm).maybeSingle();
+        if (match.error) throw match.error;
+        data = match.data;
+      }
+      stableIdentity = data?.canonical_id || stableIdentity;
+    }
     const item = await upsertContentItem(
       {
-        canonicalId: identity.canonicalId,
+        canonicalId: stableIdentity,
         titleNorm: normalizeTitle(title),
         urlNorm,
         contentHash: hash,
@@ -202,7 +231,8 @@ export async function persistCanonical(args, scope = {}) {
       console.error("[canonical] personal-workspace stamp failed:", e?.message);
     }
 
-    return { contentItemId: item.id, assetId: asset?.id || null, workspaceId };
+    return { contentItemId: item.id, canonicalId: item.canonical_id, assetId: asset?.id || null, workspaceId,
+      versionId: null, bridgeState: "snapshot_required" };
   } catch (e) {
     console.error("[canonical] persist failed:", e?.message);
     return null;
