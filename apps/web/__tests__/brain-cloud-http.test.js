@@ -21,3 +21,5 @@ describe('machine routes have separate control and worker authority',()=>{
  it('rejects the public inbox credential on the worker endpoint',async()=>{const x=setup({worker:true});expect((await x.send({action:'claim',request_id:randomUUID()},{authorization:'Bearer public'})).status).toBe(403);expect(x.rpc).not.toHaveBeenCalled();});
  it('retains a stable caller claim ID',async()=>{const x=setup({worker:true}),request_id=randomUUID();await x.send({action:'claim',request_id});expect(x.rpc.mock.calls[0][1].p_input).toEqual({request_id});});
 });
+
+it('execution start is worker-only and preserves the exact execution identity',async()=>{const execution_id=randomUUID(),body={action:'start',job_id:job,execution_id};const x=setup({worker:true});expect((await x.send(body)).status).toBe(200);expect(x.rpc.mock.calls[0][1]).toMatchObject({p_action:'start',p_input:{job_id:job,execution_id}});expect((await setup().send(body)).status).toBe(400);expect((await x.send({...body,execution_id:'invalid'})).status).toBe(400);});

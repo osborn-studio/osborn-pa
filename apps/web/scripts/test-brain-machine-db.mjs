@@ -78,6 +78,10 @@ try {
   const req={request_id:randomUUID()};
   const claims=await Promise.all([parallelSql(accessSql('claim',req)),parallelSql(accessSql('claim',req))]);
   assert.equal(JSON.parse(claims[0]).job_id,job.id);assert.deepEqual(JSON.parse(claims[0]),JSON.parse(claims[1]));
+  const execution={job_id:job.id,execution_id:randomUUID()};
+  const starts=await Promise.all([parallelSql(accessSql('start',execution)),parallelSql(accessSql('start',execution))]);
+  assert.deepEqual(JSON.parse(starts[0]),JSON.parse(starts[1]));assert.equal(JSON.parse(starts[0]).execution_id,execution.execution_id);
+  assert.equal(access('start',{...execution,execution_id:randomUUID()}).code,'BRAIN_START_CONFLICT','rewound Brain cannot start a second execution');
   const emptyReq={request_id:randomUUID()};assert.equal(access('claim',emptyReq).job,null);
   const {DIMENSIONS,analysisDigest}=await import('../app/api/lib/brain-cloud/contract.js');
   const quote={quote:first.body,byte_start:0,byte_end:Buffer.byteLength(first.body)};
@@ -103,8 +107,7 @@ try {
   assert.equal(snapshot(),before,'machine workflow never changes originals, mappings, queues or canonical revisions');
   fails(`UPDATE brain_machine_private.result SET digest='x'`,/BRAIN_IMMUTABLE/);
   const second=fixture();const secondJob=access('enqueue',{...enqueue,authorization_id:randomUUID(),saved_id:second.saved,pins:second.pins}).job;
-  assert.equal(access('claim',emptyReq).job,null,'empty claim remains empty after new enqueue');
-  const secondClaim=access('claim',{request_id:randomUUID()});assert.equal(secondClaim.job.id,secondJob.id);
+  const secondClaim=access('claim',emptyReq);assert.equal(secondClaim.job.id,secondJob.id);
   sql(`UPDATE saved_urls SET content='Changed original' WHERE id=${q(second.saved)}`);
   assert.equal(access('job',{job_id:secondJob.id}).code,'BRAIN_SOURCE_OR_GRANT_HELD');
   sql(`UPDATE brain_machine_private.job SET expires_at=now()-interval '1 second' WHERE id=${q(job.id)}`);
@@ -139,6 +142,7 @@ try {
   assert.equal(ns.body,first.body);assert.notEqual(sql(`SELECT content FROM saved_urls WHERE id=${q(captured.canonical.id)}`),ns.body,'canonical Reader must not use the legacy placeholder');
   const nj=access('enqueue',{...enqueue,authorization_id:randomUUID(),saved_id:captured.canonical.id,pins:ns.pins}).job;
   assert.equal(access('claim',{request_id:randomUUID()}).job.id,nj.id);
+  assert.equal(access('start',{job_id:nj.id,execution_id:randomUUID()}).ok,true);
   const na={...analysis,job_id:nj.id,pins:ns.pins};
   assert.equal(access('publish',{job_id:nj.id,analysis:na,digest:analysisDigest(na)}).ok,true);
   assert.deepEqual(access('load',{saved_id:captured.canonical.id}).artifact,na,'new captures can publish and display without a legacy-import row');

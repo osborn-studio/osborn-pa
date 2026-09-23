@@ -20,7 +20,7 @@ saved originals, canonical revisions, translations, summaries or owner decisions
 ## Transport and recovery
 
 An owner-authorized control endpoint enqueues one source per request; operators use bounded batches of at most 20 requests. A separate
-private worker token grants only claim, result submission and feedback delivery for
+private worker token grants only claim, one-time execution start, result submission and feedback delivery for
 that owner and those jobs. The public inbox token is never sufficient. Browser
 feedback requires a real session; a worker cannot impersonate that session.
 
@@ -55,7 +55,7 @@ This document is a contract for work in progress, not deployment evidence.
 ## Implemented PA slice (2026-09-23)
 
 The additive `20260923180000_brain_machine_analysis.sql` migration provides source
-pins, explicit per-article grants, durable claims (including empty responses),
+pins, explicit per-article grants, durable assigned claims,
 immutable results, CAS feedback and acknowledged feedback outbox delivery. It uses
 the existing canonical foundation/backfill tables. It does not need the local-only
 Reader bridge to be enabled. A private schema has no direct service-role table
@@ -130,3 +130,5 @@ is unavailable, the Reader receives an explicit unavailable state and does not
 substitute a summary or placeholder as the original. Responses are private/no-store.
 The database test holds an account write lock concurrently and verifies the reader
 still completes without waiting or changing any job state.
+
+Execution starts are independently fenced in PA by a first-writer execution UUID. Brain persists its running marker before requesting start and never re-enters it after restart. Restoring a pre-start Brain backup generates a different execution ID, which PA rejects. Restoring or rewinding PA itself requires pausing the worker and explicitly fencing old grants before reactivation. Empty polls bind no job and reuse one claim ID until work exists; assigned claims remain immutable.

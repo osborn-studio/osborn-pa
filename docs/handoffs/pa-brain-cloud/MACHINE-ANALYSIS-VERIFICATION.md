@@ -6,7 +6,7 @@ completed corpus run. Synthetic test decisions are not real owner feedback.
 
 ## Executed checks
 
-- Node 22: 4,973 tests across 224 files passed; production Next.js build passed.
+- Node 22: 4,974 tests across 224 files passed; production Next.js build passed.
 - Disposable local PostgreSQL: concurrent claim/publication replay, source and
   owner fencing, immutable authorization requests, expiry/revocation, CAS feedback,
   outbox acknowledgement, unchanged originals and non-destructive rollback passed.
@@ -50,3 +50,5 @@ Before activation: verify the deployed worker/egress, retain recoverable databas
 evidence, apply only the reviewed additive migration, then complete one actual
 PA → cloud Brain → PA canary. Batch counters must distinguish claimed, returned,
 held, failed, unsupported and actually owner-reviewed articles.
+
+The cross-host adapter review added PA execution fencing: concurrent identical start requests recover one execution identity; a different identity after a Brain rewind is rejected. Empty polling now reuses an unassigned claim ID without database growth. Publication requires a prior start; assigned claims and execution records remain immutable. The disposable PostgreSQL and HTTP authority tests cover this correction.
