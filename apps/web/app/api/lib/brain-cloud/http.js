@@ -3,10 +3,10 @@ import { UUID, exact, fail, validatePins, validateAnalysis, analysisDigest, auth
 const fields = {
  source:['saved_id'], enqueue:['saved_id','pins','model','authorize_external_processing','authorization_id'],
  load:['saved_id'], revoke:['job_id'], feedback:['job_id','event_id','expected_revision','value'],
- report:['job_id','error_code'], claim:['request_id'], job:['job_id'], publish:['job_id','analysis','digest'],
+ start:['job_id','execution_id'], report:['job_id','error_code'], claim:['request_id'], job:['job_id'], publish:['job_id','analysis','digest'],
  feedback_outbox:['job_id'], feedback_ack:['job_id','event_id','receipt_id'],
 };
-const workerActions=new Set(['claim','job','publish','report','feedback_outbox','feedback_ack']);
+const workerActions=new Set(['start','claim','job','publish','report','feedback_outbox','feedback_ack']);
 const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
 async function input(request) {
  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')fail('json_required');
@@ -27,7 +27,7 @@ export function createHandler({worker=false,env,authenticate,supabase}) {
    const body=await input(request),action=body?.action;
    if(!Object.hasOwn(fields,action)||worker!==workerActions.has(action))fail('invalid_request');
    exact(body,['action',...fields[action]],'invalid_request');
-   for(const key of ['saved_id','job_id','event_id','request_id','receipt_id','authorization_id'])if(Object.hasOwn(body,key)&&!UUID.test(body[key]))fail('invalid_request');
+   for(const key of ['saved_id','job_id','event_id','request_id','receipt_id','authorization_id','execution_id'])if(Object.hasOwn(body,key)&&!UUID.test(body[key]))fail('invalid_request');
    if(action==='feedback'&&identity.source!=='session')fail('session_required');
    if(action==='enqueue') {validatePins(body.pins);if(body.saved_id!==body.pins.saved_id||body.authorize_external_processing!==true||!['deepseek-flash','deepseek-v4-pro'].includes(body.model))fail('invalid_request');}
    if(action==='feedback'&&(!Number.isSafeInteger(body.expected_revision)||body.expected_revision<0||!['useful','not_useful','needs_correction'].includes(body.value)))fail('invalid_request');

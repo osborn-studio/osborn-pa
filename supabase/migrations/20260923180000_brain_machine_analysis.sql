@@ -17,7 +17,7 @@ create table brain_machine_private.authorization_request (
  user_id uuid not null references auth.users(id), request_id uuid not null, job_id uuid not null references brain_machine_private.job(id), input jsonb not null,
  primary key(user_id,request_id)
 );
--- Empty claims are also durable: replay can never accidentally claim a later job.
+-- A request is bound permanently once work exists; empty polling reuses its ID without growth.
 create table brain_machine_private.claim (
  user_id uuid not null references auth.users(id), request_id uuid not null, job_id uuid references brain_machine_private.job(id),
  primary key(user_id,request_id), unique(job_id)
@@ -26,6 +26,10 @@ create table brain_machine_private.result (
  job_id uuid primary key references brain_machine_private.job(id), payload jsonb not null,
  digest text not null check(digest ~ '^[a-f0-9]{64}$'), receipt_id uuid not null unique default gen_random_uuid(),
  created_at timestamptz not null default clock_timestamp(), check(octet_length(payload::text)<=1100000)
+);
+create table brain_machine_private.execution (
+ job_id uuid primary key references brain_machine_private.job(id), execution_id uuid not null unique,
+ started_at timestamptz not null default clock_timestamp()
 );
 create table brain_machine_private.feedback (
  event_id uuid primary key, user_id uuid not null references auth.users(id), job_id uuid not null references brain_machine_private.job(id),
@@ -43,6 +47,7 @@ create trigger immutable_feedback before update or delete on brain_machine_priva
 create trigger immutable_receipt before update or delete on brain_machine_private.feedback_receipt for each row execute function brain_machine_private.immutable();
 create trigger immutable_authorization before update or delete on brain_machine_private.authorization_request for each row execute function brain_machine_private.immutable();
 create trigger immutable_claim before update or delete on brain_machine_private.claim for each row execute function brain_machine_private.immutable();
+create trigger immutable_execution before update or delete on brain_machine_private.execution for each row execute function brain_machine_private.immutable();
 create or replace function brain_machine_private.compact(value text) returns text
 language sql immutable set search_path=pg_catalog as $$
  select regexp_replace(value collate "C",U&'[\0009-\000D\0020\00A0\1680\2000-\200A\2028\2029\202F\205F\3000\FEFF]','','g')
@@ -206,7 +211,7 @@ begin
   if not found then
    select * into j from brain_machine_private.job where user_id=p_user and state='pending' and expires_at>clock_timestamp() order by authorized_at,id limit 1 for update;
    v_job_id:=j.id;
-   insert into brain_machine_private.claim(user_id,request_id,job_id) values(p_user,v_request_id,v_job_id);
+   if v_job_id is not null then insert into brain_machine_private.claim(user_id,request_id,job_id) values(p_user,v_request_id,v_job_id); end if;
    if v_job_id is not null then update brain_machine_private.job set state='claimed',claimed_at=clock_timestamp() where id=v_job_id; end if;
   end if;
   if v_job_id is null then return jsonb_build_object('ok',true,'job',null); end if;
@@ -254,7 +259,7 @@ begin
  if p_action in ('load','enqueue') and (j.revoked_at is not null or j.state in ('held','failed','revoked')) then
   return jsonb_build_object('ok',true,'job',to_jsonb(j),'pins',s->'pins','artifact',null,'feedback',null);
  end if;
- if j.revoked_at is not null or j.state in ('held','failed','revoked') or (p_action in ('claim','job','publish') and j.expires_at<=clock_timestamp()) then
+ if j.revoked_at is not null or j.state in ('held','failed','revoked') or (p_action in ('claim','job','start','publish') and j.expires_at<=clock_timestamp()) then
   update brain_machine_private.job set state='held' where id=j.id and state in ('pending','claimed');
   return jsonb_build_object('ok',false,'code','BRAIN_SOURCE_OR_GRANT_HELD','job_id',j.id);
  end if;
@@ -262,8 +267,15 @@ begin
   if j.claimed_at is null then return jsonb_build_object('ok',false,'code','BRAIN_NOT_CLAIMED'); end if;
   return s||jsonb_build_object('job',to_jsonb(j),'job_id',j.id,'recipe',j.recipe,'model',j.model);
  end if;
+ if p_action='start' then
+  if j.state<>'claimed' or j.claimed_at is null or (p_input->>'execution_id')::uuid is null then return jsonb_build_object('ok',false,'code','BRAIN_START_CONFLICT'); end if;
+  if exists(select 1 from brain_machine_private.execution e where e.job_id=j.id and e.execution_id is distinct from (p_input->>'execution_id')::uuid) then return jsonb_build_object('ok',false,'code','BRAIN_START_CONFLICT'); end if;
+  insert into brain_machine_private.execution(job_id,execution_id) values(j.id,(p_input->>'execution_id')::uuid) on conflict(job_id) do nothing;
+  return jsonb_build_object('ok',true,'job_id',j.id,'execution_id',p_input->>'execution_id');
+ end if;
  select * into r from brain_machine_private.result where brain_machine_private.result.job_id=j.id;
  if p_action='publish' then
+  if not exists(select 1 from brain_machine_private.execution e where e.job_id=j.id) then return jsonb_build_object('ok',false,'code','BRAIN_NOT_STARTED'); end if;
   if j.claimed_at is null then return jsonb_build_object('ok',false,'code','BRAIN_NOT_CLAIMED'); end if;
   if coalesce(p_input->>'digest','') !~ '^[a-f0-9]{64}$' or not brain_machine_private.valid_result(p_input->'analysis',j,s->>'body') then
    return jsonb_build_object('ok',false,'code','BRAIN_INVALID_ANALYSIS'); end if;
@@ -296,6 +308,7 @@ begin
 end $$;
 alter table brain_machine_private.job enable row level security;
 alter table brain_machine_private.claim enable row level security;
+alter table brain_machine_private.execution enable row level security;
 alter table brain_machine_private.authorization_request enable row level security;
 alter table brain_machine_private.result enable row level security;
 alter table brain_machine_private.feedback enable row level security;
