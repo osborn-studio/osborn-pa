@@ -92,6 +92,10 @@ try {
   for (const name of ['20260922090000_pa_bridge.sql','20260922120000_pa_reader_bridge.sql','20260923090000_pa_bridge_canonical_reader.sql']) sql(file('../../../supabase/migrations/'+name));
   sql('GRANT SELECT,UPDATE ON saved_urls TO service_role;');
   assert.equal(JSON.parse(sql('SET ROLE service_role; SELECT pa_bridge_ready()')).ready,true);
+  for (const role of ['anon','authenticated']) {
+    assert.equal(sql(`SELECT has_function_privilege(${q(role)},'public.pa_bridge_event(uuid,uuid,uuid,text,bigint,jsonb,timestamptz)','EXECUTE')`),'f');
+    assert.equal(sql(`SELECT has_function_privilege(${q(role)},'public.pa_bridge_capture(uuid,uuid,uuid,text,text,text,text,uuid,boolean)','EXECUTE')`),'f');
+  }
   const first=fixture(), foreign=fixture(other);
   const workspace=randomUUID();
   sql(`INSERT INTO workspace(id) VALUES(${q(workspace)}); UPDATE content_item SET workspace_id=${q(workspace)} WHERE id=${q(first.item)}`);
