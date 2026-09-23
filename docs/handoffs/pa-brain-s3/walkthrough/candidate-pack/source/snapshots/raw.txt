@@ -1,0 +1,3 @@
+Explicit file delivery preserves the original event identifier.
+A durable consumer receipt confirms storage before the producer marks delivery.
+This synthetic example contains no private article or investment claim.

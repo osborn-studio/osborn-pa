@@ -5,6 +5,7 @@ import { I } from './icons';
 import { S } from './styles';
 import ReaderDocument from './reader/ReaderDocument';
 import DigestCard from './DigestCard';
+import BrainResult from './BrainResult';
 import TtsPlayerBar from './TtsPlayerBar';
 import WorkspaceAssign from './WorkspaceAssign';
 
@@ -102,6 +103,7 @@ export default function ReadingPanel({ article, content, loading, onClose, onTog
           <p role="status">{digestReader.busy ? '正在读取摘要…' : digestReader.message || (digestReader.artifact ? '当前版本 · 基于已保存正文' : '摘要不可用')}{!digestReader.enabled && !digestReader.artifact && !digestReader.busy ? ' · 生成尚未启用' : ''}</p>
           {digestReader.artifact && <DigestCard digest={digestReader.artifact.digest} versioned />}
         </section>}
+        {process.env.NEXT_PUBLIC_PA_READER_BRIDGE_ENABLED === 'on' && <BrainResult key={article.id} article={article} />}
 
         {/* AI 摘要 — digest (structured) or legacy summary (plain text) */}
         {digest ? (

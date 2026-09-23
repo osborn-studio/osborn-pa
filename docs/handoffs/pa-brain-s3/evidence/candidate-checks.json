@@ -1,0 +1,12 @@
+{
+  "status": "passed",
+  "checks": [
+    "offline independent validation from unrelated cwd",
+    "fixture blocked operationally",
+    "tampered bytes rejected",
+    "wrong scope rejected",
+    "expired grant rejected",
+    "denied redistribution rejected"
+  ],
+  "network": "disabled"
+}

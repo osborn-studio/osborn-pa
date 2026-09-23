@@ -1,0 +1,168 @@
+{
+  "status": "passed",
+  "method": "actual PA PostgreSQL value events → unchanged Brain consumer / restart / replay",
+  "first": {
+    "receipts": [
+      {
+        "receipt_id": "957fa9b9-5c71-4f66-8359-7d82b6937e6a",
+        "consumer": "brain-local",
+        "input_pack_or_event_id": "4da79426-66f9-47bc-a545-bdeb624a0062",
+        "input_sha256": "d9ca23ab86abe2d1e50cfc1c6a48e56dc5615a4a3e067e8b8550524713628704",
+        "received_at": "2026-09-22T12:50:14.544Z",
+        "status": "accepted",
+        "consumer_record_refs": [
+          "4da79426-66f9-47bc-a545-bdeb624a0062",
+          "2c22c865-79b1-4d7f-868e-467f5d4b120b"
+        ],
+        "next_cursor": 1,
+        "observed_max_sequence": 1,
+        "missing_sequence_ranges": []
+      },
+      {
+        "receipt_id": "af424213-a9f9-4e2f-9b61-254a7b3543f3",
+        "consumer": "brain-local",
+        "input_pack_or_event_id": "d8f45727-9383-4a5b-a6b5-cb92b637143c",
+        "input_sha256": "e3cf7a3a9cab6f91bc584f320bc80743fea480e781c9d8ac99dd7b27d01c7204",
+        "received_at": "2026-09-22T12:50:14.545Z",
+        "status": "accepted",
+        "consumer_record_refs": [
+          "d8f45727-9383-4a5b-a6b5-cb92b637143c",
+          "2494df57-0eee-4327-8b56-2b7afebe2015"
+        ],
+        "next_cursor": 2,
+        "observed_max_sequence": 2,
+        "missing_sequence_ranges": []
+      },
+      {
+        "receipt_id": "c7afec8b-807f-4b19-8a56-88c996523830",
+        "consumer": "brain-local",
+        "input_pack_or_event_id": "d2c3623a-4688-4f3c-8258-1739e07cb890",
+        "input_sha256": "99b2863d204efc00fddc17992a8ced1614717a1ec9acdb4356ef8512bcd65520",
+        "received_at": "2026-09-22T12:50:14.545Z",
+        "status": "accepted",
+        "consumer_record_refs": [
+          "d2c3623a-4688-4f3c-8258-1739e07cb890",
+          "14d1faaa-62e2-4a3e-8b4f-b002564cd867"
+        ],
+        "next_cursor": 3,
+        "observed_max_sequence": 3,
+        "missing_sequence_ranges": []
+      },
+      {
+        "receipt_id": "45452747-0856-4aa5-bfbe-433da05bef7c",
+        "consumer": "brain-local",
+        "input_pack_or_event_id": "76ad9b58-ed20-4053-b232-7b7e085b2e28",
+        "input_sha256": "ab53c2d7a805f7de63fe1c91d166f1e0effef4becbef0432230bbcdab4238385",
+        "received_at": "2026-09-22T12:50:14.546Z",
+        "status": "accepted",
+        "consumer_record_refs": [
+          "76ad9b58-ed20-4053-b232-7b7e085b2e28",
+          "4961744d-330e-4ac1-982a-7968eb6d550b"
+        ],
+        "next_cursor": 4,
+        "observed_max_sequence": 4,
+        "missing_sequence_ranges": []
+      },
+      {
+        "receipt_id": "ab27f10b-8853-43d0-8743-bc2cdcc72c82",
+        "consumer": "brain-local",
+        "input_pack_or_event_id": "ca748256-bbe5-4543-b200-f5166c5f83fb",
+        "input_sha256": "52571cf8fba9e11162281da70076213827883746808a473eb393e7ec13d6aceb",
+        "received_at": "2026-09-22T12:50:14.546Z",
+        "status": "accepted",
+        "consumer_record_refs": [
+          "ca748256-bbe5-4543-b200-f5166c5f83fb",
+          "c581e70e-0346-447c-b053-7e60b28c2822"
+        ],
+        "next_cursor": 5,
+        "observed_max_sequence": 5,
+        "missing_sequence_ranges": []
+      }
+    ],
+    "errors": [],
+    "status": "accepted",
+    "next_cursor": 5
+  },
+  "replay": {
+    "receipts": [
+      {
+        "receipt_id": "957fa9b9-5c71-4f66-8359-7d82b6937e6a",
+        "consumer": "brain-local",
+        "input_pack_or_event_id": "4da79426-66f9-47bc-a545-bdeb624a0062",
+        "input_sha256": "d9ca23ab86abe2d1e50cfc1c6a48e56dc5615a4a3e067e8b8550524713628704",
+        "received_at": "2026-09-22T12:50:14.544Z",
+        "status": "duplicate",
+        "consumer_record_refs": [
+          "4da79426-66f9-47bc-a545-bdeb624a0062",
+          "2c22c865-79b1-4d7f-868e-467f5d4b120b"
+        ],
+        "next_cursor": 5,
+        "observed_max_sequence": 5,
+        "missing_sequence_ranges": []
+      },
+      {
+        "receipt_id": "af424213-a9f9-4e2f-9b61-254a7b3543f3",
+        "consumer": "brain-local",
+        "input_pack_or_event_id": "d8f45727-9383-4a5b-a6b5-cb92b637143c",
+        "input_sha256": "e3cf7a3a9cab6f91bc584f320bc80743fea480e781c9d8ac99dd7b27d01c7204",
+        "received_at": "2026-09-22T12:50:14.545Z",
+        "status": "duplicate",
+        "consumer_record_refs": [
+          "d8f45727-9383-4a5b-a6b5-cb92b637143c",
+          "2494df57-0eee-4327-8b56-2b7afebe2015"
+        ],
+        "next_cursor": 5,
+        "observed_max_sequence": 5,
+        "missing_sequence_ranges": []
+      },
+      {
+        "receipt_id": "c7afec8b-807f-4b19-8a56-88c996523830",
+        "consumer": "brain-local",
+        "input_pack_or_event_id": "d2c3623a-4688-4f3c-8258-1739e07cb890",
+        "input_sha256": "99b2863d204efc00fddc17992a8ced1614717a1ec9acdb4356ef8512bcd65520",
+        "received_at": "2026-09-22T12:50:14.545Z",
+        "status": "duplicate",
+        "consumer_record_refs": [
+          "d2c3623a-4688-4f3c-8258-1739e07cb890",
+          "14d1faaa-62e2-4a3e-8b4f-b002564cd867"
+        ],
+        "next_cursor": 5,
+        "observed_max_sequence": 5,
+        "missing_sequence_ranges": []
+      },
+      {
+        "receipt_id": "45452747-0856-4aa5-bfbe-433da05bef7c",
+        "consumer": "brain-local",
+        "input_pack_or_event_id": "76ad9b58-ed20-4053-b232-7b7e085b2e28",
+        "input_sha256": "ab53c2d7a805f7de63fe1c91d166f1e0effef4becbef0432230bbcdab4238385",
+        "received_at": "2026-09-22T12:50:14.546Z",
+        "status": "duplicate",
+        "consumer_record_refs": [
+          "76ad9b58-ed20-4053-b232-7b7e085b2e28",
+          "4961744d-330e-4ac1-982a-7968eb6d550b"
+        ],
+        "next_cursor": 5,
+        "observed_max_sequence": 5,
+        "missing_sequence_ranges": []
+      },
+      {
+        "receipt_id": "ab27f10b-8853-43d0-8743-bc2cdcc72c82",
+        "consumer": "brain-local",
+        "input_pack_or_event_id": "ca748256-bbe5-4543-b200-f5166c5f83fb",
+        "input_sha256": "52571cf8fba9e11162281da70076213827883746808a473eb393e7ec13d6aceb",
+        "received_at": "2026-09-22T12:50:14.546Z",
+        "status": "duplicate",
+        "consumer_record_refs": [
+          "ca748256-bbe5-4543-b200-f5166c5f83fb",
+          "c581e70e-0346-447c-b053-7e60b28c2822"
+        ],
+        "next_cursor": 5,
+        "observed_max_sequence": 5,
+        "missing_sequence_ranges": []
+      }
+    ],
+    "errors": [],
+    "status": "accepted",
+    "next_cursor": 5
+  }
+}

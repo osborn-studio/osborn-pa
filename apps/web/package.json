@@ -10,7 +10,10 @@
     "test": "vitest run",
     "test:eval": "vitest run __tests__/eval/*.eval.js",
     "test:watch": "vitest",
-    "import:ima": "node scripts/import-ima-note.mjs"
+    "import:ima": "node scripts/import-ima-note.mjs",
+    "test:bridge:browser": "node scripts/bridge/test-browser.mjs",
+    "test:bridge:postgres": "bash scripts/bridge/test-postgres.sh",
+    "test:bridge:golden": "node scripts/bridge/check-golden.mjs ../../docs/handoffs/pa-brain-s1/golden"
   },
   "dependencies": {
     "@chenglou/pretext": "0.0.8",
@@ -25,6 +28,7 @@
     "@upstash/redis": "^1.37.0",
     "@vercel/functions": "^3.7.6",
     "@vercel/kv": "^3.0.0",
+    "ajv": "8.20.0",
     "chokidar": "^5.0.0",
     "dexie": "^4.0.10",
     "diff3": "^0.0.4",
