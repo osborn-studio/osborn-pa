@@ -95,6 +95,12 @@ jobs:
         run: node apps/web/scripts/test-knowledge-goal-db.mjs
       - name: Goal review confirmation and durable recovery in Chromium
         run: node apps/web/scripts/test-review-goal-browser.mjs
+      - name: Cloud machine analysis contract and authority
+        run: npm test --workspace human-calendar -- __tests__/brain-cloud-contract.test.js __tests__/brain-cloud-http.test.js
+      - name: PostgreSQL machine analysis replay and source fencing
+        run: node apps/web/scripts/test-brain-machine-db.mjs
+      - name: Machine analysis Reader and feedback in Chromium
+        run: node apps/web/scripts/test-brain-machine-browser.mjs
       - name: Focused bounded canonical digest contracts
         run: npm test --workspace human-calendar -- __tests__/knowledge-digest-api.test.js __tests__/knowledge-digest-retired.test.js __tests__/knowledge-digest-reader.test.jsx __tests__/knowledge-digest-card.test.jsx
       - name: PostgreSQL bounded digest artifacts and lease fencing

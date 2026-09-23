@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import { TRANSLATION_RECIPE, translationPromptHash } from '../app/api/lib/knowledge/translation-artifacts.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ getServiceSupabase:vi.fn(), resolveAuthorizedUser:vi.fn() }));
@@ -9,6 +10,7 @@ let sb, article, source;
 const request = id => new Request(`http://localhost/api/knowledge-content?id=${id || ID}`);
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("BRAIN_MACHINE_ENABLED", "off");
   vi.stubEnv("OWNER_USER_ID", USER);
   mocks.resolveAuthorizedUser.mockResolvedValue({userId:USER});
   article={id:ID,user_id:USER,content:'Original',title:'Title'};
@@ -67,4 +69,26 @@ it.each([false, true])('retains the structured digest with unavailable schema=%s
   if (unavailable) sb.rpc.mockResolvedValue({ error: { code: 'PGRST202' } });
   const body = await (await GET(request())).json();
   expect(body.digest).toEqual(digest);
+});
+
+it('returns exact canonical body for a new capture without mutating its legacy placeholder',async()=>{
+ vi.stubEnv('BRAIN_MACHINE_ENABLED','owner');
+ const body='Exact canonical 原文\r\n😀';
+ const pins={saved_id:ID,item_id:ID,revision_id:ID,body_hash:createHash('sha256').update(body).digest('hex'),capture_epoch:1,workspace_id:null};
+ article.content='Legacy capture placeholder';
+ sb.rpc.mockImplementation(async name=>name==='brain_machine_access'?{data:{ok:true,body,pins,content_status:'canonical',eligible:true}}:{error:{code:'PGRST202'}});
+ const result=await (await GET(request())).json();
+ expect(result.content).toBe(body);expect(result.source_revision).toEqual(pins);expect(result.translations).toEqual([]);
+ expect(article.content).toBe('Legacy capture placeholder');
+ expect(sb.rpc).toHaveBeenCalledWith('brain_machine_access',{p_user:USER,p_action:'reader_source',p_input:{saved_id:ID}});
+});
+
+it('canonical reader failure never presents a legacy placeholder as original',async()=>{
+ vi.stubEnv('BRAIN_MACHINE_ENABLED','owner');article.content='Legacy placeholder';
+ sb.rpc.mockResolvedValue({error:{code:'55P03'}});
+ const log=vi.spyOn(console,'error').mockImplementation(()=>{});
+ const response=await GET(request()),result=await response.json();log.mockRestore();
+ expect(result.content).toBeNull();expect(result.content_status).toBe('canonical_unavailable');
+ expect(response.headers.get('cache-control')).toBe('private, no-store');
+ expect(article.content).toBe('Legacy placeholder');
 });
