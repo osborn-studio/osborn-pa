@@ -9,7 +9,8 @@ No steps below have been executed against production in this delivery.
 3. Provision and verify the independent provider described in [ledger contract](LEDGER-CONTRACT.md), including retention/read-back and recovery generation. Do not use production articles for the probe.
 4. Set private server configuration: `BRAIN_READING_LEDGER_URL` (HTTPS), `BRAIN_READING_LEDGER_TOKEN`, `BRAIN_READING_LEDGER_NAMESPACE`, `BRAIN_READING_LEDGER_INDEX_KEY` (at least 32 characters, stable and separately recoverable), `BRAIN_READING_BACKUP_WINDOW_DAYS`, `BRAIN_READING_RUNTIME_GENERATION`, `BRAIN_READING_LEDGER_VERIFIED=on`, `OWNER_USER_ID`. No key belongs in `NEXT_PUBLIC_*`.
 5. After actual session auth and restored-backup checks, set the database policy enabled and `BRAIN_READING_ENABLED=owner`. This is owner-only beta, not a multi-company rollout. Existing personal articles need canonical mapping; shared workspace content is excluded.
-6. Run W5: 20 authorized real materials, three daily reading loops, record unavailable sources, P match coverage, C* unknown rate, feedback coverage and one cited action draft. Do not call synthetic QA or model self-review evidence of recommendation benefit.
+6. Verify a bounded statement timeout configured on the calling database role/API before the RPC begins. The function caps unique source pins at 100 and locks at 5 seconds; setting statement_timeout inside PL/pgSQL is not a running-statement deadline. Do not change the shared service role globally without checking other PA workloads.
+7. Run W5: 20 authorized real materials, three daily reading loops, record unavailable sources, P match coverage, C* unknown rate, feedback coverage and one cited action draft. Do not call synthetic QA or model self-review evidence of recommendation benefit.
 
 The independent ledger is currently the material external activation blocker. No fake provider or always-successful gate was shipped.
 

@@ -82,7 +82,7 @@ declare a brain_reading_private.account; pol brain_reading_private.policy; ev br
  src jsonb; pin jsonb; row jsonb; result jsonb; st jsonb; e bigint; v_id uuid; base bigint; cur bigint; eligible boolean; selected jsonb; remainder jsonb;
 begin
  perform set_config('lock_timeout','5s',true);
- perform set_config('statement_timeout','15s',true);
+ -- Caller/role must set statement_timeout before issuing this RPC.
  if p_user is null or coalesce(p_input->>'epoch','') !~ '^[1-9][0-9]{0,14}$' or coalesce(p_input->>'runtime_generation','') !~ '^[1-9][0-9]{0,14}$' or jsonb_typeof(p_input)<>'object' or octet_length(p_input::text)>2000000 then return jsonb_build_object('ok',false,'code','INVALID_INPUT'); end if;
  if current_setting('transaction_isolation')<>'read committed' then raise exception 'READ_COMMITTED_REQUIRED'; end if;
  -- Serialize with canonical capture/remove lock order, then personal state.
@@ -96,12 +96,12 @@ begin
  e:=(p_input->>'epoch')::bigint;
  -- Restore reconciliation is called only after checking the independent deletion ledger.
  if p_action='restore' then
+  if e<a.epoch then return jsonb_build_object('ok',false,'code','LEDGER_BEHIND'); end if;
   if (p_input->>'runtime_generation')::bigint<a.runtime_generation then return jsonb_build_object('ok',false,'code','RUNTIME_STALE'); end if;
   if (p_input->>'runtime_generation')::bigint>a.runtime_generation then
    delete from brain_reading_private.plan where user_id=p_user;
    update brain_reading_private.account set runtime_generation=(p_input->>'runtime_generation')::bigint,write_revision=write_revision+1 where user_id=p_user;
   end if;
-  if e<a.epoch then return jsonb_build_object('ok',false,'code','LEDGER_BEHIND'); end if;
   if e>a.epoch then
    delete from brain_reading_private.event where user_id=p_user;
    delete from brain_reading_private.plan where user_id=p_user;
@@ -145,10 +145,21 @@ begin
   st:=p_input->'state';
   if (st#>>'{profile,epoch}')::bigint is distinct from e or octet_length(st::text)>1000000 then return jsonb_build_object('ok',false,'code','INVALID_INPUT'); end if;
   -- Article and undo actions must still refer to an authorized, unchanged plan member.
-  pin:=coalesce(nullif(p_input#>'{record,undo_target}','null'::jsonb),p_input->'input');
+  pin:=p_input->'input';
+  if coalesce(pin->>'type','') not in ('topic_set','question_set','source_block_set','personalization_set','article_completed','article_defer','article_value','undo')
+   or pin->>'event_id' is distinct from v_id::text or p_input#>'{record,event}' is distinct from pin then
+   return jsonb_build_object('ok',false,'code','INVALID_INPUT');
+  end if;
+  if pin->>'type'='undo' then
+   if coalesce(pin->>'target','') !~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$' then return jsonb_build_object('ok',false,'code','INVALID_INPUT');end if;
+   select input into pin from brain_reading_private.event where user_id=p_user and epoch=e and id=(pin->>'target')::uuid;
+   if not found or pin->>'type'='undo' or p_input#>'{record,undo_target}' is distinct from pin then return jsonb_build_object('ok',false,'code','UNDO_CONFLICT');end if;
+  elsif nullif(p_input#>'{record,undo_target}','null'::jsonb) is not null then
+   return jsonb_build_object('ok',false,'code','INVALID_INPUT');
+  end if;
   if pin->>'type' like 'article_%' then
    select * into pl from brain_reading_private.plan where user_id=p_user and epoch=e and brain_reading_private.plan.id=(pin->>'plan_id')::uuid;
-   if not found or pl.result->>'expired'='true' then return jsonb_build_object('ok',false,'code','PERSONAL_CONTEXT_GONE'); end if;
+   if not found or (pl.result->>'expired'='true' or pl.served_at<clock_timestamp()-interval '30 days') then return jsonb_build_object('ok',false,'code','PERSONAL_CONTEXT_GONE'); end if;
    eligible:=false;
    for row in select * from jsonb_array_elements(pl.pins) loop
     if row->>'body_hash'=pin->>'target' and exists(select 1 from jsonb_array_elements(pl.result->'selected') v where v->>'canonical_id'=row->>'canonical_id' and v->>'body_hash'=pin->>'target') and brain_reading_private.source_authorized(p_user,row) is not null then eligible:=true;exit;end if;
@@ -167,7 +178,7 @@ begin
   end if;
   if found then
    if p_action='commit' and pl.request is distinct from p_input->'request' then return jsonb_build_object('ok',false,'code','EVENT_CONFLICT'); end if;
-   if pl.result->>'expired'='true' then return jsonb_build_object('ok',false,'code','PERSONAL_CONTEXT_GONE');end if;
+   if (pl.result->>'expired'='true' or pl.served_at<clock_timestamp()-interval '30 days') then return jsonb_build_object('ok',false,'code','PERSONAL_CONTEXT_GONE');end if;
    -- Reauthorize every read; no quotes, reasons, or title survive a revoked revision.
    selected:='[]';remainder:='[]';
    for row in select * from jsonb_array_elements(pl.result->'selected') loop
@@ -182,6 +193,8 @@ begin
   end if;
   if p_action='load' then return jsonb_build_object('ok',true,'plan',null); end if;
   if a.write_revision is distinct from (p_input->>'write_revision')::bigint or pol.generation is distinct from (p_input->>'generation')::bigint or pol.artifact is distinct from p_input->>'artifact' then return jsonb_build_object('ok',false,'code','REVISION_CONFLICT'); end if;
+  if jsonb_typeof(p_input->'pins') is distinct from 'array' then return jsonb_build_object('ok',false,'code','INVALID_INPUT');end if;
+  if jsonb_array_length(p_input->'pins')>100 or (select count(*) from (select distinct p->>'canonical_id',p->>'version_id' from jsonb_array_elements(p_input->'pins') p) d)<>jsonb_array_length(p_input->'pins') then return jsonb_build_object('ok',false,'code','INVALID_INPUT');end if;
   for pin in select * from jsonb_array_elements(p_input->'pins') loop
    if brain_reading_private.source_authorized(p_user,pin) is null then return jsonb_build_object('ok',false,'code','SOURCE_CONFLICT'); end if;
   end loop;
