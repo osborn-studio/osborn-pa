@@ -9,12 +9,17 @@ async function api(body){
 }
 export default function BrainReadingToday(){
  const [snapshot,setSnapshot]=useState(null),[plan,setPlan]=useState(null),[budget,setBudget]=useState(90),[completed,setCompleted]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(true),[undo,setUndo]=useState(null),[retry,setRetry]=useState(false),[confirmClear,setConfirmClear]=useState(false);
+ const [pauseBusy,setPauseBusy]=useState(false);
  const [question,setQuestion]=useState(''),[keywords,setKeywords]=useState(''),[expiry,setExpiry]=useState(()=>new Date(Date.now()+14*86400000).toISOString().slice(0,10));
  const [questionId,setQuestionId]=useState(null),[deadline,setDeadline]=useState(''),[timeSensitive,setTimeSensitive]=useState(false);
- const pending=useRef(null),snapshotRef=useRef(null);
+ const pending=useRef(null),snapshotRef=useRef(null),pauseRequested=useRef(false);
  useEffect(()=>{snapshotRef.current=snapshot;},[snapshot]);const current=snapshot?.state;
+ async function emergencyPause(){
+  pauseRequested.current=true;setPauseBusy(true);setPlan(null);setError('');
+  try{const r=await fetch('/api/brain-policy-pause',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'pause',request_id:crypto.randomUUID(),reason:'owner_emergency'})});const d=await r.json();if(!r.ok||!d.ok)throw new Error();setSnapshot(s=>s?{...s,policy_enabled:false}:s);setError('推荐已暂停。版本切换不会解除暂停。');}catch{setError('暂停尚未确认，请重试或联系维护。');}finally{setPauseBusy(false);}
+ }
  async function loadState(){const s=await api({action:'state'});setSnapshot(s);return s;}
- async function loadPlan(s,refresh=false,b=budget,inc=completed){if(!s.state)return;if(s.policy_enabled===false){setPlan(null);setError('推荐已暂停；仍可查看设置并清除个人数据。');return;}const r=await api({action:'plan',epoch:s.state.profile.epoch,runtime_generation:s.runtime_generation,request_id:crypto.randomUUID(),budget_minutes:b,include_completed:inc,refresh});setPlan(r.plan);const latest=await api({action:'state'});setSnapshot(latest);}
+ async function loadPlan(s,refresh=false,b=budget,inc=completed){if(pauseRequested.current||!s.state)return;if(s.policy_enabled===false){setPlan(null);setError('推荐已暂停；仍可查看设置并清除个人数据。');return;}const r=await api({action:'plan',epoch:s.state.profile.epoch,runtime_generation:s.runtime_generation,request_id:crypto.randomUUID(),budget_minutes:b,include_completed:inc,refresh});if(pauseRequested.current)return;setPlan(r.plan);const latest=await api({action:'state'});setSnapshot(latest);}
  useEffect(()=>{let active=true;(async()=>{try{const s=await api({action:'state'});if(!active)return;setSnapshot(s);if(s.state)await loadPlan(s);}catch(e){if(active)setError(ERR[e.code]||'暂时无法载入推荐，请继续使用资料库。');}finally{if(active)setBusy(false);}})();return()=>{active=false;};},[]);
  useEffect(()=>{
   let alive=true;
@@ -61,7 +66,7 @@ export default function BrainReadingToday(){
  return <main className="brain-reading">
   <style>{`.brain-reading{max-width:1020px;margin:auto;padding:28px 20px 80px;color:#172b29;background:#f7faf8;min-height:100vh;font-family:system-ui,sans-serif}.brain-reading a{color:#125e53;text-decoration:underline}.brain-reading h1{font-size:30px;margin:20px 0 8px}.brain-reading h2{font-size:20px}.brain-reading p{line-height:1.7}.brain-reading button,.brain-reading select,.brain-reading input{font:inherit;padding:10px;border:1px solid #98b7b0;border-radius:8px;background:white;color:#163d35;max-width:100%}.brain-reading button{cursor:pointer}.brain-reading button:disabled{opacity:.5;cursor:wait}.brain-reading button:focus-visible,.brain-reading a:focus-visible,.brain-reading input:focus-visible{outline:3px solid #18826e;outline-offset:3px}.brain-reading .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.brain-reading .card{background:white;border:1px solid #ceded7;border-radius:12px;padding:20px;margin:16px 0;overflow-wrap:anywhere}.brain-reading .note{color:#48665d;font-size:14px}.brain-reading .error{background:#fff1df;border:1px solid #cbaa70;padding:14px;border-radius:10px}.brain-reading .form{display:grid;gap:12px}.brain-reading label{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.brain-reading ol{padding:0;list-style:none}.brain-reading .primary{background:#155c4f;color:white}.brain-reading .quote{border-left:3px solid #aecbc0;padding-left:12px;font-size:14px}.brain-reading small{display:block;margin-top:8px}@media(max-width:600px){.brain-reading{padding:18px 14px 60px}.brain-reading h1{font-size:26px}.brain-reading .card{padding:15px}}`}</style>
   <a href="/knowledge">← 返回资料库</a>
-  <h1>今日阅读</h1><p>把 1–2 小时留给值得深入的资料。Brain 按你明确设置的问题和兴趣安排阅读，不从停留或沉默猜测偏好。</p>
+  <h1>今日阅读</h1><button disabled={pauseBusy} onClick={emergencyPause}>紧急暂停推荐</button><p>把 1–2 小时留给值得深入的资料。Brain 按你明确设置的问题和兴趣安排阅读，不从停留或沉默猜测偏好。</p>
   <div className="row"><label>阅读预算 <select aria-label="阅读预算" value={budget} disabled={busy} onChange={e=>{const b=Number(e.target.value);setBudget(b);refresh(b);}}>{[60,90,120].map(n=><option key={n} value={n}>{n} 分钟</option>)}</select></label>
    <label><input type="checkbox" checked={completed} disabled={busy} onChange={e=>{setCompleted(e.target.checked);refresh(budget,e.target.checked);}}/>包含已读，方便重读</label>
    <button disabled={busy||!current} onClick={()=>refresh()}>换一批</button>

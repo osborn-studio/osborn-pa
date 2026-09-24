@@ -1,9 +1,9 @@
 import {reduce,validateEvent,fail,exact,uuid} from './state.js';
-import {ARTIFACT,runPolicy} from './policy.js';
+import {REGISTRY,MANIFEST_HASH,runPolicy} from './policy.js';
 const iso=s=>new Date(s).toISOString();
 const sourceId=r=>{try{return new URL(r.url).hostname||r.channel||'unknown';}catch{return r.channel||'unknown';}};
 export function createService({rpc,ledger,policy=runPolicy,now=()=>new Date().toISOString()}) {
- async function call(user,action,input) {const r=await rpc(user,action,{...input,runtime_generation:ledger.generation});if(!r?.ok)fail(r?.code||'READING_UNAVAILABLE',r?.code==='PERSONAL_CONTEXT_GONE'?410:409);return r;}
+ async function call(user,action,input) {const r=await rpc(user,action,{...input,runtime_generation:ledger.generation,manifest_hash:MANIFEST_HASH});if(!r?.ok)fail(r?.code||'READING_UNAVAILABLE',r?.code==='PERSONAL_CONTEXT_GONE'?410:409);return r;}
  async function sync(user) {let epoch=await ledger.latest(user);try{await call(user,'restore',{epoch});}catch(e){if(e.code!=='LEDGER_BEHIND')throw e;epoch=await ledger.latest(user);await call(user,'restore',{epoch});}return epoch;}
  async function state(user) {const epoch=await sync(user);return call(user,'state',{epoch});}
  async function event(user,e) {
@@ -40,7 +40,24 @@ export function createService({rpc,ledger,policy=runPolicy,now=()=>new Date().to
    if(req.refresh&&(old.plan.request.budget_minutes!==req.budget_minutes||old.plan.request.include_completed!==req.include_completed||old.plan.request.refresh!==req.refresh))fail('EVENT_CONFLICT');
    return old;
   }
-  const s=await call(user,'snapshot',{epoch});if(s.artifact!==ARTIFACT)fail('POLICY_NOT_BUNDLED',503);
+  const s=await call(user,'snapshot',{epoch});if(!REGISTRY.some(x=>x.artifact===s.artifact))fail('POLICY_NOT_BUNDLED',503);
+  const {input,pins,candidates,omitted,scope,as_of}=buildPolicyInput(s,user,req);
+  const result=await policy(input,{artifact:s.artifact}),next=structuredClone(s.state);
+  next.presentation.revision++;next.presentation.last_exploration_topic=result.next_exploration_topic;
+  const served=new Map(next.presentation.served.map(x=>[x.body_hash,x]));for(const x of result.selected)served.set(x.body_hash,{body_hash:x.body_hash,at:as_of});
+  next.presentation.served=[...served.values()].sort((a,b)=>b.at.localeCompare(a.at)).slice(0,1000);
+  // Persist source byte offsets only; live authorization reconstructs quotations.
+  result.selected=result.selected.map(x=>({canonical_id:x.canonical_id,version_id:x.version_id,body_hash:x.body_hash,c:x.c,p:x.p,minutes:x.minutes,estimate_is_lower_bound:x.estimate_is_lower_bound,matches:x.matches.map(({field,hash,start,end})=>({field,hash,start,end,unit:'utf8-bytes'})),title_hash:pins.find(p=>p.canonical_id===x.canonical_id&&p.version_id===x.version_id).title_hash,source_id:candidates.find(c=>c.canonical_id===x.canonical_id&&c.version_id===x.version_id).source_id}));
+  result.policy_plan_hash=result.plan_hash;delete result.plan_hash;
+  result.coverage={window:100,considered:s.sources.length,oversize_or_budget_omitted:omitted,quality_known:0,reliable_dates_known:0};
+  result.request={budget_minutes:req.budget_minutes,include_completed:req.include_completed,refresh:req.refresh};
+  const stored={scope,as_of,policy_artifact:s.artifact,selected:result.selected,policy_plan_hash:result.policy_plan_hash,coverage:result.coverage,request:result.request};
+  return call(user,'commit',{epoch,plan_id:req.request_id,request:result.request,result:stored,state:next,pins,write_revision:s.write_revision,generation:s.generation,artifact:s.artifact});
+ }
+ return {state,event,clear,plan};
+}
+
+export function buildPolicyInput(s,user,req) {
   const scope=user,as_of=iso(s.as_of),candidates=[],pins=[];let bytes=0,omitted=0;
   for(const r of s.sources){
    if(r.body===null){omitted++;continue;}
@@ -50,17 +67,5 @@ export function createService({rpc,ledger,policy=runPolicy,now=()=>new Date().to
   }
   const profile=structuredClone(s.state.profile);profile.questions=profile.questions.map(({text,...q})=>q);
   const input={schema_version:'brain-recommendation-input/1',scope,as_of,budget_minutes:req.budget_minutes,include_completed:req.include_completed,profile,presentation:s.state.presentation,candidates};
-  const result=await policy(input),next=structuredClone(s.state);
-  next.presentation.revision++;next.presentation.last_exploration_topic=result.next_exploration_topic;
-  const served=new Map(next.presentation.served.map(x=>[x.body_hash,x]));for(const x of result.selected)served.set(x.body_hash,{body_hash:x.body_hash,at:as_of});
-  next.presentation.served=[...served.values()].sort((a,b)=>b.at.localeCompare(a.at)).slice(0,1000);
-  // Persist source byte offsets only; live authorization reconstructs quotations.
-  result.selected=result.selected.map(x=>({canonical_id:x.canonical_id,version_id:x.version_id,body_hash:x.body_hash,c:x.c,p:x.p,minutes:x.minutes,estimate_is_lower_bound:x.estimate_is_lower_bound,matches:x.matches.map(({field,hash,start,end})=>({field,hash,start,end,unit:'utf8-bytes'})),title_hash:pins.find(p=>p.canonical_id===x.canonical_id&&p.version_id===x.version_id).title_hash,source_id:candidates.find(c=>c.canonical_id===x.canonical_id&&c.version_id===x.version_id).source_id}));
-  result.policy_plan_hash=result.plan_hash;delete result.plan_hash;
-  result.coverage={window:100,considered:s.sources.length,oversize_or_budget_omitted:omitted,quality_known:0,reliable_dates_known:0};
-  result.request={budget_minutes:req.budget_minutes,include_completed:req.include_completed,refresh:req.refresh};
-  const stored={scope,as_of,selected:result.selected,policy_plan_hash:result.policy_plan_hash,coverage:result.coverage,request:result.request};
-  return call(user,'commit',{epoch,plan_id:req.request_id,request:result.request,result:stored,state:next,pins,write_revision:s.write_revision,generation:s.generation,artifact:ARTIFACT});
- }
- return {state,event,clear,plan};
+  return {input,pins,candidates,omitted,scope,as_of};
 }

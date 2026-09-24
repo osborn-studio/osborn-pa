@@ -24,7 +24,7 @@
     "@osborn-pa/prompt-kit": "0.1.0",
     "@osborn-pa/sdk": "0.1.0",
     "@osborn/brain-reading-policy": "file:vendor/osborn-brain-reading-policy-1.0.0.tgz",
-    "@osborn/brain-reading-runtime": "file:vendor/osborn-brain-reading-runtime-1.0.2.tgz",
+    "@osborn/brain-reading-runtime": "file:vendor/osborn-brain-reading-runtime-1.1.1.tgz",
     "@supabase/ssr": "^0.12.0",
     "@supabase/supabase-js": "^2.100.1",
     "@upstash/redis": "^1.37.0",
@@ -51,7 +51,8 @@
     "remark-gfm": "4.0.1",
     "unpdf": "^1.4.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
-    "youtube-captions-scraper": "^2.0.3"
+    "youtube-captions-scraper": "^2.0.3",
+    "@osborn/brain-reading-policy-candidate": "file:vendor/osborn-brain-reading-policy-candidate-1.1.0.tgz"
   },
   "devDependencies": {
     "autoprefixer": "^10",
