@@ -27,3 +27,7 @@ The suggested dangling-leaf-symlink concern is already rejected by the current r
 ## Rollout boundary
 
 No production deploy, filesystem migration, writer shutdown or secret inspection was performed. CP1a may be released independently after the actual target host and a safe rollback deployment are identified. Do not enable a new materializer or revive broad legacy writers as part of this patch. Disable the affected writer rather than rolling back to unsafe read-failure handling.
+
+## CP2a direct-writer migration
+
+The independent [private writer client slice](CP2A-PRIVATE-WRITER.md) removes public-token fallback and preserves queue fallback on network failure. See [verification](CP2A-VERIFICATION.md). It does not retire legacy consumers or authorize production activation.

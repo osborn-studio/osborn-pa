@@ -28,6 +28,8 @@ function makeRepo() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("INTEGRATION_TOKEN", "synthetic-private-writer");
+  vi.stubEnv("NEXT_PUBLIC_INBOX_TOKEN", "synthetic-public");
   vi.stubEnv("INBOX_TOKEN", "test-token");
 });
 
