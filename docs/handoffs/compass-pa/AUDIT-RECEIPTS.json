@@ -1,0 +1,20 @@
+[
+  {
+    "round": 1,
+    "is_error": false,
+    "models": [
+      "claude-opus-5-5"
+    ],
+    "response_sha256": "f6d69c3827fc7a5cd63398cfc4bbbca10dd392648abb08a6579de9f337692e38",
+    "prompt_sha256": "6460cd5e34cd3b65d031abc4c92b9cebcbba366c9402686ef8f0e921bd85fc03"
+  },
+  {
+    "round": 2,
+    "is_error": false,
+    "models": [
+      "claude-opus-5-5"
+    ],
+    "response_sha256": "54dfe724797253c33088a91c3b18dcc4fdce16f743ed3016a91395859ea25a20",
+    "prompt_sha256": "76577862c4bd0deaa10a593185e96b470e5306afcaf12972bd0f1a0c7ae1bdc9"
+  }
+]
