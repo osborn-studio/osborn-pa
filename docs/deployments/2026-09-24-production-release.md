@@ -86,3 +86,15 @@ If capture safety needs rollback, the earlier staged application deployment
 forward-compatible fallback, not a tested rollback exercise. Do not automatically
 return to the September23 deployment that reported the legacy writer available.
 No rollback or destructive database restoration was performed.
+
+## Sidebar presentation follow-up
+
+A later user report identified the legacy-looking layout. Read-only verification
+confirmed the formal alias still targets the release above and the current
+project environment inventory contains no `PA_SHELL_V3` setting. The deployed
+source retains AppShell/ResizableShell, but RootLayout defaults to the legacy
+layout without this setting. Sidebar code is not retired. Prior deployment
+configuration history has not been established. This release's smoke checks
+did not cover authenticated sidebar presentation; do not describe them as
+complete UI continuity acceptance. No UI flag was changed in response to this
+informational question.

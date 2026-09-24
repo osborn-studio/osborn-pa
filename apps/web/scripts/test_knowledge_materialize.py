@@ -48,6 +48,15 @@ class MaterializerTests(unittest.TestCase):
     def run_batch(self, **kwargs):
         return m.run_batch(self.rpc, self.root, self.user, 1, self.device, 'https://project.example', **kwargs)
 
+    def test_surrogate_path_is_a_typed_refusal(self):
+        with self.assertRaisesRegex(m.MaterializationError, '^PATH_INVALID$'):
+            m.parts_for('00-inbox/\ud800.md')
+
+    def test_maximum_segment_can_be_published(self):
+        self.snapshot['canonical_path'] = '00-inbox/' + 'x' * 237 + '.md'
+        result = self.run_batch()
+        self.assertEqual((result['created'], result['verified'], result['errors']), (1, 1, []))
+
     def test_create_replay_fsync_and_private_permissions(self):
         with patch.object(m.os, 'fsync', wraps=os.fsync) as sync:
             result = self.run_batch()
