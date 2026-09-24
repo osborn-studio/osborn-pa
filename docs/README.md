@@ -47,3 +47,5 @@ Run `osstack neat --all --format json` from the repository root, and refresh the
 - [Compass P0/P1 candidate: rollout and open gates / 开发候选、上线门槛与未闭合项](handoffs/compass-pa/P0-P1-ROLLOUT.md)
 
 - [P0/P1 production readiness and encrypted restore / 生产就绪与加密恢复验证](deployments/2026-09-24-p0-p1-production-readiness.md)
+
+- [Pinned production migration executor / 固定版本生产迁移执行器](deployments/2026-09-24-release-runner.md)

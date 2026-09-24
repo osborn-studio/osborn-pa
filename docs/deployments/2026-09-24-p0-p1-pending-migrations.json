@@ -85,6 +85,33 @@
     {
       "path": "supabase/migrations/20260924140000_pa_bridge_trigger_acl.sql",
       "sha256": "670601a06c522747c631b302b3d3c0c0ddae6e2efadb54bc8196fdb2585fb421"
+    },
+    {
+      "path": "supabase/migrations/20260924150000_application_definer_acl.sql",
+      "sha256": "d26a403bd7735ccb1cb72dc26d81d6d7c82c34ad366a69c300427a808df6b4ec"
+    }
+  ],
+  "client_callable_definers": [
+    {
+      "signature": "public.my_workspace_ids()",
+      "roles": [
+        "authenticated"
+      ],
+      "reason": "Workspace RLS membership filter uses auth.uid(); no user argument."
+    },
+    {
+      "signature": "public.my_writable_workspace_ids()",
+      "roles": [
+        "authenticated"
+      ],
+      "reason": "Workspace RLS writer/admin filter uses auth.uid(); no user argument."
+    },
+    {
+      "signature": "public.update_own_profile(text,text,text)",
+      "roles": [
+        "authenticated"
+      ],
+      "reason": "Profile allowlist update uses auth.uid(); cannot choose user ID or modify access tier."
     }
   ]
 }
