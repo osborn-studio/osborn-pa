@@ -34,7 +34,6 @@ jobs:
       PGHOST: 127.0.0.1
       PGPORT: 55439
       PGUSER: postgres
-      PA_READING_TEST_CONTAINER: ${{ job.services.postgres.id }}
       KNOWLEDGE_UI_EVIDENCE: artifacts/knowledge-reader
     steps:
       - uses: actions/checkout@v4
@@ -167,6 +166,7 @@ jobs:
       - name: Brain reading PostgreSQL and responsive feedback loop
         env:
           BRAIN_READING_BROWSER: "on"
+          PA_READING_TEST_CONTAINER: ${{ job.services.postgres.id }}
           BRAIN_READING_SCREENSHOTS: artifacts/knowledge-reader/brain-reading
         run: node apps/web/scripts/test-brain-reading-db.mjs
       - name: Production build with reader enabled
