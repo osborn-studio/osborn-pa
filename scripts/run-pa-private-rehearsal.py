@@ -1,0 +1,80 @@
+#!/usr/bin/env python3
+"""macOS: ephemeral AES-256 image contains the entire restore cluster and its WAL.
+Image key exists only in this process. No changes to existing Postgres clusters.
+"""
+import argparse
+import os
+from pathlib import Path
+import plistlib
+import secrets
+import signal
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+PG = Path('/opt/homebrew/opt/postgresql@17/bin')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--backup', type=Path, required=True)
+    parser.add_argument('--identity', type=Path, required=True)
+    parser.add_argument('--migrations', type=Path, required=True)
+    parser.add_argument('--postgres-role', type=Path, required=True)
+    args = parser.parse_args()
+    folder = Path(tempfile.mkdtemp(prefix='pa-private-volume-'))
+    image = folder / 'restore.sparseimage'
+    mount = folder / 'mount'; mount.mkdir()
+    key = secrets.token_urlsafe(48) + '\n'
+    password = secrets.token_urlsafe(48)
+    attached = started = False
+    outcome = 1
+
+    def run(command, **options):
+        result = subprocess.run(command, capture_output=True, timeout=120, **options)
+        if result.returncode:
+            raise RuntimeError('ENCRYPTED_REHEARSAL_SETUP_FAILED')
+        return result
+
+    try:
+        run(['hdiutil', 'create', '-size', '2g', '-type', 'SPARSE', '-fs', 'APFS', '-volname',
+             'PA-Private-Rehearsal', '-encryption', 'AES-256', '-stdinpass', str(image)], input=key.encode())
+        proof = plistlib.loads(run(['hdiutil', 'isencrypted', '-plist', str(image)]).stdout)
+        if proof.get('encrypted') is not True:
+            raise RuntimeError('ENCRYPTED_IMAGE_NOT_VERIFIED')
+        run(['hdiutil', 'attach', '-nobrowse', '-mountpoint', str(mount), '-stdinpass', str(image)], input=key.encode())
+        attached = True
+        (mount / 'tmp').mkdir(mode=0o700)
+        password_file = mount / 'init-password'; password_file.write_text(password); password_file.chmod(0o600)
+        data = mount / 'pgdata'
+        run([str(PG / 'initdb'), '-D', str(data), '--auth-local=peer', '--auth-host=scram-sha-256', '--pwfile', str(password_file)])
+        password_file.unlink()
+        with (data / 'postgresql.conf').open('a') as file:
+            file.write("\nlisten_addresses='127.0.0.1'\nport=55440\narchive_mode=off\nlogging_collector=off\nlog_statement='none'\nlog_min_error_statement='panic'\nlog_error_verbosity='terse'\n")
+        run([str(PG / 'pg_ctl'), '-D', str(data), '-l', str(mount / 'postgres.log'), '-w', 'start'])
+        started = True
+        env = {**os.environ, 'PGHOST': '127.0.0.1', 'PGPORT': '55440', 'PA_RESTORE_DB_PASSWORD': password, 'TMPDIR': str(mount / 'tmp')}
+        result = subprocess.run(['python3', str(ROOT / 'scripts/verify-pa-encrypted-backup.py'),
+                                 '--backup', str(args.backup), '--identity', str(args.identity),
+                                 '--migrations', str(args.migrations), '--postgres-role', str(args.postgres_role),
+                                 '--encrypted-image', str(image)], env=env)
+        outcome = result.returncode
+    finally:
+        # Stop even when verification fails; logs and WAL stay inside encryption.
+        if started:
+            run([str(PG / 'pg_ctl'), '-D', str(mount / 'pgdata'), '-m', 'immediate', '-w', 'stop'])
+        if attached:
+            run(['hdiutil', 'detach', str(mount)])
+        if image.exists():
+            image.unlink()
+        mount.rmdir(); folder.rmdir()
+    if outcome:
+        raise SystemExit(outcome)
+    print('PASS: encrypted temporary cluster stopped and image removed; no existing cluster changed')
+
+
+if __name__ == '__main__':
+    def terminate(signum, _frame):
+        raise SystemExit(128 + signum)
+    signal.signal(signal.SIGTERM, terminate)
+    main()
