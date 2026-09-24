@@ -189,3 +189,10 @@ This catalog lists Markdown documents under `docs/`; historical plans are not cu
 - [superpowers/specs/2026-07-14-mac-mini-two-agent-handoff-package-design.md](superpowers/specs/2026-07-14-mac-mini-two-agent-handoff-package-design.md)
 - [superpowers/specs/2026-07-14-product-portfolio-and-knowledge-to-action-design.md](superpowers/specs/2026-07-14-product-portfolio-and-knowledge-to-action-design.md)
 - [superpowers/specs/2026-09-04-osborn-pa-account-system.md](superpowers/specs/2026-09-04-osborn-pa-account-system.md)
+
+## Brain reading loop source delivery
+
+- [W2/W3 handoff](handoffs/brain-reading-loop/README.md)
+- [Verification](handoffs/brain-reading-loop/VERIFICATION.md)
+- [Deployment gate](handoffs/brain-reading-loop/DEPLOYMENT.md)
+- [Independent ledger contract](handoffs/brain-reading-loop/LEDGER-CONTRACT.md)

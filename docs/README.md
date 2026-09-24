@@ -41,3 +41,5 @@ Keep the two READMEs aligned. Link relatively inside the repository. Put current
 - [This cleanup audit / 本轮整理审计](audits/2026-09-23-documentation-neat.md)
 
 Run `osstack neat --all --format json` from the repository root, and refresh the catalog when adding documentation. / 在根目录运行 neat；新增文档时同步更新完整目录。
+
+- [Brain 今日阅读 W2/W3：实现、验证与部署门槛](handoffs/brain-reading-loop/README.md)

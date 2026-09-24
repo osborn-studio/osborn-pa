@@ -68,3 +68,5 @@ npm run build --workspace human-calendar
 - [完整文档目录](docs/CATALOG.md)与[历史 bootstrap README](docs/migration/BOOTSTRAP_README.md)。
 
 另行安装 osstack 后，运行 `osstack neat --all --format json` 审计其识别的文档和指令载体。该检查不替代链接检查或业务验证。
+
+阅读推荐 W2/W3 源码交付与上线门槛：[交接](docs/handoffs/brain-reading-loop/README.md)。尚未在生产启用。
