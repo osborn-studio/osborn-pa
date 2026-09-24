@@ -36,7 +36,7 @@ await build({
     }createRoot(document.getElementById('root')).render(<Fixture/>);`,resolveDir:resolve('apps/web'),loader:'jsx'},
   bundle:true,jsx:'automatic',loader:{'.js':'jsx'},outfile:join(temp,'app.js'),
   define:{'process.env.NODE_ENV':'"production"','process.env.NEXT_PUBLIC_INBOX_TOKEN':'"synthetic"',
-    'process.env.NEXT_PUBLIC_PA_BRIDGE_ENABLED':'"off"','process.env.NEXT_PUBLIC_PA_READER_BRIDGE_ENABLED':'"off"'},
+    'process.env.NEXT_PUBLIC_PA_BRIDGE_ENABLED':'"off"','process.env.NEXT_PUBLIC_PA_READER_BRIDGE_ENABLED':'"off"','process.env.NEXT_PUBLIC_BRAIN_MACHINE_ENABLED':'"off"'},
 });
 const server=createServer(async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
