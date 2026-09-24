@@ -1,0 +1,22 @@
+[
+  {
+    "round": 1,
+    "requested_model": "claude-opus-5-5",
+    "actual_models": [
+      "claude-opus-5-5"
+    ],
+    "is_error": false,
+    "status": "completed_static_review",
+    "prompt_sha256": "728941e3051ec3beaba4bd215cf352ce908fe3eb7ebbc9656c38a0a2ca041b8a",
+    "response_sha256": "e032a6863700ef8d643c80f1f59cc4ba09980e4128817107b05bc2f239601fe6"
+  },
+  {
+    "round": 2,
+    "requested_model": "claude-opus-5-5",
+    "actual_models": [],
+    "is_error": true,
+    "status": "blocked_oauth_expired_no_review",
+    "prompt_sha256": "9626f5a51e50cc505b9d5b040285d1540df96cb2dd0bcb88f57cfd6b7bfd289d",
+    "response_sha256": "a2f890d2a8cad3cfc4309ef49c662825e8c44f7a8878da487cc08a6c5540b383"
+  }
+]
