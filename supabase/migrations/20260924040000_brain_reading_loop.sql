@@ -147,7 +147,7 @@ begin
   -- Article and undo actions must still refer to an authorized, unchanged plan member.
   pin:=p_input->'input';
   if coalesce(pin->>'type','') not in ('topic_set','question_set','source_block_set','personalization_set','article_completed','article_defer','article_value','undo')
-   or pin->>'event_id' is distinct from v_id::text or p_input#>'{record,event}' is distinct from pin then
+   or lower(pin->>'event_id') is distinct from v_id::text or p_input#>'{record,event}' is distinct from pin then
    return jsonb_build_object('ok',false,'code','INVALID_INPUT');
   end if;
   if pin->>'type'='undo' then
