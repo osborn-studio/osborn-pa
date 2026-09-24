@@ -7,9 +7,9 @@
 
 ## Root Workspace
 
-主工作区根目录：
+当前开发从你克隆的仓库根目录执行，启动步骤见 [English README](../../README.md) / [中文 README](../../README.zh-CN.md)。
 
-- `/Users/osborn/Developer/ClaudeCode/01_active/osborn-pa`
+本文件保留迁移期同步工具和历史验证记录；下方历史机器路径不是新环境的安装前提。
 
 ## 常用命令
 

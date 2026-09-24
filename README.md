@@ -60,3 +60,11 @@ Database/browser integration tests use disposable PostgreSQL 17 at `127.0.0.1:55
 Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). Use this repository for active development. Legacy sync commands are migration utilities, not a routine update step; the `:force` variants can overwrite current work. Preserve generated-asset ownership and original Vault notes. Plans, successful tests, merged commits and deployed releases are distinct evidence states.
 
 The latest automation contracts are [IMA preflight](apps/web/docs/ima-import-automation.md) and [durable capture delivery](apps/web/docs/capture-delivery.md). The latter documents server-first rollout, error classes and recovery of old checkpoints without changing event IDs.
+
+## Handoffs and documentation maintenance
+
+- [PA → Brain S1](docs/handoffs/pa-brain-s1/README.md) and [PA Reader / Brain S3](docs/handoffs/pa-brain-s3/README.md).
+- [S4 entry conditions](docs/handoffs/pa-brain-s3/HANDOFF-S4.md): local synthetic verification is not evidence of completed Alpha production integration.
+- [Complete documentation catalog](docs/CATALOG.md) and [historical bootstrap README](docs/migration/BOOTSTRAP_README.md).
+
+With osstack installed separately, run `osstack neat --all --format json` to audit recognized documentation and instruction surfaces. This does not replace link checks or feature verification.
