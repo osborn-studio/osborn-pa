@@ -19,13 +19,12 @@
 
 import { NextResponse } from "next/server";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
-import { resolve, dirname } from "node:path";
+import { dirname } from "node:path";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
 import { resolveVaultWritePath } from "./vault-path.js";
 
-const VAULT_ROOT = process.env.OBSIDIAN_VAULT_PATH
-  ? resolve(/*turbopackIgnore: true*/ process.env.OBSIDIAN_VAULT_PATH)
-  : resolve(/*turbopackIgnore: true*/ process.env.HOME || "/root", "obsidian-vault");
+import { configuredWriterRoot } from "./writer-config.js";
+import { readWriteInput } from "./write-input.js";
 
 async function auth(request) {
   return privilegedAuth(request);
@@ -94,22 +93,21 @@ export async function POST(request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const vaultRoot = await configuredWriterRoot();
+  if (!vaultRoot) {
+    return NextResponse.json({ error: "vault_writer_unavailable" }, { status: 503 });
+  }
   let body;
   try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
+    body = await readWriteInput(request);
+  } catch (error) {
+    const tooLarge = error?.code === "write_request_too_large";
+    return NextResponse.json({ error: tooLarge ? "write_request_too_large" : "invalid_write_request" }, { status: tooLarge ? 413 : 400 });
   }
-
-  const { path: relPath, content, mode = "append", section } = body;
-
-  if (!relPath || typeof content !== "string") {
-    return NextResponse.json({ error: "path and content are required" }, { status: 400 });
-  }
+  const { path: relPath, content, mode, section } = body;
 
   try {
-    await mkdir(VAULT_ROOT, { recursive: true });
-    const fullPath = await resolveVaultWritePath(VAULT_ROOT, relPath);
+    const fullPath = await resolveVaultWritePath(vaultRoot, relPath);
     if (!fullPath) {
       return NextResponse.json({ error: "Invalid path" }, { status: 400 });
     }
@@ -131,14 +129,8 @@ export async function POST(request) {
     if (mode === "replace") {
       result = content;
     } else if (mode === "section") {
-      if (!section) {
-        return NextResponse.json({ error: "section field required for mode 'section'" }, { status: 400 });
-      }
       result = upsertSection(existing, section, content);
     } else if (mode === "append-to-section") {
-      if (!section) {
-        return NextResponse.json({ error: "section field required for mode 'append-to-section'" }, { status: 400 });
-      }
       result = appendToSection(existing, section, content);
     } else {
       // append
