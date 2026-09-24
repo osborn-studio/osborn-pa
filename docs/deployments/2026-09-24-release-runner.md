@@ -56,3 +56,7 @@ retained. Independent production deletion ledgers and global erasure/restore
 reconciliation, writer OS permission isolation and exclusive-root migration,
 and private-material product acceptance remain separate work. No live vault
 notes are read or changed by these release tools.
+
+## Round 2 corrections
+
+The session-pooler visibility control now sets the application marker in SQL and proves backend PID visibility from a second connection before release. Interrupted or uncertain attempts cannot be automatically retried. Dependency guards examine callers across all schemas, including schemas excluded from the application backup. Migration-role attributes must match the isolated rehearsal. Default checks perform no application DDL or data writes, but Supabase CLI connection preparation can rotate its temporary database login.

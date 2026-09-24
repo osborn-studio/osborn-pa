@@ -69,6 +69,11 @@ try:
     sql('begin;'+before+'grant execute on function public.update_own_profile(text,text,text) to anon;'+after+'commit;',error='APPLICATION_DEFINER_EXECUTE_EXPOSED')
     sql('begin;'+before+'create view public.unsafe_view as select id from public.profiles;grant select on public.unsafe_view to authenticated;'+after+'commit;',error='NEW_RELATION_SECURITY_MISSING')
     assert sql("select to_regclass('public.unsafe_view') is null") == 't'
+    # Dependency checks include tables and views outside the application schemas.
+    sql('create schema external_fixture;create table external_fixture.policy_probe(id uuid);alter table external_fixture.policy_probe enable row level security;')
+    sql('begin;'+before+'create policy exposed on external_fixture.policy_probe to public using(id in(select public.my_workspace_ids()));'+after+'commit;',error='RLS_FUNCTION_CALLER_DENIED')
+    sql('begin;'+before+'create view external_fixture.view_probe as select public.my_workspace_ids();grant select on external_fixture.view_probe to anon;'+after+'commit;',error='VIEW_FUNCTION_CALLER_DENIED')
+    sql('begin;'+before+'create policy exposed on public.workspace to public using(id in(select public.my_workspace_ids()));'+after+'commit;',error='RLS_FUNCTION_CALLER_DENIED')
     print('PASS: owner RPC isolation, denied anonymous/null-identity access, ACL-only regression, unsafe-view rollback')
 finally:
     sql('drop database '+db+' with (force)','postgres')
