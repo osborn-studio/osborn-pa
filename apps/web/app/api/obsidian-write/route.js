@@ -1,7 +1,7 @@
 // app/api/obsidian-write/route.js
 // Obsidian vault file writer — called by TideBot (remote) to write local files
 //
-// POST /api/obsidian-write  (Authorization: Bearer <INBOX_TOKEN>)
+// POST /api/obsidian-write (private INTEGRATION_TOKEN or owner session)
 //   body: { path, content, mode }
 //     path:    relative to vault root, e.g. "01-daily/2026-03-28.md"
 //     content: string to write
@@ -121,8 +121,10 @@ export async function POST(request) {
     let existing = "";
     try {
       existing = await readFile(fullPath, "utf-8");
-    } catch {
-      // File doesn't exist yet — start empty
+    } catch (error) {
+      // Only a missing file is safe to create. Never turn a failed read of
+      // an existing note into an empty buffer and overwrite its contents.
+      if (error?.code !== "ENOENT") throw error;
     }
 
     let result;
@@ -146,8 +148,9 @@ export async function POST(request) {
     await writeFile(fullPath, result, "utf-8");
 
     return NextResponse.json({ ok: true, path: relPath, bytes: Buffer.byteLength(result) });
-  } catch (err) {
-    console.error("[obsidian-write]", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+  } catch {
+    // Filesystem errors may contain private absolute paths or note text.
+    console.error("[obsidian-write] vault_write_failed");
+    return NextResponse.json({ error: "vault_write_failed" }, { status: 500 });
   }
 }
