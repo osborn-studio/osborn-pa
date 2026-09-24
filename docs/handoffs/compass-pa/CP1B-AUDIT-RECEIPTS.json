@@ -1,0 +1,35 @@
+[
+  {
+    "round": 1,
+    "requested_model": "claude-opus-5-5",
+    "actual_models": [
+      "claude-opus-5-5"
+    ],
+    "is_error": false,
+    "prompt_sha256": "9b3e178fc6833f3cc319a14ddbef5ac05a3380e553a4f91c50c3a43ee41b641e",
+    "response_sha256": "b4e85c7144028855b10347924578db629b33f77354eb8a989b531e97087205d4",
+    "mode": "tool-less static review; tests executed by Codex"
+  },
+  {
+    "round": 2,
+    "requested_model": "claude-opus-5-5",
+    "actual_models": [
+      "claude-opus-5-5"
+    ],
+    "is_error": false,
+    "prompt_sha256": "b429ab754b9ca801228318d4726888182778b1c11a6a2994cc61e0fa7490b1f0",
+    "response_sha256": "e218d8662a183db400b119e149e33df69a0b0d8819139f14ca98e3d855e892cb",
+    "mode": "tool-less static review; tests executed by Codex"
+  },
+  {
+    "round": 3,
+    "requested_model": "claude-opus-5-5",
+    "actual_models": [
+      "claude-opus-5-5"
+    ],
+    "is_error": false,
+    "prompt_sha256": "0198fe37801ba350613b288e305ed0ae1212812ea9e98b14d0737e4ae4b287d0",
+    "response_sha256": "b262c4fc19151a65ba5bc989c3c9c949d1130879913902a2149ebb9c255fbe8f",
+    "mode": "tool-less static review; tests executed by Codex"
+  }
+]
