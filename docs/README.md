@@ -30,3 +30,14 @@ Start with the [English README](../README.md) or [中文 README](../README.zh-CN
 Keep the two READMEs aligned. Link relatively inside the repository. Put current operator guidance before historical evidence; do not rewrite old records as if they describe today's production. Store credentials, raw articles, database exports and browser sessions outside tracked documentation. Preserve historical specs and generated-asset ownership instead of moving source files merely to make the tree look smaller.
 
 中英文 README 保持同步；仓库内使用相对链接。当前运行指引与历史证据分开，历史记录不冒充现网状态。凭据、原始文章、数据库导出及浏览器会话不得进入版本化文档。保留设计历史与生成资源关系，不为缩小目录而任意移动代码。
+
+## Handoffs and catalog / 交接与完整目录
+
+- [Complete Markdown catalog / 完整文档目录](CATALOG.md)
+- [PA → Brain S1 / 第一站](handoffs/pa-brain-s1/README.md)
+- [PA Reader / Brain S3 / 第三站](handoffs/pa-brain-s3/README.md)
+- [S4 entry conditions / 第四站入口](handoffs/pa-brain-s3/HANDOFF-S4.md)
+- [Historical bootstrap README / 历史入口](migration/BOOTSTRAP_README.md)
+- [This cleanup audit / 本轮整理审计](audits/2026-09-23-documentation-neat.md)
+
+Run `osstack neat --all --format json` from the repository root, and refresh the catalog when adding documentation. / 在根目录运行 neat；新增文档时同步更新完整目录。

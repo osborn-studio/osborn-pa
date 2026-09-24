@@ -60,3 +60,11 @@ npm run build --workspace human-calendar
 先读 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [AGENTS.md](AGENTS.md)。日常开发以本仓库为准；旧源同步命令只供迁移使用，不是日常更新步骤，`:force` 版本可能覆盖当前改动。保留生成资源的来源关系，不覆盖原始 Vault 笔记。方案、测试通过、代码合并与生产发布是不同状态，分别记录。
 
 最新自动化合同见 [IMA 预检](apps/web/docs/ima-import-automation.md)与[持久化投递](apps/web/docs/capture-delivery.md)。后者说明了先部署服务端的顺序、错误分类，以及保留原事件 ID 的旧检查点恢复方法。
+
+## 交接与文档维护
+
+- [PA → Brain 第一站](docs/handoffs/pa-brain-s1/README.md)与 [PA Reader / Brain 第三站](docs/handoffs/pa-brain-s3/README.md)。
+- [第四站开工条件](docs/handoffs/pa-brain-s3/HANDOFF-S4.md)：本地合成验证不代表 Alpha 生产集成已经完成。
+- [完整文档目录](docs/CATALOG.md)与[历史 bootstrap README](docs/migration/BOOTSTRAP_README.md)。
+
+另行安装 osstack 后，运行 `osstack neat --all --format json` 审计其识别的文档和指令载体。该检查不替代链接检查或业务验证。
