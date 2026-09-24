@@ -3,6 +3,7 @@
 // Reads from Supabase saved_urls.content column (stored at save time)
 // Auth: concrete session user or private integration principal.
 
+import { hash, validatePins } from '../lib/brain-cloud/contract.js';
 import { NextResponse } from "next/server";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
@@ -45,11 +46,37 @@ export async function GET(request) {
       if (error || !article) return NextResponse.json({ error: "Article not found" }, { status: 404 });
     }
 
+    let canonicalPins=null,contentStatus='legacy';
+    if(process.env.BRAIN_MACHINE_ENABLED==='owner') {
+      // New captures deliberately keep a legacy placeholder. Project the exact
+      // owned canonical revision for reading; never overwrite saved_urls.
+      const {data:canonical,error:canonicalError}=await sb.rpc('brain_machine_access',{p_user:userId,p_action:'reader_source',p_input:{saved_id:id}});
+      if(!canonicalError&&canonical?.code==='BRAIN_NOT_FOUND')return NextResponse.json({error:'Article not found'},{status:404});
+      try {
+        if(canonicalError||canonical?.ok!==true||!['canonical','legacy_unverified','canonical_unavailable'].includes(canonical.content_status)||!(canonical.body===null||typeof canonical.body==='string'))throw new Error('Invalid canonical reader snapshot');
+        contentStatus=canonical.content_status;
+        if(canonical.pins) {
+          validatePins(canonical.pins);
+          if(contentStatus!=='canonical'||canonical.pins.saved_id!==id||typeof canonical.body!=='string'||hash(canonical.body)!==canonical.pins.body_hash)throw new Error('Invalid canonical reader snapshot');
+        }else if(contentStatus==='canonical'||contentStatus==='canonical_unavailable'&&canonical.body!==null)throw new Error('Invalid canonical reader snapshot');
+        if(!canonical.pins||!source||['item_id','revision_id','body_hash','capture_epoch'].some(k=>source[k]!==canonical.pins[k])) {
+          source=null;translationStatus='stale';
+        }
+        article={...article,content:canonical.body};canonicalPins=source?null:canonical.pins;
+      } catch {
+        // A failed canonical projection is not proof that a legacy placeholder is
+        // the original. Retain stored data, but make this read's failure explicit.
+        article={...article,content:null};source=null;translationStatus='unavailable';contentStatus='canonical_unavailable';
+      }
+
+    }
+
     return NextResponse.json({
+      content_status: contentStatus,
       translation_status: translationStatus,
       translations: source?.artifacts || [],
       source_revision: source ? { item_id: source.item_id, revision_id: source.revision_id,
-        body_hash: source.body_hash, capture_epoch: source.capture_epoch, target_language: source.target_language, recipe_version: source.recipe_version } : null,
+        body_hash: source.body_hash, capture_epoch: source.capture_epoch, target_language: source.target_language, recipe_version: source.recipe_version } : canonicalPins,
       id: article.id,
       user_id: userId,
       title: article.title,
@@ -63,7 +90,7 @@ export async function GET(request) {
       saved: article.created_at,
       read_at: article.read_at,
       obsidian_path: article.obsidian_path,
-    });
+    }, { headers: { "Cache-Control":"private, no-store", Vary:"Cookie, Authorization" } });
   } catch (err) {
     console.error("[knowledge-content]", "READ_FAILED");
     return NextResponse.json({ error: "Content unavailable" }, { status: 500 });
