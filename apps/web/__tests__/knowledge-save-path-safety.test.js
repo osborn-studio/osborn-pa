@@ -1,3 +1,4 @@
+import {spawnSync} from "node:child_process";
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 vi.mock('../app/api/lib/knowledge/extract.js',()=>({isInternalUrl:()=>false,extractContent:vi.fn()}));
 vi.mock('../app/api/lib/knowledge/classify.js',()=>({generateTitle:async()=> 'Same title',classifyContent:vi.fn()}));
@@ -72,4 +73,61 @@ it.each(['',null])('assigns a new safe path for legacy missing path %j',async ob
 it('isolates concurrent overwrite and new capture with shared dependencies',async()=>{
  await Promise.all([saveKnowledge(url(existing.url,'overwrite'),deps),saveKnowledge(url('https://example.com/new'),deps)]);
  expect(repo.replaceOwned).toHaveBeenCalledTimes(1);expect(repo.create).toHaveBeenCalledTimes(1);
+});
+
+// Existing canonical identity must never be silently normalized or renamed.
+it.each([
+ '05-knowledge/cafe\u0301.md', 'folder /note.md', 'folder./note.md',
+ '05-knowledge/note.MD', '05-knowledge/note', '05-knowledge/\ud800.md',
+ `05-knowledge/${'x'.repeat(238)}.md`,
+ `05-knowledge/${'界'.repeat(80)}.md`,
+])('refuses paths rejected by the local materializer: %s',async obsidian_path=>{
+ repo.getByUrl.mockResolvedValue({...existing,obsidian_path});
+ expect(await saveKnowledge(url(existing.url,'overwrite'),deps)).toMatchObject({statusCode:409});
+ expect(deps.extractContent).not.toHaveBeenCalled();
+ expect(repo.replaceOwned).not.toHaveBeenCalled();
+ expect(repo.create).not.toHaveBeenCalled();
+ expect(repo.enqueue).not.toHaveBeenCalled();
+ expect(tryDirectVaultWrite).not.toHaveBeenCalled();
+});
+it('preserves an existing path at the 240-byte segment boundary',async()=>{
+ const path=`05-knowledge/${'界'.repeat(79)}.md`;
+ repo.getByUrl.mockResolvedValue({...existing,obsidian_path:path});
+ await saveKnowledge(url(existing.url,'overwrite'),deps);
+ expect(repo.replaceOwned.mock.calls[0][1].obsidianPath).toBe(path);
+});
+it('normalizes a newly generated decomposed Unicode title before path assignment',async()=>{
+ deps.extractContent.mockResolvedValue({title:'cafe\u0301',content:'Synthetic',source_type:'webpage'});
+ await saveKnowledge(url('https://example.com/unicode'),deps);
+ const path=repo.create.mock.calls[0][0].obsidianPath;
+ expect(path).toBe(path.normalize('NFC'));
+ expect(path).toMatch(/café-/);
+});
+
+it('passes generated Unicode paths through the actual Python consumer validator',async()=>{
+ const paths=[];
+ for(const title of ['cafe\u0301', '.hidden', '界'.repeat(100), 'a'.repeat(159)+'e\u0301', '\u1100\u1161']){
+  deps.extractContent.mockResolvedValue({title,content:'Synthetic',source_type:'webpage'});
+  await saveKnowledge(url('https://example.com/cross-language'),deps);
+  paths.push(repo.create.mock.calls.at(-1)[0].obsidianPath);
+ }
+ const verification=spawnSync('python3',['-c',`
+import importlib.util, json, sys
+spec = importlib.util.spec_from_file_location('materializer', 'scripts/knowledge-materialize.py')
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+for path in json.load(sys.stdin):
+    module.parts_for(path)
+`],{input:JSON.stringify(paths),encoding:'utf8',timeout:10000});
+ expect(verification.error).toBeUndefined();
+ expect(verification.status,verification.stderr).toBe(0);
+});
+
+it('preserves duplicate semantics for an unsafe legacy path',async()=>{
+ repo.getByUrl.mockResolvedValue({...existing,obsidian_path:'05-knowledge/cafe\u0301.md'});
+ const result=await saveKnowledge(url(existing.url),deps);
+ expect(result.result.status).toBe('duplicate');
+ expect(repo.create).not.toHaveBeenCalled();
+ expect(repo.replaceOwned).not.toHaveBeenCalled();
+ expect(tryDirectVaultWrite).not.toHaveBeenCalled();
 });

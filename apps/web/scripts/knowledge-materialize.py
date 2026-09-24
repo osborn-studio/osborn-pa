@@ -36,6 +36,7 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 def parts_for(path):
+    require(isinstance(path, str) and not any(0xD800 <= ord(c) <= 0xDFFF for c in path), 'PATH_INVALID')
     require(isinstance(path, str) and 0 < len(path.encode('utf-8')) <= 1024 and path.endswith('.md'), 'PATH_INVALID')
     require(unicodedata.normalize('NFC', path) == path and not re.search(r'[\x00-\x1f\x7f:\\]', path), 'PATH_INVALID')
     parts = path.split('/')

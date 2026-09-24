@@ -21,9 +21,9 @@ function safeDeriveIdentity(item) {
 const CAPTURE_FOLDERS = new Set(["00-inbox", "05-knowledge", "03-projects/qinglvjian", "03-projects/humaner", "03-projects/idiving"]);
 
 function safeRelativePath(value) {
-  return typeof value === "string" && value.length > 0 && value.isWellFormed() && Buffer.byteLength(value, "utf8") <= 1024
+  return typeof value === "string" && value.length > 0 && value.isWellFormed() && value.normalize("NFC") === value && Buffer.byteLength(value, "utf8") <= 1024
     && !/[\\:\x00-\x1f\x7f]/.test(value)
-    && value.split("/").every((part) => part && !part.startsWith(".") && Buffer.byteLength(part, "utf8") <= 255);
+    && value.split("/").every((part) => part && !part.startsWith(".") && !/[ .]$/.test(part) && Buffer.byteLength(part, "utf8") <= 240);
 }
 
 function capturePath(title, proposedFolder, existingPath = null) {
@@ -36,7 +36,7 @@ function capturePath(title, proposedFolder, existingPath = null) {
     return { obsidianPath: existingPath, filename, folder: parts.join("/") };
   }
   const folder = CAPTURE_FOLDERS.has(proposedFolder) ? proposedFolder : "00-inbox";
-  const cleaned = String(title || "").toWellFormed().replace(/[/\\:*?"<>|#\[\]\x00-\x1f\x7f]/g, "").replace(/\s+/g, "-").replace(/^\.+/, "");
+  const cleaned = String(title || "").toWellFormed().normalize("NFC").replace(/[/\\:*?"<>|#\[\]\x00-\x1f\x7f]/g, "").replace(/\s+/g, "-").replace(/^\.+/, "");
   let stem = "";
   for (const character of cleaned) {
     if (Buffer.byteLength(stem + character, "utf8") > 160) break;
