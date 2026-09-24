@@ -34,3 +34,6 @@ supabase/.branches/
 /release/osstack-scorecard-*
 /reports/osstack-report-*
 /tasks/archive/
+
+# Python operational tools
+__pycache__/

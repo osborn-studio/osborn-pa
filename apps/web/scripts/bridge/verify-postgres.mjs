@@ -15,7 +15,9 @@ a.record.source_ref.version_id=v.version_id;a.record.source_ref.raw_sha256=v.raw
 a.record.rights.approved_at=a.now.toISOString();a.record.grant.confirmed_at=a.now.toISOString();
 const snapshot=parseStrict(await fs.readFile(path.join(root,'export-snapshot.json')));
 process.env.PA_BRIDGE_ENABLED='on';
-const pack=await exportOwnedSource({rpc:async name=>({data:name==='pa_bridge_ready'?{version:'1.0',ready:true}:snapshot})},
+// This is source-pack conformance with a mocked readiness response, not
+// deployment readiness; canonical reader SQL is validated by its own suite.
+const pack=await exportOwnedSource({rpc:async name=>({data:name==='pa_bridge_ready'?{version:'1.0',ready:true,canonical_reader:true}:snapshot})},
  {userId:a.scope.user_id,savedId:'44444444-4444-4444-8444-444444444444',grantId:snapshot.config.grant.grant_id,purpose:a.purpose,recipient:a.recipient,producerCommit:a.producerCommit,buildClean:!execFileSync('git',['status','--porcelain','--','apps/web','supabase','package-lock.json'],{encoding:'utf8'}).trim()});
 a.trustedConfig=snapshot.config;
 const dest=path.join(root,'source-pack');
