@@ -1,6 +1,5 @@
-"""OSBORN PA Bot v2.1 — Notion 后端 + Obsidian 同步
-后端已从 Google Tasks/Calendar 迁移到 Notion（通过 osbornpa.com API）
-新增：通过 osbornpa.com /api/obsidian-write 同步摘要/日记/决策到本地 Obsidian vault
+"""OSBORN PA Bot v2.1 — PA Cloud capture and command client.
+Legacy direct Vault mutation is retired; Telegram replies remain available.
 """
 import os, json, logging, re, base64, requests as req
 from datetime import datetime, timedelta, timezone
@@ -335,43 +334,37 @@ def is_note_clip(text):
     return not any(k in text.lower() for k in action_keywords)
 
 
-# ── Obsidian vault 同步 ─────────────────────────────────────────────────────
+# ── Retired legacy Vault writer ─────────────────────────────────────────────
+VAULT_WRITE_NOTICE = "Vault 未写入：自动写入已停用。"
+
+
 def obsidian_write(path, content, mode="append", section=None):
-    """Write to Obsidian vault via osbornpa.com /api/obsidian-write endpoint."""
-    try:
-        payload = {"path": path, "content": content, "mode": mode}
-        if section:
-            payload["section"] = section
-        r = req.post(f"{CFG['HM_URL']}/api/obsidian-write",
-                     headers=hm_headers(), json=payload, timeout=10)
-        if not r.ok:
-            log.warning(f"Obsidian write failed ({r.status_code}): {r.text[:200]}")
-        return r.ok
-    except Exception as e:
-        log.warning(f"Obsidian write err: {e}")
-        return False
+    """Compatibility entrypoint: never issue legacy in-place Vault writes.
+
+    No environment switch can reactivate this writer. A future exclusive-root
+    materializer migration requires its own authorization and acceptance.
+    """
+    return False
+
 
 def obsidian_daily_path(date=None):
     d = date or datetime.now(TZ)
     return f"01-daily/{d.strftime('%Y-%m-%d')}.md"
 
+
 def obsidian_sync_summary(summary_text):
-    """Write summary to today's daily note under '## Auto-generated Summary'."""
-    # Strip Telegram markdown bold markers for clean Obsidian markdown
-    clean = summary_text.replace("*", "**")  # Telegram *bold* → Obsidian **bold**
-    path = obsidian_daily_path()
-    obsidian_write(path, clean, mode="section", section="## Auto-generated Summary")
+    """Retired: daily notes are not a bot-owned output surface."""
+    return False
+
 
 def obsidian_sync_journal(journal_text):
-    """Write journal/reflection to today's daily note under '## Evening Reflection'."""
-    path = obsidian_daily_path()
-    obsidian_write(path, journal_text, mode="section", section="## Evening Reflection")
+    """Retired: do not replace a human's reflection section."""
+    return False
+
 
 def obsidian_log_decision(description):
-    """Append a one-line entry to _system/MEMORY.md under '## Recent Updates'."""
-    ds = datetime.now(TZ).strftime("%Y-%m-%d")
-    line = f"- {ds}: {description}"
-    obsidian_write("_system/MEMORY.md", line, mode="append-to-section", section="## Recent Updates")
+    """Retired: do not rewrite shared MEMORY.md on goal changes."""
+    return False
 
 
 # ── 工具函数 ──────────────────────────────────────────────────────────────────
@@ -572,8 +565,7 @@ def cmd_list_goals(col=None):
 def cmd_add_goal(text, column="today"):
     text = enrich_title(text.strip())
     if hm_add_goal(text, column):
-        obsidian_log_decision(f"New goal ({col_label(column)}): {text}")
-        return f"✅ 已添加到{col_label(column)}：{text}"
+        return f"✅ 已添加到{col_label(column)}：{text}\n\n{VAULT_WRITE_NOTICE}"
     return "❌ 添加失败"
 
 def cmd_complete_goal(keyword):
@@ -583,8 +575,7 @@ def cmd_complete_goal(keyword):
     if not matches: return f"❌ 未找到匹配「{keyword}」的未完成目标"
     g = matches[0]
     if hm_complete_goal(g["id"]):
-        obsidian_log_decision(f"Goal completed: {g['text']}")
-        return f"✅ 已完成：{g['text']}"
+        return f"✅ 已完成：{g['text']}\n\n{VAULT_WRITE_NOTICE}"
     return "❌ 标记失败"
 
 def cmd_list_schedule(date_str=None):
@@ -659,20 +650,17 @@ def cmd_summary():
         "periodStart": today_str(),
         "generatedSummary": summary,
     })
-    # Sync to Obsidian daily note (fire-and-forget, don't block Telegram reply)
-    obsidian_sync_summary(summary)
-    return summary
+    return f"{summary}\n\n{VAULT_WRITE_NOTICE}"
 
 def cmd_journal(text):
     if not text.strip():
         return "用法：/journal 今天做了什么，感受如何..."
-    obsidian_sync_journal(text.strip())
-    return f"📝 已写入今日反思\n\n{text.strip()}"
+    return f"📝 以下为反思内容，请手动保存。\n{VAULT_WRITE_NOTICE}\n\n{text.strip()}"
 
 
 # ── 路由 ──────────────────────────────────────────────────────────────────────
 HELP = """🌸 *OSBORN PA Bot v2.1*
-后端：Notion + Obsidian（与 osbornpa.com 实时同步）
+后端：PA Cloud（osbornpa.com）
 
 *目标管理*
 /today — 今日 & 明日目标
@@ -686,10 +674,11 @@ HELP = """🌸 *OSBORN PA Bot v2.1*
 /event 下午3点客户会议 — 添加日程（自动分类 Work/Event/Family）
 
 *日记*
-/journal 今天的感想... — 写入 Obsidian 每日反思
+/journal 今天的感想... — 回显反思内容，需手动保存
+Vault 未写入：摘要、日记和目标变更不再自动改写本地笔记。
 
 *知识管道*
-直接发链接 — 自动提取、分类、存入 Obsidian
+直接发链接 — 自动提取、分类、保存到 PA Cloud 知识库
 /unread — 📚 未读文章统计
 
 直接发文字 / 语音 / 图片均可

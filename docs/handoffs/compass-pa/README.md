@@ -31,3 +31,7 @@ No production deploy, filesystem migration, writer shutdown or secret inspection
 ## CP2a direct-writer migration
 
 The independent [private writer client slice](CP2A-PRIVATE-WRITER.md) removes public-token fallback and preserves queue fallback on network failure. See [verification](CP2A-VERIFICATION.md). It does not retire legacy consumers or authorize production activation.
+
+## CP2b legacy Telegram writer retirement
+
+[Source retirement and operational gates](CP2B-BOT-RETIREMENT.md): old in-place writes are disabled, Telegram/cloud command replies preserved, manual-save notice explicit. [External review is pending](CP2B-AUDIT-REQUEST.md), not claimed passed.
