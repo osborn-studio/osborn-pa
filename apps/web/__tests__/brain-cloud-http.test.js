@@ -38,3 +38,9 @@ it('Jev consent is opt-in and session-only; worker only checks exact grant IDs',
  expect((await session.send({action:'shadow_check',grant_id,job_id:job})).status).toBe(400);
  expect((await session.send({action:'shadow_revoke',grant_id,job_id:job})).status).toBe(200);
 });
+
+it('owner may revoke Jev while its rollout flag is off',async()=>{
+ const x=setup();expect((await x.send({action:'shadow_revoke',grant_id:randomUUID(),job_id:job})).status).toBe(200);
+ expect(x.rpc.mock.calls[0][0]).toBe('brain_jev_access');
+ const denied=setup({source:'integration_token'});expect((await denied.send({action:'shadow_revoke',grant_id:randomUUID(),job_id:job})).status).toBe(403);
+});
