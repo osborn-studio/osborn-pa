@@ -23,3 +23,18 @@ describe('machine routes have separate control and worker authority',()=>{
 });
 
 it('execution start is worker-only and preserves the exact execution identity',async()=>{const execution_id=randomUUID(),body={action:'start',job_id:job,execution_id};const x=setup({worker:true});expect((await x.send(body)).status).toBe(200);expect(x.rpc.mock.calls[0][1]).toMatchObject({p_action:'start',p_input:{job_id:job,execution_id}});expect((await setup().send(body)).status).toBe(400);expect((await x.send({...body,execution_id:'invalid'})).status).toBe(400);});
+
+it('Jev consent is opt-in and session-only; worker only checks exact grant IDs',async()=>{
+ const grant_id=randomUUID(),pins={saved_id:saved,item_id:randomUUID(),revision_id:randomUUID(),body_hash:'a'.repeat(64),capture_epoch:1,workspace_id:null};
+ const body={action:'shadow_authorize',grant_id,job_id:job,pins,authorize_typesafe:true};
+ const disabled=setup();expect((await disabled.send(body)).status).toBe(503);expect(disabled.rpc).not.toHaveBeenCalled();
+ const env={...config,BRAIN_JEV_GRANTS_ENABLED:'owner'};
+ const integration=setup({source:'integration_token',env});expect((await integration.send(body)).status).toBe(403);
+ const worker=setup({worker:true,env});expect((await worker.send(body)).status).toBe(400);
+ expect((await worker.send({action:'shadow_check',grant_id,job_id:job})).status).toBe(200);
+ expect(worker.rpc.mock.calls[0]).toEqual(['brain_jev_access',{p_user:owner,p_action:'shadow_check',p_input:{grant_id,job_id:job}}]);
+ const session=setup({env});expect((await session.send(body)).status).toBe(200);
+ expect((await session.send({...body,authorize_typesafe:false})).status).toBe(400);
+ expect((await session.send({action:'shadow_check',grant_id,job_id:job})).status).toBe(400);
+ expect((await session.send({action:'shadow_revoke',grant_id,job_id:job})).status).toBe(200);
+});
