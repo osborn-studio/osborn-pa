@@ -1,6 +1,6 @@
-# Compass PA — CP1a delivery
+# Compass PA — write-safety delivery
 
-This is the first independently reviewable slice of the Compass implementation plan. Operational CP0, CP1b, CP2–CP8 and production release are not claimed complete. See [baseline and writer inventory](BASELINE.md).
+The CP1a record below is the first independently reviewable slice of the Compass implementation plan. Operational CP0, CP2–CP8 and production release are not claimed complete. CP1b implementation and its unresolved activation gate are tracked separately in [CP1b rollout](CP1B-ROLLOUT.md), [verification](CP1B-VERIFICATION.md) and [audit disposition](CP1B-AUDIT.md). See [baseline and writer inventory](BASELINE.md).
 
 ## Change
 
