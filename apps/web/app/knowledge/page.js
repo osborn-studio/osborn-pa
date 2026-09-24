@@ -1,6 +1,7 @@
 'use client';
 import { knowledgeReaderMutation } from '../../lib/local/knowledge-reader-status.js';
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useReaderSelection } from '../../components/knowledge/useReaderSelection.js';
 import { useDigestReader } from '../../components/knowledge/useDigestReader.js';
 import { useTranslationReader } from '../../components/knowledge/useTranslationReader.js';
 import knowledgeRepo from '../../lib/local/repos/knowledge';
@@ -28,7 +29,7 @@ export default function KnowledgePage() {
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
   const [saveError, setSaveError] = useState('');
 
-  const [selectedId, setSelectedId] = useState(null);
+  const { selectedId, setSelectedId, selectedPatch, patchSelected } = useReaderSelection();
   const reader = useTranslationReader(selectedId, hdrs, knowledgeRepo);
   const { content, loading: contentLoading, translating, translateArticle } = reader;
 
@@ -39,7 +40,6 @@ export default function KnowledgePage() {
   const [activeActionState, setActiveActionState] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchInput, setSearchInput] = useState('');
-  const [requestedOpenId, setRequestedOpenId] = useState(null);
   // Active workspace (from the switcher). Only ORG workspaces filter the list;
   // personal keeps the full library. Compare by id so the fetch memo is stable.
   const [activeWorkspace, setActiveWorkspace] = useState(null);
@@ -53,11 +53,6 @@ export default function KnowledgePage() {
     check();
     window.addEventListener('resize', check);
     return () => window.removeEventListener('resize', check);
-  }, []);
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    setRequestedOpenId(params.get('open'));
   }, []);
 
   const fetchArticles = useCallback(async () => {
@@ -105,22 +100,11 @@ export default function KnowledgePage() {
       setFilters(data.filters || { tags: [], folders: [] });
       setPendingReviewCount(data.pending_review_count || 0);
       knowledgeRepo.replaceArticles(data.articles || []).catch(() => {});
-      if (requestedOpenId && !selectedId) {
-        const found = (data.articles || []).find((article) => article.id === requestedOpenId);
-        if (found) setSelectedId(requestedOpenId);
-      }
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
-  }, [page, activeFolder, activeTag, activeStatus, activeCorpusState, activeActionState, searchQuery, workspaceFilterId, requestedOpenId, selectedId]);
+  }, [page, activeFolder, activeTag, activeStatus, activeCorpusState, activeActionState, searchQuery, workspaceFilterId]);
 
   useEffect(() => { fetchArticles(); }, [fetchArticles]);
-
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    if (selectedId) url.searchParams.set('open', selectedId);
-    else url.searchParams.delete('open');
-    window.history.replaceState({}, '', url);
-  }, [selectedId]);
 
   // Persist the intent before optimistic UI/cache changes; no network wait.
   // dedupeBucket 区分 read/star/archive，避免 toggleRead 和 toggleStar 的 patch 互相覆盖。
@@ -152,24 +136,28 @@ export default function KnowledgePage() {
     if (!await enqueueKnowledgeMutation(article.id, ns, article.bridge_revision)) return;
     const nextReadAt = ns === 'read' ? new Date().toISOString() : null;
     setArticles(prev => prev.map(a => a.id === article.id ? { ...a, read_at: nextReadAt } : a));
+    patchSelected(article.id, { read_at: nextReadAt });
     knowledgeRepo.patchArticle(article.id, { read_at: nextReadAt }).catch(() => {});
-  }, [enqueueKnowledgeMutation]);
+  }, [enqueueKnowledgeMutation, patchSelected]);
 
   const archiveArticle = useCallback(async (article) => {
     if (!await enqueueKnowledgeMutation(article.id, 'archive', article.bridge_revision)) return;
     setArticles(prev => prev.filter(a => a.id !== article.id));
     setSelectedId(null);
-    setTotal(t => Math.max(0, t - 1));
+    // An off-page selection may be outside the current filter. Keep the
+    // filtered count until server revalidation instead of subtracting blindly.
+    if (articles.some(a => a.id === article.id)) setTotal(t => Math.max(0, t - 1));
     knowledgeRepo.removeArticle(article.id).catch(() => {});
-  }, [enqueueKnowledgeMutation]);
+  }, [enqueueKnowledgeMutation, setSelectedId, articles]);
 
   const toggleStar = useCallback(async (article) => {
     const ns = article.starred_at ? 'unstar' : 'star';
     if (!await enqueueKnowledgeMutation(article.id, ns, article.bridge_revision)) return;
     const nextStarredAt = ns === 'star' ? new Date().toISOString() : null;
     setArticles(prev => prev.map(a => a.id === article.id ? { ...a, starred_at: nextStarredAt } : a));
+    patchSelected(article.id, { starred_at: nextStarredAt });
     knowledgeRepo.patchArticle(article.id, { starred_at: nextStarredAt }).catch(() => {});
-  }, [enqueueKnowledgeMutation]);
+  }, [enqueueKnowledgeMutation, patchSelected]);
 
   const digestReader = useDigestReader(selectedId, hdrs, reader.source,
     reader.loading ? undefined : reader.original, reader.loadedArticle?.user_id);
@@ -194,7 +182,15 @@ export default function KnowledgePage() {
   const handleSearch = (e) => { e.preventDefault(); setSearchQuery(searchInput); setPage(1); };
   const clearFilters = () => { setActiveFolder(''); setActiveTag(''); setActiveStatus(''); setActiveCorpusState(''); setActiveActionState(''); setSearchQuery(''); setSearchInput(''); setPage(1); };
   const hasFilters = activeFolder || activeTag || activeStatus || activeCorpusState || activeActionState || searchQuery;
-  const selected = articles.find(a => a.id === selectedId);
+  const selectedArticle = articles.find(a => a.id === selectedId)
+    || (reader.loadedArticle?.id === selectedId ? reader.loadedArticle : null);
+  const selected = useMemo(() => selectedArticle ? { ...selectedArticle, ...selectedPatch } : null, [selectedArticle, selectedPatch]);
+  const openingMessage = selectedId && !selected && (
+    <div role="status" style={S.readerEmpty}>
+      <p>{contentLoading ? '正在打开文章…' : '文章无法打开，请确认登录状态或文章是否仍然可用。'}</p>
+      <button type="button" onClick={() => setSelectedId(null)}>关闭文章</button>
+    </div>
+  );
 
 
   const saveFailure = saveError && (
@@ -203,6 +199,8 @@ export default function KnowledgePage() {
       <button type="button" onClick={() => setSaveError('')} style={{ marginLeft: 12 }}>关闭</button>
     </div>
   );
+
+  if (isMobile && openingMessage) return <>{saveFailure}{openingMessage}</>;
 
   // ── Mobile: show reading view fullscreen ──
   if (isMobile && selected) {
@@ -332,7 +330,7 @@ export default function KnowledgePage() {
             isMobile={false}
           />
         ) : (
-          <div style={S.readerEmpty}>
+          openingMessage || <div style={S.readerEmpty}>
             <I.Book width={40} height={40} stroke="rgba(232,230,225,0.1)" />
             <p style={S.readerEmptyText}>选择一篇文章开始阅读</p>
           </div>

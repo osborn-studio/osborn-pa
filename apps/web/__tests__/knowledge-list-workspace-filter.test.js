@@ -30,7 +30,7 @@ describe("knowledge page wires the switcher to the list filter", () => {
   it("switching a workspace resets the page and refetches", () => {
     expect(SRC).toContain('onChange={handleWorkspaceChange}');
     expect(SRC).toContain('useCallback((ws) => { setActiveWorkspace(ws); setPage(1); }, [])');
-    expect(SRC).toMatch(/workspaceFilterId, requestedOpenId/); // in fetchArticles deps
+    expect(SRC).toMatch(/searchQuery, workspaceFilterId\]\)/); // in fetchArticles deps
   });
   it("skips the offline cache prelude under a workspace filter", () => {
     expect(SRC).toMatch(/if \(!workspaceFilterId\) \{/);

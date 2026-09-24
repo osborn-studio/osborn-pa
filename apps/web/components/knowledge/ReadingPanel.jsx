@@ -26,15 +26,16 @@ export default function ReadingPanel({ article, content, loading, machineOrigina
 
   return (
     <div style={isMobile ? S.mobileReader : { ...S.readerPane, minWidth: 0 }}>
+      {!isMobile && <button type="button" aria-label="关闭文章" style={S.backBtn} onClick={onClose}><I.Back /></button>}
       {/* Top bar */}
       {isMobile && (
         <div style={S.mobileTopBar}>
-          <button style={S.backBtn} onClick={onClose}><I.Back /></button>
+          <button aria-label="关闭文章" style={S.backBtn} onClick={onClose}><I.Back /></button>
           <span style={S.mobileTopTitle}>{fl(folder)}</span>
-          <button style={{ ...S.readToggle, color: article.starred_at ? 'var(--yellow)' : 'rgba(232,230,225,0.2)' }} onClick={() => onToggleStar(article)}>
+          <button title={article.starred_at ? '取消收藏' : '收藏'} style={{ ...S.readToggle, color: article.starred_at ? 'var(--yellow)' : 'rgba(232,230,225,0.2)' }} onClick={() => onToggleStar(article)}>
             <I.Star filled={!!article.starred_at} />
           </button>
-          <button style={{ ...S.readToggle, color: 'rgba(232,230,225,0.3)' }} onClick={() => onArchive(article)}>
+          <button aria-label="归档" style={{ ...S.readToggle, color: 'rgba(232,230,225,0.3)' }} onClick={() => onArchive(article)}>
             <I.Archive />
           </button>
           <button
