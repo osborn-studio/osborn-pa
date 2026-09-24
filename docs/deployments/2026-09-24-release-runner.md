@@ -60,3 +60,7 @@ notes are read or changed by these release tools.
 ## Round 2 corrections
 
 The session-pooler visibility control now sets the application marker in SQL and proves backend PID visibility from a second connection before release. Interrupted or uncertain attempts cannot be automatically retried. Dependency guards examine callers across all schemas, including schemas excluded from the application backup. Migration-role attributes must match the isolated rehearsal. Default checks perform no application DDL or data writes, but Supabase CLI connection preparation can rotate its temporary database login.
+
+## Final candidate verification
+
+Third Opus review and dispositions: [review](2026-09-24-release-opus-round3.md). The transaction now emits its own PID marker; the identical SQL is exercised in rehearsal. Native PostgreSQL tests kill the client during a long statement before and after DDL, verify settlement, then prove neither DDL nor history survived. Eleven backup guards, six evidence guards, six reconciliation unit cases and native permission/atomicity tests pass. The latest encrypted private restore again passed all 21 migrations; only its hashes are committed in the attestation.
