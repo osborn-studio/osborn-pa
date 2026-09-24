@@ -1,0 +1,35 @@
+import {it,expect,vi} from 'vitest';
+import {randomUUID} from 'node:crypto';
+import {createHandler} from '../app/api/lib/brain-reading/http.js';
+import {deletionLedger} from '../app/api/lib/brain-reading/ledger.js';
+const owner=randomUUID(),state=vi.fn(async()=>({ok:true}));
+const handler=(opts={})=>createHandler({env:()=>({BRAIN_READING_ENABLED:'owner',OWNER_USER_ID:owner}),authenticate:async()=>({userId:owner,source:'session'}),service:()=>({state}),...opts});
+const req=(body,headers={})=>new Request('https://pa.test/api/brain-reading',{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
+it('disabled, cross-site, public tokens, other users, forged fields fail before service',async()=>{
+ state.mockClear();
+ expect((await handler({env:()=>({OWNER_USER_ID:owner})})(req({action:'plan'}))).status).toBe(503);
+ expect((await handler()(req({action:'state'},{origin:'https://evil.test'}))).status).toBe(403);
+ expect((await handler({authenticate:async()=>({userId:owner,source:'integration_token'})})(req({action:'state'}))).status).toBe(403);
+ expect((await handler({authenticate:async()=>({userId:randomUUID(),source:'session'})})(req({action:'state'}))).status).toBe(403);
+ expect((await handler()(req({action:'state',user_id:owner}))).status).toBe(422);
+ expect(state).not.toHaveBeenCalled();expect((await handler()(req({action:'state'}))).status).toBe(200);
+});
+it('bounded input and generic failures never expose backend messages',async()=>{
+ expect((await handler()(req({action:'state',pad:'x'.repeat(20000)}))).status).toBe(413);
+ const r=await handler({service:()=>{throw new Error('private secret postgres');}})(req({action:'state'}));expect(await r.json()).toEqual({ok:false,code:'READING_UNAVAILABLE'});
+});
+it('independent ledger requires verification, retention, generation and durable identity receipt',async()=>{
+ expect(()=>deletionLedger({})).toThrow('LEDGER_NOT_VERIFIED');
+ const env={BRAIN_READING_LEDGER_URL:'https://ledger.test/v1',BRAIN_READING_LEDGER_TOKEN:'test-only',BRAIN_READING_LEDGER_INDEX_KEY:'s'.repeat(32),BRAIN_READING_LEDGER_VERIFIED:'on',BRAIN_READING_BACKUP_WINDOW_DAYS:'30',BRAIN_READING_RUNTIME_GENERATION:'1',BRAIN_READING_LEDGER_NAMESPACE:'00000000-0000-4000-8000-000000000001'};
+ const fetch=vi.fn(async(url,options)=>{const b=JSON.parse(options.body);return Response.json({protocol:b.protocol,namespace_id:b.namespace_id,subject:b.subject,epoch:b.epoch||1,operation_id:b.operation_id,durable:true,retention_days:30,receipt:'synthetic',runtime_generation:1});});
+ const l=deletionLedger(env,fetch);expect(await l.latest(owner)).toBe(1);expect(await l.advance(owner,2,randomUUID())).toBe(2);
+ expect(fetch.mock.calls[0][1].body).not.toContain(owner);
+ for(const override of [{namespace_id:randomUUID()},{runtime_generation:2},{retention_days:'30'},{durable:false},{epoch:3}]){
+  const bad=async(url,options)=>{const r=await fetch(url,options);return Response.json({...await r.json(),...override});};
+  await expect(deletionLedger(env,bad).advance(owner,2,randomUUID())).rejects.toThrow('LEDGER_UNAVAILABLE');
+ }
+ expect(()=>deletionLedger({...env,BRAIN_READING_LEDGER_NAMESPACE:undefined})).toThrow('LEDGER_NOT_VERIFIED');
+ expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({runtime_generation:1,namespace_id:env.BRAIN_READING_LEDGER_NAMESPACE});
+ await expect(deletionLedger(env,async()=>Response.json({})).latest(owner)).rejects.toThrow('LEDGER_UNAVAILABLE');
+ await expect(deletionLedger(env,async()=>{throw new Error('secret');}).latest(owner)).rejects.toThrow('LEDGER_UNAVAILABLE');
+});

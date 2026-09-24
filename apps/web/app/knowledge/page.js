@@ -248,6 +248,7 @@ export default function KnowledgePage() {
           <div style={S.listHeaderTop}>
             <a href="/" style={S.homeLink}><I.Home /></a>
             <h1 style={S.listTitle}><I.Book width={16} height={16} /> 知识库</h1>
+            <a href="/knowledge/today" style={{color:"#256d5b",fontSize:14}}>今日阅读 →</a>
             <LoadAllButton inboxToken={TOKEN} isMobile={isMobile} />
             <a href="/review?lane=knowledge" style={{ ...S.homeLink, width: 'auto', padding: '0 8px', gap: 4, fontSize: 11, textDecoration: 'none' }}>待判断 {pendingReviewCount}</a>
             <span style={S.listCount}>{total}</span>

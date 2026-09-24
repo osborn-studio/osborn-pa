@@ -68,3 +68,5 @@ The latest automation contracts are [IMA preflight](apps/web/docs/ima-import-aut
 - [Complete documentation catalog](docs/CATALOG.md) and [historical bootstrap README](docs/migration/BOOTSTRAP_README.md).
 
 With osstack installed separately, run `osstack neat --all --format json` to audit recognized documentation and instruction surfaces. This does not replace link checks or feature verification.
+
+Reading recommender W2/W3 source delivery and rollout gates: [handoff](docs/handoffs/brain-reading-loop/README.md). Not enabled in production.

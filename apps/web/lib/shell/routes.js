@@ -20,6 +20,7 @@ export const NAVIGATION_GROUPS = Object.freeze([
   ]),
   group('knowledge', '知识', [
     item('knowledge', '知识库', '/knowledge'),
+    item('brain-reading', '今日阅读', '/knowledge/today'),
     // Implemented, but its existing independent server/API rollout still applies.
     item('reader', '知识读器', '/knowledge/reader', [], { requiresCapability: 'knowledge-reader-v2' }),
   ]),
