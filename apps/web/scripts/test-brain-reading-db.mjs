@@ -66,6 +66,7 @@ try {
   }
   sql(file('../../../supabase/migrations/20260924040000_brain_reading_loop.sql'));
   sql('UPDATE brain_reading_private.policy SET enabled=true');
+  assert.equal(sql(`SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE (n.nspname='brain_reading_private' OR (n.nspname='public' AND p.proname='brain_reading_access')) AND p.proconfig @> ARRAY['search_path=pg_catalog, pg_temp'] AND NOT pg_has_role('service_role',p.proowner,'MEMBER')`),'5');
   const rows=Array.from({length:20},(_,i)=>fixture(user,`😀 Synthetic agent engineering article ${i} 人工智能 投资研究 🧠`));
   const foreign=fixture(other,'Foreign private agent 人工智能');
   const {createService}=await import('../app/api/lib/brain-reading/service.js');
@@ -127,6 +128,24 @@ try {
   sql(`UPDATE saved_urls SET archived_at=now() WHERE id=${q(x.saved_id)}`);
   const load=read('load',{epoch:1,plan_id:p.plan.plan_id});assert.ok(!load.plan.selected.some(i=>i.body_hash===x.body_hash));assert.ok(load.plan.unavailable_count>0);
   await assert.rejects(service.event(user,{...value,event_id:randomUUID(),expected_revision:1}),/SOURCE_UNAVAILABLE/);
+  const guard=read('state',{epoch:1});
+  for(const fakeUndo of [{},{type:'topic_set'}]){
+    const forged={...value,event_id:randomUUID()};
+    const rejected=read('apply',{epoch:1,event_id:forged.event_id,input:forged,record:{event:forged,undo_target:fakeUndo},state:guard.state,write_revision:guard.write_revision});
+    assert.equal(rejected.code,'INVALID_INPUT');
+  }
+  const missingType={...value,event_id:randomUUID()};delete missingType.type;
+  assert.equal(read('apply',{epoch:1,event_id:missingType.event_id,input:missingType,record:{event:missingType},state:guard.state,write_revision:guard.write_revision}).code,'INVALID_INPUT');
+  const fakeUndo=event('undo',done.event_id,null,3);
+  assert.equal(read('apply',{epoch:1,event_id:fakeUndo.event_id,input:fakeUndo,record:{event:fakeUndo,undo_target:{...done,target:'f'.repeat(64)}},state:guard.state,write_revision:guard.write_revision}).code,'UNDO_CONFLICT');
+  assert.equal(read('state',{epoch:1}).write_revision,guard.write_revision);
+  sql(`UPDATE brain_reading_private.plan SET served_at=now()-interval '31 days' WHERE id=${q(p.plan.plan_id)}`);
+  assert.equal(read('load',{epoch:1,plan_id:p.plan.plan_id}).code,'PERSONAL_CONTEXT_GONE');
+  const bounded=read('snapshot',{epoch:1}), pin=bounded.sources[0];
+  for(const pins of [[pin,pin],Array.from({length:101},()=>({...pin,canonical_id:randomUUID()})),{}]){
+    assert.equal(read('commit',{epoch:1,plan_id:randomUUID(),write_revision:bounded.write_revision,generation:bounded.generation,artifact:bounded.artifact,pins}).code,'INVALID_INPUT');
+  }
+
   // Snapshot CAS fails if a different explicit preference commits first.
   const snap=read('snapshot',{epoch:1});await service.event(user,event('topic_set','ai-engineering','less',2));
   const conflict=read('commit',{epoch:1,plan_id:randomUUID(),write_revision:snap.write_revision,generation:snap.generation,artifact:snap.artifact,request:{},pins:[],state:snap.state,result:{}});assert.equal(conflict.code,'REVISION_CONFLICT');
@@ -149,6 +168,9 @@ try {
   const clearing=await service.state(user);assert.equal(clearing.state,undefined);assert.equal(clearing.clearing.event_id,clear.event_id);
   ledger.advance=advance;await service.clear(user,clear);
   assert.equal((await service.state(user)).state.profile.epoch,2);
+  const recoveryBefore=sql(`SELECT to_jsonb(a)::text FROM brain_reading_private.account a WHERE user_id=${q(user)}`);
+  assert.equal(read('restore',{epoch:1,runtime_generation:2}).code,'LEDGER_BEHIND');
+  assert.equal(sql(`SELECT to_jsonb(a)::text FROM brain_reading_private.account a WHERE user_id=${q(user)}`),recoveryBefore,'rejected restore leaves generation and state unchanged');
   await assert.rejects(service.event(user,e),/EPOCH_STALE/);
   assert.equal(sql(`SELECT count(*) FROM brain_reading_private.event WHERE user_id=${q(user)}`),'0');
   // Actual pg_dump restoration into the disposable PA DB; provider DB remains untouched.
