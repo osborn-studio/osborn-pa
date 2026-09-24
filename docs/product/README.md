@@ -1,7 +1,7 @@
-# Product Documentation
+# Product documentation / 产品文档
 
-The current OSBORN PA Cloud product documentation lives in
-`docs/osborn-pa-cloud/`.
+Start with the [documentation index / 文档索引](../README.md).
+The product specification and architecture collection lives in
+[OSBORN PA Cloud](../osborn-pa-cloud/README.md).
 
-This directory is kept as a stable bootstrap anchor for workspace governance
-checks and future product docs.
+本目录保留为仓库治理的稳定入口；产品规格与架构文档集中维护在上述目录。
