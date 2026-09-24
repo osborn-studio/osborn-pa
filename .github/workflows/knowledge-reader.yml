@@ -2,10 +2,10 @@ name: Knowledge Reader Validation
 
 on:
   pull_request:
-    paths: ["apps/web/**", "supabase/**", "scripts/**", "package*.json", ".github/workflows/knowledge-reader.yml"]
+    paths: ["apps/web/**", "packages/brain-reading-runtime/**", "supabase/**", "scripts/**", "package*.json", ".github/workflows/knowledge-reader.yml"]
   push:
     branches: [main]
-    paths: ["apps/web/**", "supabase/**", "scripts/**", "package*.json", ".github/workflows/knowledge-reader.yml"]
+    paths: ["apps/web/**", "packages/brain-reading-runtime/**", "supabase/**", "scripts/**", "package*.json", ".github/workflows/knowledge-reader.yml"]
   workflow_dispatch:
 
 permissions:
@@ -163,10 +163,17 @@ jobs:
           RESIZABLE_SHELL_HEADED: "1"
           RESIZABLE_SHELL_ARTIFACT_DIR: artifacts/knowledge-reader/sidebar
         run: xvfb-run -a node apps/web/scripts/test-sidebar-ui.mjs
+      - name: Brain reading PostgreSQL and responsive feedback loop
+        env:
+          BRAIN_READING_BROWSER: "on"
+          BRAIN_READING_SCREENSHOTS: artifacts/knowledge-reader/brain-reading
+        run: node apps/web/scripts/test-brain-reading-db.mjs
       - name: Production build with reader enabled
         env:
           KNOWLEDGE_READER_V2: "owner"
         run: npm run build --workspace human-calendar
+      - name: Brain reading traced worker and artifact integrity
+        run: node apps/web/scripts/verify-brain-reading-artifact.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
