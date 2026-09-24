@@ -103,7 +103,7 @@ try {
   assert.equal(read('restore',{epoch:1,runtime_generation:null}).code,'INVALID_INPUT');
   for(const role of ['anon','authenticated','service_role'])fails(`SET ROLE ${role}; SELECT * FROM brain_reading_private.account`);
   for(const role of ['anon','authenticated'])fails(ra('state',{epoch:1}).replace('SET ROLE service_role',`SET ROLE ${role}`));
-  const e=event('topic_set','ai-engineering','more');
+  const e=event('topic_set','ai-engineering','more');e.event_id=e.event_id.toUpperCase();
   const receipts=await Promise.all([service.event(user,e),service.event(user,e)]);assert.deepEqual(receipts[0].record,receipts[1].record);
   await assert.rejects(service.event(user,{...e,value:'less'}),/EVENT_CONFLICT/);
   const races=await Promise.allSettled([service.event(user,event('topic_set','knowledge-systems','more',1)),service.event(user,event('topic_set','investment-research','neutral',1))]);
