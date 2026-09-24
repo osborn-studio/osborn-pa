@@ -6,7 +6,7 @@ import uuid
 from pa_local_postgres import assert_native_local_cluster
 from pa_migration_bundle import render_bundle
 
-connection = ['-h', '127.0.0.1', '-p', '55439']
+connection = ['-h', '127.0.0.1', '-p', os.environ.get('PA_TEST_NATIVE_PORT','55439')]
 env = {k: v for k, v in os.environ.items() if not k.startswith('PG')}
 env.update(PGSSLMODE='disable', PGCONNECT_TIMEOUT='3', PGPASSFILE='/dev/null')
 assert_native_local_cluster(connection, env)

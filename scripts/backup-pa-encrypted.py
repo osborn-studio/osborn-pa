@@ -74,6 +74,7 @@ def main():
         return line.strip()
 
     try:
+        snapshot_started_at = datetime.now(timezone.utc).isoformat()
         snapshot = ask("set role postgres;begin isolation level repeatable read read only;set local statement_timeout='30s';set local idle_in_transaction_session_timeout='15min';select pg_export_snapshot()")
         if not re.fullmatch(r'[0-9A-Fa-f-]+', snapshot):
             raise RuntimeError('SNAPSHOT_INVALID')
@@ -87,6 +88,7 @@ def main():
             qualified = '.'.join('"' + table[key].replace('"', '""') + '"' for key in ['schema', 'table'])
             row_counts.append({**table, 'rows': int(ask('select count(*) from ' + qualified))})
         source_metadata = json.loads(ask("select json_build_object('server_version_num',current_setting('server_version_num'),'migration_versions',(select json_agg(version order by version) from supabase_migrations.schema_migrations),'role_names',(select json_agg(rolname order by rolname) from pg_roles where rolname not like 'pg_%'),'extensions',(select json_agg(json_build_object('name',e.extname,'version',e.extversion,'schema',n.nspname)) from pg_extension e join pg_namespace n on n.oid=e.extnamespace))"))
+        source_metadata['snapshot_started_at'] = snapshot_started_at
         source_metadata['row_counts'] = row_counts
         source_metadata['dump_version'] = subprocess.check_output(['pg_dump', '--version'], text=True).strip()
         source_metadata['sslmode'] = env['PGSSLMODE']
