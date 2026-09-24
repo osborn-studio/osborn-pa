@@ -10,6 +10,7 @@ import secrets
 import signal
 import subprocess
 import tempfile
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 PG = Path('/opt/homebrew/opt/postgresql@17/bin')
@@ -53,21 +54,39 @@ def main():
             file.write("\nlisten_addresses='127.0.0.1'\nport=55440\narchive_mode=off\nlogging_collector=off\nlog_statement='none'\nlog_min_error_statement='panic'\nlog_error_verbosity='terse'\n")
         run([str(PG / 'pg_ctl'), '-D', str(data), '-l', str(mount / 'postgres.log'), '-w', 'start'])
         started = True
-        env = {**os.environ, 'PGHOST': '127.0.0.1', 'PGPORT': '55440', 'PA_RESTORE_DB_PASSWORD': password, 'TMPDIR': str(mount / 'tmp')}
-        result = subprocess.run(['python3', str(ROOT / 'scripts/verify-pa-encrypted-backup.py'),
+        env = {**os.environ, 'PATH': str(PG) + os.pathsep + os.environ['PATH'], 'PGHOST': '127.0.0.1', 'PGPORT': '55440', 'PA_RESTORE_DB_PASSWORD': password, 'TMPDIR': str(mount / 'tmp')}
+        result = subprocess.run([sys.executable, str(ROOT / 'scripts/verify-pa-encrypted-backup.py'),
                                  '--backup', str(args.backup), '--identity', str(args.identity),
                                  '--migrations', str(args.migrations), '--postgres-role', str(args.postgres_role),
                                  '--encrypted-image', str(image)], env=env)
         outcome = result.returncode
     finally:
-        # Stop even when verification fails; logs and WAL stay inside encryption.
+        # Cleanup attempts are independent: a stop failure must not skip detach.
+        stopped = not started
         if started:
-            run([str(PG / 'pg_ctl'), '-D', str(mount / 'pgdata'), '-m', 'immediate', '-w', 'stop'])
+            try:
+                run([str(PG / 'pg_ctl'), '-D', str(mount / 'pgdata'), '-m', 'immediate', '-w', 'stop'])
+                stopped = True
+            except Exception:
+                outcome = 1
+        detached = not attached
         if attached:
-            run(['hdiutil', 'detach', str(mount)])
-        if image.exists():
-            image.unlink()
-        mount.rmdir(); folder.rmdir()
+            for force in [[], ['-force']]:
+                try:
+                    run(['hdiutil', 'detach', *force, str(mount)])
+                    detached = True
+                    break
+                except Exception:
+                    pass
+        if detached:
+            try:
+                image.unlink(missing_ok=True)
+                mount.rmdir(); folder.rmdir()
+            except Exception:
+                outcome = 1
+        if not stopped or not detached:
+            print('ENCRYPTED_REHEARSAL_CLEANUP_INCOMPLETE: inspect local cluster/mount before proceeding', flush=True)
+            outcome = 1
     if outcome:
         raise SystemExit(outcome)
     print('PASS: encrypted temporary cluster stopped and image removed; no existing cluster changed')
