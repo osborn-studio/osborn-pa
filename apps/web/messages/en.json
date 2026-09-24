@@ -95,7 +95,25 @@
     "reviewSave": "Save",
     "reviewSaved": "Saved ✓",
     "weeklyReviewLink": "Weekly review",
-    "radarLink": "Strategic radar"
+    "radarLink": "Strategic radar",
+    "feedbackUseful": "Useful",
+    "feedbackNotUseful": "Not useful",
+    "feedbackUnavailable": "Feedback storage is unavailable.",
+    "feedback_read_unavailable": "Previous feedback could not be loaded. The generated suggestions remain available.",
+    "feedback_retry_pending": "Retry the previous choice before submitting a different one.",
+    "feedback_idle": "Choose feedback when ready.",
+    "feedback_saving": "Saving…",
+    "feedback_saved": "Saved to your account.",
+    "feedback_error": "Not confirmed saved. Retry the same action.",
+    "feedback_conflict": "Another update was saved. Review before choosing again.",
+    "feedbackClear": "Clear Life Horizon suggestions and feedback",
+    "feedbackClearConfirm": "Confirm clear",
+    "feedbackClearCancel": "Cancel",
+    "feedback_cleared": "Suggestions and feedback cleared. Generate again only when ready.",
+    "decisionFeedback_executed": "Saved: executed",
+    "decisionFeedback_skipped": "Saved: skipped",
+    "decisionFeedback_helpful": "Saved: helpful",
+    "decisionFeedback_not_helpful": "Saved: not helpful"
   },
   "review": {
     "title": "Weekly review",
@@ -122,7 +140,11 @@
     "thu": "T",
     "fri": "F",
     "sat": "S",
-    "sun": "S"
+    "sun": "S",
+    "unavailable": "This source could not be loaded.",
+    "missing": "No measurement",
+    "invalidSamples": "Excluded {count} invalid samples.",
+    "lastAttempt": "Last refresh attempt"
   },
   "settings": {
     "back": "← Back",
@@ -308,5 +330,11 @@
     "corpus_empty": "No corpus documents yet.",
     "currentConclusion": "Current conclusion",
     "corpusAnchor": "Baseline corpus"
+  },
+  "summaryStatus": {
+    "stale": "Connection failed; showing stale cache.",
+    "unavailable": "Data unavailable.",
+    "unknown": "Data unavailable; counts are unknown.",
+    "cached": "Local cache; not verified online."
   }
 }

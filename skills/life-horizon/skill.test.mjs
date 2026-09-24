@@ -168,3 +168,9 @@ test('unknown action returns an error response, not a throw', () => {
   assert.equal(response.status, 'error');
   assert.match(response.error.message, /unknown action/i);
 });
+
+test('explicit --schema 2 prepares feedback without claiming persistence', () => {
+ const result=spawnSync(process.execPath,[SCRIPT,'--schema','2'],{input:JSON.stringify({action:'feedback',context:makeContext(),feedback:{decisionCategory:'work_focus',sentiment:'helpful'}}),encoding:'utf8'});
+ assert.equal(result.status,0);const out=JSON.parse(result.stdout);
+ assert.equal(out.schemaVersion,2);assert.equal(out.status,'prepared');assert.equal(out.delivery,'not_configured');assert.equal(out.data.recorded,undefined);
+});

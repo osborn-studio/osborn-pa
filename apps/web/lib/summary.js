@@ -17,7 +17,7 @@
  */
 export function deriveCounts(goals) {
   if (!Array.isArray(goals)) {
-    return { tp: 0, td: 0, tm: 0, wk: 0 };
+    return { tp: null, td: null, tm: null, wk: null };
   }
   const active = goals.filter((g) => g && !g.archived);
   return {

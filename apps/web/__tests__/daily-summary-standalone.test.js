@@ -22,11 +22,11 @@ const exists = (rel) => existsSync(resolve(__dirname, '..', rel));
 // ── 1. deriveCounts — pure helper ───────────────────────────────────────────
 
 describe('deriveCounts — landscape-at-a-glance helper', () => {
-  it('returns zeros for empty / non-array input', () => {
+  it('distinguishes empty lists from unavailable inputs', () => {
     expect(deriveCounts([])).toEqual({ tp: 0, td: 0, tm: 0, wk: 0 });
-    expect(deriveCounts(null)).toEqual({ tp: 0, td: 0, tm: 0, wk: 0 });
-    expect(deriveCounts(undefined)).toEqual({ tp: 0, td: 0, tm: 0, wk: 0 });
-    expect(deriveCounts('not an array')).toEqual({ tp: 0, td: 0, tm: 0, wk: 0 });
+    expect(deriveCounts(null)).toEqual({ tp: null, td: null, tm: null, wk: null });
+    expect(deriveCounts(undefined)).toEqual({ tp: null, td: null, tm: null, wk: null });
+    expect(deriveCounts('not an array')).toEqual({ tp: null, td: null, tm: null, wk: null });
   });
 
   it('excludes archived goals from every bucket', () => {

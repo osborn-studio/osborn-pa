@@ -8,13 +8,19 @@ export async function preflight(policy=runPolicy){
  for(const key of ['schema_version','input_schema_sha256','taxonomy_sha256','unicode_sha256','retrieval_version'])if(a.manifest[key]!==b.manifest[key])fail('POLICY_INCOMPATIBLE',503);
  return true;
 }
-export function createPolicyControl({reading,control,ledger,policy=runPolicy}){
+export function createPolicyControl({reading,control,learning,ledger,policy=runPolicy}){
  const call=async(user,action,input)=>{const r=await control(user,action,input);if(!r?.ok)fail(r?.code||'CONTROL_UNAVAILABLE');return r;};
  async function sync(user){const epoch=await ledger.latest(user);const r=await reading(user,'restore',{epoch,runtime_generation:ledger.generation,manifest_hash:MANIFEST_HASH});if(!r?.ok)fail(r?.code||'CONTROL_UNAVAILABLE');return epoch;}
  return async(user,v,actor_kind='control_bearer')=>{
   if(v.action==='pause')return call(user,'pause',{...v,actor_kind});
   const epoch=await sync(user);
   if(v.action==='status'){const r=await call(user,'status',{runtime_generation:ledger.generation});return {...r,epoch,bundled:REGISTRY.map(({artifact,version})=>({artifact,version})),candidate:CANDIDATE,deploy_manifest:MANIFEST_HASH,compatible:r.manifest_hash===MANIFEST_HASH};}
+  if(['learning_configure','learning_evaluate'].includes(v.action)){
+   if(v.runtime_generation!==ledger.generation)fail('RUNTIME_STALE');
+   if(v.action==='learning_evaluate'){if(![BASELINE,CANDIDATE].every(a=>REGISTRY.some(p=>p.artifact===a)))fail('POLICY_NOT_BUNDLED');await preflight(policy);}
+   const r=await learning(user,v.action==='learning_configure'?'configure':'evaluate',{...v,manifest_hash:MANIFEST_HASH,bundled_artifacts:REGISTRY.map(p=>p.artifact)});
+   if(!r?.ok)fail(r?.code||'CONTROL_UNAVAILABLE');return r;
+  }
   if(v.runtime_generation!==ledger.generation)fail('RUNTIME_STALE');
   if(['activate','rollback'].includes(v.action)){
    if(v.action==='activate'&&!REGISTRY.some(x=>x.artifact===v.target))fail('POLICY_NOT_BUNDLED');
@@ -42,8 +48,11 @@ export function validateControlInput(v){
  else if(v?.action==='activate')fields=['action','request_id','reason','generation','runtime_generation','target'];
  else if(v?.action==='rollback')fields=['action','request_id','reason','generation','runtime_generation'];
  else if(v?.action==='shadow')fields=['action','request_id','epoch','generation','runtime_generation','budget_minutes'];
+ else if(v?.action==='learning_configure')fields=['action','request_id','generation','runtime_generation','enabled'];
+ else if(v?.action==='learning_evaluate')fields=['action','request_id','runtime_generation','generation'];
  else fail('INVALID_INPUT',422);
  exact(v,fields);
+ if(v.action==='learning_configure'&&typeof v.enabled!=='boolean')fail('INVALID_INPUT',422);
  if(v.action!=='status'&&!uuid(v.request_id))fail('INVALID_INPUT',422);
  if(v.action==='pause'&&v.reason!=='owner_emergency'||v.action==='activate'&&v.reason!=='owner_reviewed'||v.action==='rollback'&&v.reason!=='baseline_recovery')fail('INVALID_INPUT',422);
  for(const key of ['generation','runtime_generation','epoch'])if(key in v&&(!Number.isSafeInteger(v[key])||v[key]<1))fail('INVALID_INPUT',422);

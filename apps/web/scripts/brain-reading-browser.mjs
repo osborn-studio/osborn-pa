@@ -27,10 +27,16 @@ export async function verifyBrowser(service,owner,hooks={}){
  try{
   await new Promise(r=>server.listen(0,'127.0.0.1',r));browser=await chromium.launch({headless:true});
   for(const width of [320,768,1024,1440]){
+   await hooks.beforeViewport?.();
    const context=await browser.newContext({viewport:{width,height:1100}});const page=await context.newPage(),errors=[];
    page.on('pageerror',e=>errors.push(e.message));await page.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());
    await page.goto(`http://127.0.0.1:${server.address().port}`);
    await page.getByRole('region',{name:'推荐阅读清单'}).waitFor();
+   if(hooks.exposureCount){
+    await page.locator('[data-reading-hash]').first().scrollIntoViewIfNeeded();
+    for(let attempt=0;attempt<60 && hooks.exposureCount()===0;attempt++)await new Promise(r=>setTimeout(r,100));
+    assert.ok(hooks.exposureCount()>0,'visible card produces a committed exposure through real HTTP and SQL');
+   }
    await page.getByText('我的问题与兴趣',{exact:true}).click();
    await page.getByLabel('AI 工程',{exact:true}).selectOption('more');
    await page.getByText(/匹配明确兴趣 · 质量/).first().waitFor();

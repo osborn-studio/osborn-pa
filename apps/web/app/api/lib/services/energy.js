@@ -6,6 +6,8 @@
 
 import { getSupabase } from "../knowledge/supabase.js";
 
+import { isEnergyValue } from "../../../../lib/data-domains.js";
+
 export const ENERGY_KINDS = ["energy", "mood", "focus"];
 
 function requireUserId(scope) {
@@ -60,8 +62,8 @@ export async function upsertEnergyEntry(payload, scope = {}) {
     err.statusCode = 400;
     throw err;
   }
-  const v = Number(value);
-  if (!Number.isInteger(v) || v < 0 || v > 10) {
+  const v = value;
+  if (!isEnergyValue(v)) {
     const err = new Error("value must be an integer 0–10");
     err.statusCode = 400;
     throw err;

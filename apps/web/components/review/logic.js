@@ -3,6 +3,8 @@
 // （同 today/logic.js 的原因）。周以周一为界，与 components/lib.js 的
 // getWeekDays 一致；user_settings.week_start 的个性化随 Phase 2 后续接入。
 
+import { isEnergyValue } from "../../lib/data-domains.js";
+
 import { localDateISO, localWeekday, addDaysToISODate } from '../../lib/i18n/timezone.js';
 
 /** 本周周一（tz 的今天所在周）。weekOffset=-1 为上周。 */
@@ -24,10 +26,10 @@ export function weekDaysISO(weekStart) {
 export function buildEnergyMatrix(entries) {
   const acc = {}; // kind → date → { sum, n }
   for (const e of entries || []) {
-    if (!e?.kind || !e?.date) continue;
+    if (!e?.kind || !e?.date || !isEnergyValue(e.value)) continue;
     acc[e.kind] = acc[e.kind] || {};
     const cell = (acc[e.kind][e.date] = acc[e.kind][e.date] || { sum: 0, n: 0 });
-    cell.sum += Number(e.value) || 0;
+    cell.sum += e.value;
     cell.n += 1;
   }
   const out = {};

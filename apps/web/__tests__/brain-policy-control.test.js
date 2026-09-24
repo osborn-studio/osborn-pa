@@ -24,3 +24,15 @@ it('rejects unknown keys, fake generations and invalid policy shapes',()=>{
 it('both isolated artifacts pass compatibility preflight',async()=>{expect(await preflight()).toBe(true);});
 
 it('migration pins match packaged registry',()=>{const text=readFileSync(new URL('../../../supabase/migrations/20260924080000_brain_policy_control.sql',import.meta.url),'utf8');for(const hash of [MANIFEST_HASH,...REGISTRY.map(x=>x.artifact)])expect(text).toContain(hash);});
+
+it('learning evaluation verifies runtime and both artifacts before a trusted RPC',async()=>{
+ const {createPolicyControl}=await import('../app/api/lib/brain-reading/control.js');
+ const calls=[],policies=[];
+ const make=policy=>createPolicyControl({reading:async()=>({ok:true}),control:async()=>({ok:true}),ledger:{latest:async()=>1,generation:1},learning:async(u,a,v)=>{calls.push({u,a,v});return {ok:true};},policy});
+ const service=make(async(_,{artifact})=>{policies.push(artifact);return {manifest:{schema_version:1}};});
+ await expect(service('owner',{action:'learning_evaluate',runtime_generation:2})).rejects.toThrow();expect(calls).toHaveLength(0);
+ await service('owner',{action:'learning_evaluate',runtime_generation:1,bundled_artifacts:['forged'],manifest_hash:'forged'});
+ expect(policies).toEqual(REGISTRY.map(p=>p.artifact));expect(calls[0].v.bundled_artifacts).toEqual(REGISTRY.map(p=>p.artifact));expect(calls[0].v.manifest_hash).toBe(MANIFEST_HASH);
+ const broken=make(async(_,{artifact})=>({manifest:{schema_version:artifact}}));
+ await expect(broken('owner',{action:'learning_evaluate',runtime_generation:1})).rejects.toThrow();expect(calls).toHaveLength(1);
+});

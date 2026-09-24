@@ -122,6 +122,9 @@ function actionProtocol(request) {
 }
 
 function actionFeedback(request) {
+  if(process.argv.includes('--schema') && process.argv[process.argv.indexOf('--schema')+1]==='2') {
+    return {action:'feedback',schemaVersion:2,status:'prepared',delivery:'not_configured',data:{feedback:request.feedback||null}};
+  }
   const { decision } = buildDecisionFromRequest(request);
   const feedback = request.feedback && typeof request.feedback === 'object' ? request.feedback : {};
   return {

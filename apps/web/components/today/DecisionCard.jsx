@@ -180,6 +180,7 @@ export default function DecisionCard({
   onUndo,
   busyAction,
   actionResult,
+  feedbackLabel,
 }) {
   if (!decision || typeof decision !== 'object') return null;
   const id = decision.category || decision.title || 'decision';
@@ -259,11 +260,12 @@ export default function DecisionCard({
             </button>
           </>
         )}
+        {feedbackLabel && <p role="status">{feedbackLabel}</p>}
         <button
           type="button"
-          style={buttonStyle('ghost', busy)}
+          style={buttonStyle('ghost', busy || !onFeedback)}
           onClick={() => call(onFeedback, 'executed')}
-          disabled={busy}
+          disabled={busy || !onFeedback}
           aria-label={`已执行：${decision.title || decision.category || 'decision'}`}
           title="标记已执行"
         >
@@ -271,9 +273,9 @@ export default function DecisionCard({
         </button>
         <button
           type="button"
-          style={buttonStyle('ghost', busy)}
+          style={buttonStyle('ghost', busy || !onFeedback)}
           onClick={() => call(onFeedback, 'skip')}
-          disabled={busy}
+          disabled={busy || !onFeedback}
           aria-label={`忽略：${decision.title || decision.category || 'decision'}`}
           title="忽略此建议"
         >

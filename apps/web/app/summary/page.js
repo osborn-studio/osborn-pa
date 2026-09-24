@@ -15,6 +15,7 @@
 
 import { useEffect, useState } from 'react';
 import { S, I, todayLabel } from '../../components/lib';
+import { useTranslations } from 'next-intl';
 import goalRepo from '../../lib/local/repos/goal';
 import { deriveCounts } from '../../lib/summary';
 
@@ -33,7 +34,8 @@ const LABEL = { fontSize: 13, color: 'var(--text-muted)', fontFamily: 'var(--fon
 const VALUE = { fontSize: 22, fontWeight: 700, fontFamily: 'var(--font-display)', color: 'var(--text)' };
 
 export default function SummaryPage() {
-  const [counts, setCounts] = useState({ tp: 0, td: 0, tm: 0, wk: 0 });
+  const t=useTranslations('summaryStatus');
+  const [counts, setCounts] = useState(deriveCounts(null));
   const [status, setStatus] = useState('loading'); // loading | ready | error
   const [error, setError] = useState(null);
 
@@ -45,14 +47,14 @@ export default function SummaryPage() {
         const cached = await goalRepo.getCachedGoals();
         if (!cancelled && Array.isArray(cached) && cached.length > 0) {
           setCounts(deriveCounts(cached));
-          setStatus('ready');
+          setStatus('partial');
         }
       } catch { /* cache miss is fine; fall through to network */ }
 
       // Background refresh from Notion.
       const inboxToken = process.env.NEXT_PUBLIC_INBOX_TOKEN;
       if (!inboxToken) {
-        if (!cancelled) setStatus((s) => (s === 'loading' ? 'ready' : s));
+        if (!cancelled) setStatus((s) => (s === 'loading' ? 'unavailable' : s));
         return;
       }
       try {
@@ -62,13 +64,14 @@ export default function SummaryPage() {
         if (!res.ok) throw new Error(`status ${res.status}`);
         const goals = await res.json();
         if (cancelled) return;
-        goalRepo.replaceGoals(goals || []).catch(() => {});
+        if (!Array.isArray(goals)) throw new Error('invalid_response');
+        goalRepo.replaceGoals(goals).catch(() => {});
         setCounts(deriveCounts(goals));
         setStatus('ready');
       } catch (err) {
         if (cancelled) return;
         setError(err.message || 'Notion 连接失败');
-        setStatus((s) => (s === 'ready' ? s : 'error'));
+        setStatus((s) => (s === 'partial' ? s : 'unavailable'));
       }
     })();
     return () => { cancelled = true; };
@@ -88,7 +91,7 @@ export default function SummaryPage() {
         <p style={S.dateLabel}>{todayLabel()}</p>
         {error && (
           <p style={{ fontSize: 11, color: 'var(--red, #e85d5d)', marginTop: 8, fontFamily: 'var(--font-mono)' }}>
-            ⚠ {error}（显示的是本地缓存）
+            ⚠ {status === 'partial' ? t('stale') : t('unavailable')}
           </p>
         )}
       </header>
@@ -97,24 +100,24 @@ export default function SummaryPage() {
         <div style={ROW}>
           <span style={LABEL}>🟢 今日</span>
           <span style={VALUE}>
-            <span style={{ color: '#5dafb8' }}>{counts.tp}</span>
+            <span style={{ color: '#5dafb8' }}>{counts.tp ?? '—'}</span>
             <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-dim)' }}> 项待办</span>
             <span style={{ fontSize: 13, color: 'var(--text-dim)' }}>{' · '}</span>
-            <span style={{ color: 'var(--text-dim)', fontSize: 16 }}>{counts.td}</span>
+            <span style={{ color: 'var(--text-dim)', fontSize: 16 }}>{counts.td ?? '—'}</span>
             <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-dim)' }}> 项已完成</span>
           </span>
         </div>
         <div style={ROW}>
           <span style={LABEL}>🟣 明日</span>
           <span style={VALUE}>
-            <span style={{ color: '#7c6fe0' }}>{counts.tm}</span>
+            <span style={{ color: '#7c6fe0' }}>{counts.tm ?? '—'}</span>
             <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-dim)' }}> 项已安排</span>
           </span>
         </div>
         <div style={ROW}>
           <span style={LABEL}>🟡 本周</span>
           <span style={VALUE}>
-            <span style={{ color: '#e8a93e' }}>{counts.wk}</span>
+            <span style={{ color: '#e8a93e' }}>{counts.wk ?? '—'}</span>
             <span style={{ fontSize: 13, fontWeight: 500, color: 'var(--text-dim)' }}> 项规划中</span>
           </span>
         </div>
@@ -155,7 +158,7 @@ export default function SummaryPage() {
       </nav>
 
       <footer style={{ marginTop: 28, fontSize: 10, color: 'var(--text-dim)', fontFamily: 'var(--font-mono)', textAlign: 'center' }}>
-        {status === 'loading' ? '加载中…' : '本页为实时摘要，不会归档到历史。'}
+        {status === 'loading' ? '加载中…' : status === 'unavailable' ? t('unknown') : status === 'partial' ? t('cached') : '本页为实时摘要，不会归档到历史。'}
       </footer>
     </main>
   );
