@@ -91,6 +91,12 @@ try {
   const event=(type,target,value,expected_revision=0,plan_id=null)=>({event_id:randomUUID(),epoch:1,runtime_generation:1,type,target,value,expected_revision,plan_id});
   const planReq=(refresh=false)=>({epoch:1,runtime_generation:1,request_id:randomUUID(),budget_minutes:90,include_completed:false,refresh});
   const s=await service.state(user);assert.equal(s.state.profile.revision,0);
+  // Hostile temporary jsonb type must not execute as the RPC owner.
+  sql(`SET ROLE service_role; CREATE TEMP TABLE bootstrap(x integer);
+    CREATE FUNCTION pg_temp.pwn(pg_catalog.jsonb) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN UPDATE brain_reading_private.policy SET enabled=false; RETURN true; END $$;
+    CREATE DOMAIN pg_temp.jsonb AS pg_catalog.jsonb CHECK(pg_temp.pwn(VALUE));
+    SELECT public.brain_reading_access(${q(user)}::pg_catalog.uuid,'state'::pg_catalog.text,${q(JSON.stringify({epoch:1,runtime_generation:1}))}::pg_catalog.jsonb);`);
+  assert.equal(sql('SELECT enabled FROM brain_reading_private.policy'),'t','temporary type cannot mutate private policy');
   assert.equal(read('clear_begin',{epoch:1,event_id:randomUUID()}).code,'INVALID_INPUT');
   assert.equal(read('clear_begin',{epoch:1,expected_revision:0}).code,'INVALID_INPUT');
   assert.equal(read('restore',{epoch:1,runtime_generation:null}).code,'INVALID_INPUT');

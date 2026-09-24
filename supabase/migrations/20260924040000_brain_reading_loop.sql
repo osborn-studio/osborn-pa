@@ -31,13 +31,13 @@ alter table brain_reading_private.plan enable row level security;
 alter table brain_reading_private.policy enable row level security;
 -- Only the SECURITY DEFINER RPC may touch private storage. No service direct reads.
 revoke all on all tables in schema brain_reading_private from public,anon,authenticated,service_role;
-create function brain_reading_private.empty_state(e bigint) returns jsonb language sql immutable set search_path=pg_catalog as $$
+create function brain_reading_private.empty_state(e bigint) returns jsonb language sql immutable set search_path=pg_catalog,pg_temp as $$
  select jsonb_build_object('profile',jsonb_build_object('epoch',e,'revision',0,'personalization_enabled',true,'questions','[]'::jsonb,'topics','[]'::jsonb,'blocked_sources','[]'::jsonb),
  'presentation',jsonb_build_object('revision',0,'last_exploration_topic',null,'completed_hashes','[]'::jsonb,'deferred','[]'::jsonb,'served','[]'::jsonb),'values','{}'::jsonb,'targets','{}'::jsonb)
 $$;
 -- Reauthorization is keyed by pinned identity, independent of the retrieval window.
 create function brain_reading_private.source_authorized(u uuid,p jsonb) returns jsonb
-language sql stable set search_path=pg_catalog as $$
+language sql stable set search_path=pg_catalog,pg_temp as $$
  select jsonb_build_object('canonical_id',i.canonical_id,'item_id',i.id,'version_id',r.id,'saved_id',s.id,'body_hash',r.body_hash,
  'body',case when octet_length(r.body_text)<=2097152 then r.body_text else null end,'title',s.title,'url',coalesce(i.url_norm,s.url),'channel',i.channel,
  'available_at',r.created_at,'capture_epoch',a.capture_epoch,'completeness',r.extraction_state,'title_hash',encode(sha256(convert_to(coalesce(s.title,''),'UTF8')),'hex'))
@@ -52,7 +52,7 @@ language sql stable set search_path=pg_catalog as $$
  and not exists(select 1 from public.knowledge_legacy_import l where l.user_id=u and l.saved_url_id=s.id and (l.item_id<>i.id or s.content is distinct from r.body_text))
 $$;
 -- Limit before body hashing; only snapshot retrieval has the recent-100 window.
-create function brain_reading_private.sources(u uuid) returns jsonb language sql stable set search_path=pg_catalog as $$
+create function brain_reading_private.sources(u uuid) returns jsonb language sql stable set search_path=pg_catalog,pg_temp as $$
  with limited as materialized (
  select jsonb_build_object('canonical_id',i.canonical_id,'version_id',r.id,'body_hash',r.body_hash,'capture_epoch',a.capture_epoch,'title_hash',encode(sha256(convert_to(coalesce(s.title,''),'UTF8')),'hex')) as pin
  from public.content_item i join public.knowledge_content_revision r on r.user_id=i.user_id and r.item_id=i.id and r.id=i.current_revision_id
@@ -65,7 +65,7 @@ create function brain_reading_private.sources(u uuid) returns jsonb language sql
 $$;
 -- Defensive rendering: corrupt offsets cannot poison an otherwise readable plan.
 create function brain_reading_private.quote(m jsonb,p jsonb) returns text
-language plpgsql immutable set search_path=pg_catalog as $$
+language plpgsql immutable set search_path=pg_catalog,pg_temp as $$
 declare body text; a integer; b integer;
 begin
  if m->>'unit' is distinct from 'utf8-bytes' or m->>'field' not in ('title','body') then return null; end if;
@@ -77,7 +77,7 @@ begin
 exception when others then return null;
 end $$;
 create function public.brain_reading_access(p_user uuid,p_action text,p_input jsonb)
-returns jsonb language plpgsql security definer set search_path=pg_catalog set timezone='UTC' as $$
+returns jsonb language plpgsql security definer set search_path=pg_catalog,pg_temp set timezone='UTC' as $$
 declare a brain_reading_private.account; pol brain_reading_private.policy; ev brain_reading_private.event; pl brain_reading_private.plan;
  src jsonb; pin jsonb; row jsonb; result jsonb; st jsonb; e bigint; v_id uuid; base bigint; cur bigint; eligible boolean; selected jsonb; remainder jsonb;
 begin
