@@ -36,3 +36,6 @@ BRAIN_READING_BROWSER=on node apps/web/scripts/test-brain-reading-db.mjs
 The DB script accepts only local PostgreSQL `127.0.0.1:55439`; it creates a random disposable database, installs actual migrations, uses synthetic data, and drops only that database. Browser checks use the real component, HTTP handler, service, policy worker and SQL against that disposable database; authentication and the independent ledger are test doubles. They do not establish production auth/retention or reading quality.
 
 Runtime source is `packages/brain-reading-runtime`. After changing it, bump its package version, `npm pack` into `apps/web/vendor`, install that tarball and rerun traced artifact verification. Do not import a development filesystem checkout into PA. The original Brain package is unchanged and carries its own Unicode and third-party notices.
+
+W4a follow-up: [dual-policy control, shadow comparison and controlled rollout](../../brain-policy-control.md).
+Source only; production enablement is still gated. W4b outcome learning is deferred.
