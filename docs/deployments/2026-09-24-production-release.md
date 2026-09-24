@@ -1,5 +1,8 @@
 # PA production release — 2026-09-24
 
+The later [PR63 application release](2026-09-24-path-contract-release.md) supersedes
+the Web deployment below. Database and operational gates remain as recorded.
+
 ## Database: committed and verified
 
 The 21 pinned migrations were committed atomically using the reviewed runner.
