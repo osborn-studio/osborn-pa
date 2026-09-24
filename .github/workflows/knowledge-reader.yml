@@ -173,6 +173,16 @@ jobs:
         env:
           KNOWLEDGE_READER_V2: "owner"
         run: npm run build --workspace human-calendar
+      - name: Life Horizon durable feedback and responsive browser
+        env:
+          LH_BROWSER: "on"
+        run: node apps/web/scripts/test-life-horizon-db.mjs
+      - name: Policy learning PostgreSQL gates
+        run: node apps/web/scripts/test-brain-learning-db.mjs
+      - name: Review source states in browser
+        run: node apps/web/scripts/test-review-source-browser.mjs
+      - name: Life Horizon CLI compatibility
+        run: node skills/life-horizon/skill.test.mjs
       - name: Brain reading traced worker and artifact integrity
         run: node apps/web/scripts/verify-brain-reading-artifact.mjs
       - uses: actions/upload-artifact@v4

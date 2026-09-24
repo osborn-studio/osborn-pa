@@ -72,6 +72,15 @@ describe("energy service", () => {
     ).rejects.toThrow(/YYYY-MM-DD/);
   });
 
+  it.each([null, false, true, "", "5", NaN, Infinity, 0.5])("rejects non-domain value %s before storage", async value => {
+    await expect(energy.upsertEnergyEntry({date: "2026-09-24", kind: "energy", value}, {userId: OWNER})).rejects.toMatchObject({statusCode: 400});
+    expect(fake.calls.upsert).toBeNull();
+  });
+  it("stores genuine zero", async () => {
+    await energy.upsertEnergyEntry({date: "2026-09-24", kind: "energy", value: 0}, {userId: OWNER});
+    expect(fake.calls.upsert.value).toBe(0);
+  });
+
   it("delete is double-scoped by id and user_id", async () => {
     await energy.deleteEnergyEntry("e-1", { userId: OWNER });
     expect(fake.calls.delete).toBe(true);

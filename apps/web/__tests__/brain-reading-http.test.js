@@ -33,3 +33,11 @@ it('independent ledger requires verification, retention, generation and durable 
  await expect(deletionLedger(env,async()=>Response.json({})).latest(owner)).rejects.toThrow('LEDGER_UNAVAILABLE');
  await expect(deletionLedger(env,async()=>{throw new Error('secret');}).latest(owner)).rejects.toThrow('LEDGER_UNAVAILABLE');
 });
+it('exposure has its own strict schema and passes only owner-bound validated values',async()=>{
+ const exposure=vi.fn(async()=>({ok:true}));const h=handler({service:()=>({exposure})});
+ const input={action:'exposure',epoch:1,runtime_generation:1,plan_id:randomUUID(),body_hash:'a'.repeat(64)};
+ expect((await h(req(input))).status).toBe(200);
+ expect(exposure.mock.calls[0]).toEqual([owner,{epoch:1,runtime_generation:1,plan_id:input.plan_id,body_hash:input.body_hash}]);
+ for(const change of [{epoch:'1'},{body_hash:'bad'},{plan_id:null},{user_id:randomUUID()}])expect((await h(req({...input,...change}))).status).toBe(422);
+ expect(exposure).toHaveBeenCalledTimes(1);
+});

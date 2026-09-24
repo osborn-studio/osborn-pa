@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { isEnergyValue } from '../../lib/data-domains.js';
 import { getTZ } from '../lib';
 import { addDaysToISODate } from '../../lib/i18n/timezone.js';
 import { weekStartISO, weekDaysISO, buildEnergyMatrix, summarizeWeek } from './logic.js';
@@ -40,6 +41,8 @@ export default function ReviewView() {
   const weekEnd = useMemo(() => addDaysToISODate(weekStart, 6), [weekStart]);
   const days = useMemo(() => weekDaysISO(weekStart), [weekStart]);
 
+  const [sourceStatus, setSourceStatus] = useState({});
+  const [updatedAt, setUpdatedAt] = useState(null);
   const [energy, setEnergy] = useState(null);
   const [dayReviews, setDayReviews] = useState(null);
   const [weekReview, setWeekReview] = useState(null);
@@ -50,6 +53,9 @@ export default function ReviewView() {
 
   useEffect(() => {
     let cancelled = false;
+    setSourceStatus({});
+    setEnergy(null); setDayReviews(null); setGoals([]); setEvents([]);
+    setWeekReview(null); setNote(''); setUpdatedAt(null);
     (async () => {
       const grab = async (request) => {
         try {
@@ -65,6 +71,8 @@ export default function ReviewView() {
         grab(fetch(`/api/life/calendar?from=${weekStart}&to=${weekEnd}`)),
       ]);
       if (cancelled) return;
+      setSourceStatus(Object.fromEntries(['energy', 'daily', 'weekly', 'goals', 'events'].map((key, i) => [key, Array.isArray([en, dr, wr, g, ev][i]) ? 'ready' : 'unavailable'])));
+      setUpdatedAt(new Date().toISOString());
       setEnergy(Array.isArray(en) ? en : []);
       setDayReviews(Array.isArray(dr) ? dr : []);
       const w = Array.isArray(wr) && wr[0] ? wr[0] : null;
@@ -76,6 +84,7 @@ export default function ReviewView() {
     return () => { cancelled = true; };
   }, [weekStart, weekEnd]);
 
+  const invalidSamples = (energy || []).filter(e => !isEnergyValue(e?.value)).length;
   const matrix = useMemo(() => buildEnergyMatrix(energy), [energy]);
   const summary = useMemo(() => summarizeWeek({ goals, events, weekStart }), [goals, events, weekStart]);
   const dayReviewByDate = useMemo(() => {
@@ -134,12 +143,14 @@ export default function ReviewView() {
         <h2 style={CARD_TITLE}>{t('summaryTitle')}</h2>
         <div style={{ display: 'flex', gap: 28 }}>
           <div>
-            <div style={{ fontSize: 26, fontWeight: 700, color: 'var(--primary)', fontFamily: 'var(--font-display)' }}>{summary.goalsDone}</div>
+            <div style={{ fontSize: 26, fontWeight: 700, color: 'var(--primary)', fontFamily: 'var(--font-display)' }}>{sourceStatus.goals === 'ready' ? summary.goalsDone : '—'}</div>
             <div style={MUTED}>{t('goalsDone')}</div>
+            {sourceStatus.goals==='unavailable' && <p role="status">{t('unavailable')}</p>}
           </div>
           <div>
-            <div style={{ fontSize: 26, fontWeight: 700, color: 'var(--accent)', fontFamily: 'var(--font-display)' }}>{summary.eventsCount}</div>
+            <div style={{ fontSize: 26, fontWeight: 700, color: 'var(--accent)', fontFamily: 'var(--font-display)' }}>{sourceStatus.events === 'ready' ? summary.eventsCount : '—'}</div>
             <div style={MUTED}>{t('eventsCount')}</div>
+            {sourceStatus.events==='unavailable' && <p role="status">{t('unavailable')}</p>}
           </div>
         </div>
       </section>
@@ -147,7 +158,8 @@ export default function ReviewView() {
       {/* ── 7 日精力趋势 ── */}
       <section style={CARD} aria-label={t('energyTrendTitle')}>
         <h2 style={CARD_TITLE}>{t('energyTrendTitle')}</h2>
-        {energy === null ? (
+        {invalidSamples > 0 && <p role="status" style={MUTED}>{t('invalidSamples', { count: invalidSamples })}</p>}
+        {sourceStatus.energy === 'unavailable' ? <p role="status" style={MUTED}>{t('unavailable')}</p> : energy === null ? (
           <p style={MUTED}>{t('loading')}</p>
         ) : (
           ENERGY_KINDS.map((kind) => (
@@ -157,13 +169,13 @@ export default function ReviewView() {
                 {days.map((d, i) => {
                   const v = matrix[kind]?.[d];
                   return (
-                    <div key={d} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }} title={`${d}: ${v ?? '–'}`}>
+                    <div key={d} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 3 }} role="img" aria-label={`${d}: ${v ?? t('missing')}`} title={`${d}: ${v ?? '–'}`}>
                       <div style={{
                         width: '100%', maxWidth: 22,
-                        height: v ? `${v * 4}px` : '2px',
+                        height: v != null ? `${Math.max(2, v * 4)}px` : '2px',
                         borderRadius: 3,
-                        background: v ? 'var(--primary)' : 'rgba(255,255,255,0.08)',
-                        opacity: v ? 0.35 + 0.065 * v : 1,
+                        background: v != null ? 'var(--primary)' : 'rgba(255,255,255,0.08)',
+                        opacity: v != null ? 0.35 + 0.065 * v : 1,
                       }} />
                       <span style={{ fontSize: 9, color: 'var(--text-dim)' }}>{DAY_LABELS[i]}</span>
                     </div>
@@ -178,7 +190,7 @@ export default function ReviewView() {
       {/* ── 本周日复盘 ── */}
       <section style={CARD} aria-label={t('dailyTitle')}>
         <h2 style={CARD_TITLE}>{t('dailyTitle')}</h2>
-        {dayReviews === null ? (
+        {sourceStatus.daily === 'unavailable' ? <p role="status" style={MUTED}>{t('unavailable')}</p> : dayReviews === null ? (
           <p style={MUTED}>{t('loading')}</p>
         ) : (
           days.map((d, i) => {
@@ -200,6 +212,7 @@ export default function ReviewView() {
       {/* ── 周复盘 ── */}
       <section style={CARD} aria-label={t('weeklyTitle')}>
         <h2 style={CARD_TITLE}>{t('weeklyTitle')}</h2>
+        {sourceStatus.weekly === 'unavailable' && <p role="status">{t('unavailable')}</p>}
         <textarea
           value={note}
           onChange={(e) => setNote(e.target.value)}
@@ -215,7 +228,7 @@ export default function ReviewView() {
         <button
           type="button"
           onClick={saveWeekReview}
-          disabled={!note.trim() || saveState === 'saving'}
+          disabled={sourceStatus.weekly !== 'ready' || !note.trim() || saveState === 'saving'}
           style={{
             marginTop: 8, padding: '8px 18px', fontSize: 13, fontWeight: 600,
             borderRadius: 'var(--radius-md)', border: '1px solid var(--border-glow)',
@@ -228,6 +241,7 @@ export default function ReviewView() {
         </button>
       </section>
 
+      {updatedAt && <p style={MUTED}>{t('lastAttempt')}: <time dateTime={updatedAt}>{new Date(updatedAt).toLocaleString()}</time></p>}
       <a href="/today" style={{ display: 'inline-block', fontSize: 12, color: 'var(--primary)', textDecoration: 'none' }}>
         ← {t('backToToday')}
       </a>

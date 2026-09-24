@@ -14,6 +14,20 @@ export default function BrainReadingToday(){
  const [questionId,setQuestionId]=useState(null),[deadline,setDeadline]=useState(''),[timeSensitive,setTimeSensitive]=useState(false);
  const pending=useRef(null),snapshotRef=useRef(null),pauseRequested=useRef(false);
  useEffect(()=>{snapshotRef.current=snapshot;},[snapshot]);const current=snapshot?.state;
+ useEffect(()=>{
+  if(!snapshot?.learning_enabled||!plan||typeof IntersectionObserver==='undefined')return;
+  const timers=new Map(),sent=new Set();
+  const observer=new IntersectionObserver(entries=>{for(const entry of entries){
+   const hash=entry.target.dataset.readingHash;
+   if(!entry.isIntersecting||entry.intersectionRatio<0.5){clearTimeout(timers.get(hash));timers.delete(hash);continue;}
+   if(sent.has(hash)||timers.has(hash))continue;
+   timers.set(hash,setTimeout(()=>{timers.delete(hash);if(document.visibilityState!=='visible')return;sent.add(hash);
+    api({action:'exposure',epoch:plan.epoch,runtime_generation:snapshot.runtime_generation,plan_id:plan.plan_id,body_hash:hash}).catch(()=>{sent.delete(hash);});
+   },1000));
+  }},{threshold:0.5});
+  document.querySelectorAll('[data-reading-hash]').forEach(el=>observer.observe(el));
+  return()=>{observer.disconnect();timers.forEach(clearTimeout);};
+ },[plan,snapshot?.learning_enabled,snapshot?.runtime_generation]);
  async function emergencyPause(){
   pauseRequested.current=true;setPauseBusy(true);setPlan(null);setError('');
   try{const r=await fetch('/api/brain-policy-pause',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'pause',request_id:crypto.randomUUID(),reason:'owner_emergency'})});const d=await r.json();if(!r.ok||!d.ok)throw new Error();setSnapshot(s=>s?{...s,policy_enabled:false}:s);setError('推荐已暂停。版本切换不会解除暂停。');}catch{setError('暂停尚未确认，请重试或联系维护。');}finally{setPauseBusy(false);}
@@ -93,7 +107,7 @@ export default function BrainReadingToday(){
     {!!plan.coverage?.oversize_or_budget_omitted&&<p>有 {plan.coverage.oversize_or_budget_omitted} 篇因正文体积超限未参与，请在资料库阅读。</p>}
     {!!plan.unavailable_count&&<p>{plan.unavailable_count} 篇来源已更新或不可用，已隐藏。</p>}
     {!plan.selected.length&&<p>当前没有适合装入预算的资料。可以调整兴趣、包含已读或回资料库查看长文。</p>}
-    <ol>{plan.selected.map(x=><li className="card" key={x.canonical_id}><h2><a href={`/knowledge?open=${encodeURIComponent(x.saved_id)}`}>{x.title||'未命名资料'}</a></h2>
+    <ol>{plan.selected.map(x=><li data-reading-hash={x.body_hash} className="card" key={x.canonical_id}><h2><a href={`/knowledge?open=${encodeURIComponent(x.saved_id)}`}>{x.title||'未命名资料'}</a></h2>
      <p>{P[x.p]} · 质量：{x.c==='U'?'证据不足，暂未知':x.c} · {x.estimate_is_lower_bound?'至少约':'预计'} {x.minutes} 分钟</p>
      <p className="note">{x.source_id}</p>{x.matches?.[0]&&<p className="quote">匹配{x.matches[0].field==='title'?'标题':'原文'}：“{x.matches[0].quote}”</p>}
      <div className="row"><button disabled={busy} onClick={()=>event('article_value',x.body_hash,'useful',plan.plan_id)}>有帮助{current.values[x.body_hash]?.value==='useful'?' ✓':''}</button><button disabled={busy} onClick={()=>event('article_value',x.body_hash,'not_useful',plan.plan_id)}>帮助不大{current.values[x.body_hash]?.value==='not_useful'?' ✓':''}</button>

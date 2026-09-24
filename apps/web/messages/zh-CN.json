@@ -95,7 +95,25 @@
     "reviewSave": "保存",
     "reviewSaved": "已保存 ✓",
     "weeklyReviewLink": "本周周报",
-    "radarLink": "盲区雷达"
+    "radarLink": "盲区雷达",
+    "feedbackUseful": "有用",
+    "feedbackNotUseful": "无用",
+    "feedbackUnavailable": "反馈存储暂不可用。",
+    "feedback_read_unavailable": "暂时无法读取历史反馈，已生成的建议仍可查看。",
+    "feedback_retry_pending": "请先重试上一次选择，再提交不同选择。",
+    "feedback_idle": "可选择本次反馈。",
+    "feedback_saving": "正在保存…",
+    "feedback_saved": "已保存到账户。",
+    "feedback_error": "尚未确认保存，请重试同一操作。",
+    "feedback_conflict": "已有其他更新，请确认后重新选择。",
+    "feedbackClear": "清除 Life Horizon 建议与反馈",
+    "feedbackClearConfirm": "确认清除",
+    "feedbackClearCancel": "取消",
+    "feedback_cleared": "建议与反馈已清除，可在需要时重新生成。",
+    "decisionFeedback_executed": "已保存：已执行",
+    "decisionFeedback_skipped": "已保存：已跳过",
+    "decisionFeedback_helpful": "已保存：有帮助",
+    "decisionFeedback_not_helpful": "已保存：无帮助"
   },
   "review": {
     "title": "周报",
@@ -122,7 +140,11 @@
     "thu": "四",
     "fri": "五",
     "sat": "六",
-    "sun": "日"
+    "sun": "日",
+    "unavailable": "此来源暂时无法加载。",
+    "missing": "未测量",
+    "invalidSamples": "已排除 {count} 条无效记录。",
+    "lastAttempt": "最近刷新尝试"
   },
   "settings": {
     "back": "← 返回",
@@ -308,5 +330,11 @@
     "corpus_empty": "暂无语料文档。",
     "currentConclusion": "当前结论",
     "corpusAnchor": "基线语料"
+  },
+  "summaryStatus": {
+    "stale": "连接失败，显示过期本地缓存。",
+    "unavailable": "数据暂不可用。",
+    "unknown": "数据暂不可用，不能据此判断为零。",
+    "cached": "本地缓存，尚未联网验证。"
   }
 }
