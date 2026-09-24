@@ -1,0 +1,194 @@
+{
+  "baseline_commit": "66e8e0fe84eafcf9e7e6fa1834b2f714a357a1e7",
+  "status": "source_files_only_not_consumer_acceptance",
+  "files": [
+    {
+      "path": "apps/web/app/api/lib/bridge/candidate-pack.schema.json",
+      "sha256": "f9f95849ec510a67a2bad87169296925fa80553e78ece4fc583eb06d7494b0fc"
+    },
+    {
+      "path": "apps/web/app/api/lib/bridge/contracts.schema.json",
+      "sha256": "b01b28a21969d31d32d4eaac23d7022d719be4ee51c364c91de8a5265760ce64"
+    },
+    {
+      "path": "apps/web/app/api/lib/bridge/result-pack.schema.json",
+      "sha256": "a99e406248621e903c3b1ab9205e73ddb3cef68eb092597553ef776aabacd83d"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/brain-result.json",
+      "sha256": "ae344e0d632a5338cb898802c5ef1654bd30cd3581441cd4fe3087c62708bbd4"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/contracts.schema.json",
+      "sha256": "8295c881303c88e3b6bb9e753860f7f90944391a68a125213d8ce836b805789c"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/controls.json",
+      "sha256": "568934686309bef56dcb8b4358ffc00a4877ab0f2572bb4a6d97092b15dc8c8b"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/digests.json",
+      "sha256": "5657e1ce0b7643654745e68fa2275959177b9b03dcab2014aed1a12828fb8c55"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures.json",
+      "sha256": "50338fcf657b1e456c2b82b7a8f4d8bb8a3ecc20335325140a2f223bd5debc79"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/corrupt-config.json",
+      "sha256": "803d111b4696e6486add2b765f45ab712ed2241f39a486302ced7a7e1a790694"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/corrupt/manifest.json",
+      "sha256": "8fa973825e8d5fc5ea3f7eabc1729088114a2723b3ee44a6ce6653baec02cc69"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/corrupt/snapshots/raw.txt",
+      "sha256": "9d34e72c4c4c2b3bfda1080084f3a90491d810cdaadb5bcccccb089e1f4f8d55"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/corrupt/source.json",
+      "sha256": "c90a9ced2f6939ab5bcbf698743fc7e4d1e1e00980fad2b2ec72d73009b73840"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/denied-config.json",
+      "sha256": "d6b1a4c3b8f1479770482217242024f9403c82d42bae03a5e8fd1e41d15a3228"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/denied/manifest.json",
+      "sha256": "87d0400ff97c6301589a48f243c428146eedcc5ef6e4228b5203a6bed2df60c4"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/denied/snapshots/raw.txt",
+      "sha256": "572a89160cbeb91f0b1f763066a5c9587e177acec6d7d19e6b7515a2fe93ba3e"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/denied/source.json",
+      "sha256": "1c2eeb5598b64655272210a63a66fb2c602f7f7c1c9103ebd32af92a05fa4b83"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/scope-config.json",
+      "sha256": "803d111b4696e6486add2b765f45ab712ed2241f39a486302ced7a7e1a790694"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/scope/manifest.json",
+      "sha256": "8fa973825e8d5fc5ea3f7eabc1729088114a2723b3ee44a6ce6653baec02cc69"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/scope/snapshots/raw.txt",
+      "sha256": "572a89160cbeb91f0b1f763066a5c9587e177acec6d7d19e6b7515a2fe93ba3e"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/scope/source.json",
+      "sha256": "c90a9ced2f6939ab5bcbf698743fc7e4d1e1e00980fad2b2ec72d73009b73840"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/unsupported-config.json",
+      "sha256": "803d111b4696e6486add2b765f45ab712ed2241f39a486302ced7a7e1a790694"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/unsupported/manifest.json",
+      "sha256": "f50c9ce489bebab374523d9eb5e88773a062bfd2220f7f279386eb990ce0af13"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/unsupported/snapshots/raw.txt",
+      "sha256": "572a89160cbeb91f0b1f763066a5c9587e177acec6d7d19e6b7515a2fe93ba3e"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/unsupported/source.json",
+      "sha256": "c90a9ced2f6939ab5bcbf698743fc7e4d1e1e00980fad2b2ec72d73009b73840"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/withdrawn-config.json",
+      "sha256": "803d111b4696e6486add2b765f45ab712ed2241f39a486302ced7a7e1a790694"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/withdrawn/manifest.json",
+      "sha256": "cd34be77b2f0c086b6fe5e4122895eb601011c65fa1c90453446c92675925ab4"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/withdrawn/snapshots/raw.txt",
+      "sha256": "572a89160cbeb91f0b1f763066a5c9587e177acec6d7d19e6b7515a2fe93ba3e"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/failures/withdrawn/source.json",
+      "sha256": "0e7f81c30cba494c9598c8ebdd0ea2644bc5bb99f85ae2fa1a11b970a14cef95"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/feedback.json",
+      "sha256": "5b4a939fbf18c3ea5727cbbdd3e076b6a44cb233b5d6f91b90882c47d81a92ac"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/source-pack/manifest.json",
+      "sha256": "8fa973825e8d5fc5ea3f7eabc1729088114a2723b3ee44a6ce6653baec02cc69"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/source-pack/snapshots/raw.txt",
+      "sha256": "572a89160cbeb91f0b1f763066a5c9587e177acec6d7d19e6b7515a2fe93ba3e"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/source-pack/source.json",
+      "sha256": "c90a9ced2f6939ab5bcbf698743fc7e4d1e1e00980fad2b2ec72d73009b73840"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s1/golden/trusted-config.json",
+      "sha256": "803d111b4696e6486add2b765f45ab712ed2241f39a486302ced7a7e1a790694"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s3/golden/candidate-pack/candidate.json",
+      "sha256": "bf119391914ccf938624f467a9c5700da125b8dfb0d0d89f614c6c04de7252ec"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s3/golden/candidate-pack/manifest.json",
+      "sha256": "56417f719da56410edce8659bb16eb53ea6fe31b13a5a3ddb7322a1a86803a2e"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s3/golden/candidate-pack/source/manifest.json",
+      "sha256": "1d745551b205695f32d4447423c144da3bfc4a3fccd4fedd3d46b0e661120a7a"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s3/golden/candidate-pack/source/snapshots/raw.txt",
+      "sha256": "572a89160cbeb91f0b1f763066a5c9587e177acec6d7d19e6b7515a2fe93ba3e"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s3/golden/candidate-pack/source/source.json",
+      "sha256": "f2b215d90336bb886b439d92057cb23bf57da4df965d948a4588cdbd55940209"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s3/golden/digests.json",
+      "sha256": "dbfac98e4164b5b3ca27c0c5ace6196e58f49d7d74f189024dff0d95cd77ac6a"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s3/golden/trusted-test-config.json",
+      "sha256": "088570f787da11c6f205f7f1a0f556fa8fcd970f3450bf503c3f18517315b401"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s3/upstream/feedback-golden.json",
+      "sha256": "ac07a3f954dd681c202e15e33b230d8bbd17de421f00a7c2b2e1883274c45613"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s3/upstream/result-pack/grants.json",
+      "sha256": "a26512b34f69a8a6cd833534581b620c26161032aec005d6b457c210e5822c9e"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s3/upstream/result-pack/manifest.json",
+      "sha256": "417c2b1355af4a4fbc2747a06ec86f5095875839c01d5143f6646dd458abc69d"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s3/upstream/result-pack/references.json",
+      "sha256": "39a1d802b2994bc3fe2ac965ba05d1f5ad9d5dea03fe8bb3424f7da95cc5605e"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s3/upstream/result-pack/research-candidates.json",
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s3/upstream/result-pack/result.json",
+      "sha256": "e1c8083ccf71d6424535eb26d48e55d5ec7aafa7c5e1a07c2d02d4dcc33539d8"
+    },
+    {
+      "path": "docs/handoffs/pa-brain-s3/upstream/result-pack/rights.json",
+      "sha256": "fe8a752ff2fddf9d50d2e7bd16382900e27598f1e0cde71636f7ed78955af1b8"
+    }
+  ]
+}
