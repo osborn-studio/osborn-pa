@@ -1,5 +1,7 @@
 # P0/P1 production readiness — 2026-09-24
 
+Current outcome: [production release and remaining gates](2026-09-24-production-release.md). The dated inventory below is historical.
+
 ## Verified state
 
 - PR #58 merged as `9011e8e27e811d4f69d7b33ac953f836c43e9bc1`.
