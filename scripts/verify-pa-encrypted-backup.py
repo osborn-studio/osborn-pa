@@ -130,7 +130,7 @@ def main():
     report = {'backup_sha256': metadata['sha256'], 'started_at': datetime.now(timezone.utc).isoformat(),
               'release_executor_sha256': hashlib.sha256((ROOT / 'scripts/release-pa-pinned-upgrade.py').read_bytes()).hexdigest(),
               'verifier_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-              'helper_sha256': {name: hashlib.sha256((ROOT / 'scripts' / name).read_bytes()).hexdigest() for name in ['pa_local_postgres.py', 'pa_migration_bundle.py', 'run-pa-private-rehearsal.py', 'pa_release_policy.py']},
+              'helper_sha256': {name: hashlib.sha256((ROOT / 'scripts' / name).read_bytes()).hexdigest() for name in ['pa_local_postgres.py', 'pa_migration_bundle.py', 'run-pa-private-rehearsal.py', 'pa_release_policy.py', 'pa_release_reconcile.py']},
               'manifest_sha256': hashlib.sha256((backup.parent / 'manifest.json').read_bytes()).hexdigest(),
               'backup_created_at': metadata['created_at'],
               'plan_sha256': hashlib.sha256(args.migrations.read_bytes()).hexdigest(), 'verifier_emits_no_row_values': True, 'restored': False, 'migrations': [],
@@ -147,6 +147,8 @@ def main():
                 sql('create role ' + quoted + ' nologin', 'postgres')
                 created_roles.append(quoted)
         attributes = json.loads(args.postgres_role.read_text())
+        report['migration_role_attributes'] = attributes
+        report['migration_role_file_sha256'] = hashlib.sha256(args.postgres_role.read_bytes()).hexdigest()
         if attributes['role'] != 'postgres' or attributes['superuser']:
             raise RuntimeError('MIGRATION_ROLE_NOT_SUPPORTED')
         if '"postgres"' not in created_roles:
