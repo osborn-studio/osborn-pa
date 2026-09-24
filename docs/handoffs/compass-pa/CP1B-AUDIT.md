@@ -1,0 +1,20 @@
+# CP1b independent audit and disposition
+
+Claude CLI requested and reported `claude-opus-5-5`, tool-less review/challenge (`--disable-slash-commands --tools ''`, strict empty MCP config). Only repository code and synthetic test evidence were supplied. The reviewer did not execute tests. Codex ran the checks in [verification](CP1B-VERIFICATION.md).
+
+## Round 1 disposition
+
+See [raw review](CP1B-OPUS-ROUND1.md). Findings are reviewer hypotheses, not automatically accepted facts.
+
+| Finding | Decision / evidence |
+|---|---|
+| Root checked before normalization but used after normalization | Accepted and fixed: lstat and write now use the same normalized root. Regression fails against former helper and passes after fix. No race-free or all-ancestor-symlink protection claimed. |
+| Python may send section:null | Actual `main.py` conditionally adds section only when truthy; canonical knowledge-save sends only path/content/replace. Hypothesized regression is not present in these producers. Null/empty modes and provided invalid section intentionally fail per strict contract. Uninventoried callers remain a rollout blocker. Explicit negative tests added. |
+| isWellFormed unsupported on Node18 | Repository engines require >=22, verification uses22, CI supports22/24. No Node18 support claim. Actual host version is now an explicit activation check. |
+| Escaped JSON may reach body cap before content cap | Accepted documentation clarification and escaped-emoji/raw-body-boundary tests. Both caps independently apply. |
+| Public health discloses availability | Deliberately retained generic boolean availability for existing unauthenticated health caller; no reason/path/token disclosure. Documented. POST still authenticates first; test now asserts bodyUsed=false. |
+| Four-mode golden/mock uncertainty | Supplied full pre-existing read-safety suite to round2: all modes assert exact bytes; fs mock spreads real implementation including lstat. All focused tests pass. |
+| node_modules appears untracked | Temporary dependency symlink was removed after Turbopack rejected it; installed from unchanged lockfile. Not staged. |
+| Existing arbitrary privileged paths / owner-session CSRF | Added to explicit remaining debt. This route validation does not certify these older boundaries; no global auth or path-policy migration added. |
+
+The operational gate remains separate: unknown active host/callers/request sizes prohibit merge/activation. This is a draft implementation, not a production release certificate.
