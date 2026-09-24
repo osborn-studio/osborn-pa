@@ -15,7 +15,7 @@ def render_bundle(migrations, expected_versions, *, before_sql="", after_sql="",
     names = [name for name, _ in migrations]
     if names != sorted(set(names)):
         raise RuntimeError('MIGRATION_ORDER_INVALID')
-    parts = ["begin;", "set local standard_conforming_strings=on;",
+    parts = ["begin;", "select 'PA_RELEASE_PID:'||pg_backend_pid();", "set local standard_conforming_strings=on;",
              "set local idle_in_transaction_session_timeout='10s';",
              "do $timeout$ begin if current_setting('server_version_num')::integer>=170000 then perform pg_catalog.set_config('transaction_timeout','150s',true); end if; end $timeout$;",
              "set local lock_timeout='5s';", "set local statement_timeout='60s';",
@@ -27,6 +27,7 @@ def render_bundle(migrations, expected_versions, *, before_sql="", after_sql="",
         if migration_role != 'postgres':
             raise RuntimeError('MIGRATION_ROLE_UNREVIEWED')
         parts.insert(1, 'set local role postgres;')
+        parts.insert(2, "do $role$ begin if current_user <> 'postgres' then raise exception 'MIGRATION_ROLE_CHANGED' using errcode='PA000'; end if; end $role$;")
     parts.append(before_sql)  # trusted policy SQL supplied by the release tool
     for name, statement in migrations:
         match = re.fullmatch(r'(\d{14})_([a-z0-9_]+)\.sql', name)

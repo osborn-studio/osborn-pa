@@ -220,7 +220,7 @@ def main():
     with os.fdopen(fd,'w') as file:
         json.dump(receipt,file); file.flush(); os.fsync(file.fileno())
     try:
-        instrumented = "set application_name=" + literal(run_name) + ";select 'PA_RELEASE_PID:'||pg_backend_pid();\n" + bundle
+        instrumented = "set application_name=" + literal(run_name) + ";\n" + bundle
         result = None if already_applied else query(instrumented, timeout=180,mutating=True)
         receipt['backend_pid'] = backend_pid(result.stdout) if result else None
         receipt['psql_success'] = already_applied or result.returncode == 0
