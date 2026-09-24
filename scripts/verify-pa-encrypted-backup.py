@@ -17,6 +17,7 @@ import uuid
 from datetime import datetime, timezone
 from pa_local_postgres import assert_native_local_cluster
 from pa_migration_bundle import render_bundle
+from pa_release_policy import permission_guards
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -127,8 +128,11 @@ def main():
     created = False
     stage = 'archive_integrity'
     report = {'backup_sha256': metadata['sha256'], 'started_at': datetime.now(timezone.utc).isoformat(),
+              'release_executor_sha256': hashlib.sha256((ROOT / 'scripts/release-pa-pinned-upgrade.py').read_bytes()).hexdigest(),
               'verifier_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-              'helper_sha256': {name: hashlib.sha256((ROOT / 'scripts' / name).read_bytes()).hexdigest() for name in ['pa_local_postgres.py', 'pa_migration_bundle.py', 'run-pa-private-rehearsal.py']},
+              'helper_sha256': {name: hashlib.sha256((ROOT / 'scripts' / name).read_bytes()).hexdigest() for name in ['pa_local_postgres.py', 'pa_migration_bundle.py', 'run-pa-private-rehearsal.py', 'pa_release_policy.py', 'pa_release_reconcile.py']},
+              'manifest_sha256': hashlib.sha256((backup.parent / 'manifest.json').read_bytes()).hexdigest(),
+              'backup_created_at': metadata['created_at'],
               'plan_sha256': hashlib.sha256(args.migrations.read_bytes()).hexdigest(), 'verifier_emits_no_row_values': True, 'restored': False, 'migrations': [],
               'limitations': metadata['exclusions'], 'temporary_database_dropped': False}
     try:
@@ -143,6 +147,8 @@ def main():
                 sql('create role ' + quoted + ' nologin', 'postgres')
                 created_roles.append(quoted)
         attributes = json.loads(args.postgres_role.read_text())
+        report['migration_role_attributes'] = attributes
+        report['migration_role_file_sha256'] = hashlib.sha256(args.postgres_role.read_bytes()).hexdigest()
         if attributes['role'] != 'postgres' or attributes['superuser']:
             raise RuntimeError('MIGRATION_ROLE_NOT_SUPPORTED')
         if '"postgres"' not in created_roles:
@@ -177,33 +183,32 @@ def main():
         print('PASS: encrypted application backup restored to isolated local database', flush=True)
         # Conservative Supabase defaults: make insufficient REVOKEs fail here.
         sql('alter default privileges for role postgres grant all on functions to anon,authenticated,service_role;alter default privileges for role postgres grant all on tables to anon,authenticated,service_role;')
-        before_functions = json.loads(sql("select coalesce(json_object_agg(p.oid::text,md5(pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'')||p.proowner::text)),'{}') from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind in ('f','p') and n.nspname not in ('pg_catalog','information_schema')"))
-        before_views = set(sql("select oid from pg_class where relkind in ('v','m')").splitlines())
-        before_tables = set(sql("select oid from pg_class where relkind in ('r','p')").splitlines())
+        before_sql, after_sql = permission_guards(plan)
         stage = 'atomic_migration_bundle'
-        sql('set role postgres;\n' + render_bundle(migrations, versions))
+        bundle = render_bundle(migrations, versions, before_sql=before_sql, after_sql=after_sql, migration_role='postgres')
+        report['bundle_sha256'] = hashlib.sha256(bundle.encode()).hexdigest()
+        sql(bundle)
         if sql('select version from supabase_migrations.schema_migrations order by version').splitlines() != sorted(versions + planned):
             raise RuntimeError('MIGRATION_LEDGER_MISMATCH')
         report['atomic_ddl_and_history_verified'] = True
         for name, _statement in migrations:
             report['migrations'].append(name)
             print('PASS: ' + name, flush=True)
-        stage = 'acl_verification'
-        functions = json.loads(sql("select coalesce(json_agg(json_build_object('oid',p.oid::text,'signature',p.oid::regprocedure::text,'hash',md5(pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'')||p.proowner::text),'allowed',not has_function_privilege('anon',p.oid,'EXECUTE') and not has_function_privilege('authenticated',p.oid,'EXECUTE') and not exists(select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee=0 and a.privilege_type='EXECUTE'))),'[]') from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind in ('f','p') and p.prosecdef and n.nspname not in ('pg_catalog','information_schema')"))
-        exposed = [function['signature'] for function in functions if before_functions.get(function['oid']) != function['hash'] and not function['allowed']]
-        if exposed:
-            report['exposed_function_signatures'] = exposed
-            print('Exposed function signatures (schema metadata only): ' + ', '.join(exposed), flush=True)
-            raise RuntimeError('PRIVATE_DEFINER_EXECUTE_EXPOSED')
-        tables = json.loads(sql("select coalesce(json_agg(json_build_object('oid',c.oid::text,'rls',c.relrowsecurity)),'[]') from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p') and n.nspname not in ('pg_catalog','information_schema')"))
-        if any(table['oid'] not in before_tables and not table['rls'] for table in tables):
-            raise RuntimeError('NEW_TABLE_RLS_MISSING')
-        views = json.loads(sql("select coalesce(json_agg(json_build_object('oid',c.oid::text,'unsafe',(has_table_privilege('anon',c.oid,'SELECT') or has_table_privilege('authenticated',c.oid,'SELECT')) and not coalesce(c.reloptions @> array['security_invoker=true'],false))),'[]') from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('v','m') and n.nspname not in ('pg_catalog','information_schema')"))
-        if any(view['oid'] not in before_views and view['unsafe'] for view in views):
-            raise RuntimeError('NEW_VIEW_BYPASSES_RLS')
-        report['existing_exposed_definer_count'] = sum(not function['allowed'] for function in functions)
+        stage = 'client_role_smoke'
+        for client in ['anon','authenticated']:
+            claims = json.dumps({'role':client, **({'sub':str(uuid.uuid4())} if client=='authenticated' else {})})
+            smoke = "begin read only;set local role " + client + ";set local request.jwt.claims=" + "'" + claims + "';"
+            smoke += """do $smoke$ declare relation record; begin
+              for relation in select n.nspname,c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace
+                where (n.nspname='public' or right(n.nspname,8)='_private') and c.relkind in ('r','p','v','m')
+                and has_schema_privilege(current_user,n.oid,'USAGE') and has_table_privilege(current_user,c.oid,'SELECT')
+              loop execute format('select 1 from %I.%I limit 1',relation.nspname,relation.relname); end loop;
+            end $smoke$;rollback;"""
+            sql(smoke)
+        report['anonymous_and_authenticated_read_smoke'] = True
+        report['full_application_definer_policy_verified'] = True
         report['production_release_approved'] = False
-        report['acl_scope'] = 'new or changed definition, owner or ACL; not full existing-database security acceptance'
+        report['acl_scope'] = 'all application definers except extension-owned functions; three reviewed authenticated-only RPCs; new table/view protection'
         report['private_rpc_acl_check'] = True
         report['migration_role_superuser'] = False
         report['conservative_default_grants_checked'] = True
