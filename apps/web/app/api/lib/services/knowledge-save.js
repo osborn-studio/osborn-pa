@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { tryDirectVaultWrite } from "../knowledge/legacy-vault-client.js";
 import { extractContent, isInternalUrl } from "../knowledge/extract.js";
 import { classifyContent, generateTitle } from "../knowledge/classify.js";
@@ -17,11 +18,33 @@ function safeDeriveIdentity(item) {
   }
 }
 
-function sanitizeFilename(title) {
-  return title
-    .replace(/[/\\:*?"<>|#\[\]]/g, "")
-    .replace(/\s+/g, "-")
-    .slice(0, 80);
+const CAPTURE_FOLDERS = new Set(["00-inbox", "05-knowledge", "03-projects/qinglvjian", "03-projects/humaner", "03-projects/idiving"]);
+
+function safeRelativePath(value) {
+  return typeof value === "string" && value.length > 0 && value.isWellFormed() && Buffer.byteLength(value, "utf8") <= 1024
+    && !/[\\:\x00-\x1f\x7f]/.test(value)
+    && value.split("/").every((part) => part && !part.startsWith(".") && Buffer.byteLength(part, "utf8") <= 255);
+}
+
+function capturePath(title, proposedFolder, existingPath = null) {
+  if (existingPath != null && existingPath !== "") {
+    if (!safeRelativePath(existingPath) || !existingPath.endsWith(".md")) {
+      throw new Error("INVALID_EXISTING_CANONICAL_PATH");
+    }
+    const parts = existingPath.split("/");
+    const filename = parts.pop();
+    return { obsidianPath: existingPath, filename, folder: parts.join("/") };
+  }
+  const folder = CAPTURE_FOLDERS.has(proposedFolder) ? proposedFolder : "00-inbox";
+  const cleaned = String(title || "").toWellFormed().replace(/[/\\:*?"<>|#\[\]\x00-\x1f\x7f]/g, "").replace(/\s+/g, "-").replace(/^\.+/, "");
+  let stem = "";
+  for (const character of cleaned) {
+    if (Buffer.byteLength(stem + character, "utf8") > 160) break;
+    stem += character;
+  }
+  const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  const filename = `${stem || "untitled"}-${date}-${randomUUID()}.md`;
+  return { folder, filename, obsidianPath: `${folder}/${filename}` };
 }
 
 function buildDeepLinkCandidates({ id, sourceUrl, obsidianPath }) {
@@ -203,6 +226,7 @@ export async function saveKnowledge(payload, deps = {}) {
     }
 
     const existingRecord = await repo.getByUrl(content, { userId });
+    let overwriteRecord = null;
     if (existingRecord) {
       // ── Strategy: skip ──────────────────────────────────────────────────
       // Caller explicitly wants nothing done on duplicate.
@@ -272,11 +296,11 @@ export async function saveKnowledge(payload, deps = {}) {
       // Falls through to the normal save path below, then the persistence
       // layer will replace by ID rather than insert.
       if (strategy === "overwrite") {
-        // Mark that we're operating in overwrite mode so the persistence
-        // layer at the end can call repo.update(existing_id, …) instead
-        // of insert. We pass it through via a closure variable rather
-        // than touching the persistKnowledge() signature.
-        deps.__overwriteExistingId = existingRecord.id;
+        const oldPath = existingRecord.obsidian_path;
+        if (oldPath != null && oldPath !== "" && (!safeRelativePath(oldPath) || !oldPath.endsWith(".md"))) {
+          return { error: "Existing note path requires repair before overwrite", statusCode: 409 };
+        }
+        overwriteRecord = existingRecord;
         // Fall through to the extraction + persistence block below.
       } else {
         // ── Strategy: auto (default, LEGACY behavior) ─────────────────────
@@ -299,14 +323,12 @@ export async function saveKnowledge(payload, deps = {}) {
     }
 
     const classification = await classify({ title: extracted.title, content: extracted.content });
-    const folder = extracted.source_type === "bookmark" && classification.folder !== "00-inbox"
+    const proposedFolder = extracted.source_type === "bookmark" && classification.folder !== "00-inbox"
       ? "00-inbox"
       : classification.folder;
     const tags = classification.tags;
     const summary = classification.one_line_summary;
-    const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-    const filename = `${sanitizeFilename(extracted.title)}-${date}.md`;
-    const obsidianPath = `${folder}/${filename}`;
+    const { folder, filename, obsidianPath } = capturePath(extracted.title, proposedFolder, overwriteRecord?.obsidian_path);
     const { status, queueRecord, savedRecord, directWriteBlockedReason, directWriteOutcome, directWriteFailure } = await persistKnowledge({
       repo,
       sourceUrl: content,
@@ -317,7 +339,7 @@ export async function saveKnowledge(payload, deps = {}) {
       filename,
       tags,
       channel,
-      overwriteId: deps.__overwriteExistingId || null,
+      overwriteId: overwriteRecord?.id || null,
       inputType: "article",
       sourceType: extracted.source_type,
       obsidianPath,
@@ -394,12 +416,10 @@ export async function saveKnowledge(payload, deps = {}) {
 
   const title = await generateTitle(content);
   const classification = await classify({ title, content });
-  const folder = classification.folder;
+  const proposedFolder = classification.folder;
   const tags = classification.tags;
   const summary = classification.one_line_summary;
-  const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-  const filename = `${sanitizeFilename(title)}-${date}.md`;
-  const obsidianPath = `${folder}/${filename}`;
+  const { folder, filename, obsidianPath } = capturePath(title, proposedFolder);
   const { status, queueRecord, savedRecord, directWriteBlockedReason, directWriteOutcome, directWriteFailure } = await persistKnowledge({
     repo,
     sourceUrl: null,
