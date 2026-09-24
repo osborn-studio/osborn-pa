@@ -1,3 +1,4 @@
+import { tryDirectVaultWrite } from "../knowledge/legacy-vault-client.js";
 import { extractContent, isInternalUrl } from "../knowledge/extract.js";
 import { classifyContent, generateTitle } from "../knowledge/classify.js";
 import { buildKnowledgeMarkdown } from "../knowledge/markdown.js";
@@ -100,7 +101,7 @@ function buildDuplicateResult(existingRecord, fallbackUrl) {
   };
 }
 
-function buildMaterializationMetadata({ status, queueId = null }) {
+function buildMaterializationMetadata({ status, queueId = null, directWriteBlockedReason = null, directWriteOutcome = null, directWriteFailure = null }) {
   const syncStatus = status === "saved"
     ? "materialized"
     : status === "queued"
@@ -110,34 +111,10 @@ function buildMaterializationMetadata({ status, queueId = null }) {
     status,
     sync_status: syncStatus,
     queue_id: queueId,
+    ...(directWriteOutcome ? { direct_write_outcome: directWriteOutcome } : {}),
+    ...(directWriteFailure ? { direct_write_failure: directWriteFailure } : {}),
+    ...(directWriteBlockedReason ? { direct_write_blocked_reason: directWriteBlockedReason } : {}),
   };
-}
-
-async function checkObsidianHealth() {
-  try {
-    const baseUrl = process.env.OBSIDIAN_WRITE_URL || "http://localhost:3000";
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 3000);
-    const res = await fetch(`${baseUrl}/api/obsidian-write/health`, { signal: ctrl.signal });
-    clearTimeout(timer);
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
-async function writeToObsidian(path, content) {
-  const baseUrl = process.env.OBSIDIAN_WRITE_URL || "http://localhost:3000";
-  const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
-  const res = await fetch(`${baseUrl}/api/obsidian-write`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${token}`,
-    },
-    body: JSON.stringify({ path, content, mode: "replace" }),
-  });
-  return res.ok;
 }
 
 async function persistKnowledge({ repo, sourceUrl, title, summary, content, folder, filename, tags, channel, inputType, sourceType, obsidianPath, userId, external, overwriteId = null }) {
@@ -170,20 +147,13 @@ async function persistKnowledge({ repo, sourceUrl, title, summary, content, fold
   });
   let status = "saved";
   let queueRecord = null;
-  const isOnline = await checkObsidianHealth();
-
-  if (isOnline) {
-    const written = await writeToObsidian(obsidianPath, markdown);
-    if (!written) {
-      queueRecord = await repo.enqueue({ sourceUrl, title, summary, content: markdown, folder, filename, tags, inputType, channel, userId });
-      status = "queued";
-    }
-  } else {
+  const { written, blockedReason: directWriteBlockedReason, outcome: directWriteOutcome, failure: directWriteFailure } = await tryDirectVaultWrite(obsidianPath, markdown);
+  if (!written) {
     queueRecord = await repo.enqueue({ sourceUrl, title, summary, content: markdown, folder, filename, tags, inputType, channel, userId });
     status = "queued";
   }
 
-  return { status, queueRecord, savedRecord };
+  return { status, queueRecord, savedRecord, directWriteBlockedReason, directWriteOutcome, directWriteFailure };
 }
 
 async function recordKnowledgeLifecycle({ userId, savedRecord, channel, status, external }, deps) {
@@ -337,7 +307,7 @@ export async function saveKnowledge(payload, deps = {}) {
     const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
     const filename = `${sanitizeFilename(extracted.title)}-${date}.md`;
     const obsidianPath = `${folder}/${filename}`;
-    const { status, queueRecord, savedRecord } = await persistKnowledge({
+    const { status, queueRecord, savedRecord, directWriteBlockedReason, directWriteOutcome, directWriteFailure } = await persistKnowledge({
       repo,
       sourceUrl: content,
       title: extracted.title,
@@ -413,6 +383,9 @@ export async function saveKnowledge(payload, deps = {}) {
         materialization: buildMaterializationMetadata({
           status,
           queueId: queueRecord?.id || null,
+          directWriteBlockedReason,
+          directWriteOutcome,
+          directWriteFailure,
         }),
         duplicate: null,
       },
@@ -427,7 +400,7 @@ export async function saveKnowledge(payload, deps = {}) {
   const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
   const filename = `${sanitizeFilename(title)}-${date}.md`;
   const obsidianPath = `${folder}/${filename}`;
-  const { status, queueRecord, savedRecord } = await persistKnowledge({
+  const { status, queueRecord, savedRecord, directWriteBlockedReason, directWriteOutcome, directWriteFailure } = await persistKnowledge({
     repo,
     sourceUrl: null,
     title,
@@ -502,6 +475,9 @@ export async function saveKnowledge(payload, deps = {}) {
       materialization: buildMaterializationMetadata({
         status,
         queueId: queueRecord?.id || null,
+        directWriteBlockedReason,
+        directWriteOutcome,
+        directWriteFailure,
       }),
       duplicate: null,
     },

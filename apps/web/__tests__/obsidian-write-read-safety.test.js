@@ -34,6 +34,11 @@ beforeEach(async () => {
   root = await fs.mkdtemp(join(tmpdir(), "pa-vault-read-safety-"));
   await fs.writeFile(join(root, "note.md"), original);
   vi.stubEnv("OBSIDIAN_VAULT_PATH", root);
+  vi.stubEnv("OBSIDIAN_WRITER_HOST", "local-persistent");
+  vi.stubEnv("VERCEL", "");
+  vi.stubEnv("INTEGRATION_TOKEN", "synthetic-private");
+  vi.stubEnv("INBOX_TOKEN", "synthetic-public");
+  vi.stubEnv("NEXT_PUBLIC_INBOX_TOKEN", "synthetic-public");
   vi.resetModules();
   ({ POST } = await import("../app/api/obsidian-write/route.js"));
   wrapped.writeFile.mockClear();
