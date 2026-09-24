@@ -1,0 +1,37 @@
+import {parseStrict} from '../bridge/json.js';
+import {exact,uuid,fail,validateEvent} from './state.js';
+const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
+export async function readInput(request){
+ if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')fail('JSON_REQUIRED',415);
+ const reader=request.body?.getReader();if(!reader)fail('INVALID_INPUT',422);
+ const parts=[];let length=0,timer;
+ const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Object.assign(new Error('INPUT_TIMEOUT'),{code:'INPUT_TIMEOUT',status:408})),5000);});
+ try {for(;;){const {done,value}=await Promise.race([reader.read(),deadline]);if(done)break;length+=value.length;if(length>16384)fail('INPUT_LIMIT',413);parts.push(Buffer.from(value));}return parseStrict(Buffer.concat(parts));}
+ finally{clearTimeout(timer);reader.cancel().catch(()=>{});try{reader.releaseLock();}catch{}}
+}
+export function createHandler({env,authenticate,service}) {
+ return async request=>{
+  try {
+   const config=env();
+   if(request.headers.get('sec-fetch-site')==='cross-site'||(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin))fail('ORIGIN_REJECTED',403);
+   const identity=await authenticate(request);
+   if(!uuid(identity.userId)||identity.source!=='session'||identity.userId!==config.OWNER_USER_ID)fail('SESSION_REQUIRED',403);
+   const v=await readInput(request);if(config.BRAIN_READING_ENABLED!=='owner'&&!['state','clear'].includes(v?.action))fail('READING_DISABLED',503);let fields;
+   if(v?.action==='state')fields=['action'];
+   else if(v?.action==='event')fields=['action','event'];
+   else if(v?.action==='plan')fields=['action','epoch','runtime_generation','request_id','budget_minutes','include_completed','refresh'];
+   else if(v?.action==='clear')fields=['action','epoch','runtime_generation','event_id','expected_revision'];
+   else fail('INVALID_INPUT',422);
+   exact(v,fields);
+   if(v.action==='event')validateEvent(v.event);
+   if(['plan','clear'].includes(v.action)&&(!Number.isSafeInteger(v.epoch)||v.epoch<1||!Number.isSafeInteger(v.runtime_generation)||v.runtime_generation<1))fail('INVALID_INPUT',422);
+   if(v.action==='plan'&&(!uuid(v.request_id)||![60,90,120].includes(v.budget_minutes)||typeof v.include_completed!=='boolean'||typeof v.refresh!=='boolean'))fail('INVALID_INPUT',422);
+   if(v.action==='clear'&&(!uuid(v.event_id)||!Number.isSafeInteger(v.expected_revision)||v.expected_revision<0))fail('INVALID_INPUT',422);
+   const s=service();const {action,...input}=v;
+   const result=await s[action](identity.userId,action==='event'?v.event:input);if(action==='state'&&config.BRAIN_READING_ENABLED!=='owner')result.policy_enabled=false;return reply(result);
+  }catch(error){
+   const code=typeof error.code==='string'&&/^[A-Z_]{1,64}$/.test(error.code)?error.code:'READING_UNAVAILABLE';
+   return reply({ok:false,code},error.status||503);
+  }
+ };
+}
