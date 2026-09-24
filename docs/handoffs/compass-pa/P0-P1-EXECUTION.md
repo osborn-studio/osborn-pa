@@ -46,19 +46,22 @@ production completion are separate. No private payloads/tokens enter this ledger
 
 - Working branch: codex/p0-p1-completion; isolated checkout.
 - Runtime: previously verified @Gosborn_bot -> https://osbornpa.com/api/webhook
-  (Vercel tidecalendar-web); old GCP webhook token invalid, reminder ownership
-  must be checked independently.
-- All implementation/production acceptance items above remain open.
+  (Vercel tidecalendar-web); old GCP webhook token invalid, reminder independently
+  verified valid for the same Bot. Replacement decision remains open.
+- Code candidate submitted as [PR #58](https://github.com/osborn-studio/osborn-pa/pull/58).
+  Local verification: 5,124 Web tests, production build, real DB/browser checks.
+  See candidate and production status separately below.
 
 ### Evidence 2026-09-24
 
-- Claude actual `claude-opus-5-5` call: OAuth expired; no model ran, audit open.
+- Initial Claude invocation failed OAuth. Later two actual `claude-opus-5-5`
+  audits completed: request changes, then approve default-off merge with gates.
 - **Correction to old inventory:** reminder function independently verified via
   Telegram getMe: valid Gosborn_bot credential. Only the GCP webhook credential
   was invalid. Do not stop reminders until replacement behavior is verified.
 - CP4A red run reproduced five coercion failures (null/false/true/empty/string).
   Strict domain + historical mean fix green: 29 tests. Summary/Review regressions
-  plus domain/service: 64 tests. GUI validation remains open.
+  plus domain/service: 64 tests. Later full suite and four-width GUI checks passed.
 
 ### Local P0 retirement containment
 
@@ -87,4 +90,5 @@ does not upload. See P0-P1-VERIFICATION.md and P0-P1-ROLLOUT.md for limits.
 P0 local legacy auto-start is contained. Cross-host writer isolation, permission
 revocation, in-flight drain, GCP reminder disposition and cloud deployment remain
 open. Independent production ledger/restore acceptance, global account erasure,
-real-material three-day acceptance and final external audit remain release gates.
+real-material three-day acceptance remain release gates. External audit results
+and subsequent locally verified follow-ups are recorded in the audit disposition.
