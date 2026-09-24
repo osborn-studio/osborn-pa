@@ -16,7 +16,7 @@ import {getDb} from ${JSON.stringify(resolve('apps/web/lib/local/db.js'))};
 import React from 'react';import {createRoot} from 'react-dom/client';
 import KnowledgePage from ${JSON.stringify(resolve('apps/web/app/knowledge/page.js'))};
 window.fixture={outbox,getDb};
-if(location.pathname==='/retained')createRoot(document.getElementById('root')).render(React.createElement(KnowledgePage));`,resolveDir:resolve('apps/web'),loader:'jsx'},bundle:true,loader:{'.js':'jsx'},jsx:'automatic',define:{'process.env.NEXT_PUBLIC_INBOX_TOKEN':'"synthetic"','process.env.NODE_ENV':'"production"','process.env.NEXT_PUBLIC_PA_BRIDGE_ENABLED':'"off"','process.env.NEXT_PUBLIC_PA_READER_BRIDGE_ENABLED':'"off"'},outfile:join(temp,'app.js')});
+if(location.pathname==='/retained')createRoot(document.getElementById('root')).render(React.createElement(KnowledgePage));`,resolveDir:resolve('apps/web'),loader:'jsx'},bundle:true,loader:{'.js':'jsx'},jsx:'automatic',define:{'process.env.NEXT_PUBLIC_INBOX_TOKEN':'"synthetic"','process.env.NODE_ENV':'"production"','process.env.NEXT_PUBLIC_PA_BRIDGE_ENABLED':'"off"','process.env.NEXT_PUBLIC_PA_READER_BRIDGE_ENABLED':'"off"','process.env.NEXT_PUBLIC_BRAIN_MACHINE_ENABLED':'"off"'},outfile:join(temp,'app.js')});
 const server=createServer(async(req,res)=>{
  if(req.url==='/app.js'){res.setHeader('Content-Type','application/javascript');res.end(await readFile(join(temp,'app.js')));return;}
  if(req.url?.startsWith('/api/knowledge-list')){res.setHeader('Content-Type','application/json');res.end(JSON.stringify({articles:[{id:'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',title:'保存失败测试文章',tags:[],read_at:'2026-09-21',starred_at:null}],total:1,pages:1,filters:{tags:[],folders:[]}}));return;}

@@ -6,11 +6,12 @@ import { S } from './styles';
 import ReaderDocument from './reader/ReaderDocument';
 import DigestCard from './DigestCard';
 import BrainResult from './BrainResult';
+import MachineAnalysis from './MachineAnalysis';
 import TtsPlayerBar from './TtsPlayerBar';
 import WorkspaceAssign from './WorkspaceAssign';
 
 // ── Reading Panel (shared between desktop right-pane and mobile full-screen) ──
-export default function ReadingPanel({ article, content, loading, onClose, onToggleRead, onArchive, onToggleStar, onTranslate, translating, translation, translationStatus, contentVersion, onContentVersion, digest, digestReader, onTtsToggle, onTtsStop, ttsState, ttsProps, isMobile }) {
+export default function ReadingPanel({ article, content, loading, machineOriginal, machineSource, machineAccount, onClose, onToggleRead, onArchive, onToggleStar, onTranslate, translating, translation, translationStatus, contentVersion, onContentVersion, digest, digestReader, onTtsToggle, onTtsStop, ttsState, ttsProps, isMobile }) {
   const readTimerRef = useRef(null);
   const vid = ytId(article.url);
   const folder = article.obsidian_path?.split('/')[0] || '00-inbox';
@@ -103,6 +104,7 @@ export default function ReadingPanel({ article, content, loading, onClose, onTog
           <p role="status">{digestReader.busy ? '正在读取摘要…' : digestReader.message || (digestReader.artifact ? '当前版本 · 基于已保存正文' : '摘要不可用')}{!digestReader.enabled && !digestReader.artifact && !digestReader.busy ? ' · 生成尚未启用' : ''}</p>
           {digestReader.artifact && <DigestCard digest={digestReader.artifact.digest} versioned />}
         </section>}
+        {process.env.NEXT_PUBLIC_BRAIN_MACHINE_ENABLED === 'on' && <MachineAnalysis key={article.id} savedId={article.id} originalBody={machineOriginal} sourcePins={machineSource} accountKey={machineAccount} />}
         {process.env.NEXT_PUBLIC_PA_READER_BRIDGE_ENABLED === 'on' && <BrainResult key={article.id} article={article} />}
 
         {/* AI 摘要 — digest (structured) or legacy summary (plain text) */}
