@@ -1,5 +1,7 @@
 # CP2a — private direct-writer client
 
+Current status (2026-09-24): PR55/56/57 are merged. The baseline and source-only statements below describe their original review scope. Later source review and capture safety corrections are recorded in [CP2 source audit](CP2-SOURCE-OPUS-2026-09-24.md); production activation is tracked separately.
+
 Source-only, independent of the draft CP1b host-gating PR55. Base: main `65cffab`. No deployment, writer shutdown, credential rotation, private Vault access or database migration.
 
 ## Behavior
