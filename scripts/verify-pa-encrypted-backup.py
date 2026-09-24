@@ -16,6 +16,7 @@ import threading
 import uuid
 from datetime import datetime, timezone
 from pa_local_postgres import assert_native_local_cluster
+from pa_migration_bundle import render_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -127,6 +128,7 @@ def main():
     stage = 'archive_integrity'
     report = {'backup_sha256': metadata['sha256'], 'started_at': datetime.now(timezone.utc).isoformat(),
               'verifier_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+              'helper_sha256': {name: hashlib.sha256((ROOT / 'scripts' / name).read_bytes()).hexdigest() for name in ['pa_local_postgres.py', 'pa_migration_bundle.py', 'run-pa-private-rehearsal.py']},
               'plan_sha256': hashlib.sha256(args.migrations.read_bytes()).hexdigest(), 'verifier_emits_no_row_values': True, 'restored': False, 'migrations': [],
               'limitations': metadata['exclusions'], 'temporary_database_dropped': False}
     try:
@@ -178,9 +180,12 @@ def main():
         before_functions = json.loads(sql("select coalesce(json_object_agg(p.oid::text,md5(pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'')||p.proowner::text)),'{}') from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind in ('f','p') and n.nspname not in ('pg_catalog','information_schema')"))
         before_views = set(sql("select oid from pg_class where relkind in ('v','m')").splitlines())
         before_tables = set(sql("select oid from pg_class where relkind in ('r','p')").splitlines())
-        for name, statement in migrations:
-            stage = name
-            sql('set role postgres;\n' + statement)
+        stage = 'atomic_migration_bundle'
+        sql('set role postgres;\n' + render_bundle(migrations, versions))
+        if sql('select version from supabase_migrations.schema_migrations order by version').splitlines() != sorted(versions + planned):
+            raise RuntimeError('MIGRATION_LEDGER_MISMATCH')
+        report['atomic_ddl_and_history_verified'] = True
+        for name, _statement in migrations:
             report['migrations'].append(name)
             print('PASS: ' + name, flush=True)
         stage = 'acl_verification'
