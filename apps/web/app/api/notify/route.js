@@ -206,3 +206,10 @@ export async function POST(request) {
     { status: 400 }
   );
 }
+
+// Vercel cron invokes GET; retain the same CRON_SECRET authentication as POST.
+export async function GET(request) {
+  if (!cronAuth(request)) return NextResponse.json({error:'Unauthorized'},{status:401});
+  if (process.env.NOTIFY_CRON_ENABLED !== 'on') return NextResponse.json({ok:true,status:'disabled'});
+  return POST(request);
+}

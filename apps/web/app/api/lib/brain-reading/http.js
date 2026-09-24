@@ -21,10 +21,12 @@ export function createHandler({env,authenticate,service}) {
    else if(v?.action==='event')fields=['action','event'];
    else if(v?.action==='plan')fields=['action','epoch','runtime_generation','request_id','budget_minutes','include_completed','refresh'];
    else if(v?.action==='clear')fields=['action','epoch','runtime_generation','event_id','expected_revision'];
+   else if(v?.action==='exposure')fields=['action','epoch','runtime_generation','plan_id','body_hash'];
    else fail('INVALID_INPUT',422);
    exact(v,fields);
    if(v.action==='event')validateEvent(v.event);
-   if(['plan','clear'].includes(v.action)&&(!Number.isSafeInteger(v.epoch)||v.epoch<1||!Number.isSafeInteger(v.runtime_generation)||v.runtime_generation<1))fail('INVALID_INPUT',422);
+   if(['plan','clear','exposure'].includes(v.action)&&(!Number.isSafeInteger(v.epoch)||v.epoch<1||!Number.isSafeInteger(v.runtime_generation)||v.runtime_generation<1))fail('INVALID_INPUT',422);
+   if(v.action==='exposure'&&(!uuid(v.plan_id)||!/^[a-f0-9]{64}$/.test(v.body_hash)))fail('INVALID_INPUT',422);
    if(v.action==='plan'&&(!uuid(v.request_id)||![60,90,120].includes(v.budget_minutes)||typeof v.include_completed!=='boolean'||typeof v.refresh!=='boolean'))fail('INVALID_INPUT',422);
    if(v.action==='clear'&&(!uuid(v.event_id)||!Number.isSafeInteger(v.expected_revision)||v.expected_revision<0))fail('INVALID_INPUT',422);
    const s=service();const {action,...input}=v;

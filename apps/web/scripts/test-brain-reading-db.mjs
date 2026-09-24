@@ -92,7 +92,7 @@ try {
   }
   const ra=(action,input,who=user)=>rpc('brain_reading_access',[q(who),q(action),q(JSON.stringify({runtime_generation:1,manifest_hash:MANIFEST_HASH,...input}))]);
   const read=(action,input,who=user)=>JSON.parse(sql(ra(action,input,who)));
-  const service=createService({ledger,rpc:async(u,a,i)=>JSON.parse(await parallelSql(ra(a,i,u))),policy:(input,options)=>runPolicy(input,options)});
+  const service=createService({ledger,learning:async(u,a,i)=>JSON.parse(await parallelSql(rpc('brain_learning_access',[q(u),q(a),q(JSON.stringify(i))]))),rpc:async(u,a,i)=>JSON.parse(await parallelSql(ra(a,i,u))),policy:(input,options)=>runPolicy(input,options)});
   const event=(type,target,value,expected_revision=0,plan_id=null)=>({event_id:randomUUID(),epoch:1,runtime_generation:1,type,target,value,expected_revision,plan_id});
   const planReq=(refresh=false)=>({epoch:1,runtime_generation:1,request_id:randomUUID(),budget_minutes:90,include_completed:false,refresh});
   const s=await service.state(user);assert.equal(s.state.profile.revision,0);
@@ -163,6 +163,10 @@ try {
 
   const {verifyPolicyControl}=await import('./brain-policy-control-db.mjs');
   await verifyPolicyControl({sql,parallelSql,q,rpc,read,ra,user,other,ledger,MANIFEST_HASH,CANDIDATE,BASELINE});
+  sql(file('../../../supabase/migrations/20260924130000_brain_policy_learning.sql'));
+  assert.equal(JSON.parse(sql(rpc('brain_learning_access',[q(user),q('status'),q(JSON.stringify({runtime_generation:1}))]))).learning_enabled,false);
+  const {verifyLearningReal}=await import('./verify-brain-learning-real.mjs');
+  await verifyLearningReal({sql,q,rpc,fixture,read,service,BASELINE,CANDIDATE,MANIFEST_HASH});
   const fixtureContainer=process.env.PA_READING_TEST_CONTAINER;
   if(fixtureContainer)assert.match(fixtureContainer,/^[a-f0-9]{12,64}$/);
   // CI uses pg_dump shipped with its PG17 service, avoiding host PG16 mismatch.
@@ -187,7 +191,7 @@ try {
   ledgerFail=true;await assert.rejects(service.state(user),/LEDGER_DOWN/);ledgerFail=false;
   assert.equal((await service.state(user)).state.profile.epoch,2);assert.equal(sql(`SELECT count(*) FROM brain_reading_private.plan WHERE user_id=${q(user)}`),'0');
   sql('UPDATE brain_reading_private.policy SET enabled=false');assert.equal((await service.state(user)).policy_enabled,false);sql('UPDATE brain_reading_private.policy SET enabled=true');
-  if(process.env.BRAIN_READING_BROWSER==='on'){const {verifyBrowser}=await import('./brain-reading-browser.mjs');await verifyBrowser(service,other,{failClearOnce:()=>{const original=ledger.advance;ledger.advance=async(...args)=>{ledger.advance=original;throw Object.assign(new Error('LEDGER_UNAVAILABLE'),{code:'LEDGER_UNAVAILABLE',status:503});};}});}
+  if(process.env.BRAIN_READING_BROWSER==='on'){const {verifyBrowser}=await import('./brain-reading-browser.mjs');await verifyBrowser(service,other,{beforeViewport:()=>sql(`update brain_reading_private.policy set operator_id=${q(other)},traffic_class='personal';update brain_reading_private.learning_config set enabled=true`),exposureCount:()=>Number(sql(`select count(*) from brain_reading_private.exposure where user_id=${q(other)}`)),failClearOnce:()=>{const original=ledger.advance;ledger.advance=async(...args)=>{ledger.advance=original;throw Object.assign(new Error('LEDGER_UNAVAILABLE'),{code:'LEDGER_UNAVAILABLE',status:503});};}});}
   // Recovery deployment generation invalidates old CAS even without another clear.
   await bumpProvider();ledger.generation=2;assert.equal((await service.state(user)).runtime_generation,2);
   await assert.rejects(service.event(user,{...e,epoch:2}),/RUNTIME_STALE/);

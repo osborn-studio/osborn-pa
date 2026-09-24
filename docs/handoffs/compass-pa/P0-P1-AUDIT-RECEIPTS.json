@@ -1,0 +1,87 @@
+{
+  "initial_challenge": {
+    "status": "authentication_failed",
+    "model_ran": false
+  },
+  "round1": {
+    "status": "completed_request_changes",
+    "models": [
+      "claude-opus-5-5"
+    ],
+    "duration_ms": 429596,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 74281,
+      "cache_read_input_tokens": 531,
+      "output_tokens": 33175,
+      "output_tokens_details": {
+        "thinking_tokens": 27392
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 74281,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "not_available",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 33175,
+          "cache_read_input_tokens": 531,
+          "cache_creation_input_tokens": 74281,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 74281
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard"
+    }
+  },
+  "round2": {
+    "status": "completed_approve_default_off_merge_with_gates",
+    "models": [
+      "claude-opus-5-5"
+    ],
+    "duration_ms": 292985,
+    "usage": {
+      "input_tokens": 2,
+      "cache_creation_input_tokens": 66989,
+      "cache_read_input_tokens": 2163,
+      "output_tokens": 18441,
+      "output_tokens_details": {
+        "thinking_tokens": 14132
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 66989,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "not_available",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 18441,
+          "cache_read_input_tokens": 2163,
+          "cache_creation_input_tokens": 66989,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 66989
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard"
+    },
+    "scope": "Sources in round-2 prompt; subsequent C1/M1/M3/L2 follow-ups validated locally, not independently re-audited"
+  }
+}
