@@ -14,3 +14,7 @@ Claude CLI actual model `claude-opus-5-5`, tools disabled and strict empty MCP c
 | URL response indentation | Corrected. |
 
 Remaining pre-production work is in CP2A-PRIVATE-WRITER.md. This patch does not stop legacy workers, coordinate writes with editors, or make database-save and queue insertion atomic.
+
+## Final review attempt — blocked by authentication
+
+The second Claude CLI invocation returned is_error=true: OAuth session expired and could not be refreshed. It reported no model usage and produced no code-review verdict. Do not count this as a completed second audit or approval. The first review is complete; its changes were locally verified (65 focused tests,5029 full tests, build and governance). Reauthenticate Claude CLI interactively, then review the current diff and this disposition before marking the draft ready. No credentials were inspected, replaced or committed to work around the failure.
