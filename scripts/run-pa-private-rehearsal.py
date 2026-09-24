@@ -43,6 +43,7 @@ def main():
         proof = plistlib.loads(run(['hdiutil', 'isencrypted', '-plist', str(image)]).stdout)
         if proof.get('encrypted') is not True:
             raise RuntimeError('ENCRYPTED_IMAGE_NOT_VERIFIED')
+        attached = True  # cleanup even if attach times out after mounting
         run(['hdiutil', 'attach', '-nobrowse', '-mountpoint', str(mount), '-stdinpass', str(image)], input=key.encode())
         attached = True
         (mount / 'tmp').mkdir(mode=0o700)
@@ -52,6 +53,7 @@ def main():
         password_file.unlink()
         with (data / 'postgresql.conf').open('a') as file:
             file.write("\nlisten_addresses='127.0.0.1'\nport=55440\narchive_mode=off\nlogging_collector=off\nlog_statement='none'\nlog_min_error_statement='panic'\nlog_error_verbosity='terse'\n")
+        started = True  # cleanup even if pg_ctl times out after starting
         run([str(PG / 'pg_ctl'), '-D', str(data), '-l', str(mount / 'postgres.log'), '-w', 'start'])
         started = True
         env = {**os.environ, 'PATH': str(PG) + os.pathsep + os.environ['PATH'], 'PGHOST': '127.0.0.1', 'PGPORT': '55440', 'PA_RESTORE_DB_PASSWORD': password, 'TMPDIR': str(mount / 'tmp')}
@@ -61,6 +63,10 @@ def main():
                                  '--encrypted-image', str(image)], env=env)
         outcome = result.returncode
     finally:
+        for signum in [signal.SIGTERM, signal.SIGINT, signal.SIGHUP]:
+            signal.signal(signum, signal.SIG_IGN)
+        started = started or (mount / 'pgdata' / 'postmaster.pid').exists()
+        attached = attached or os.path.ismount(mount)
         # Cleanup attempts are independent: a stop failure must not skip detach.
         stopped = not started
         if started:
@@ -83,6 +89,7 @@ def main():
                 image.unlink(missing_ok=True)
                 mount.rmdir(); folder.rmdir()
             except Exception:
+                print('ENCRYPTED_REHEARSAL_FILES_CLEANUP_INCOMPLETE', flush=True)
                 outcome = 1
         if not stopped or not detached:
             print('ENCRYPTED_REHEARSAL_CLEANUP_INCOMPLETE: inspect local cluster/mount before proceeding', flush=True)

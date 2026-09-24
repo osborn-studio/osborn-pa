@@ -31,6 +31,8 @@ This catalog lists Markdown documents under `docs/`; historical plans are not cu
 - [deployments/2026-09-24-backup-opus-round3.md](deployments/2026-09-24-backup-opus-round3.md)
 - [deployments/2026-09-24-p0-p1-production-readiness.md](deployments/2026-09-24-p0-p1-production-readiness.md)
 
+- [deployments/2026-09-24-backup-opus-round4.md](deployments/2026-09-24-backup-opus-round4.md)
+
 ## design
 
 - [design/stitch/life-horizon-today/DESIGN_CONTEXT.md](design/stitch/life-horizon-today/DESIGN_CONTEXT.md)

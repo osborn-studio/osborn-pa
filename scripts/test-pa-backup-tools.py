@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from pa_migration_bundle import render_bundle
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,6 +58,30 @@ class BackupGuardTests(unittest.TestCase):
             identity = Path(directory) / 'identity'; identity.write_text('synthetic'); identity.chmod(0o600)
             r = self.run_tool('verify-pa-encrypted-backup.py', ['--backup', backup, '--identity', identity, '--migrations', '/missing'], {'PGPORT': '55440', 'PGHOST': '127.0.0.1'})
             self.assertIn('BACKUP_HASH_MISMATCH', r.stderr)
+
+    def test_bundle_rejects_role_escape(self):
+        with self.assertRaisesRegex(RuntimeError, 'MIGRATION_ROLE_OR_TRANSACTION_ESCAPE'):
+            render_bundle([('20260924000000_probe.sql', 'begin;\nreset role;\ncommit;\n')], [])
+
+    def test_bundle_rejects_extra_commit(self):
+        with self.assertRaisesRegex(RuntimeError, 'MIGRATION_TRANSACTION_SHAPE_UNSUPPORTED'):
+            render_bundle([('20260924000000_probe.sql', 'begin;\ncommit;\nselect 1;\ncommit;\n')], [])
+
+    def test_bundle_rejects_unreviewed_transaction_shape(self):
+        with self.assertRaisesRegex(RuntimeError, 'MIGRATION_TRANSACTION_SHAPE_UNSUPPORTED'):
+            render_bundle([('20260924000000_probe.sql', 'select 1;')], [])
+
+    def test_bundle_rejects_transaction_escape_variants(self):
+        for body in ['commit work;', 'commit transaction;', 'commit and chain;',
+                     'end transaction;', 'end work;', 'abort;', "prepare transaction 'probe';",
+                     'savepoint probe;', 'release savepoint probe;', 'reset all;',
+                     "select set_config('role','postgres',false);"]:
+            with self.subTest(body=body), self.assertRaisesRegex(RuntimeError, 'MIGRATION_ROLE_OR_TRANSACTION_ESCAPE'):
+                render_bundle([('20260924000000_probe.sql', 'begin;\n' + body + '\ncommit;\n')], [])
+
+    def test_bundle_rejects_reordered_files(self):
+        with self.assertRaisesRegex(RuntimeError, 'MIGRATION_ORDER_INVALID'):
+            render_bundle([('20260924000002_probe.sql', ''), ('20260924000001_probe.sql', '')], [])
 
 
 if __name__ == '__main__':

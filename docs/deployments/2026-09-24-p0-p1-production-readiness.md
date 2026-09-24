@@ -145,8 +145,10 @@ counts and migration history matched, exact 20-file plan applied, definer ACL an
 new-table RLS checks passed, temporary DB/roles and encrypted cluster removed.
 Archive contents, counts, schema exports, role metadata and restore receipts stay
 in private local directories outside Git and are never supplied to Claude.
-This archive predates the backup tool provenance-field addition; do not claim
-it contains the newly added tool/commit hashes. A fresh release receipt is needed.
+Earlier release archives predate the backup tool provenance fields. The new
+`2026-09-24-pre-p0-p1-audited` archive records the committed backup tool hash,
+source commit and CA hash. Verifier/helper hashes must match the final checked-in
+code; rerun the local verifier after code changes instead of reusing stale receipts.
 
 ## Migration runner investigation
 
@@ -167,3 +169,42 @@ it is not a full audit of previously installed client-callable definer functions
 The receipt records that limitation and explicitly refuses production approval.
 S1 and S3 synthetic PostgreSQL/pack/rollback suites passed; the source-pack
 readiness mock fix is separate from actual canonical-reader integration tests.
+
+A synthetic native-local CLI 2.78.1 fault injection confirmed the problem:
+after explicit COMMIT, rejecting the history INSERT leaves the created table
+present and no applied-version row. An earlier probe used an identifier containing
+`atomic`, which confused that CLI's parser; renaming the synthetic fixture exposed
+the actual transaction behavior. Both disposable databases were dropped.
+
+The local verifier now uses `pa_migration_bundle.py` to render only the pinned,
+reviewed outer-BEGIN/COMMIT files into one transaction including history writes,
+with bounded lock/statement timeouts and an expected-history guard. Synthetic
+PostgreSQL tests verify history failure rolls back DDL, success commits both,
+and stale history fails before DDL. This is not yet a production execution CLI.
+
+Backup scope remains application-only: Storage objects, cluster roles and managed
+non-application schemas are excluded. This is neither provider PITR nor an
+off-machine disaster-recovery copy. Production data has not been migrated.
+
+Validation commands (synthetic fixtures unless explicitly running an authorized
+private restore):
+
+```sh
+python3 scripts/test-pa-backup-tools.py
+python3 scripts/test-pa-migration-bundle.py  # native local PostgreSQL :55439
+npm run test:bridge:postgres --workspace apps/web
+PA_TEST_S3=1 npm run test:bridge:postgres --workspace apps/web
+```
+
+Eleven offline guard tests and the atomic-bundle SQL fault tests pass. The native
+local identity guard intentionally rejects a port forwarded to a remote/container
+cluster; the bundle test is not silently redirected to production credentials.
+
+Fourth Opus review: [atomic bundle/cleanup review and dispositions](2026-09-24-backup-opus-round4.md).
+No hard blocker to the local rehearsal improvement was found; suggested cleanup,
+transaction-escape and fault-test improvements were implemented afterward.
+
+Initial PR #59 CI failed at the newly added legacy bridge harness because it
+inherited PGUSER=postgres while its disposable native cluster belonged to the
+runner OS user. The workflow now clears inherited PG connection variables for
+that independently bootstrapped harness. This is not a production DB failure.
