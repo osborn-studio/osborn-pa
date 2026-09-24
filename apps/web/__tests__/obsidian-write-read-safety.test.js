@@ -76,6 +76,7 @@ it.skipIf(process.getuid?.() === 0)("rejects an actual filesystem permission err
   expect(response.status).toBe(500);
   expect(await response.json()).toEqual({ error: "vault_write_failed" });
   expect(wrapped.writeFile).not.toHaveBeenCalled();
+  expect(log.mock.calls).toEqual([["[obsidian-write] vault_write_failed"]]);
   await fs.chmod(join(root, "note.md"), 0o600);
   expect(await fs.readFile(join(root, "note.md"), "utf8")).toBe(original);
 });
@@ -118,7 +119,7 @@ it("does not write when authentication fails", async () => {
   expect(await fs.readFile(join(root, "note.md"), "utf8")).toBe(original);
 });
 
-it("redacts real path-resolution failure before reading or writing a note", async () => {
+it("redacts real path failure before writing a note", async () => {
   await fs.writeFile(join(root, "blocked"), "A file, not a directory");
   const response = await POST(request({ path: "blocked/note.md" }));
   expect(response.status).toBe(500);
