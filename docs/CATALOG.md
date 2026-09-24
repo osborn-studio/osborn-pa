@@ -24,6 +24,13 @@ This catalog lists Markdown documents under `docs/`; historical plans are not cu
 - [audits/2026-08-02-osborn-pa-closeout-execution.md](audits/2026-08-02-osborn-pa-closeout-execution.md)
 - [audits/2026-08-02-three-product-closeout-audit.md](audits/2026-08-02-three-product-closeout-audit.md)
 - [audits/2026-09-23-documentation-neat.md](audits/2026-09-23-documentation-neat.md)
+## deployments
+
+- [deployments/2026-09-24-backup-opus-audit.md](deployments/2026-09-24-backup-opus-audit.md)
+- [deployments/2026-09-24-backup-opus-round2.md](deployments/2026-09-24-backup-opus-round2.md)
+- [deployments/2026-09-24-backup-opus-round3.md](deployments/2026-09-24-backup-opus-round3.md)
+- [deployments/2026-09-24-p0-p1-production-readiness.md](deployments/2026-09-24-p0-p1-production-readiness.md)
+
 ## design
 
 - [design/stitch/life-horizon-today/DESIGN_CONTEXT.md](design/stitch/life-horizon-today/DESIGN_CONTEXT.md)
