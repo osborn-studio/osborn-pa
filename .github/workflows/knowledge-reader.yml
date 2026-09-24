@@ -34,6 +34,7 @@ jobs:
       PGHOST: 127.0.0.1
       PGPORT: 55439
       PGUSER: postgres
+      PA_READING_TEST_CONTAINER: ${{ job.services.postgres.id }}
       KNOWLEDGE_UI_EVIDENCE: artifacts/knowledge-reader
     steps:
       - uses: actions/checkout@v4

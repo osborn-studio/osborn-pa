@@ -32,3 +32,9 @@ W2/W3 application source and isolated reading/feedback loop are delivered. **W2 
 Finite loop `loop_ee0d4fd6-f43d-4413-8d98-07675c75ee4e`: one explicit task, one iteration, success; diff check and full Node 22 suite exit 0. An earlier git-diff discovery ran eight checks, seven passed and one failed; its shortened state report did not retain the underlying assertion. That run is not represented as clean. The final explicit task preserves the complete successful test log. An expired September 21 repository lock had a non-existent PID; its bytes were preserved before removing only that stale lock. No active process was stopped.
 
 CI now includes disposable PostgreSQL + four-width browser verification and post-build traced artifact verification, in its existing Node 22/24 matrix. Remote CI results remain separate from these local checks.
+
+## Independent-provider increment (2026-09-24)
+
+PA now pins a provider namespace UUID and sends runtime generation before writes. Response validation rejects namespace/generation mismatches, non-integer retention and non-exact advance epochs. Eight focused reading tests pass. Brain's independent PostgreSQL provider was exercised with the actual PA client/service; the PA test database was dumped, cleared, dropped/recreated and restored while the provider database remained intact. Restored preferences/plans were purged before access. This is local synthetic acceptance with HTTP transport substitution, not production TLS/auth/retention or disaster recovery evidence. The standalone PA harness still defaults to a synthetic ledger; use Brain's cross-project harness for the independent-provider test.
+
+CI uses pg_dump from its PostgreSQL 17 service container to match the server. Production settings/flags remain unchanged.

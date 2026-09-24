@@ -73,6 +73,18 @@ try {
   const {fileURLToPath}=await import('node:url');
   let epochs=new Map(),writes=0,ledgerFail=false;
   const ledger={generation:1,latest:async u=>{if(ledgerFail)throw new Error('LEDGER_DOWN');return epochs.get(u)||1;},advance:async(u,e,op)=>{if(ledgerFail)throw new Error('LEDGER_DOWN');const old=epochs.get(u)||1;assert.ok(e===old+1||e===old);epochs.set(u,e);writes++;return e;}};
+  let bumpProvider=async()=>{};
+  if(process.env.BRAIN_LEDGER_TEST_URL){
+    const endpoint=new URL(process.env.BRAIN_LEDGER_TEST_URL);
+    assert.equal(endpoint.hostname,'127.0.0.1');assert.equal(endpoint.protocol,'http:');
+    const {deletionLedger}=await import('../app/api/lib/brain-reading/ledger.js');
+    const providerEnv={BRAIN_READING_LEDGER_URL:'https://fixture.invalid/v1/deletion-ledger',BRAIN_READING_LEDGER_TOKEN:process.env.BRAIN_LEDGER_TEST_TOKEN,BRAIN_READING_LEDGER_INDEX_KEY:'synthetic-index-key-32-characters-long',BRAIN_READING_LEDGER_NAMESPACE:process.env.BRAIN_LEDGER_TEST_NAMESPACE,BRAIN_READING_LEDGER_VERIFIED:'on',BRAIN_READING_BACKUP_WINDOW_DAYS:'30',BRAIN_READING_RUNTIME_GENERATION:'1'};
+    const createClient=()=>deletionLedger(providerEnv,(_url,options)=>fetch(new URL('/v1/deletion-ledger',endpoint),options));
+    let client=createClient();
+    ledger.latest=async u=>{if(ledgerFail)throw new Error('LEDGER_DOWN');return client.latest(u);};
+    ledger.advance=async(...args)=>{if(ledgerFail)throw new Error('LEDGER_DOWN');return client.advance(...args);};
+    bumpProvider=async()=>{const r=await fetch(new URL('/__test/bump',endpoint),{method:'POST',headers:{authorization:`Bearer ${providerEnv.BRAIN_READING_LEDGER_TOKEN}`}});assert.equal(r.status,200);providerEnv.BRAIN_READING_RUNTIME_GENERATION='2';client=createClient();};
+  }
   const ra=(action,input,who=user)=>rpc('brain_reading_access',[q(who),q(action),q(JSON.stringify({runtime_generation:1,...input}))]);
   const read=(action,input,who=user)=>JSON.parse(sql(ra(action,input,who)));
   const service=createService({ledger,rpc:async(u,a,i)=>JSON.parse(await parallelSql(ra(a,i,u))),policy:input=>runPolicy(input)});
@@ -119,7 +131,13 @@ try {
   assert.ok(read('load',{epoch:1,plan_id:fresh.plan.plan_id}).plan.selected.some(x=>x.body_hash===kept.body_hash));
   const vrev=(await service.state(user)).state.values[kept.body_hash]?.revision||0;
   await service.event(user,event('article_value',kept.body_hash,'useful',vrev,fresh.plan.plan_id));
-  const backup=sql(`SELECT jsonb_build_object('account',(SELECT to_jsonb(a) FROM brain_reading_private.account a WHERE user_id=${q(user)}),'events',(SELECT jsonb_agg(to_jsonb(e)) FROM brain_reading_private.event e WHERE user_id=${q(user)}),'plans',(SELECT jsonb_agg(to_jsonb(p)) FROM brain_reading_private.plan p WHERE user_id=${q(user)}))`);
+
+  const fixtureContainer=process.env.PA_READING_TEST_CONTAINER;
+  if(fixtureContainer)assert.match(fixtureContainer,/^[a-f0-9]{12,64}$/);
+  // CI uses pg_dump shipped with its PG17 service, avoiding host PG16 mismatch.
+  const dumpCommand=fixtureContainer?'docker':'pg_dump';
+  const dumpArgs=fixtureContainer?['exec',fixtureContainer,'pg_dump','-U','postgres','-d',database,'--no-owner']:['-h','127.0.0.1','-p','55439',...(process.env.PGUSER?['-U',process.env.PGUSER]:[]),'-d',database,'--no-owner'];
+  const fullBackup=execFileSync(dumpCommand,dumpArgs,{env,encoding:'utf8',maxBuffer:32*1024*1024});
   const clear={epoch:1,runtime_generation:1,event_id:randomUUID(),expected_revision:3};
   const advance=ledger.advance;ledger.advance=async()=>{throw new Error('WRITE_DOWN');};await assert.rejects(service.clear(user,clear),/WRITE_DOWN/);
   const clearing=await service.state(user);assert.equal(clearing.state,undefined);assert.equal(clearing.clearing.event_id,clear.event_id);
@@ -127,15 +145,16 @@ try {
   assert.equal((await service.state(user)).state.profile.epoch,2);
   await assert.rejects(service.event(user,e),/EPOCH_STALE/);
   assert.equal(sql(`SELECT count(*) FROM brain_reading_private.event WHERE user_id=${q(user)}`),'0');
-  // Simulate PITR by restoring exact old rows into this disposable database only.
-  const saved=JSON.parse(backup);
-  sql(`DELETE FROM brain_reading_private.account WHERE user_id=${q(user)}; INSERT INTO brain_reading_private.account SELECT * FROM jsonb_populate_record(null::brain_reading_private.account,${q(JSON.stringify(saved.account))}::jsonb); INSERT INTO brain_reading_private.event SELECT * FROM jsonb_populate_recordset(null::brain_reading_private.event,${q(JSON.stringify(saved.events))}::jsonb); INSERT INTO brain_reading_private.plan SELECT * FROM jsonb_populate_recordset(null::brain_reading_private.plan,${q(JSON.stringify(saved.plans))}::jsonb);`);
+  // Actual pg_dump restoration into the disposable PA DB; provider DB remains untouched.
+  call('postgres',`DROP DATABASE ${database} WITH (FORCE)`);
+  call('postgres',`CREATE DATABASE ${database} TEMPLATE template0 ENCODING 'UTF8'`);
+  call(database,fullBackup);
   ledgerFail=true;await assert.rejects(service.state(user),/LEDGER_DOWN/);ledgerFail=false;
   assert.equal((await service.state(user)).state.profile.epoch,2);assert.equal(sql(`SELECT count(*) FROM brain_reading_private.plan WHERE user_id=${q(user)}`),'0');
   sql('UPDATE brain_reading_private.policy SET enabled=false');assert.equal((await service.state(user)).policy_enabled,false);sql('UPDATE brain_reading_private.policy SET enabled=true');
   if(process.env.BRAIN_READING_BROWSER==='on'){const {verifyBrowser}=await import('./brain-reading-browser.mjs');await verifyBrowser(service,other,{failClearOnce:()=>{const original=ledger.advance;ledger.advance=async(...args)=>{ledger.advance=original;throw Object.assign(new Error('LEDGER_UNAVAILABLE'),{code:'LEDGER_UNAVAILABLE',status:503});};}});}
   // Recovery deployment generation invalidates old CAS even without another clear.
-  ledger.generation=2;assert.equal((await service.state(user)).runtime_generation,2);
+  await bumpProvider();ledger.generation=2;assert.equal((await service.state(user)).runtime_generation,2);
   await assert.rejects(service.event(user,{...e,epoch:2}),/RUNTIME_STALE/);
   assert.equal(read('restore',{epoch:2,runtime_generation:1}).code,'RUNTIME_STALE');
   console.log('PASS: real PostgreSQL ownership, concurrent CAS/idempotency, policy worker, reading/feedback/undo, revocation, clear, PITR reconciliation, runtime generation');
