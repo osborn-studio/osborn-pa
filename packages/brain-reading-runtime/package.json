@@ -1,1 +1,1 @@
-{"name":"@osborn/brain-reading-runtime","version":"1.0.2","private":true,"type":"module","exports":"./index.mjs","files":["index.mjs","worker.mjs"],"peerDependencies":{"@osborn/brain-reading-policy":"1.0.0"}}
+{"name": "@osborn/brain-reading-runtime", "version": "1.1.1", "private": true, "type": "module", "exports": "./index.mjs", "files": ["index.mjs", "worker.mjs", "registry.mjs"], "peerDependencies": {"@osborn/brain-reading-policy": "1.0.0", "@osborn/brain-reading-policy-candidate": "1.1.0"}}

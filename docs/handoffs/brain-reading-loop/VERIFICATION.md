@@ -42,3 +42,14 @@ CI uses pg_dump from its PostgreSQL 17 service container to match the server. Pr
 A follow-up same-class security check reproduced temporary-type hijacking in the new PA reading RPC as well: a synthetic service-role session changed private policy from enabled to disabled through a hostile pg_temp.jsonb domain. Added pg_temp explicitly last to every new reading function's search path and a fresh-session regression. The original draft migration is amended because it has not been deployed; this does not claim an audit of older PA migrations. The initial SQL-language exploit was denied by schema permissions; the deferred PL/pgSQL variant reproduced the issue.
 
 A further actual Claude CLI call (`claude-opus-5-5`, `is_error:false`, tool-less) confirmed the temp-type fix and identified a forged undo-target source-gate bypass. Fixed by validating the input type/record identity, rejecting undo metadata on ordinary events and resolving undo targets from stored same-epoch events. Added exact regressions for forged/missing types, revoked source metadata, expired plan loads, duplicate/oversized pins, owner/search_path catalog and no writes on LEDGER_BEHIND. Local PostgreSQL acceptance passes. Retained the existing full-candidate pin model with a 100-item unique cap; the auditor's suggested 12-item cap would conflict with the approved full-ranking snapshot integrity rule. Statement timeout must be configured before the RPC by the caller/role; an in-function setting is not presented as a deadline. No additional model sign-off or production acceptance is claimed.
+
+## W4a follow-up (local, source only)
+
+Dual-package control and aggregate shadow comparison: real disposable PostgreSQL,
+full Node 22 web suite (4,986 tests), focused control/reading suite (13 tests), Next
+build and both routes' clean-directory traced worker golden checks passed. Claude
+CLI modelUsage confirmed `claude-opus-5-5` for plan, adversarial code and follow-up
+reviews; reviewer did not execute tests. Runtime generation floor, explicit data
+classification and new foreign-key deletion behavior were strengthened after review.
+Legacy account-erasure workflow remains separate; no production migration/enablement.
+See [rollout procedure](../../brain-policy-control.md).
