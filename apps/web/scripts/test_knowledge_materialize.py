@@ -224,6 +224,34 @@ class MaterializerTests(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(m.MaterializationError):
                 m.rpc_client(url, 'key')
 
+    def test_scoped_transport_never_sends_service_role_apikey(self):
+        with patch.object(m.urllib.request, 'build_opener') as make:
+            response = make.return_value.open.return_value.__enter__.return_value
+            response.read.return_value = b'[]'
+            rpc = m.rpc_client('https://pa.example', 'a' * 43, scoped=True)
+            params = {'p_user': self.user, 'p_epoch': 1, 'p_after': None, 'p_limit': 25}
+            self.assertEqual(rpc('knowledge_materialization_list', params), [])
+            request = make.return_value.open.call_args.args[0]
+            self.assertEqual(request.full_url, 'https://pa.example/api/knowledge-materialization')
+            self.assertFalse(request.has_header('Apikey'))
+            self.assertEqual(json.loads(request.data), {'version': 1, 'operation': 'list', 'params': params})
+            self.assertEqual(make.return_value.open.call_args.kwargs['timeout'], 20)
+
+    def test_default_transport_does_not_fall_back_to_service_key(self):
+        config = {'KNOWLEDGE_MATERIALIZER_V2': 'on', 'KNOWLEDGE_MATERIALIZER_EPOCH': '1',
+                  'PA_MATERIALIZER_ORIGIN': 'https://pa.example', 'SUPABASE_SERVICE_ROLE_KEY': 'private-service-key'}
+        with patch.dict(os.environ, config, clear=True), patch.object(sys, 'argv', ['worker']):
+            with self.assertRaisesRegex(m.MaterializationError, 'MATERIALIZER_TOKEN_REQUIRED'):
+                m.main()
+
+    def test_scoped_transport_rejects_redirect(self):
+        with patch.object(m.urllib.request, 'build_opener') as make:
+            make.return_value.open.side_effect = urllib.error.HTTPError('https://pa.example', 302, 'redirect', {}, io.BytesIO(b''))
+            rpc = m.rpc_client('https://pa.example', 'a' * 43, scoped=True)
+            with self.assertRaisesRegex(m.MaterializationError, 'MATERIALIZATION_RPC_FAILED'):
+                rpc('knowledge_materialization_list', {})
+            self.assertIsNone(m.NoRedirect().redirect_request(None, None, 302, 'redirect', {}, 'https://other.example'))
+
     def test_epoch_list_failure_returns_fixed_code_and_resume_cursor(self):
         def revoked(name, args):
             raise m.MaterializationError('MATERIALIZATION_EPOCH_CHANGED')
@@ -234,12 +262,31 @@ class MaterializerTests(unittest.TestCase):
         self.assertTrue(report['more'])
         self.assertIsNone(report['next_after'])
 
+    def test_transport_outage_mid_batch_keeps_last_completed_cursor(self):
+        first, second = sorted([self.item, str(uuid.uuid4())])
+        self.item = first
+        self.snapshot['item_id'] = first
+        original = self.rpc
+        def unavailable(name, args):
+            if name.endswith('_list'):
+                return [first, second]
+            if args.get('p_item') == second:
+                raise m.MaterializationError('MATERIALIZATION_RPC_FAILED')
+            return original(name, args)
+        self.rpc = unavailable
+        report = self.run_batch()
+        self.assertEqual(report['verified'], 1)
+        self.assertTrue(report['more'])
+        self.assertEqual(report['next_after'], first)
+        self.assertEqual(report['errors'], [{'item_id': second, 'code': 'MATERIALIZATION_RPC_FAILED'}])
+
     def test_unknown_http_error_and_truncated_body_never_escape(self):
         samples = [
             (urllib.error.HTTPError('https://project.example', 409, 'SECRET', {}, io.BytesIO(b'{"message":"MATERIALIZATION_EPOCH_CHANGED"}')), 'MATERIALIZATION_EPOCH_CHANGED'),
             (urllib.error.HTTPError('https://project.example', 409, 'SECRET', {}, io.BytesIO(b'{"message":"secret body"}')), 'MATERIALIZATION_RPC_FAILED'),
             (urllib.error.HTTPError('https://project.example', 409, 'SECRET', {}, io.BytesIO(b'{"message":{}}')), 'MATERIALIZATION_RPC_FAILED'),
             (http.client.IncompleteRead(b'secret body'), 'MATERIALIZATION_RPC_FAILED'),
+            (urllib.error.HTTPError('https://pa.example', 503, 'offline', {}, io.BytesIO(b'{"message":"MATERIALIZATION_TRANSPORT_UNAVAILABLE"}')), 'MATERIALIZATION_RPC_FAILED'),
         ]
         for failure, code in samples:
             with self.subTest(code=code), patch.object(m.urllib.request, 'build_opener') as make:
