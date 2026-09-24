@@ -1,5 +1,7 @@
 # P0/P1 completion ledger
 
+Current outcome: [production release and remaining gates](../../deployments/2026-09-24-production-release.md). The dated inventory below is historical.
+
 Baseline: main b14dff6 (PR55/56/57 merged). Scope authorized: all P0/P1;
 P2 excluded. Existing six-station contracts and v1 CLI stay compatible.
 Only synthetic engineering fixtures are authorized at this point.
