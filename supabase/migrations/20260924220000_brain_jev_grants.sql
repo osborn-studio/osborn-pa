@@ -13,6 +13,8 @@ create table brain_machine_private.jev_revocation (
 );
 create trigger immutable_jev_grant before update or delete on brain_machine_private.jev_grant for each row execute function brain_machine_private.immutable();
 create trigger immutable_jev_revocation before update or delete on brain_machine_private.jev_revocation for each row execute function brain_machine_private.immutable();
+create trigger immutable_jev_grant_truncate before truncate on brain_machine_private.jev_grant for each statement execute function brain_machine_private.immutable();
+create trigger immutable_jev_revocation_truncate before truncate on brain_machine_private.jev_revocation for each statement execute function brain_machine_private.immutable();
 revoke all on brain_machine_private.jev_grant,brain_machine_private.jev_revocation from public,anon,authenticated,service_role;
 create function public.brain_jev_access(p_user uuid,p_action text,p_input jsonb)
 returns jsonb language plpgsql security definer set search_path=pg_catalog set timezone='UTC' set lock_timeout='2s' as $$
@@ -44,6 +46,9 @@ begin
  if p_action='shadow_authorize' then
   if p_input->'authorize_typesafe' is distinct from 'true'::jsonb or p_input->'pins' is distinct from j.pins then return jsonb_build_object('ok',false,'code','BRAIN_AUTHORIZATION_REQUIRED'); end if;
   if g.id is null then
+   if exists(select 1 from brain_machine_private.jev_grant other_grant where other_grant.job_id=j.id and other_grant.expires_at>clock_timestamp() and not exists(select 1 from brain_machine_private.jev_revocation r where r.grant_id=other_grant.id)) then
+    return jsonb_build_object('ok',false,'code','BRAIN_SOURCE_OR_GRANT_HELD');
+   end if;
    insert into brain_machine_private.jev_grant(id,user_id,job_id,pins,expires_at)
     values(gid,p_user,jid,j.pins,least(j.expires_at,clock_timestamp()+interval '24 hours')) on conflict do nothing;
    select * into g from brain_machine_private.jev_grant where id=gid and user_id=p_user and job_id=jid;

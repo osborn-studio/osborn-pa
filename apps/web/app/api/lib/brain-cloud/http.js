@@ -29,7 +29,7 @@ export function createHandler({worker=false,env,authenticate,supabase}) {
    if(!Object.hasOwn(fields,action)||worker!==workerActions.has(action))fail('invalid_request');
    exact(body,['action',...fields[action]],'invalid_request');
    for(const key of ['saved_id','job_id','event_id','request_id','receipt_id','authorization_id','execution_id','grant_id'])if(Object.hasOwn(body,key)&&!UUID.test(body[key]))fail('invalid_request');
-   if(action.startsWith('shadow_')&&config.BRAIN_JEV_GRANTS_ENABLED!=='owner')fail('machine_disabled');
+   if(action.startsWith('shadow_')&&action!=='shadow_revoke'&&config.BRAIN_JEV_GRANTS_ENABLED!=='owner')fail('machine_disabled');
    if(['shadow_authorize','shadow_revoke'].includes(action)&&identity.source!=='session')fail('session_required');
    if(action==='shadow_authorize'){validatePins(body.pins);if(body.authorize_typesafe!==true)fail('invalid_request');}
    if(action==='feedback'&&identity.source!=='session')fail('session_required');
