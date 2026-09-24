@@ -43,4 +43,21 @@ assert.match(safariPopup, /Safari popup is bundled as a plain script/);
 assert.doesNotMatch(safariPopup, /^import /m);
 assert.match(safariPopup, /channel: "safari_clipper"/);
 
+// The plain Safari bundle must embed the same recovery runtime, changing only channel.
+const safariRuntime = chromePopup
+  .replace('import { createKnowledgeSavePayload } from "./knowledge-contract.js";', "")
+  .replace('channel: "chrome_clipper"', 'channel: "safari_clipper"');
+assert.ok(safariPopup.includes(safariRuntime));
+assert.doesNotMatch(safariPopup, /^export /m);
+assert.match(chromeHtml, /id="pending-list"/);
+assert.match(safariHtml, /id="pending-list"/);
+
+// Exercise the real inlining function with drifted contracts; no files emitted.
+const generator = read(resolve(appsDir, "../scripts/export-domain-artifacts.mjs"));
+const inlineSource = generator.slice(generator.indexOf("function createSafariPopupScript("), generator.indexOf("\nconst popupHtml ="));
+const inlineContract = new Function("knowledgeContractModule", "createPopupModule", "INBOX_CHANNELS", "KNOWLEDGE_CHANNEL_ALIASES", "return (" + inlineSource + ")('safari_clipper');");
+assert.doesNotThrow(() => inlineContract(chromeBuilder, () => "", [], {}));
+assert.throws(() => inlineContract(chromeBuilder.replace("KNOWLEDGE_CHANNELS,", "UNSUPPORTED_CHANNELS,"), () => "", [], {}), /import bindings changed/);
+assert.throws(() => inlineContract(chromeBuilder + "\nexport const unsupported = 1;", () => "", [], {}), /Unsupported Safari contract module syntax/);
+
 console.log("clipper integrity ok");

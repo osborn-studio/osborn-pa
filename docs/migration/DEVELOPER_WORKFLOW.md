@@ -1,5 +1,7 @@
 # Developer Workflow
 
+> Historical bootstrap workflow. For current development, use [CONTRIBUTING.md](../../CONTRIBUTING.md). Absolute paths and source-sync examples below describe the original migration environment, not today's required setup.
+
 版本：v1  
 日期：2026-04-04
 

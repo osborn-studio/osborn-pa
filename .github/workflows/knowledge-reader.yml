@@ -1,0 +1,176 @@
+name: Knowledge Reader Validation
+
+on:
+  pull_request:
+    paths: ["apps/web/**", "supabase/**", "scripts/**", "package*.json", ".github/workflows/knowledge-reader.yml"]
+  push:
+    branches: [main]
+    paths: ["apps/web/**", "supabase/**", "scripts/**", "package*.json", ".github/workflows/knowledge-reader.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  database-and-browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          # Disposable synthetic fixtures only; never uses application credentials.
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 127.0.0.1:55439:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: 55439
+      PGUSER: postgres
+      KNOWLEDGE_UI_EVIDENCE: artifacts/knowledge-reader
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # Resolution fixture bundles the unchanged PR15 baseline.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - name: Install local test clients
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client xvfb
+          npx playwright install --with-deps chromium
+      - name: Web unit and contract tests
+        run: npm test --workspace human-calendar
+      - name: Offline IMA import planning
+        run: node --test apps/web/scripts/test-ima-import-plan.mjs
+      - name: Durable capture delivery and local checkpoint recovery
+        run: node --test apps/web/scripts/test-capture-delivery.mjs
+      - name: PostgreSQL app-state conditional writes
+        run: node apps/web/scripts/test-app-state-cas-db.mjs
+      - name: PostgreSQL app-state operation receipts
+        run: node apps/web/scripts/test-app-state-operation-receipts-db.mjs
+      - name: PostgreSQL app-state legacy writer fence
+        run: node apps/web/scripts/test-app-state-write-fence-db.mjs
+      - name: PostgreSQL unchanged receipts after writer fence migration
+        env:
+          PA_TEST_APP_STATE_WRITE_FENCE: "1"
+        run: node apps/web/scripts/test-app-state-operation-receipts-db.mjs
+      - name: PostgreSQL ownership and concurrency
+        run: node apps/web/scripts/test-knowledge-db.mjs
+      - name: PostgreSQL score lease fencing
+        run: node apps/web/scripts/test-knowledge-score-jobs-db.mjs
+      - name: Unique migration versions
+        run: node scripts/check-migration-versions.mjs
+      - name: Skill coverage labels
+        run: node apps/web/scripts/test-score-coverage-label.mjs
+      - name: PostgreSQL Skill coverage isolation and bounded backfill
+        run: node apps/web/scripts/test-knowledge-coverage-db.mjs
+      - name: PostgreSQL reading policy and queue
+        run: node apps/web/scripts/test-knowledge-policy-db.mjs
+      - name: PostgreSQL atomic capture and compatibility
+        run: node apps/web/scripts/test-knowledge-capture-db.mjs
+      - name: Local HTTP capture entry with PostgreSQL
+        run: node apps/web/scripts/test-knowledge-capture-entry-http.mjs
+      - name: PostgreSQL trusted extraction to scoring and reader
+        run: node apps/web/scripts/test-knowledge-extraction-db.mjs
+      - name: PostgreSQL lossless legacy collection import
+        run: node apps/web/scripts/test-knowledge-legacy-backfill-db.mjs
+      - name: PostgreSQL atomic legacy capture compatibility
+        run: node apps/web/scripts/test-knowledge-legacy-capture-db.mjs
+      - name: PostgreSQL account knowledge legacy writer fence
+        run: node apps/web/scripts/test-knowledge-write-fence-db.mjs
+      - name: PostgreSQL immutable translation artifacts and source fencing
+        run: node apps/web/scripts/test-knowledge-translation-db.mjs
+      - name: PostgreSQL source-bound atomic knowledge goal confirmation
+        run: node apps/web/scripts/test-knowledge-goal-db.mjs
+      - name: Goal review confirmation and durable recovery in Chromium
+        run: node apps/web/scripts/test-review-goal-browser.mjs
+      - name: Cloud machine analysis contract and authority
+        run: npm test --workspace human-calendar -- __tests__/brain-cloud-contract.test.js __tests__/brain-cloud-http.test.js
+      - name: PostgreSQL machine analysis replay and source fencing
+        run: node apps/web/scripts/test-brain-machine-db.mjs
+      - name: Machine analysis Reader and feedback in Chromium
+        run: node apps/web/scripts/test-brain-machine-browser.mjs
+      - name: Focused bounded canonical digest contracts
+        run: npm test --workspace human-calendar -- __tests__/knowledge-digest-api.test.js __tests__/knowledge-digest-retired.test.js __tests__/knowledge-digest-reader.test.jsx __tests__/knowledge-digest-card.test.jsx
+      - name: PostgreSQL bounded digest artifacts and lease fencing
+        run: node apps/web/scripts/test-knowledge-digest-db.mjs
+      - name: Retained digest reader generation and cached reload in Chromium
+        run: node apps/web/scripts/test-knowledge-digest-browser.mjs
+      - name: PostgreSQL canonical legacy reader status and receipt ordering
+        run: node apps/web/scripts/test-knowledge-reader-status-db.mjs
+      - name: PostgreSQL Brain bridge canonical fence and durable receipt integration
+        run: node apps/web/scripts/test-pa-bridge-canonical-db.mjs
+      - name: Reader status lost response, reload and two-tab ordering in Chromium
+        run: node apps/web/scripts/test-knowledge-reader-status-browser.mjs
+      - name: Workspace query navigation browser regression
+        run: node apps/web/scripts/test-workspace-view-navigation-browser.mjs
+      - name: Translation reader original, reload, and delayed responses in Chromium
+        run: node apps/web/scripts/test-knowledge-translation-ui.mjs
+      - name: Canonical local materializer filesystem and recovery
+        run: python3 apps/web/scripts/test_knowledge_materialize.py
+      - name: PostgreSQL canonical Markdown materialization
+        run: node apps/web/scripts/test-knowledge-materialization-db.mjs
+      - name: PostgreSQL source authorization and budget concurrency
+        run: node apps/web/scripts/test-knowledge-source-budgets-db.mjs
+      - name: Source settings responsive UI and account changes
+        run: node apps/web/scripts/test-knowledge-source-settings-ui.mjs
+      - name: PostgreSQL life completion commands
+        run: node apps/web/scripts/test-life-completion-db.mjs
+      - name: PostgreSQL life completion v1 after v2 upgrade
+        env:
+          PA_TEST_COMPLETION_V2: "1"
+        run: node apps/web/scripts/test-life-completion-db.mjs
+      - name: PostgreSQL causal completion v2
+        run: node apps/web/scripts/test-life-completion-v2-db.mjs
+      - name: Legacy GUI component regressions (jsdom)
+        run: node apps/web/scripts/test-legacy-gui-ui.mjs
+      - name: Responsive reader and delayed network regressions
+        run: node apps/web/scripts/test-knowledge-reader-ui.mjs
+      - name: App-state durable core native Chromium fixtures
+        run: node apps/web/scripts/test-app-state-outbox-browser.mjs
+      - name: App-state resolution native Chromium and unchanged PR15 fixtures
+        run: node apps/web/scripts/test-app-state-resolution-browser.mjs
+      - name: Retained durable matrix and milestone native GUI fixtures
+        env:
+          APP_STATE_DURABLE_GUI_EVIDENCE: artifacts/knowledge-reader/durable-gui
+        run: node apps/web/scripts/test-app-state-durable-gui-browser.mjs
+      - name: Upgrade guidance retained panels and native IndexedDB
+        env:
+          APP_STATE_UPGRADE_EVIDENCE: ${{ runner.temp }}/app-state-upgrade-evidence
+        run: node apps/web/scripts/test-app-state-upgrade-guidance-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: app-state-upgrade-node-${{ matrix.node }}
+          path: ${{ runner.temp }}/app-state-upgrade-evidence/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Suspended draft recovery with native visibility and cleanup race regression
+        run: node apps/web/scripts/test-app-state-browser-cleanup.mjs
+      - name: Resizable sidebar real headed Chromium
+        env:
+          RESIZABLE_SHELL_HEADED: "1"
+          RESIZABLE_SHELL_ARTIFACT_DIR: artifacts/knowledge-reader/sidebar
+        run: xvfb-run -a node apps/web/scripts/test-sidebar-ui.mjs
+      - name: Production build with reader enabled
+        env:
+          KNOWLEDGE_READER_V2: "owner"
+        run: npm run build --workspace human-calendar
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: knowledge-reader-browser-evidence-node-${{ matrix.node }}
+          path: artifacts/knowledge-reader/
+          if-no-files-found: ignore
+          retention-days: 14

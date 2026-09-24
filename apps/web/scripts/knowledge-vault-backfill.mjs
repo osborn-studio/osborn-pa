@@ -32,13 +32,15 @@
 
 import { createClient } from '@supabase/supabase-js';
 import { writeFile, mkdir, readFile, rename } from 'node:fs/promises';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync, realpathSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createHash } from 'node:crypto';
 import dns from 'node:dns';
+
+import { assertLegacyKnowledgeConsumerActive } from "../lib/local/legacy-knowledge-consumer-policy.js";
 
 import { buildKnowledgeNote, shouldRewriteNote } from '../lib/local/materializers.js';
 import {
@@ -57,8 +59,8 @@ function loadScriptEnv() {
   const envPath = new URL('../.env.local', import.meta.url).pathname;
   if (!existsSync(envPath)) return;
   for (const line of readFileSync(envPath, 'utf-8').split('\n')) {
-    const m = line.match(/^([A-Z_]+)=(.+)$/);
-    if (m && !process.env[m[1]]) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+    const m = line.match(/^([A-Z_]+)=(.*)$/);
+    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
   }
 }
 
@@ -175,6 +177,8 @@ async function* iterateSavedUrls({ sb, since, until, ids, limit }) {
 
 // ── per-row processor ───────────────────────────────────────────────────────
 async function processRow(row, ctx, flags) {
+  loadScriptEnv();
+  assertLegacyKnowledgeConsumerActive();
   let note;
   try {
     note = buildKnowledgeNote(row, { vault: ctx.vaultMode });
@@ -271,6 +275,8 @@ async function runConcurrent(items, n, worker) {
 // ── main ────────────────────────────────────────────────────────────────────
 async function main(argv) {
   const flags = parseArgs(argv);
+  loadScriptEnv();
+  assertLegacyKnowledgeConsumerActive();
   const ctx = getContext(flags);
   const log = flags.quiet ? () => {} : (...a) => console.log(...a);
 
@@ -356,7 +362,7 @@ async function main(argv) {
 // Run only when invoked directly (keeps file importable for tests).
 const invokedDirectly = (() => {
   try {
-    return process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+    return process.argv[1] && realpathSync(fileURLToPath(import.meta.url)) === realpathSync(resolve(process.argv[1]));
   } catch { return false; }
 })();
 

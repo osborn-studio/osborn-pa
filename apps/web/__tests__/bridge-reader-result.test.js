@@ -35,7 +35,7 @@ describe('result import boundary',()=>{
    const files={'manifest.json':canonicalize(pack.manifest),'result.json':canonicalize(pack.result),'references.json':canonicalize(pack.references),'rights.json':canonicalize(pack.rights),'grants.json':canonicalize(pack.grants),'research-candidates.json':canonicalize(pack.researchCandidates),'display.txt':pack.displayText};
    for(const key of Object.keys(files))files[key]=Buffer.from(files[key]);
    let reads=0;
-   const sb={rpc:async name=>({data:name==='pa_reader_context'?f.context:name==='pa_bridge_ready'?{ready:true,version:'1.0'}:true}),from(name){const q={select:()=>q,eq:()=>q,limit:()=>q,maybeSingle:async()=>({data:name==='pa_source_version'?{content_item_id:'owned'}:name==='pa_source_link'?{saved_url_id:f.options.savedId}:++reads===1?null:{payload_digest:pack.manifest.payload_digest}}),insert:async()=>({error:{code:'23505'}})};return q;}};
+   const sb={rpc:async name=>({data:name==='pa_reader_context'?f.context:name==='pa_bridge_ready'?{ready:true,version:'1.0',canonical_reader:true}:true}),from(name){const q={select:()=>q,eq:()=>q,limit:()=>q,maybeSingle:async()=>({data:name==='pa_source_version'?{content_item_id:'owned'}:name==='pa_source_link'?{saved_url_id:f.options.savedId}:++reads===1?null:{payload_digest:pack.manifest.payload_digest}}),insert:async()=>({error:{code:'23505'}})};return q;}};
    f.context.sources[0].workspace_id='another';await expect(importResult(sb,f.options.userId,files)).rejects.toThrow('scope_denied');
    f.context.sources[0].workspace_id=null;await expect(importResult(sb,f.options.userId,files)).resolves.toMatchObject({status:'duplicate'});
   }finally{vi.unstubAllEnvs();}

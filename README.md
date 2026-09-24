@@ -1,86 +1,70 @@
 # OSBORN PA
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · [Documentation](docs/README.md) · [Contributing](CONTRIBUTING.md) · [Website](https://www.osbornpa.com)
 
-OSBORN PA is a personal assistant monorepo connecting knowledge capture, reading, calendars, goals, and research handoffs. The repository contains the web application, capture clients, a knowledge MCP server, and shared contracts.
+OSBORN PA is a personal assistant that connects planning, calendars, task boards and a personal knowledge library. Its knowledge workflow brings captured content into PA Cloud, evaluates article quality, supports focused reading, and materializes durable Markdown in Obsidian.
 
-## Architecture
+**PA Cloud is the canonical memory authority. Obsidian is the durable local knowledge surface.** Capture clients stay thin; cloud services own identity, deduplication and processing contracts.
 
-**PA Cloud is the canonical memory authority; Obsidian is the durable local knowledge surface.**
+## What is here
 
-- Capture clients collect content and report save, queue, and duplicate status.
-- PA Cloud owns canonical identity, deduplication, enrichment, history, and sync contracts. `/api/knowledge-save` remains the canonical ingest entrypoint.
-- Local materialization preserves canonical IDs and provenance in Markdown and frontmatter.
-- PA Reader presents Brain results, records reading feedback, and exports research candidates. The S3 handoff records local synthetic verification, not a production rollout or completed Alpha integration.
+- Web application: workspace, calendar, priority matrix, journal and goal boards, including Inbox, today, tomorrow, this week, next week, this month, next month, this year and lifetime.
+- Knowledge library: reader, quality scores, reading queues, collection activity and source policies. Features depend on account permissions and rollout flags.
+- Capture clients: Chrome/Safari clippers and Telegram integration; a knowledge MCP workspace and shared domain/SDK packages.
+- Reliability foundations: canonical receipts, immutable revisions, bounded workers, durable delivery checkpoints and event UUID verification.
 
-## Repository map
+**Code availability is not production activation.** The verified release snapshot is [2026-09-22 UTC](docs/releases/2026-09-22-capture-binding.md). It includes the receipt fixes from PR #44, but production capture-v2 remains disabled. Daily IMA → PA → scoring → Obsidian automation, source metadata integration, and full mobile-channel acceptance are still unfinished. `main` contains additional work that is not in that production release.
 
-| Path | Purpose |
-| --- | --- |
-| `apps/web/` | Next.js application: workspace, knowledge reader, calendar, goals, and APIs |
-| `apps/bot-telegram/` | Python Telegram capture client |
-| `apps/clipper-chrome/` | Chrome capture extension |
-| `apps/clipper-safari/` | Safari capture extension and packaging |
-| `apps/knowledge-mcp/` | MCP interface to the knowledge API |
-| `packages/domain/` | Shared domain contracts and generated artifacts |
-| `packages/sdk/` | Shared SDK |
-| `packages/prompt-kit/` | Shared prompt utilities |
-| `packages/life-horizon/` | Life Horizon domain module |
-| `docs/` | Product, architecture, operations, migration, and handoff documentation |
-| `archive/` | Historical prototypes and mirrors |
+## Quick start
 
-## Local development
-
-Requires Node.js **22 or later** and npm. Telegram development additionally needs Python and its dependencies; Safari packaging has separate platform requirements.
+Requires Node.js **22+** and npm. CI validates Node 22 and 24.
 
 ```bash
 git clone https://github.com/osborn-studio/osborn-pa.git
 cd osborn-pa
 npm ci
-cp apps/web/.env.example apps/web/.env.local
-```
-
-Skip the copy if `.env.local` already exists. Configure a development Supabase project before using authenticated or data-backed features:
-
-- `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`: browser authentication configuration; add these to the copied template.
-- `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`: server-side data access. Keep the service-role key server-side.
-- Other integration credentials depend on enabled features; consult the [runbook](docs/osborn-pa-cloud/13_RUNBOOK.md) and [authentication design](docs/osborn-pa-cloud/37_MULTI_TENANT_AUTH.md) for database and rollout prerequisites.
-
-Do not commit `.env.local` or credentials. A copied template alone is not a working database setup.
-
-```bash
+cp -n apps/web/.env.example apps/web/.env.local
+# Configure a development Supabase project; see the account runbook below.
 npm run dev --workspace human-calendar
 ```
 
-Open `http://localhost:3000`. The web workspace is named `human-calendar` in its package manifest.
+Open http://localhost:3000. The workspace package is named `human-calendar`; it is the OSBORN PA Web application. The example environment is a starting template, not a complete production configuration. Authentication and cloud features require the appropriate services, schema and credentials: follow the [account setup runbook](docs/osborn-pa-cloud/41_ACCOUNT_SYSTEM_RUNBOOK.md). Keep credentials out of Git and leave rollout flags disabled until their validation gates pass. Local tests do not require production credentials.
 
-## Validation
+## Repository map
 
-Run commands from the repository root:
-
-| Command | Purpose |
+| Path | Responsibility |
 | --- | --- |
-| `npm run test:shared` | Domain, SDK, and prompt-kit tests |
-| `npm run test:web` | Web unit and integration tests |
-| `npm run build --workspace human-calendar` | Web production build |
-| `npm run check:contracts` | Check generated contracts without rewriting them |
-| `npm run build:contracts` | Regenerate shared contract artifacts after source changes |
-| `npm run ci:all` | Full CI chain, including capture clients and governance |
-| `osstack neat --all --format json` | Documentation/instruction hygiene audit; requires a separately installed osstack CLI |
+| [apps/web](apps/web) | Next.js Web application, APIs, local state and operational scripts |
+| [apps/clipper-chrome](apps/clipper-chrome/README.md), [apps/clipper-safari](apps/clipper-safari/README.md) | Browser capture clients |
+| [apps/bot-telegram](apps/bot-telegram) | Telegram integration |
+| [apps/knowledge-mcp](apps/knowledge-mcp/README.md) | Knowledge MCP workspace |
+| [packages](packages) | Domain, Life Horizon, SDK and prompt-kit packages |
+| [supabase](supabase) | Versioned migrations and database contracts |
+| [scripts](scripts) | Workspace governance, generated assets and validation |
+| [docs](docs/README.md) | Current entry points, subsystem contracts and historical records |
+| [archive](archive) | Historical prototypes and source mirrors; not the default development source |
 
-Some migration governance checks inspect legacy workspace state. See the [developer workflow](docs/migration/DEVELOPER_WORKFLOW.md) before using legacy sync commands. `sync:*:force` can overwrite monorepo adaptations; they are not setup steps.
+## Development checks
 
-## Documentation
+```bash
+npm run ci:workspace                 # Workspace governance and shared packages
+npm run test:web                     # Web unit and contract tests
+node --test apps/web/scripts/test-ima-import-plan.mjs apps/web/scripts/test-capture-delivery.mjs
+npm run build --workspace human-calendar
+```
 
-Start with the [documentation index](docs/README.md). Useful entrypoints:
+Database/browser integration tests use disposable PostgreSQL 17 at `127.0.0.1:55439` and Playwright. See the [knowledge validation guide](docs/knowledge-implementation/README.md) and [CI workflow](.github/workflows/knowledge-reader.yml). Never point these harnesses at an application database.
 
-- [Product and architecture](docs/osborn-pa-cloud/README.md)
-- [Operations runbook](docs/osborn-pa-cloud/13_RUNBOOK.md)
-- [Knowledge pipeline engineering](apps/web/docs/knowledge-pipeline/ENGINEERING.md)
-- [PA → Brain S1 handoff](docs/handoffs/pa-brain-s1/README.md)
-- [PA Reader / Brain S3 handoff](docs/handoffs/pa-brain-s3/README.md)
-- [S4 entry conditions and remaining work](docs/handoffs/pa-brain-s3/HANDOFF-S4.md)
-- [Knowledge MCP setup](apps/knowledge-mcp/README.md)
-- [Chrome](apps/clipper-chrome/README.md) and [Safari](apps/clipper-safari/README.md) setup
+## Working on the repository
 
-Dated plans and audits describe their recorded revision, not necessarily current deployment status. See [AGENTS.md](AGENTS.md) for repository contribution rules. The [original bootstrap README](docs/migration/BOOTSTRAP_README.md) is preserved as history.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). Use this repository for active development. Legacy sync commands are migration utilities, not a routine update step; the `:force` variants can overwrite current work. Preserve generated-asset ownership and original Vault notes. Plans, successful tests, merged commits and deployed releases are distinct evidence states.
+
+The latest automation contracts are [IMA preflight](apps/web/docs/ima-import-automation.md) and [durable capture delivery](apps/web/docs/capture-delivery.md). The latter documents server-first rollout, error classes and recovery of old checkpoints without changing event IDs.
+
+## Handoffs and documentation maintenance
+
+- [PA → Brain S1](docs/handoffs/pa-brain-s1/README.md) and [PA Reader / Brain S3](docs/handoffs/pa-brain-s3/README.md).
+- [S4 entry conditions](docs/handoffs/pa-brain-s3/HANDOFF-S4.md): local synthetic verification is not evidence of completed Alpha production integration.
+- [Complete documentation catalog](docs/CATALOG.md) and [historical bootstrap README](docs/migration/BOOTSTRAP_README.md).
+
+With osstack installed separately, run `osstack neat --all --format json` to audit recognized documentation and instruction surfaces. This does not replace link checks or feature verification.

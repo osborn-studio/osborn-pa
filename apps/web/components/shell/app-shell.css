@@ -1,0 +1,78 @@
+/* R05.02: all adaptations are scoped to the enabled shell. Width belongs to ResizableShell. */
+.pa-app-shell { box-sizing: border-box; padding-top: env(safe-area-inset-top, 0px); height: 100dvh; width: 100%; min-width: 0; overflow: hidden; }
+.pa-app-shell .r05-shell { --pa-navigation-height: 0px; }
+.pa-app-shell .r05-shell[data-mode='mobile'] { --pa-navigation-height: calc(60px + env(safe-area-inset-bottom, 0px)); }
+.pa-app-shell .r05-shell-main { display: flex; flex-direction: column; overflow: hidden; }
+.pa-shell-page { flex: 1; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.pa-shell-desktop section { margin-bottom: 12px; }
+.pa-shell-desktop h2 { margin: 0; padding: 4px 8px; font-size: 13px; color: var(--shell-judgment); }
+.pa-shell-link, .pa-shell-mobile button, .pa-shell-more button {
+  box-sizing: border-box; display: flex; align-items: center; min-height: 44px; min-width: 44px;
+  padding: 8px; color: var(--shell-text); font: inherit; font-size: 14px; line-height: 1.5;
+  text-decoration: none; border: 1px solid transparent; background: transparent; border-radius: 6px;
+}
+.pa-shell-link:hover, .pa-shell-more button:hover { background: var(--shell-raised-panel); }
+.pa-shell-link[aria-current='page'], .pa-shell-mobile [data-active='true'] {
+  color: var(--shell-primary); background: var(--shell-raised-panel); text-decoration: underline; text-underline-offset: 4px;
+}
+.pa-shell-link:focus-visible, .pa-shell-mobile button:focus-visible, .pa-shell-more button:focus-visible {
+  outline: 2px solid var(--shell-primary); outline-offset: -2px;
+}
+.pa-shell-desktop .pa-shell-link { margin: 2px 6px; overflow-wrap: anywhere; }
+.pa-shell-mobile { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2px; }
+.pa-shell-mobile .pa-shell-link, .pa-shell-mobile button { justify-content: center; padding: 4px 2px; }
+.pa-shell-mobile button:disabled { color: var(--shell-text); opacity: .6; flex-direction: column; }
+.pa-shell-mobile small { font-size: 10px; }
+.pa-shell-more {
+  padding: 0; border: 1px solid var(--shell-primary); border-radius: 12px;
+  width: min(480px, calc(100% - 16px)); max-width: calc(100% - 16px);
+  max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain;
+  color: var(--shell-text); background: var(--shell-panel);
+}
+.pa-shell-more::backdrop { background: rgb(0 0 0 / 65%); }
+.pa-shell-more-panel { padding: 12px max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); }
+.pa-shell-more header { display: flex; justify-content: space-between; align-items: center; }
+.pa-shell-more h2 { font-size: 18px; margin: 0; }
+.pa-shell-more h3 { font-size: 14px; color: var(--shell-judgment); margin: 12px 0 4px; }
+
+/* A reserved tools row keeps existing money, voice and sync actions off the last business action.
+   Only these direct global controls are repositioned; their panels and menus stay intact. */
+.pa-shell-controls {
+  flex: 0 0 auto; min-height: 64px; display: flex; align-items: center; gap: 8px;
+  padding: 4px max(12px, env(safe-area-inset-right, 0px)) 4px max(12px, env(safe-area-inset-left, 0px));
+  background: var(--shell-panel); z-index: 20;
+}
+.pa-shell-controls > a, .pa-shell-controls > button {
+  position: relative !important; inset: auto !important; flex-shrink: 0;
+  min-width: 44px; min-height: 44px;
+}
+.pa-shell-controls > button[role='status'] { order: -1; margin-right: auto; flex-shrink: 1; }
+.pa-shell-controls > div:not([role='dialog']) {
+  bottom: calc(var(--pa-navigation-height) + 80px) !important;
+  max-height: calc(100dvh - var(--pa-navigation-height) - 100px); overflow-y: auto !important;
+}
+/* Keep the existing TideCalendar header, search, settings/ICS and module controls. */
+.pa-shell-page > div:has(> .humaner-header) {
+  min-height: 0 !important; height: 100%; display: flex; flex-direction: column;
+}
+.pa-shell-page .humaner-header { flex: 0 0 auto; flex-wrap: wrap; gap: 8px; }
+.pa-shell-page .app-header-nav button { min-width: 44px; min-height: 44px; }
+.pa-shell-page .humaner-nav {
+  position: relative; top: auto; bottom: auto; left: auto; right: auto;
+  flex: 0 0 auto; padding-bottom: 0; overflow-x: auto;
+}
+.pa-shell-page .humaner-nav a { min-height: 44px; flex-shrink: 0; }
+.pa-shell-page .humaner-main { flex: 1; min-height: 0; min-width: 0; overflow: auto; padding-bottom: 16px; }
+.pa-shell-page .life-os-workspace-stack, .pa-shell-page .life-os-schedule-surface { height: 100% !important; min-height: 0; }
+.pa-shell-page .life-os-workspace-stack { grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); }
+/* Existing knowledge V1 owns selection and mobile reader branching. Only remove viewport height assumptions. */
+.pa-shell-page[data-page='/knowledge'] > div { position: relative !important; inset: auto !important; min-height: 100% !important; height: 100%; }
+.pa-shell-page[data-page='/knowledge'] > div > div { min-height: 0 !important; max-height: 100%; min-width: 0 !important; }
+@media (prefers-reduced-motion: reduce) {
+  .pa-shell-page > div:has(> .humaner-header), .pa-shell-controls > button,
+  .pa-shell-controls > div:not([role='dialog']) { transition: none !important; }
+}
+
+/* Keep the legacy body typography. The shell's navigation metrics must not
+   change business content; 1rem respects the user's root font preference. */
+.pa-shell-page { font-size: 1rem; line-height: normal; color: var(--text); overflow-wrap: normal; }

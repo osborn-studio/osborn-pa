@@ -1,3 +1,4 @@
+import { throwBridgeRejection } from './service.js';
 import { canonicalize, digest, sha256, fail } from './json.js';
 import { validate } from './contracts.js';
 import { verifyResultPack, requireDailyBaseline } from './result-pack.js';
@@ -93,6 +94,7 @@ export async function valueEvent(sb,userId,body) {
   if (!Number.isSafeInteger(body.expected_revision) || body.expected_revision<0 || !(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/).test(body.event_id||'') || typeof body.occurred_at!=='string' || !/^\d{4}-\d{2}-\d{2}T.*Z$/.test(body.occurred_at) || !Number.isFinite(Date.parse(body.occurred_at))) fail('invalid_schema');
   const r=await sb.rpc('pa_bridge_event',{p_user:userId,p_saved:body.id,p_event:body.event_id,p_type:`reading.value.${body.value}`,p_expected:body.expected_revision,p_config:config,p_occurred_at:body.occurred_at});
   if(r.error) fail(['scope_denied','source_unavailable','source_withdrawn','revision_conflict','idempotency_conflict','invalid_schema'].find(c=>r.error.message?.includes(c)) || 'bridge_unavailable');
+  throwBridgeRejection(r.data,body.event_id);
   validate('FeedbackEnvelope',r.data.event);
   return {...r.data,delivery:'outbox_pending'};
 }

@@ -2,7 +2,8 @@
 
 ## Current Controls
 
-- Page access uses a password and `humaner_session` HTTP-only cookie.
+- Page access uses Supabase Auth with server-refreshed session cookies and
+  server-side `getUser()` validation.
 - API access uses Bearer `INBOX_TOKEN`.
 - `knowledge-save` validates request bodies through `@osborn-pa/sdk`.
 - URL saves reject internal URLs through SSRF checks.
@@ -11,7 +12,7 @@
 ## Sensitive Surfaces
 
 - `INBOX_TOKEN`
-- `SITE_PASSWORD`
+- Supabase service-role key and OAuth provider client secrets
 - Supabase URL and anon key
 - OpenAI API key
 - MiniMax API key and group ID

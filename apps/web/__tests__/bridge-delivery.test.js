@@ -7,7 +7,7 @@ function event(id='66666666-6666-4666-8666-666666666666'){return {schema_name:'f
 function db(e=event()){
  const deliveries=[];
  const sb={rpc:vi.fn(async(name,p)=>{
-  if(name==='pa_bridge_ready')return {data:{ready:true,version:'1.0'}};
+  if(name==='pa_bridge_ready')return {data:{ready:true,version:'1.0',canonical_reader:true}};
   if(name==='pa_reader_ready')return {data:true};
   if(name==='pa_reader_delivery_state')return {data:{cursor:0,deliveries}};
   if(name==='pa_reader_pending'){const d=deliveries.find(d=>d.event_id===e.event_id);return {data:d?.status==='delivered'||(!p.p_retry&&(d?.status==='blocked'||d?.attempts>=3))?[]:[{envelope:e,...d}]};}

@@ -15,3 +15,9 @@ Scope: repository documentation only. English and Chinese root READMEs replace t
 - `git diff --check`: passed. No business tests rerun for this documentation-only change. Mechanical neat coverage does not establish semantic correctness or production readiness.
 
 3条警告均属于已有未提交修改中的 `AGENTS.md` 会话叙述；保留原状且不屏蔽。fix 预览存在报告格式兼容错误，因此没有自动补丁。未修改业务代码或生产服务。
+
+## PR #50 conflict resolution
+
+Merged main at `7842425`, retaining its current release snapshot, account runbook, contributing guide and knowledge operations entrypoints in both languages. Added the catalog and stage handoff links without replacing that guidance; regenerated the catalog against the combined tree.
+
+Post-merge validation: 242 local Markdown link targets exist; `git diff --cached --check` passes; neat completes with 0 errors, 0 warnings and 0 skipped files. Main already contains the instruction cleanup, so the earlier local-workspace warnings are historical, not the current PR result. Conflict resolution was performed in an isolated worktree to preserve the original workspace's uncommitted changes.

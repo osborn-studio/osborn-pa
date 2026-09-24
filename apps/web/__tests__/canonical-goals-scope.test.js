@@ -56,6 +56,29 @@ describe('listGoals scope', () => {
 });
 
 describe('createGoal scope', () => {
+  it('persists and returns an explicitly selected tomorrow column', async () => {
+    fake = makeFakeSupabase([{ id: 'g1', title: 'hi', column_name: 'tomorrow' }]);
+    const created = await createGoal({
+      text: 'hi',
+      column: 'tomorrow',
+      clientColumnIntent: 'tomorrow',
+      source: 'manual',
+    });
+    expect(fake.calls.insertPayload.column_name).toBe('tomorrow');
+    expect(fake.calls.insertPayload.rollover_policy).toBe('manual');
+    expect(created.column).toBe('tomorrow');
+  });
+
+  it('leaves non-board creates on the default rollover policy', async () => {
+    fake = makeFakeSupabase([{ id: 'g1', title: 'hi', column_name: 'tomorrow' }]);
+    await createGoal({
+      text: 'hi',
+      column: 'tomorrow',
+      source: 'telegram',
+    });
+    expect(fake.calls.insertPayload.rollover_policy).toBeUndefined();
+  });
+
   it('stamps user_id on insert when provided', async () => {
     fake = makeFakeSupabase([{ id: 'g1', title: 'hi' }]);
     await createGoal({ text: 'hi' }, { userId: OWNER });
@@ -70,6 +93,52 @@ describe('createGoal scope', () => {
 });
 
 describe('updateGoal scope', () => {
+  it('rejects column patches without an updated_at precondition', async () => {
+    fake = makeFakeSupabase([{ id: 'g1', title: 't' }]);
+
+    await expect(updateGoal('g1', { column: 'tomorrow' })).rejects.toMatchObject({
+      statusCode: 400,
+      message: 'column patch precondition is required',
+    });
+  });
+
+  it('adds an updated_at precondition for guarded column patches', async () => {
+    const stamp = '2026-08-18T01:06:58.98618+00:00';
+    fake = makeFakeSupabase([{ id: 'g1', title: 't', column_name: 'tomorrow', updated_at: stamp }]);
+
+    await updateGoal('g1', { column: 'tomorrow', ifUnmodifiedSince: stamp });
+
+    expect(fake.calls.updatePayload).toEqual({ column_name: 'tomorrow', rollover_policy: 'manual' });
+    expect(fake.calls.eq).toContainEqual(['id', 'g1']);
+    expect(fake.calls.eq).toContainEqual(['updated_at', stamp]);
+  });
+
+  it('respects an explicit rollover policy on guarded column patches', async () => {
+    const stamp = '2026-08-18T01:06:58.98618+00:00';
+    fake = makeFakeSupabase([{ id: 'g1', title: 't', column_name: 'tomorrow', updated_at: stamp }]);
+
+    await updateGoal('g1', {
+      column: 'tomorrow',
+      ifUnmodifiedSince: stamp,
+      rolloverPolicy: 'automatic',
+    });
+
+    expect(fake.calls.updatePayload).toEqual({ column_name: 'tomorrow', rollover_policy: 'automatic' });
+  });
+
+  it('maps guarded zero-row updates to a stale update conflict', async () => {
+    const stamp = '2026-08-18T01:06:58.98618+00:00';
+    fake = makeFakeSupabase([], {
+      code: 'PGRST116',
+      message: 'Cannot coerce the result to a single JSON object',
+    });
+
+    await expect(updateGoal('g1', { column: 'tomorrow', ifUnmodifiedSince: stamp })).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'stale goal update',
+    });
+  });
+
   it('scopeReads + userId → adds user_id to the WHERE (no cross-user patch)', async () => {
     fake = makeFakeSupabase([{ id: 'g1', title: 't' }]);
     await updateGoal('g1', { text: 'x' }, { userId: OWNER, scopeReads: true });

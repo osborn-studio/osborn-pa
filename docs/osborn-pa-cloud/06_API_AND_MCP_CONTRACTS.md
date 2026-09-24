@@ -2,7 +2,7 @@
 
 ## Authentication
 
-- Private pages: `humaner_session=ok` cookie set by `/api/auth`.
+- Private pages: validated Supabase Auth user with refreshed SSR cookies.
 - Knowledge and command APIs: `Authorization: Bearer <INBOX_TOKEN>`.
 - Cron endpoints may also accept `CRON_SECRET` where implemented.
 

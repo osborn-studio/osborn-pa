@@ -10,7 +10,7 @@
 // referencing a different Next.js chunk graph, which shows up as a client-side
 // application error after login.
 
-const SW_VERSION = 'osborn-pa-v4-2026-07-12';
+const SW_VERSION = 'osborn-pa-v5-2026-08-18-goal-intent';
 const SHELL_CACHE = `osborn-shell-${SW_VERSION}`;
 
 // Stable static URLs that are safe to precache. Next.js fingerprinted JS

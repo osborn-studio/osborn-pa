@@ -1,11 +1,13 @@
 'use client';
 // app/settings/account/page.js — user account settings (design doc 37).
-// Change email, change password, language, sign out. Requires an active
+// Profile, login identities, email, password, and sign out. Requires an active
 // session (middleware enforces it).
 // i18n via next-intl (blueprint v2 PR8) — all copy lives in messages/.
 
 import { useState, useEffect } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import AccountIdentitySettings from '../../../components/AccountIdentitySettings';
+import { stableAuthErrorCode } from '../../../lib/auth/errors';
 import { getBrowserSupabase } from '../../../lib/supabase/client';
 import { AUTH_S, onInputFocus, onInputBlur } from '../../auth-ui';
 
@@ -41,21 +43,79 @@ export default function AccountSettingsPage() {
   const [newEmail, setNewEmail] = useState('');
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
+  const [profile, setProfile] = useState({
+    display_name: '',
+    locale,
+    timezone: '',
+    plan: 'free',
+  });
+  const [profileMsg, setProfileMsg] = useState({ type: '', text: '' });
   const [emailMsg, setEmailMsg] = useState({ type: '', text: '' });
   const [pwMsg, setPwMsg] = useState({ type: '', text: '' });
+  const [profileBusy, setProfileBusy] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const authErrorText = (error) => ta(`errors.${stableAuthErrorCode(error)}`);
 
   useEffect(() => {
     (async () => {
       try {
         const supabase = getBrowserSupabase();
-        const { data } = await supabase.auth.getUser();
-        if (data?.user?.email) setCurrentEmail(data.user.email);
+        const { data: userData, error: userError } = await supabase.auth.getUser();
+        if (userError) throw userError;
+        const user = userData?.user;
+        if (!user) return;
+        if (user.email) setCurrentEmail(user.email);
+
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('display_name, locale, timezone, plan')
+          .eq('id', user.id)
+          .maybeSingle();
+        if (error || !data) throw error || new Error('profile not found');
+        setProfile(data);
       } catch {
-        /* middleware will have redirected if unauthenticated */
+        setProfileMsg({ type: 'err', text: t('profileLoadFailed') });
       }
     })();
-  }, []);
+  }, [t]);
+
+  const saveProfile = async (e) => {
+    e.preventDefault();
+    setProfileMsg({ type: '', text: '' });
+    const displayName = profile.display_name.trim();
+    const timezone = profile.timezone.trim();
+    if (displayName.length > 80) {
+      setProfileMsg({ type: 'err', text: t('displayNameTooLong') });
+      return;
+    }
+    if (!timezone) {
+      setProfileMsg({ type: 'err', text: t('timezoneRequired') });
+      return;
+    }
+    setProfileBusy(true);
+    try {
+      const supabase = getBrowserSupabase();
+      const { data, error } = await supabase.rpc('update_own_profile', {
+        p_display_name: displayName,
+        p_locale: profile.locale,
+        p_timezone: timezone,
+      });
+      if (error) throw error;
+      const savedProfile = Array.isArray(data) ? data[0] : data;
+      if (savedProfile) setProfile(savedProfile);
+      document.cookie = `NEXT_LOCALE=${profile.locale}; path=/; max-age=31536000; samesite=lax`;
+      if (profile.locale !== locale) {
+        window.location.reload();
+        return;
+      }
+      setProfileMsg({ type: 'ok', text: t('profileSaved') });
+    } catch {
+      setProfileMsg({ type: 'err', text: t('profileSaveFailed') });
+    } finally {
+      setProfileBusy(false);
+    }
+  };
 
   const changeEmail = async (e) => {
     e.preventDefault();
@@ -70,14 +130,14 @@ export default function AccountSettingsPage() {
         { email: newEmail.trim() },
         { emailRedirectTo: `${origin}/auth/callback` },
       );
-      if (error) { setEmailMsg({ type: 'err', text: error.message || t('changeFailed') }); return; }
+      if (error) { setEmailMsg({ type: 'err', text: authErrorText(error) }); return; }
       setEmailMsg({
         type: 'ok',
         text: t('confirmationSentTo', { email: newEmail.trim() }),
       });
       setNewEmail('');
-    } catch (e2) {
-      setEmailMsg({ type: 'err', text: e2?.message || t('connectionFailed') });
+    } catch (error) {
+      setEmailMsg({ type: 'err', text: authErrorText(error) });
     } finally {
       setBusy(false);
     }
@@ -92,22 +152,15 @@ export default function AccountSettingsPage() {
     try {
       const supabase = getBrowserSupabase();
       const { error } = await supabase.auth.updateUser({ password: pw });
-      if (error) { setPwMsg({ type: 'err', text: error.message || t('changeFailed') }); return; }
+      if (error) { setPwMsg({ type: 'err', text: authErrorText(error) }); return; }
       setPwMsg({ type: 'ok', text: t('passwordUpdated') });
       setPw('');
       setPw2('');
-    } catch (e2) {
-      setPwMsg({ type: 'err', text: e2?.message || t('connectionFailed') });
+    } catch (error) {
+      setPwMsg({ type: 'err', text: authErrorText(error) });
     } finally {
       setBusy(false);
     }
-  };
-
-  const changeLocale = (next) => {
-    if (!next || next === locale) return;
-    // Cookie-based locale (i18n/request.js) — one year, whole site.
-    document.cookie = `NEXT_LOCALE=${next}; path=/; max-age=31536000; samesite=lax`;
-    window.location.reload();
   };
 
   const signOut = async () => {
@@ -129,35 +182,62 @@ export default function AccountSettingsPage() {
         </div>
 
         <Section title={t('currentAccount')}>
-          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-dim)' }}>
+          <p style={{ margin: '0 0 7px', fontSize: 13, color: 'var(--text-dim)' }}>
             {t('emailLabel')}<b style={{ color: 'var(--text)' }}>{currentEmail || '…'}</b>
+          </p>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--text-dim)' }}>
+            {t('readOnlyPlan')}<b style={{ color: 'var(--text)' }}>
+              {t(profile.plan === 'pro' ? 'planPro' : 'planFree')}
+            </b>
           </p>
         </Section>
 
-        <Section title={t('language')}>
-          <div style={{ display: 'flex', gap: 8 }}>
-            {LOCALES.map((l) => (
-              <button
-                key={l.value}
-                type="button"
-                onClick={() => changeLocale(l.value)}
-                style={{
-                  padding: '8px 16px',
-                  borderRadius: 'var(--radius-md)',
-                  border: `1px solid ${l.value === locale ? 'var(--border-glow)' : 'rgba(255,255,255,0.1)'}`,
-                  background: l.value === locale ? 'var(--glass)' : 'transparent',
-                  color: l.value === locale ? 'var(--text)' : 'var(--text-dim)',
-                  fontSize: 13,
-                  fontWeight: l.value === locale ? 700 : 500,
-                  cursor: 'pointer',
-                  fontFamily: 'var(--font-body)',
-                }}
-              >
-                {l.label}
-              </button>
-            ))}
-          </div>
-          <p style={{ margin: '10px 0 0', fontSize: 12, color: 'var(--text-dim)' }}>{t('languageHint')}</p>
+        <Section title={t('profile')}>
+          <form onSubmit={saveProfile}>
+            <label style={AUTH_S.label}>{t('displayName')}</label>
+            <input
+              type="text"
+              value={profile.display_name || ''}
+              onChange={(e) => setProfile((current) => ({ ...current, display_name: e.target.value }))}
+              maxLength={80}
+              autoComplete="name"
+              style={AUTH_S.input}
+              onFocus={onInputFocus}
+              onBlur={onInputBlur}
+            />
+            <label style={AUTH_S.label}>{t('timezone')}</label>
+            <input
+              type="text"
+              value={profile.timezone || ''}
+              onChange={(e) => setProfile((current) => ({ ...current, timezone: e.target.value }))}
+              placeholder="America/Los_Angeles"
+              autoComplete="off"
+              style={AUTH_S.input}
+              onFocus={onInputFocus}
+              onBlur={onInputBlur}
+            />
+            <label style={AUTH_S.label}>{t('language')}</label>
+            <select
+              value={profile.locale}
+              onChange={(e) => setProfile((current) => ({ ...current, locale: e.target.value }))}
+              style={{ ...AUTH_S.input, appearance: 'auto' }}
+            >
+              {LOCALES.map((item) => (
+                <option key={item.value} value={item.value}>{item.label}</option>
+              ))}
+            </select>
+            <p style={{ margin: '-2px 0 10px', fontSize: 12, color: 'var(--text-dim)' }}>{t('languageHint')}</p>
+            {profileMsg.text && (
+              <p style={profileMsg.type === 'ok' ? AUTH_S.ok : AUTH_S.err}>{profileMsg.text}</p>
+            )}
+            <button type="submit" disabled={profileBusy} style={AUTH_S.primaryBtn(profileBusy)}>
+              {profileBusy ? t('savingProfile') : t('saveProfile')}
+            </button>
+          </form>
+        </Section>
+
+        <Section title={t('signInMethods')}>
+          <AccountIdentitySettings />
         </Section>
 
         <Section title={t('changeEmail')}>

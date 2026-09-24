@@ -131,27 +131,7 @@ describe('TideCalendar shell surface mounts', () => {
   });
 });
 
-describe('TideCalendar reads ?view= from URL on shell mount', () => {
-  it('defines a whitelist for the current shell views plus the legacy gantt alias', () => {
-    expect(TIDE).toMatch(/const SHELL_VIEW_VALUES\s*=\s*new Set\(\[/);
-    expect(TIDE).toMatch(/SHELL_VIEW_VALUES[\s\S]*?schedule[\s\S]*?workspace[\s\S]*?board[\s\S]*?priority[\s\S]*?matrix[\s\S]*?diary[\s\S]*?gantt/);
-  });
-
-  it('maps legacy ?view=gantt to the new priority surface', () => {
-    const block = TIDE.match(/function readShellViewFromUrl[\s\S]*?\n\}/)?.[0] || '';
-    expect(block).toMatch(/if \(v === ["']gantt["']\) return ["']priority["']/);
-  });
-
-  it('guards against SSR and arbitrary view-param injection', () => {
-    const block = TIDE.match(/function readShellViewFromUrl[\s\S]*?\n\}/)?.[0] || '';
-    expect(block).toMatch(/typeof window === ["']undefined["']/);
-    expect(block).toMatch(/SHELL_VIEW_VALUES\.has\(v\)/);
-  });
-
-  it('shell surface initialView prefers ?view= over the default "workspace"', () => {
-    expect(TIDE).toMatch(/\(readShellViewFromUrl\(\)\s*\|\|\s*["']workspace["']\)/);
-  });
-});
+// Query behavior is exercised by workspace-view-navigation.test.jsx.
 
 describe('Home link compatibility', () => {
   it('top-left house link is still there', () => {

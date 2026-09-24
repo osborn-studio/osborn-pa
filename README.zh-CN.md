@@ -1,86 +1,70 @@
 # OSBORN PA
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+[English](README.md) · [文档导航](docs/README.md) · [开发指南](CONTRIBUTING.md) · [访问网站](https://www.osbornpa.com)
 
-OSBORN PA 是连接知识采集、阅读、日历、目标管理和研究交接的个人助理 monorepo。仓库包含 Web 应用、采集客户端、知识 MCP 服务及共享契约。
+OSBORN PA 是连接个人规划、日历、任务看板与知识库的个人智能助理。知识流程围绕内容剪藏、PA Cloud 规范入库、文章质量评分、精读，以及 Obsidian Markdown 持久化展开。
 
-## 架构
+**PA Cloud 是规范记忆的权威层；Obsidian 是持久、可读的本地知识界面。** 剪藏客户端保持轻量，身份、去重和处理合同由云端负责。
 
-**PA Cloud 是规范知识记录的权威来源；Obsidian 是持久化的本地知识界面。**
+## 仓库包含什么
 
-- 采集客户端负责采集内容，展示保存、排队和重复状态。
-- PA Cloud 负责规范 ID、去重、内容增强、历史记录和同步契约；`/api/knowledge-save` 保持为规范采集入口。
-- 本地物化层通过 Markdown 和 frontmatter 保留规范 ID 与来源信息。
-- PA Reader 展示 Brain 成果、记录阅读反馈并导出研究候选。S3 交接中的验证基于本地合成样例，不代表生产部署或 Alpha 集成已经完成。
+- Web 应用：工作台、日历、要事矩阵、日记，以及 Inbox、今日、明日、本周、下周、本月、下月、今年、终身九个目标看板。
+- 知识库：阅读器、文章质量评分、阅读队列、收藏活动和来源策略；具体能力受账号权限与发布开关控制。
+- 采集入口：Chrome／Safari 剪藏扩展、Telegram 集成，以及知识 MCP 工作区和共享领域／SDK 包。
+- 可靠性基础：规范回执、不可变正文版本、限量任务处理、持久化投递检查点和事件 UUID 校验。
 
-## 仓库结构
+**代码存在不代表生产功能已开启。** 最近核验的[发布快照为 2026-09-22 UTC](docs/releases/2026-09-22-capture-binding.md)，包含 PR #44 的回执整改，但生产 capture-v2 仍关闭。每日 IMA → PA → 评分 → Obsidian 自动化、来源元数据集成、手机渠道完整验收尚未完成。`main` 还包含该生产版本未发布的其他工作。
 
-| 路径 | 用途 |
-| --- | --- |
-| `apps/web/` | Next.js 应用：工作台、知识阅读器、日历、目标与 API |
-| `apps/bot-telegram/` | Python Telegram 采集客户端 |
-| `apps/clipper-chrome/` | Chrome 采集扩展 |
-| `apps/clipper-safari/` | Safari 采集扩展与打包 |
-| `apps/knowledge-mcp/` | 知识 API 的 MCP 接口 |
-| `packages/domain/` | 共享领域契约与生成产物 |
-| `packages/sdk/` | 共享 SDK |
-| `packages/prompt-kit/` | 共享提示词工具 |
-| `packages/life-horizon/` | Life Horizon 领域模块 |
-| `docs/` | 产品、架构、运维、迁移与交接文档 |
-| `archive/` | 历史原型与镜像 |
+## 快速开始
 
-## 本地开发
-
-需要 **Node.js 22 或更新版本**及 npm。Telegram 开发还需要 Python 和对应依赖；Safari 打包有独立的平台要求。
+需要 Node.js **22+** 和 npm；CI 覆盖 Node 22、24。
 
 ```bash
 git clone https://github.com/osborn-studio/osborn-pa.git
 cd osborn-pa
 npm ci
-cp apps/web/.env.example apps/web/.env.local
-```
-
-如果已有 `.env.local`，跳过复制。使用登录和数据功能前，先配置开发用 Supabase 项目：
-
-- `NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_ANON_KEY`：浏览器登录配置，需补充到复制后的模板中。
-- `SUPABASE_URL`、`SUPABASE_SERVICE_ROLE_KEY`：服务端数据访问；service-role 密钥只能保留在服务端。
-- 其他集成凭据按所启用功能配置。数据库准备和上线前提见[运维手册](docs/osborn-pa-cloud/13_RUNBOOK.md)与[认证设计](docs/osborn-pa-cloud/37_MULTI_TENANT_AUTH.md)。
-
-不要提交 `.env.local` 或凭据。仅复制环境模板并不等于完成数据库配置。
-
-```bash
+cp -n apps/web/.env.example apps/web/.env.local
+# 按下方账号运行手册配置开发用 Supabase 项目。
 npm run dev --workspace human-calendar
 ```
 
-访问 `http://localhost:3000`。Web 应用在 package manifest 中的 workspace 名称是 `human-calendar`。
+打开 http://localhost:3000。`human-calendar` 是 OSBORN PA Web 应用的 workspace 包名。环境示例只是起点，不是完整生产配置；登录及云端功能需要对应服务、数据库结构与凭据，请按[账号配置手册](docs/osborn-pa-cloud/41_ACCOUNT_SYSTEM_RUNBOOK.md)准备。凭据不得提交 Git；功能开关须通过各自验收后再开启。本地测试不需要生产凭据。
 
-## 验证命令
+## 代码库导航
 
-在仓库根目录执行：
-
-| 命令 | 用途 |
+| 路径 | 职责 |
 | --- | --- |
-| `npm run test:shared` | 领域契约、SDK 和提示词工具测试 |
-| `npm run test:web` | Web 单元与集成测试 |
-| `npm run build --workspace human-calendar` | Web 生产构建 |
-| `npm run check:contracts` | 只检查生成契约，不重写文件 |
-| `npm run build:contracts` | 修改契约源文件后重新生成产物 |
-| `npm run ci:all` | 包含采集客户端和治理检查的完整 CI |
-| `osstack neat --all --format json` | 文档与指令卫生审计；需要另行安装 osstack CLI |
+| [apps/web](apps/web) | Next.js 页面、API、本地状态与运维脚本 |
+| [apps/clipper-chrome](apps/clipper-chrome/README.md)、[apps/clipper-safari](apps/clipper-safari/README.md) | 浏览器剪藏客户端 |
+| [apps/bot-telegram](apps/bot-telegram) | Telegram 集成 |
+| [apps/knowledge-mcp](apps/knowledge-mcp/README.md) | 知识 MCP 工作区 |
+| [packages](packages) | 领域、Life Horizon、SDK 与 prompt-kit 共享包 |
+| [supabase](supabase) | 版本化迁移与数据库合同 |
+| [scripts](scripts) | 工作区治理、生成资源及验证工具 |
+| [docs](docs/README.md) | 当前文档入口、子系统合同与历史记录 |
+| [archive](archive) | 历史原型与镜像，不是默认开发源 |
 
-部分迁移治理检查会读取旧工作区状态。执行旧版同步命令前请阅读[开发工作流](docs/migration/DEVELOPER_WORKFLOW.md)。`sync:*:force` 会覆盖 monorepo 适配，不属于安装步骤。
+## 开发验证
 
-## 文档入口
+```bash
+npm run ci:workspace                 # 工作区治理与共享包验证
+npm run test:web                     # Web 单元与合同测试
+node --test apps/web/scripts/test-ima-import-plan.mjs apps/web/scripts/test-capture-delivery.mjs
+npm run build --workspace human-calendar
+```
 
-从[文档索引](docs/README.md)开始：
+数据库／浏览器集成测试使用 `127.0.0.1:55439` 上的临时 PostgreSQL 17 和 Playwright，参见[知识功能验证入口](docs/knowledge-implementation/README.md)及 [CI 工作流](.github/workflows/knowledge-reader.yml)。不要让测试脚本连接业务数据库。
 
-- [产品与架构](docs/osborn-pa-cloud/README.md)
-- [运维手册](docs/osborn-pa-cloud/13_RUNBOOK.md)
-- [知识流水线工程说明](apps/web/docs/knowledge-pipeline/ENGINEERING.md)
-- [PA → Brain 第一站交接](docs/handoffs/pa-brain-s1/README.md)
-- [PA Reader / Brain 第三站交接](docs/handoffs/pa-brain-s3/README.md)
-- [第四站开工条件与待办](docs/handoffs/pa-brain-s3/HANDOFF-S4.md)
-- [知识 MCP 配置](apps/knowledge-mcp/README.md)
-- [Chrome](apps/clipper-chrome/README.md)与[Safari](apps/clipper-safari/README.md)配置
+## 开发约定
 
-有日期的计划与审计只描述记录时的版本，不自动代表当前部署状态。贡献规则见 [AGENTS.md](AGENTS.md)。[原始 bootstrap README](docs/migration/BOOTSTRAP_README.md)已保留为历史资料。
+先读 [CONTRIBUTING.md](CONTRIBUTING.md) 和 [AGENTS.md](AGENTS.md)。日常开发以本仓库为准；旧源同步命令只供迁移使用，不是日常更新步骤，`:force` 版本可能覆盖当前改动。保留生成资源的来源关系，不覆盖原始 Vault 笔记。方案、测试通过、代码合并与生产发布是不同状态，分别记录。
+
+最新自动化合同见 [IMA 预检](apps/web/docs/ima-import-automation.md)与[持久化投递](apps/web/docs/capture-delivery.md)。后者说明了先部署服务端的顺序、错误分类，以及保留原事件 ID 的旧检查点恢复方法。
+
+## 交接与文档维护
+
+- [PA → Brain 第一站](docs/handoffs/pa-brain-s1/README.md)与 [PA Reader / Brain 第三站](docs/handoffs/pa-brain-s3/README.md)。
+- [第四站开工条件](docs/handoffs/pa-brain-s3/HANDOFF-S4.md)：本地合成验证不代表 Alpha 生产集成已经完成。
+- [完整文档目录](docs/CATALOG.md)与[历史 bootstrap README](docs/migration/BOOTSTRAP_README.md)。
+
+另行安装 osstack 后，运行 `osstack neat --all --format json` 审计其识别的文档和指令载体。该检查不替代链接检查或业务验证。

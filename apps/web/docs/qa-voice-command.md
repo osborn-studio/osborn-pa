@@ -3,8 +3,7 @@
 ## Test Environment
 - Production: osbornpa.com
 - Devices: Desktop Chrome, iPhone Safari, Android Chrome
-- Prerequisites: Logged in with a Supabase session (the legacy
-  `humaner_session` cookie is retired). `/api/voice-command` requires a
+- Prerequisites: Logged in with a Supabase session. `/api/voice-command` requires a
   privileged caller: the browser FAB works through the session cookie;
   external clients such as the iOS Shortcut must send
   `Authorization: Bearer <INTEGRATION_TOKEN>` and must be updated whenever

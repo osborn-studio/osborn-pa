@@ -155,6 +155,58 @@ describe('outbox.replay — happy path', () => {
   });
 });
 
+describe('outbox.replay — stale goal column patches', () => {
+  it('dead-letters legacy goal column patches that lack an updated_at precondition', async () => {
+    await enqueue({
+      entity: 'goals',
+      op: 'patch',
+      ref_id: 'g1',
+      request: {
+        url: '/api/life/goals?id=g1',
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: { column: 'today' },
+      },
+    });
+
+    const fetcher = vi.fn(async () => ({ ok: true, status: 200 }));
+    const summary = await replay({ fetcher });
+
+    expect(summary).toEqual({ attempted: 1, synced: 0, failed: 0, dead: 1 });
+    expect(fetcher).not.toHaveBeenCalled();
+    const dead = await listDead();
+    expect(dead[0].last_error).toContain('unversioned goal column patch');
+  });
+
+  it('allows guarded goal column patches to reach the server', async () => {
+    await enqueue({
+      entity: 'goals',
+      op: 'patch',
+      ref_id: 'g1',
+      request: {
+        url: '/api/life/goals?id=g1',
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: {
+          column: 'tomorrow',
+          ifUnmodifiedSince: '2026-08-18T01:06:58.98618+00:00',
+        },
+      },
+    });
+
+    const fetcher = vi.fn(async () => ({ ok: true, status: 200 }));
+    const summary = await replay({ fetcher });
+
+    expect(summary).toEqual({ attempted: 1, synced: 1, failed: 0, dead: 0 });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [, init] = fetcher.mock.calls[0];
+    expect(JSON.parse(init.body)).toEqual({
+      column: 'tomorrow',
+      ifUnmodifiedSince: '2026-08-18T01:06:58.98618+00:00',
+    });
+  });
+});
+
 describe('outbox.replay — backoff and dead-letter', () => {
   it('keeps an entry pending after the first failure (attempts=1)', async () => {
     await enqueue({

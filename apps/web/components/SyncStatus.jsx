@@ -210,7 +210,7 @@ export default function SyncStatus() {
               </button>
             </div>
             <p style={{ margin: '0 0 12px', fontSize: 11, color: 'rgba(232,230,225,.5)', lineHeight: 1.5 }}>
-              这些操作在网络恢复后多次重试仍未成功。可以重试或丢弃。
+              这些操作尚未同步成功。已发送的阅读操作须先确认结果；同篇文章的后续操作会等待，避免旧状态覆盖新状态。
             </p>
             {dead.map((row) => (
               <div
@@ -239,11 +239,16 @@ export default function SyncStatus() {
                       {row.last_error}
                     </div>
                   )}
+                  {!outbox.canRetry(row) && (
+                    <div style={{ fontSize: 10, color: '#e85d5d', marginTop: 2 }}>
+                      已有更新的阅读操作；旧操作已被拒绝，不能重试，可丢弃。
+                    </div>
+                  )}
                 </div>
                 <button
                   type="button"
-                  disabled={row.retryable === false}
-                  title={row.retryable === false ? "请丢弃冲突操作，刷新后重新执行" : "重试原操作"}
+                  disabled={!outbox.canRetry(row)}
+                  title={!outbox.canRetry(row) ? '该操作无法重试，请检查冲突并刷新列表' : '重试这次操作'}
                   onClick={async () => { await outbox.retry(row.seq); await refreshAll(); }}
                   style={{
                     padding: '5px 10px',
@@ -252,13 +257,16 @@ export default function SyncStatus() {
                     background: 'rgba(93,175,184,.12)',
                     color: '#5dafb8',
                     fontSize: 11,
-                    cursor: 'pointer',
+                    cursor: outbox.canRetry(row) ? 'pointer' : 'not-allowed',
+                    opacity: outbox.canRetry(row) ? 1 : 0.5,
                   }}
                 >
                   {row.retryable === false ? "需重新操作" : "重试"}
                 </button>
                 <button
                   type="button"
+                  disabled={!outbox.canDiscard(row)}
+                  title={!outbox.canDiscard(row) ? '请先重试确认这次操作的结果；确认前不能丢弃' : '丢弃未发送或已明确拒绝的操作'}
                   onClick={async () => { await outbox.discard(row.seq); await refreshAll(); }}
                   style={{
                     padding: '5px 10px',
@@ -270,7 +278,7 @@ export default function SyncStatus() {
                     cursor: 'pointer',
                   }}
                 >
-                  {row.entity === "knowledge" && row.dedupe_key?.startsWith("knowledge:event:") ? "丢弃该条目待同步操作" : "丢弃"}
+                  {!outbox.canDiscard(row) ? '待确认' : row.dedupe_key?.startsWith('knowledge:event:') ? '丢弃该条目待同步操作' : '丢弃'}
                 </button>
               </div>
             ))}
