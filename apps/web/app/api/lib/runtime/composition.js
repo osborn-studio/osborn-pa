@@ -1,4 +1,6 @@
-import { generateDigestOnSave, getServiceSupabase } from "../knowledge/supabase.js";
+import { legacyKnowledgeConsumerState } from "../../../../lib/local/legacy-knowledge-consumer-policy.js";
+import { legacyCanonicalIngestEnabled, saveLegacyCapture } from "../knowledge/legacy-capture-adapter.js";
+import { getServiceSupabase } from "../knowledge/supabase.js";
 import { createActivityRepository } from "../repositories/activity-supabase.js";
 import { persistCanonical } from "../knowledge/canonical-store.js";
 import { extractAndStoreGrains } from "../knowledge/grain-store.js";
@@ -77,6 +79,18 @@ export function createKnowledgeService(scope = {}) {
       // so a user-scoped save must go through the service client; the
       // repository still stamps user_id and applies scope on every write.
       const userId = context.userId || scope.userId || null;
+      if (legacyCanonicalIngestEnabled(userId)) {
+        return saveLegacyCapture(payload, { db: getServiceSupabase(), userId });
+      }
+      // Do not acknowledge new legacy writes when their consumer is retired.
+      // This check precedes database construction, extraction and paid enrichment.
+      // Canonical dispatch above is independent and never falls back here.
+      const consumer = legacyKnowledgeConsumerState();
+      if (!consumer.active) {
+        const code = consumer.code === "LEGACY_KNOWLEDGE_RETIRED"
+          ? "KNOWLEDGE_INGEST_PAUSED" : consumer.code;
+        return { error: code, code, statusCode: 503 };
+      }
       const sb = userId ? getServiceSupabase() : null;
       const effScope = userId ? { userId, scopeReads: true } : scope;
       const repo = createKnowledgeRepository(effScope, { supabase: sb });
@@ -86,7 +100,6 @@ export function createKnowledgeService(scope = {}) {
         repo,
         reviewRepo,
         activityRepo,
-        generateDigestOnSave: (args) => generateDigestOnSave(args, effScope),
         persistCanonical: (args) => persistCanonical(args, effScope),
         enrichGrains: (args) => extractAndStoreGrains(args, effScope),
         userId,

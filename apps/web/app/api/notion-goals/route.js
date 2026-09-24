@@ -145,7 +145,14 @@ export async function POST(request) {
   if (isCanonicalEnabled()) {
     try {
       const { userId } = await resolveUserIdOrOwner(request);
-      const wire = { text: body.text, column: body.column, status: body.status, source: body.source, note: body.note };
+      const wire = {
+        text: payload.text,
+        column: payload.column,
+        clientColumnIntent: body.clientColumnIntent,
+        status: payload.status,
+        source: payload.source,
+        note: payload.note,
+      };
       const created = await createGoalCanonical(wire, buildScope({ userId }));
       // Best-effort Notion mirror (ADR-015 — keep Notion as a read-only mirror).
       waitUntil(mirrorToNotionCreate(payload, created.id));

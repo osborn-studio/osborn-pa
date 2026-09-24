@@ -285,7 +285,7 @@ The current architecture work should use three complementary review lenses:
 ## Runtime Observations
 
 - `osbornpa.com` is deployed on Vercel.
-- Non-API pages redirect to `/login` when `humaner_session` is absent.
+- Protected pages redirect to `/login` when no validated Supabase user exists.
 - Knowledge APIs use Bearer `INBOX_TOKEN`.
 - `GET /api/obsidian-write/health` is currently public and returns `{ ok: true }`.
 - `POST /api/life/links` is deployed and returns `401` without a bearer token,

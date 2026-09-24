@@ -70,25 +70,73 @@ export async function listGoals(scope = {}) {
   const { data, error } = await query;
   if (error) throw new Error(`supabase: ${error.message}`);
   const rows = data || [];
-  const rollovers = scope.userId ? resolveGoalRollovers(rows) : [];
-  const moved = new Map(rollovers.map((rollover) => [rollover.id, rollover.to]));
+  // Legacy wide reads do not authorize automatic writes to other owners' rows.
+  const ownedRows = scope.userId ? rows.filter((row) => row.user_id === scope.userId) : [];
+  const originals = new Map(ownedRows.map((row) => [row.id, row]));
+  const rollovers = resolveGoalRollovers(ownedRows);
+  const refreshed = new Map();
   for (const rollover of rollovers) {
-    const { error: rolloverError } = await sb
+    const version = originals.get(rollover.id).updated_at;
+    // Validate the DB timestamp, but pass the original string to CAS unchanged:
+    // converting it to a Date/ISO string would discard Postgres microseconds.
+    if (typeof version !== "string" ||
+        !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/.test(version) ||
+        !Number.isFinite(Date.parse(version))) {
+      throw new Error(`supabase rollover: invalid updated_at for goal ${rollover.id}`);
+    }
+    const { data: updated, error: rolloverError } = await sb
       .from("goals")
       .update({ column_name: rollover.to })
       .eq("id", rollover.id)
-      .eq("user_id", scope.userId);
+      .eq("user_id", scope.userId)
+      .eq("updated_at", version)
+      .select("*")
+      .maybeSingle();
     if (rolloverError) throw new Error(`supabase rollover: ${rolloverError.message}`);
+    if (updated) {
+      refreshed.set(rollover.id, updated);
+      continue;
+    }
+    // A zero-row update is a CAS miss. Respect the concurrent decision without
+    // retrying rollover; deletion or loss of ownership removes it from this list.
+    const { data: current, error: readError } = await sb
+      .from("goals")
+      .select("*")
+      .eq("id", rollover.id)
+      .eq("user_id", scope.userId)
+      .maybeSingle();
+    if (readError) throw new Error(`supabase rollover reread: ${readError.message}`);
+    refreshed.set(rollover.id, current);
   }
-  return rows.map((row) => rowToWireFormat(
-    moved.has(row.id) ? { ...row, column_name: moved.get(row.id) } : row,
-  ));
+  // Keep the initial SELECT order, replacing whole rows (including DB versions).
+  return rows.flatMap((row) => {
+    const current = refreshed.has(row.id) ? refreshed.get(row.id) : row;
+    return current ? [rowToWireFormat(current)] : [];
+  });
 }
 
 function validationError(message) {
   const err = new Error(message);
   err.statusCode = 400;
   return err;
+}
+
+export function normalizeGoalCreatePayload(payload) {
+  if (!payload?.text) throw validationError("text is required");
+  if (payload.source === "manual" && !payload.column) {
+    throw validationError("column is required for manual goal creation");
+  }
+  const column = payload.column || "today";
+  if (!GOAL_HORIZONS.includes(column)) throw validationError(`invalid column: ${column}`);
+  if (payload.clientColumnIntent !== undefined) {
+    if (!GOAL_HORIZONS.includes(payload.clientColumnIntent)) throw validationError("invalid column intent");
+    if (payload.clientColumnIntent !== column) throw validationError("column intent mismatch");
+  }
+  if (payload.source === "manual" && !payload.clientColumnIntent) {
+    throw validationError("column intent is required for manual goal creation");
+  }
+  if (payload.status && !GOAL_STATUSES.includes(payload.status)) throw validationError("invalid status");
+  return { ...payload, column };
 }
 
 function applyOptionalGoalFields(target, payload) {
@@ -114,22 +162,18 @@ function applyOptionalGoalFields(target, payload) {
 
 /** POST — create a new goal. Returns the wire-format row. */
 export async function createGoal(payload, scope = {}) {
-  if (!payload?.text) {
-    const err = new Error("text is required");
-    err.statusCode = 400;
-    throw err;
-  }
-  const column = payload.column || "today";
-  if (!GOAL_HORIZONS.includes(column)) throw validationError("invalid column");
-  if (payload.status && !GOAL_STATUSES.includes(payload.status)) throw validationError("invalid status");
+  const normalized = normalizeGoalCreatePayload(payload);
   const insert = {
-    title: payload.text,
-    column_name: column,
-    status: payload.status || "todo",
-    source_channel: payload.source || "web",
-    notes: payload.note || null,
+    title: normalized.text,
+    column_name: normalized.column,
+    status: normalized.status || "todo",
+    source_channel: normalized.source || "web",
+    notes: normalized.note || null,
   };
-  applyOptionalGoalFields(insert, payload);
+  if (normalized.source === "manual" && normalized.clientColumnIntent) {
+    insert.rollover_policy = "manual";
+  }
+  applyOptionalGoalFields(insert, normalized);
   // Stamp ownership when known. Safe even today: the column already
   // defaults to the owner, so an explicit owner id is identical.
   if (scope.userId) insert.user_id = scope.userId;
@@ -154,7 +198,11 @@ export async function updateGoal(id, patch, scope = {}) {
   if (patch.text !== undefined) row.title = patch.text;
   if (patch.column !== undefined) {
     if (!GOAL_HORIZONS.includes(patch.column)) throw validationError("invalid column");
+    if (!patch.ifUnmodifiedSince || typeof patch.ifUnmodifiedSince !== "string") {
+      throw validationError("column patch precondition is required");
+    }
     row.column_name = patch.column;
+    if (patch.rolloverPolicy === undefined) row.rollover_policy = "manual";
   }
   if (patch.done !== undefined) {
     row.done = !!patch.done;
@@ -192,12 +240,15 @@ export async function updateGoal(id, patch, scope = {}) {
 
   const sb = getSupabaseClient();
   let query = sb.from("goals").update(row).eq("id", id);
+  if (patch.ifUnmodifiedSince !== undefined) query = query.eq("updated_at", patch.ifUnmodifiedSince);
   // When scoping is active, a user can only patch rows they own.
   if (scope.scopeReads && scope.userId) query = query.eq("user_id", scope.userId);
   const { data, error } = await query.select("*").single();
   if (error?.code === "PGRST116") {
-    const err = new Error("not found");
-    err.statusCode = 404;
+    const err = patch.ifUnmodifiedSince !== undefined
+      ? new Error("stale goal update")
+      : new Error("not found");
+    err.statusCode = patch.ifUnmodifiedSince !== undefined ? 409 : 404;
     throw err;
   }
   if (error) throw new Error(`supabase: ${error.message}`);

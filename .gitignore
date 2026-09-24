@@ -24,3 +24,13 @@ apps/clipper-safari/**/xcuserdata/
 supabase/.temp/
 supabase/.branches/
 .superpowers/
+
+# Local osstack execution traces and synthetic browser evidence; regenerate with
+# scripts/verify-knowledge-foundation.mjs. Keep curated validation docs in Git.
+/LOOP-STATE.json
+/STATE.md
+/docs/knowledge-implementation/evidence/
+/release/osstack-proof-*
+/release/osstack-scorecard-*
+/reports/osstack-report-*
+/tasks/archive/

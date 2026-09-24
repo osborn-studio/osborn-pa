@@ -1,50 +1,87 @@
 // app/api/knowledge-content/route.js — Fetch full article content
 // GET /api/knowledge-content?id=<uuid>
 // Reads from Supabase saved_urls.content column (stored at save time)
-// Auth: Bearer INBOX_TOKEN
+// Auth: concrete session user or private integration principal.
 
+import { hash, validatePins } from '../lib/brain-cloud/contract.js';
 import { NextResponse } from "next/server";
-import { getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
-import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
-
-async function auth(request) {
-  return privilegedAuth(request);
-}
+import { getServiceSupabase } from "../lib/knowledge/supabase.js";
+import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
+import { UUID, translationPreflight } from "../lib/knowledge/translation-artifacts.js";
 
 export async function GET(request) {
-  if (!(await auth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const { userId } = await resolveAuthorizedUser(request);
+  if (!userId || !UUID.test(userId) || !process.env.OWNER_USER_ID || userId !== process.env.OWNER_USER_ID) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const url = new URL(request.url);
-  const id = url.searchParams.get("id");
+  const id = url.searchParams.get("id")?.toLowerCase();
   if (!id) {
     return NextResponse.json({ error: "id parameter required" }, { status: 400 });
   }
-  const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (!uuidRe.test(id)) {
+  if (!UUID.test(id)) {
     return NextResponse.json({ error: "id must be a valid UUID" }, { status: 400 });
   }
 
-  const { userId } = await resolveUserIdOrOwner(request);
-  const scope = buildScope({ userId });
-
   try {
-    const sb = getSupabase();
-    const { data: article, error } = await applyReadScope(
-      sb.from("saved_urls").select("*").eq("id", id),
-      scope
-    ).single();
+    const sb = getServiceSupabase();
+    const readOriginal = () => sb.from("saved_urls").select("*").eq("id", id).eq("user_id", userId).single();
+    let { data: article, error } = await readOriginal();
+    if (error || !article) return NextResponse.json({ error: "Article not found" }, { status: 404 });
+    let source = null;
+    let translationStatus = 'available';
+    try {
+      source = await translationPreflight(sb, userId, id);
+      // Original and artifacts share the final locked source snapshot.
+      article = source.original;
+      if (!article || article.id !== id || article.user_id !== userId || article.content !== source.body) throw new Error('Invalid source snapshot');
+    } catch (err) {
+      source = null;
+      translationStatus = err.status === 409 ? 'stale' : 'unavailable';
+      if (!err.status || (err.status >= 500 && err.message !== 'TRANSLATION_SCHEMA_UNAVAILABLE'))
+        console.error('[knowledge-content] translation', err.rpcCode || 'UNKNOWN');
+      if (err.status === 404) return NextResponse.json({ error: "Article not found" }, { status: 404 });
+      // Additive schema rollout must never prevent reading the original. Read
+      // again after a conflict so the response cannot pair an old body with a new pin.
+      ({ data: article, error } = await readOriginal());
+      if (error || !article) return NextResponse.json({ error: "Article not found" }, { status: 404 });
+    }
 
-    if (error || !article) {
-      return NextResponse.json({ error: "Article not found" }, { status: 404 });
+    let canonicalPins=null,contentStatus='legacy';
+    if(process.env.BRAIN_MACHINE_ENABLED==='owner') {
+      // New captures deliberately keep a legacy placeholder. Project the exact
+      // owned canonical revision for reading; never overwrite saved_urls.
+      const {data:canonical,error:canonicalError}=await sb.rpc('brain_machine_access',{p_user:userId,p_action:'reader_source',p_input:{saved_id:id}});
+      if(!canonicalError&&canonical?.code==='BRAIN_NOT_FOUND')return NextResponse.json({error:'Article not found'},{status:404});
+      try {
+        if(canonicalError||canonical?.ok!==true||!['canonical','legacy_unverified','canonical_unavailable'].includes(canonical.content_status)||!(canonical.body===null||typeof canonical.body==='string'))throw new Error('Invalid canonical reader snapshot');
+        contentStatus=canonical.content_status;
+        if(canonical.pins) {
+          validatePins(canonical.pins);
+          if(contentStatus!=='canonical'||canonical.pins.saved_id!==id||typeof canonical.body!=='string'||hash(canonical.body)!==canonical.pins.body_hash)throw new Error('Invalid canonical reader snapshot');
+        }else if(contentStatus==='canonical'||contentStatus==='canonical_unavailable'&&canonical.body!==null)throw new Error('Invalid canonical reader snapshot');
+        if(!canonical.pins||!source||['item_id','revision_id','body_hash','capture_epoch'].some(k=>source[k]!==canonical.pins[k])) {
+          source=null;translationStatus='stale';
+        }
+        article={...article,content:canonical.body};canonicalPins=source?null:canonical.pins;
+      } catch {
+        // A failed canonical projection is not proof that a legacy placeholder is
+        // the original. Retain stored data, but make this read's failure explicit.
+        article={...article,content:null};source=null;translationStatus='unavailable';contentStatus='canonical_unavailable';
+      }
+
     }
 
     return NextResponse.json({
+      content_status: contentStatus,
+      translation_status: translationStatus,
+      translations: source?.artifacts || [],
+      source_revision: source ? { item_id: source.item_id, revision_id: source.revision_id,
+        body_hash: source.body_hash, capture_epoch: source.capture_epoch, target_language: source.target_language, recipe_version: source.recipe_version } : canonicalPins,
       id: article.id,
+      user_id: userId,
       title: article.title,
       summary: article.summary || null,
+      digest: article.digest || null,
       content: article.content || null,
       source: article.url || null,
       tags: article.tags || [],
@@ -53,9 +90,9 @@ export async function GET(request) {
       saved: article.created_at,
       read_at: article.read_at,
       obsidian_path: article.obsidian_path,
-    });
+    }, { headers: { "Cache-Control":"private, no-store", Vary:"Cookie, Authorization" } });
   } catch (err) {
-    console.error("[knowledge-content]", err);
-    return NextResponse.json({ error: err.message }, { status: 500 });
+    console.error("[knowledge-content]", "READ_FAILED");
+    return NextResponse.json({ error: "Content unavailable" }, { status: 500 });
   }
 }

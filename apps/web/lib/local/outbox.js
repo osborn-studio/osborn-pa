@@ -22,6 +22,7 @@
 
 import { getDb } from './db.js';
 import { safeRead, safeWrite } from './repos/_helpers.js';
+import { createReaderEventUuid, readerStatusBucket } from './knowledge-reader-status.js';
 
 export const OUTBOX_STATUS = Object.freeze({
   pending: 'pending',
@@ -73,6 +74,91 @@ function stringifyBody(obj) {
   return typeof obj === 'string' ? obj : JSON.stringify(obj);
 }
 
+// Reader receipts make attempted requests immutable. Keep this specialization
+// local to knowledge-read; other retained queues keep their existing semantics.
+function isBridge(entry) {
+  return entry?.entity === 'knowledge' && entry.dedupe_key?.startsWith('knowledge:event:');
+}
+function isReader(entry) {
+  return entry?.request?.url === '/api/knowledge-read' && !isBridge(entry);
+}
+function isOrderedKnowledge(entry) { return isReader(entry) || isBridge(entry); }
+function readerItem(entry) {
+  const id = parseBody(entry.request.body).id;
+  return typeof id === 'string' ? id.toLowerCase() : id;
+}
+function readerRejected(entry) { return entry.knowledge_rejected && !entry.knowledge_ambiguous; }
+function readerAttempted(entry) {
+  return !!(entry.knowledge_attempted || entry.attempts || entry.last_attempt_at
+    || entry.status === OUTBOX_STATUS.inFlight || entry.status === OUTBOX_STATUS.dead);
+}
+async function enqueueReader(db, entry) {
+  const body = parseBody(entry.request.body);
+  const request = { ...entry.request, body: stringifyBody({ ...body, event_uuid: body.event_uuid || createReaderEventUuid() }) };
+  let seq = null;
+  const written = await safeWrite(async () => db.transaction('rw', db.table('outbox'), async () => {
+    const rows = await db.table('outbox').filter(r => isReader(r) && readerItem(r) === readerItem(entry) && r.status !== OUTBOX_STATUS.synced).toArray();
+    const last = rows.sort((a, b) => b.seq - a.seq)[0];
+    const stamp = new Date().toISOString();
+    for (const row of rows) {
+      if (readerRejected(row)) await db.table('outbox').put({ ...row, knowledge_superseded: true, updated_at: stamp });
+    }
+    // Only the tail can coalesce: archive also changes read, so crossing a
+    // different bucket would change the meaning/order of the user's intents.
+    const lastBody = last && parseBody(last.request.body);
+    const lastBucket = readerStatusBucket(lastBody?.status);
+    if (last && last.status === OUTBOX_STATUS.pending && !readerAttempted(last)
+      && lastBody.event_uuid && lastBucket
+      && last.dedupe_key === makeDedupeKey({ ...last, dedupeBucket: lastBucket })
+      && last.dedupe_key === entry.dedupe_key) {
+      seq = last.seq;
+      await db.table('outbox').put({ ...last, request, updated_at: stamp });
+    } else {
+      seq = await db.table('outbox').add({ ...entry, request, status: OUTBOX_STATUS.pending,
+        attempts: 0, created_at: stamp, updated_at: stamp });
+    }
+  }));
+  if (written !== true) return null;
+  // The successful IDB transaction is the durable acknowledgement. A newer
+  // concurrent intent may legitimately replace this tail before a readback;
+  // that is coalescing, not a storage failure. prepareReader still reads back
+  // the exact immutable UUID/body before sending to the network.
+  notify();
+  return seq;
+}
+
+// Upgrade legacy bodies and mark the attempt in one durable transaction BEFORE
+// fetch. Read back because safeWrite absorbs failures. Re-read the current tail
+// body rather than sending a stale replay snapshot after a concurrent enqueue.
+async function prepareReader(seq, now) {
+  let prepared = null;
+  const written = await safeWrite(async db => db.transaction('rw', db.table('outbox'), async () => {
+    const current = await db.table('outbox').get(seq);
+    if (!current || current.status !== OUTBOX_STATUS.pending || readerRejected(current) || current.knowledge_superseded) return;
+    const earlier = await db.table('outbox').filter(r => isOrderedKnowledge(r) && readerItem(r) === readerItem(current)
+      && r.seq < seq && r.status !== OUTBOX_STATUS.synced && !(isReader(r) && readerRejected(r))).first();
+    if (earlier) return;
+    const body = parseBody(current.request.body);
+    prepared = { ...current, knowledge_attempted: true, status: OUTBOX_STATUS.inFlight,
+      knowledge_ambiguous: !!current.knowledge_ambiguous || (!body.event_uuid && readerAttempted(current)),
+      last_attempt_at: new Date(now).toISOString(),
+      request: { ...current.request, body: stringifyBody({ ...body, event_uuid: body.event_uuid || createReaderEventUuid() }) } };
+    await db.table('outbox').put(prepared);
+  }));
+  if (written !== true || !prepared) return null;
+  const persisted = await safeRead(db => db.table('outbox').get(seq), null);
+  return persisted?.status === OUTBOX_STATUS.inFlight && persisted.knowledge_attempted
+    && persisted.request.body === prepared.request.body ? persisted : null;
+}
+
+function isLegacyUnversionedGoalColumnPatch(entry) {
+  if (entry?.entity !== 'goals' || entry?.op !== 'patch') return false;
+  const method = String(entry.request?.method || '').toUpperCase();
+  if (method !== 'PATCH') return false;
+  const body = parseBody(entry.request?.body);
+  return body.column !== undefined && !body.ifUnmodifiedSince;
+}
+
 /**
  * Enqueue a mutation. If an existing pending entry has the same dedupe key,
  * its payload is merged (last-writer-wins on overlapping body fields) and the
@@ -96,6 +182,7 @@ export async function enqueue({ entity, op, ref_id = null, request, dedupeBucket
   if (!db) return null; // SSR / no IDB — caller should have already attempted optimistic UI
 
   const dedupeKey = makeDedupeKey({ entity, op, ref_id, dedupeBucket });
+  if (isReader({ request })) return enqueueReader(db, { entity, op, ref_id, request, dedupe_key: dedupeKey });
   const now = new Date().toISOString();
 
   let resultSeq = null;
@@ -188,12 +275,20 @@ export async function deadCount() {
 }
 
 async function markStatus(seq, patch, nowMs) {
-  await safeWrite(async (db) => {
+  await safeWrite(async (db) => db.transaction('rw', db.table('outbox'), async () => {
     const cur = await db.table('outbox').get(seq);
     if (!cur) return;
+    if (isReader(cur) && patch.knowledge_rejected) {
+      patch = { ...patch, knowledge_rejected: !cur.knowledge_ambiguous };
+      if (patch.knowledge_rejected) {
+        const newer = await db.table('outbox').filter(r => isReader(r)
+          && readerItem(r) === readerItem(cur) && r.seq > seq).first();
+        if (newer) patch.knowledge_superseded = true;
+      }
+    }
     const stamp = (typeof nowMs === 'number' ? new Date(nowMs) : new Date()).toISOString();
     await db.table('outbox').put({ ...cur, ...patch, updated_at: stamp });
-  });
+  }));
 }
 
 /**
@@ -201,31 +296,44 @@ async function markStatus(seq, patch, nowMs) {
  * before it is marked synced/pending/dead. Recover those interrupted rows on
  * every replay so reconnecting the iPhone does not leave mutations stranded.
  */
-async function recoverInFlight() {
-  await safeWrite(async (db) => {
-    const rows = await db.table('outbox').filter((r) => r.status === OUTBOX_STATUS.inFlight).toArray();
+async function recoverInFlight(include) {
+  await safeWrite(async (db) => db.transaction('rw', db.table('outbox'), async () => {
+    const rows = await db.table('outbox').filter((r) => r.status === OUTBOX_STATUS.inFlight && include(r)).toArray();
     if (!rows.length) return;
     const now = new Date().toISOString();
     await db.table('outbox').bulkPut(rows.map((row) => ({
       ...row,
       status: OUTBOX_STATUS.pending,
+      ...(isOrderedKnowledge(row) ? { knowledge_attempted: true, knowledge_ambiguous: true, knowledge_rejected: false } : {}),
       last_error: null,
       updated_at: now,
     })));
-  });
+  }));
 }
 
 /**
  * Drop a dead-letter entry (user clicked discard).
  */
+export function canDiscard(row) {
+  return !((isReader(row) && readerAttempted(row) && !readerRejected(row) || isBridge(row) && (row.knowledge_ambiguous || row.knowledge_ambiguous === undefined && readerAttempted(row))) && row.status !== OUTBOX_STATUS.synced);
+}
+
+export function canRetry(row) { return (row?.retryable !== false || isBridge(row) && row.knowledge_ambiguous === undefined && readerAttempted(row)) && !(isReader(row) && row.knowledge_superseded); }
+
 export async function discard(seq) {
-  await safeWrite(async (db) => {
+  await safeWrite(async (db) => db.transaction('rw', db.table('outbox'), async () => {
     const row = await db.table('outbox').get(seq);
-    if (row?.entity === 'knowledge' && row.status === OUTBOX_STATUS.dead && row.dedupe_key?.startsWith('knowledge:event:')) {
-      const dependent = await db.table('outbox').filter(r => r.ref_id === row.ref_id && r.seq >= seq && r.dedupe_key?.startsWith('knowledge:event:') && ['pending','dead'].includes(r.status)).primaryKeys();
+    // An ambiguous receipt cannot be discarded and then overtaken by successors.
+    if (!canDiscard(row)) {
+      await db.table('outbox').put({ ...row, last_error: 'Reader status is unresolved. Retry this request before later changes to this item can sync.' });
+      return;
+    }
+    if (isBridge(row) && row.status === OUTBOX_STATUS.dead) {
+      const dependent = await db.table('outbox').filter(r => isBridge(r) && r.ref_id === row.ref_id
+        && r.seq >= seq && ['pending', 'dead'].includes(r.status)).primaryKeys();
       await db.table('outbox').bulkDelete(dependent);
     } else await db.table('outbox').delete(seq);
-  });
+  }));
   notify();
 }
 
@@ -233,18 +341,28 @@ export async function discard(seq) {
  * Move a dead-letter entry back to pending (user clicked retry).
  */
 export async function retry(seq) {
-  await safeWrite(async (db) => {
+  await safeWrite(async (db) => db.transaction('rw', db.table('outbox'), async () => {
     const cur = await db.table('outbox').get(seq);
-    if (!cur || cur.retryable === false) return;
+    if (!cur || !canRetry(cur)) return;
+    if (isReader(cur) && readerRejected(cur)) {
+      const newer = await db.table('outbox').filter(r => isReader(r)
+        && readerItem(r) === readerItem(cur) && r.seq > seq).first();
+      if (newer) {
+        await db.table('outbox').put({ ...cur, knowledge_superseded: true });
+        return;
+      }
+    }
     await db.table('outbox').put({
       ...cur,
+      ...(isReader(cur) && readerAttempted(cur) ? { knowledge_attempted: true } : {}),
+      ...(isReader(cur) ? { knowledge_rejected: false } : {}),
       status: OUTBOX_STATUS.pending,
       attempts: 0,
       last_error: null,
       last_attempt_at: null,
       updated_at: new Date().toISOString(),
     });
-  });
+  }));
   notify();
 }
 
@@ -271,7 +389,7 @@ function isReady(entry, now, { ignoreBackoff = false } = {}) {
   if (entry.status !== OUTBOX_STATUS.pending) return false;
   if (ignoreBackoff) return true;
   if (!entry.last_attempt_at) return true;
-  const wait = BACKOFF_MS[Math.min(entry.attempts - 1, BACKOFF_MS.length - 1)] || BACKOFF_MS[BACKOFF_MS.length - 1];
+  const wait = BACKOFF_MS[Math.max(0, Math.min((entry.attempts || 0) - 1, BACKOFF_MS.length - 1))];
   return now - new Date(entry.last_attempt_at).getTime() >= wait;
 }
 
@@ -300,7 +418,20 @@ let _replayInFlight = null;
 export async function replay(opts = {}) {
   // Single-flight: coalesce concurrent calls onto the same promise.
   if (_replayInFlight) return _replayInFlight;
-  _replayInFlight = _replayImpl(opts).finally(() => { _replayInFlight = null; });
+  _replayInFlight = (async () => {
+    // Unrelated traffic does not acquire the reader lock. Never wait for
+    // another tab: its reader pass may be stalled or suspended.
+    if (globalThis.navigator?.locks?.request) {
+      const summary = await _replayImpl(opts, entry => !isOrderedKnowledge(entry));
+      const readerSummary = await navigator.locks.request('osborn-knowledge-reader-outbox', { ifAvailable: true },
+        lock => lock ? _replayImpl(opts, isOrderedKnowledge) : null);
+      if (readerSummary) for (const key of Object.keys(readerSummary)) summary[key] = (summary[key] || 0) + readerSummary[key];
+      return summary;
+    }
+    // Without Web Locks retain tab-local single flight and atomic IDB reader
+    // preparation. Cross-tab behavior depends on browser lock support.
+    return _replayImpl(opts);
+  })().finally(() => { _replayInFlight = null; });
   return _replayInFlight;
 }
 
@@ -308,56 +439,94 @@ async function _replayImpl({
   fetcher = (typeof fetch !== 'undefined' ? fetch : null),
   now = Date.now(),
   ignoreBackoff = false,
-} = {}) {
+  readerTimeoutMs = 30_000,
+} = {}, include = () => true) {
   if (!fetcher) return { attempted: 0, synced: 0, failed: 0, dead: 0 };
   const db = getDb();
   if (!db) return { attempted: 0, synced: 0, failed: 0, dead: 0 };
 
-  await recoverInFlight();
-  const pending = await listPending();
+  await recoverInFlight(include);
+  const pending = (await listPending()).filter(include);
   const summary = { attempted: 0, synced: 0, failed: 0, dead: 0 };
 
-  const blockedKnowledge = new Set((await listDead()).filter(r => r.entity === 'knowledge' && r.dedupe_key?.startsWith('knowledge:event:')).map(r => r.ref_id));
-  for (const entry of pending) {
-    const reliableKnowledge = entry.entity === 'knowledge' && entry.dedupe_key?.startsWith('knowledge:event:');
+  const blockedKnowledge = new Set((await listDead()).filter(isBridge).map(r => r.ref_id));
+  for (let entry of pending) {
+    const reliableKnowledge = isBridge(entry);
     if (reliableKnowledge && blockedKnowledge.has(entry.ref_id)) { summary.blocked = (summary.blocked || 0) + 1; continue; }
     if (reliableKnowledge && !isReady(entry, now, { ignoreBackoff })) blockedKnowledge.add(entry.ref_id);
     if (!isReady(entry, now, { ignoreBackoff })) continue;
+    if (reliableKnowledge) {
+      const earlier = await db.table('outbox').filter(r => isOrderedKnowledge(r) && readerItem(r) === readerItem(entry)
+        && r.seq < entry.seq && r.status !== OUTBOX_STATUS.synced && !(isReader(r) && readerRejected(r))).first();
+      if (earlier) { blockedKnowledge.add(entry.ref_id); summary.blocked = (summary.blocked || 0) + 1; continue; }
+    }
+    if (isReader(entry)) {
+      entry = await prepareReader(entry.seq, now);
+      if (!entry) continue;
+    }
     summary.attempted += 1;
 
-    await markStatus(entry.seq, { status: OUTBOX_STATUS.inFlight }, now);
+    if (isLegacyUnversionedGoalColumnPatch(entry)) {
+      await markStatus(entry.seq, {
+        status: OUTBOX_STATUS.dead,
+        attempts: MAX_ATTEMPTS,
+        last_attempt_at: new Date(now).toISOString(),
+        last_error: 'unversioned goal column patch blocked as stale',
+      }, now);
+      summary.dead += 1;
+      notify();
+      continue;
+    }
+
+    if (!isReader(entry)) await markStatus(entry.seq, { status: OUTBOX_STATUS.inFlight, ...(reliableKnowledge ? { knowledge_attempted: true } : {}) }, now);
     notify();
 
     let ok = false;
     let error = null;
     let res = null;
-    let errorCode = null, recovery = null;
+    let terminal = false;
+    let errorCode = null, recovery = null, durablyRejected = false;
     try {
-      const { url, method, headers, body } = entry.request;
-      res = await fetcher(url, { method, headers, body: body ?? undefined });
-      ok = res && res.ok;
-      if (ok && reliableKnowledge) {
-        const receipt = await res.json();
-        const requestBody = JSON.parse(body);
-        if (receipt?.event?.event_id !== requestBody.event_id || !Number.isSafeInteger(receipt.event.state_revision)) throw new Error('Invalid reliable receipt');
-        await db.transaction('rw', db.table('sync_state'), db.table('knowledge'), async () => {
-          const key = `knowledge-revision:${entry.ref_id}`;
-          const previous = await db.table('sync_state').get(key);
-          const revision = Math.max(previous?.state_revision || 0, receipt.event.state_revision);
-          await db.table('sync_state').put({ entity: key, state_revision: revision });
-          await db.table('knowledge').update(entry.ref_id, { bridge_revision: revision });
-        });
-      }
-      if (!ok) {
-        error = `HTTP ${res?.status ?? 'unknown'}`;
-        if (reliableKnowledge && res?.json) {
-          try {
-            const problem = await res.json();
-            if (/^[a-z_]{1,64}$/.test(problem.error || '')) errorCode = problem.error;
-            recovery = typeof problem.recovery === 'string' ? problem.recovery.slice(0,256) : null;
-            if (errorCode) error = `${errorCode}${recovery ? ': '+recovery : ''}`;
-          } catch { /* retain status for malformed server responses */ }
+      const send = async (signal) => {
+        const { url, method, headers, body } = entry.request;
+        const response = await fetcher(url, { method, headers, body: body ?? undefined, ...(signal ? { signal } : {}) });
+        const result = { res: response, ok: !!response?.ok, error: null, terminal: false };
+        if (!result.ok) {
+          result.error = `HTTP ${response?.status ?? 'unknown'}`;
+          if (isReader(entry) && response?.status >= 400 && response.status < 500 && ![408,429].includes(response.status)) {
+            result.terminal = true;
+            try {
+              const detail = await response.json();
+              if (typeof detail?.error === 'string' && /^[A-Z_]{1,80}$/.test(detail.error)) result.error = detail.error;
+            } catch { /* keep bounded HTTP status when the response is not our API */ }
+          }
         }
+        return result;
+      };
+      ({ res, ok, error, terminal } = await (isOrderedKnowledge(entry) ? readerWithTimeout(send, readerTimeoutMs) : send()));
+      if (ok && isReader(entry) && typeof res.json === 'function') {
+        const receipt = await readerWithTimeout(() => res.json(), readerTimeoutMs);
+        if (receipt?.bridge_revision !== undefined) {
+          if (receipt.event_uuid !== parseBody(entry.request.body).event_uuid || !Number.isSafeInteger(receipt.bridge_revision) || receipt.bridge_revision < 0) throw new Error('Invalid reader receipt');
+          await rememberRevision(db, entry.ref_id, receipt.bridge_revision);
+        }
+      }
+      if (ok && reliableKnowledge) {
+        const receipt = await readerWithTimeout(() => res.json(), readerTimeoutMs);
+        const requestBody = parseBody(entry.request.body);
+        if (receipt?.event?.event_id !== requestBody.event_id || !Number.isSafeInteger(receipt.event.state_revision)
+          || receipt.event.state_revision !== requestBody.expected_revision + 1) throw new Error('Invalid reliable receipt');
+        await rememberRevision(db, entry.ref_id, receipt.event.state_revision);
+      }
+      if (!ok && reliableKnowledge) {
+        terminal = [400,403,409,422].includes(res?.status);
+        try {
+          const problem = await res.json();
+          if (/^[a-z_]{1,64}$/.test(problem.error || '')) errorCode = problem.error;
+          durablyRejected = terminal && problem.event_absent === true && problem.event_id === parseBody(entry.request.body).event_id;
+          recovery = typeof problem.recovery === 'string' ? problem.recovery.slice(0,256) : null;
+          if (errorCode) error = `${errorCode}${recovery ? ': ' + recovery : ''}`;
+        } catch { /* retain HTTP status for malformed errors */ }
       }
     } catch (e) {
       ok = false;
@@ -374,13 +543,21 @@ async function _replayImpl({
       summary.synced += 1;
       // Notify any per-entry callback the caller registered out-of-band.
     } else {
-      if (reliableKnowledge) blockedKnowledge.add(entry.ref_id);
-      const nextAttempts = (entry.attempts || 0) + 1;
-      const terminal = reliableKnowledge && [400,401,403,409,422].includes(res?.status);
-      const next = terminal || nextAttempts >= MAX_ATTEMPTS
+      const nextAttempts = terminal ? MAX_ATTEMPTS : (entry.attempts || 0) + 1;
+      const next = nextAttempts >= MAX_ATTEMPTS
         ? { status: OUTBOX_STATUS.dead, attempts: nextAttempts, last_attempt_at: stamp, last_error: error }
         : { status: OUTBOX_STATUS.pending, attempts: nextAttempts, last_attempt_at: stamp, last_error: error };
-      await markStatus(entry.seq, { ...next, ...(reliableKnowledge ? { last_error_code: errorCode, recovery, retryable: !terminal } : {}) }, now);
+      if (isReader(entry)) {
+        next.knowledge_rejected = terminal && !entry.knowledge_ambiguous;
+        if (!terminal) next.knowledge_ambiguous = true;
+      }
+      if (reliableKnowledge) {
+        blockedKnowledge.add(entry.ref_id);
+        Object.assign(next, { last_error_code: errorCode, recovery,
+          knowledge_ambiguous: !durablyRejected && (!!entry.knowledge_ambiguous || (!terminal && res?.status !== 401)),
+          retryable: !durablyRejected && (!terminal || !!entry.knowledge_ambiguous) });
+      }
+      await markStatus(entry.seq, next, now);
       if (next.status === OUTBOX_STATUS.dead) summary.dead += 1;
       else summary.failed += 1;
     }
@@ -390,6 +567,29 @@ async function _replayImpl({
   await gcSynced(now);
   notify();
   return summary;
+}
+
+async function rememberRevision(db, id, confirmed) {
+  await db.transaction('rw', db.table('sync_state'), db.table('knowledge'), async () => {
+    const key = `knowledge-revision:${id}`;
+    const previous = await db.table('sync_state').get(key);
+    const revision = Math.max(previous?.state_revision || 0, confirmed);
+    await db.table('sync_state').put({ entity: key, state_revision: revision });
+    await db.table('knowledge').update(id, { bridge_revision: revision });
+  });
+}
+
+async function readerWithTimeout(send, timeoutMs) {
+  const controller = new AbortController();
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('Reader status request timed out; delivery is unresolved'));
+      controller.abort();
+    }, timeoutMs);
+  });
+  try { return await Promise.race([send(controller.signal), timeout]); }
+  finally { clearTimeout(timer); }
 }
 
 /** Test helper: drop everything. */
@@ -405,6 +605,8 @@ const outbox = {
   deadCount,
   retry,
   discard,
+  canDiscard,
+  canRetry,
   replay,
   subscribe,
   gcSynced,

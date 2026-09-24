@@ -1,15 +1,17 @@
 'use client';
 import { useEffect, useRef } from 'react';
-import { ytId, md2html, fl, ago } from './helpers';
+import { ytId, fl, ago } from './helpers';
 import { I } from './icons';
 import { S } from './styles';
+import ReaderDocument from './reader/ReaderDocument';
 import DigestCard from './DigestCard';
 import BrainResult from './BrainResult';
+import MachineAnalysis from './MachineAnalysis';
 import TtsPlayerBar from './TtsPlayerBar';
 import WorkspaceAssign from './WorkspaceAssign';
 
 // ── Reading Panel (shared between desktop right-pane and mobile full-screen) ──
-export default function ReadingPanel({ article, content, loading, onClose, onToggleRead, onArchive, onToggleStar, onTranslate, translating, digest, onTtsToggle, onTtsStop, ttsState, ttsProps, isMobile }) {
+export default function ReadingPanel({ article, content, loading, machineOriginal, machineSource, machineAccount, onClose, onToggleRead, onArchive, onToggleStar, onTranslate, translating, translation, translationStatus, contentVersion, onContentVersion, digest, digestReader, onTtsToggle, onTtsStop, ttsState, ttsProps, isMobile }) {
   const readTimerRef = useRef(null);
   const vid = ytId(article.url);
   const folder = article.obsidian_path?.split('/')[0] || '00-inbox';
@@ -23,7 +25,7 @@ export default function ReadingPanel({ article, content, loading, onClose, onTog
   }, [article, onToggleRead]);
 
   return (
-    <div style={isMobile ? S.mobileReader : S.readerPane}>
+    <div style={isMobile ? S.mobileReader : { ...S.readerPane, minWidth: 0 }}>
       {/* Top bar */}
       {isMobile && (
         <div style={S.mobileTopBar}>
@@ -37,6 +39,7 @@ export default function ReadingPanel({ article, content, loading, onClose, onTog
           </button>
           <button
             style={{ ...S.readToggle, color: translating ? 'var(--accent)' : 'rgba(232,230,225,0.3)', opacity: translating ? 0.6 : 1 }}
+            aria-label="翻译为双语版本"
             onClick={() => !translating && onTranslate(article)}
             disabled={translating}
           >
@@ -93,6 +96,15 @@ export default function ReadingPanel({ article, content, loading, onClose, onTog
         {/* Share to a workspace (M4 enterprise-view) */}
         <WorkspaceAssign article={article} />
 
+        {digestReader && <section aria-label="版本摘要" style={S.digestCard}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+            {!digestReader.artifact && <button style={{ ...S.digestBtn, minHeight: 44, opacity: digestReader.busy || !digestReader.enabled ? 0.5 : 1 }} disabled={digestReader.busy || !digestReader.enabled} onClick={digestReader.generate}>生成当前版本摘要</button>}
+            <button style={{ ...S.digestBtn, minHeight: 44, opacity: digestReader.busy ? 0.5 : 1 }} disabled={digestReader.busy} onClick={digestReader.reload}>重新加载摘要</button>
+          </div>
+          <p role="status">{digestReader.busy ? '正在读取摘要…' : digestReader.message || (digestReader.artifact ? '当前版本 · 基于已保存正文' : '摘要不可用')}{!digestReader.enabled && !digestReader.artifact && !digestReader.busy ? ' · 生成尚未启用' : ''}</p>
+          {digestReader.artifact && <DigestCard digest={digestReader.artifact.digest} versioned />}
+        </section>}
+        {process.env.NEXT_PUBLIC_BRAIN_MACHINE_ENABLED === 'on' && <MachineAnalysis key={article.id} savedId={article.id} originalBody={machineOriginal} sourcePins={machineSource} accountKey={machineAccount} />}
         {process.env.NEXT_PUBLIC_PA_READER_BRIDGE_ENABLED === 'on' && <BrainResult key={article.id} article={article} />}
 
         {/* AI 摘要 — digest (structured) or legacy summary (plain text) */}
@@ -120,14 +132,22 @@ export default function ReadingPanel({ article, content, loading, onClose, onTog
           </div>
         )}
 
+        {translation && (
+          <div role="group" aria-label="阅读版本" data-source-revision={translation.revision_id} style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+            <button style={{ ...S.translateBtn, opacity: contentVersion === 'original' ? 1 : 0.6 }} aria-pressed={contentVersion === 'original'} onClick={() => onContentVersion('original')}>原文</button>
+            <button style={{ ...S.translateBtn, opacity: contentVersion === 'translation' ? 1 : 0.6 }} aria-pressed={contentVersion === 'translation'} onClick={() => onContentVersion('translation')}>双语译文</button>
+          </div>
+        )}
+
+        {(translationStatus === 'stale' || translationStatus === 'unavailable') &&
+          <p role="status" style={{ opacity: 0.65, fontSize: 12 }}>译文暂不可用，请重新加载后重试。</p>}
         {/* Full content */}
         {loading ? (
           <div style={S.contentLoading}>加载全文...</div>
         ) : content ? (
-          <div
-            style={S.contentBody}
-            dangerouslySetInnerHTML={{ __html: `<p style="margin:10px 0;line-height:1.8">${md2html(content)}</p>` }}
-          />
+          <div style={S.contentBody}>
+            <ReaderDocument text={content} source={article.url} vaultImages />
+          </div>
         ) : (
           <div style={S.noContent}>
             <p style={S.noContentText}>

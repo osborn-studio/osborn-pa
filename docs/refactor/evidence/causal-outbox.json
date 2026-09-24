@@ -1,0 +1,75 @@
+{
+  "sourceSha": "ac19e7e8e7c2fdb7b42a1dbcf909f0b1e5335ac1",
+  "scope": "dormant shared v1/v2 causal completion transport; no actual business UI imports or production activation",
+  "osstackTask": "task_136f75e0",
+  "focused": {
+    "files": 5,
+    "tests": 514,
+    "passed": true,
+    "newV2Tests": 56,
+    "unchangedV1Tests": 146
+  },
+  "fullWeb": {
+    "node": "22.22.1",
+    "files": 160,
+    "tests": 2703,
+    "passed": true
+  },
+  "native": {
+    "v2": {
+      "passed": true,
+      "sourceSha": "ac19e7e8e7c2fdb7b42a1dbcf909f0b1e5335ac1",
+      "backendSourceSha": "53eafea9e8d3e39c0913d9903105e24dd7a13a08",
+      "checks": [
+        "native offline enqueue/reopen of three chained goal/event intents without auth or POST",
+        "lost actual successful v2 response replays same UUID/body and frozen receipt without a second source change",
+        "immutable causal successors resolve exact goal/event tokens, survive document reload and preserve FIFO",
+        "two native tabs claim one v2 command and send only one POST",
+        "native legacy row without protocol field and mixed v1/v2 FIFO route by durable protocol, including default1 factory replaying v2",
+        "new remote predecessor accepted after stale local acknowledged history, validated by actual server",
+        "real server UUID/body conflict then explicit dismissal blocks descendants locally with zero POST, despite a server predecessor that could otherwise apply; retry and recursive tombstones preserve intent",
+        "native transaction rejects local forward-cycle creation; unresolved remote predecessor reports real409 and requires explicit dismissal",
+        "actual logout/member login denies prior-principal reads and replay"
+      ],
+      "errors": [],
+      "wireCount": 10,
+      "scope": "real Chromium/native IndexedDB, GoTrue/Next/local PostgreSQL; synthetic fixture, no production or full UI cutover",
+      "databaseMigrationSourceSha": "0ced0a28627a81047b82cfc6b61768c4b79f1f52"
+    },
+    "v1": {
+      "passed": true,
+      "sourceSha": "ac19e7e8e7c2fdb7b42a1dbcf909f0b1e5335ac1",
+      "checks": [
+        "real GoTrue-approved identity; native offline enqueue/reopen/read with no auth or POST; replay pauses offline",
+        "real PostgreSQL applied before lost response; immutable retry returns frozen receipt with no second goal change",
+        "native IndexedDB receipt survives full browser document reload",
+        "separate reopen intent preserves exact PostgreSQL version token and actual goal restoration",
+        "two real tabs share transactional claim and produce one completion request",
+        "actual RPC/API/client receipt compatibility for goal/event sources, linked completion/reopen, and applyLinks=false",
+        "actual PostgreSQL stale source returns structured409; explicit dismissal retains immutable dedupe tombstone without changing source",
+        "native transaction rejects a second strict same-source pending intent while preserving idempotent retry; acknowledged successor work advances after explicit conflict dismissal",
+        "real browser9s injected auth/response delays exceed30s lease after claim, yet unchanged fence acknowledges one actual PostgreSQL operation without retry loop",
+        "actual account switch pauses old-principal replay and denies old queue read"
+      ],
+      "errors": [],
+      "wireCount": 12,
+      "scope": "real Chromium/native IndexedDB and local GoTrue/Next/PostgreSQL with synthetic accounts; fixture deliberately discarded one real successful response; no production writes or full UI cutover",
+      "backendSourceSha": "dbcc4897abeb175cedc78c0b91559c5303b1c45a",
+      "databaseMigrationSourceSha": "0ced0a28627a81047b82cfc6b61768c4b79f1f52"
+    }
+  },
+  "review": {
+    "designModel": "claude-fable-5-1",
+    "designConsultation": "completed; host corrected stale-local-ACK restriction and added forward-cycle guard",
+    "codeAudit": "pending",
+    "reason": "Claude session quota unavailable until 2026-09-14 18:00 UTC; no PASS claimed"
+  },
+  "remainingGates": [
+    "Fable source audit",
+    "Business UI durable intent and projection integration",
+    "Legacy generic outbox and old-bundle cutover",
+    "Physical Safari/iOS persistence and capture validation",
+    "Production owner authenticated GUI verification",
+    "Production schema migration and controlled writer activation"
+  ]
+}

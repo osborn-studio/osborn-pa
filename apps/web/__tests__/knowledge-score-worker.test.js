@@ -1,0 +1,117 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { runScoreBatch, runScoreWorker, parseOptions } from '../scripts/knowledge-score-worker.mjs';
+import { hashBody, scoreArticleRevision } from '../app/api/lib/knowledge/article-quality/index.js';
+
+const revision = {
+  id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', body_text: '研究证据与技术分析。'.repeat(100),
+  extraction_state: 'complete', domain: 'technology', language: 'zh', format: 'markdown',
+  source_metadata: { content_kind: 'original', article_format: 'longform', original_title: '原始研究' },
+  title_norm: 'mutable title must never be used',
+};
+const jobId = i => `aaaaaaaa-aaaa-4aaa-8aaa-${String(i).padStart(12, '0')}`;
+const leaseToken = i => `bbbbbbbb-bbbb-4bbb-8bbb-${String(i).padStart(12, '0')}`;
+const claimedJob = i => ({ job_id: jobId(i), lease_token: leaseToken(i), kind: 'score' });
+function fakeRpc({ count = 1, reject = null, read = async () => revision } = {}) {
+  const calls = []; const scores = []; const failures = [];
+  const rpc = async (name, args) => {
+    calls.push({ name, args });
+    if (reject === name) return { data: null, error: { message: 'private body SECRET token' } };
+    if (name === 'knowledge_score_jobs_claim') return { data: Array.from({ length: count }, (_, i) => claimedJob(i)), error: null };
+    if (name === 'knowledge_score_job_input') return { data: await read(), error: null };
+    if (name === 'knowledge_score_job_complete') scores.push(args.p_result);
+    if (name === 'knowledge_score_job_fail') failures.push(args);
+    return { data: true, error: null };
+  };
+  return { rpc, calls, scores, failures };
+}
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+describe('score-only worker control flow', () => {
+  it('scores the original revision/title with the pinned scorer and writes only fenced RPCs', async () => {
+    vi.stubGlobal('fetch', () => { throw new Error('network forbidden'); });
+    const fake = fakeRpc();
+    expect(await runScoreBatch({ rpc: fake.rpc })).toEqual({ claimed: 1, succeeded: 1, failed: 0 });
+    expect(fake.scores).toEqual([scoreArticleRevision(revision)]);
+    for (const call of fake.calls.filter(c => c.name !== 'knowledge_score_jobs_claim')) {
+      expect(call.args.p_job_id).toBe(jobId(0)); expect(call.args.p_lease_token).toBe(leaseToken(0));
+      expect(call.args).not.toHaveProperty('p_user_id'); expect(call.args).not.toHaveProperty('p_revision_id');
+      expect(call.args).not.toHaveProperty('p_item_id');
+    }
+  });
+  it('uses an empty original title if absent, and preserves not-applicable metadata', async () => {
+    const fake = fakeRpc({ read: async () => ({ ...revision, language: 'en', source_metadata: {} }) });
+    await runScoreBatch({ rpc: fake.rpc });
+    expect(fake.scores[0]).toMatchObject({ applicability: 'not_applicable', score: null, title_hash: hashBody('') });
+  });
+  it.each([null, 42, true, {}, ['早报']])('uses an empty frozen title for non-string metadata %j', async original_title => {
+    const fake = fakeRpc({ read: async () => ({ ...revision,
+      source_metadata: { ...revision.source_metadata, original_title } }) });
+    expect(await runScoreBatch({ rpc: fake.rpc })).toMatchObject({ succeeded: 1 });
+    expect(fake.scores[0].title_hash).toBe(hashBody(''));
+    expect(fake.scores[0].adapter_version).toBe('pa-article-quality-2');
+  });
+  it.each([
+    ['not an array', {}], ['null row', [null]],
+    ['missing kind', [{ job_id: jobId(0), lease_token: leaseToken(0) }]],
+    ['wrong kind', [{ ...claimedJob(0), kind: 'extract' }]],
+    ['empty kind', [{ ...claimedJob(0), kind: '' }]],
+    ['non-string job', [{ ...claimedJob(0), job_id: 42 }]],
+    ['malformed job', [{ ...claimedJob(0), job_id: 'job-0' }]],
+    ['non-string token', [{ ...claimedJob(0), lease_token: {} }]],
+    ['malformed token', [{ ...claimedJob(0), lease_token: 'lease-0' }]],
+    ['duplicate job', [claimedJob(0), { ...claimedJob(1), job_id: jobId(0) }]],
+    ['duplicate token', [claimedJob(0), { ...claimedJob(1), lease_token: leaseToken(0) }]],
+    ['duplicate UUID case', [claimedJob(0), { ...claimedJob(1), job_id: jobId(0).toUpperCase() }]],
+    ['oversized batch', Array.from({ length: 6 }, (_, i) => claimedJob(i))],
+  ])('rejects %s before processing any row', async (_, claims) => {
+    const processed = [];
+    const rpc = async (name, args) => {
+      if (name === 'knowledge_score_jobs_claim') return { data: claims };
+      processed.push({ name, args }); return { data: revision };
+    };
+    await expect(runScoreBatch({ rpc })).rejects.toThrow('INVALID_SCORE_CLAIM');
+    expect(processed).toEqual([]);
+  });
+  it.each(['knowledge_score_job_input', 'knowledge_score_job_renew', 'knowledge_score_job_complete'])('never logs RPC errors or bodies when %s fails', async reject => {
+    const fake = fakeRpc({ reject }); const logs = [];
+    expect(await runScoreBatch({ rpc: fake.rpc, log: event => logs.push(event) })).toMatchObject({ succeeded: 0, failed: 1 });
+    expect(fake.failures).toHaveLength(1);
+    expect(JSON.stringify([fake.failures, logs])).not.toMatch(/private body|SECRET|原始研究/);
+    if (reject !== 'knowledge_score_job_complete') expect(fake.scores).toHaveLength(0);
+  });
+  it('bounds claims and simultaneous input processing to configured concurrency', async () => {
+    let active = 0; let peak = 0;
+    const fake = fakeRpc({ count: 5, read: async () => {
+      active++; peak = Math.max(peak, active);
+      await new Promise(resolve => setTimeout(resolve, 5)); active--; return revision;
+    } });
+    expect(await runScoreBatch({ rpc: fake.rpc, concurrency: 2, batchSize: 500 })).toMatchObject({ succeeded: 5 });
+    expect(peak).toBe(2);
+    expect(fake.calls[0].args).toEqual({ p_batch_size: 5, p_lease_seconds: 60 });
+  });
+  it('renews during slow RPC work and stops after lease loss', async () => {
+    vi.useFakeTimers();
+    const fake = fakeRpc({ reject: 'knowledge_score_job_renew', read: async () => {
+      await new Promise(resolve => setTimeout(resolve, 20000)); return revision;
+    } });
+    const work = runScoreBatch({ rpc: fake.rpc });
+    await vi.advanceTimersByTimeAsync(21000); await work;
+    expect(fake.scores).toHaveLength(0);
+  });
+  it('once claims one batch and continuous mode stops on abort without leaking timers', async () => {
+    const once = fakeRpc({ count: 0 }); await runScoreWorker({ rpc: once.rpc, once: true });
+    expect(once.calls).toHaveLength(1);
+    const controller = new AbortController(); const continuous = fakeRpc({ count: 0 });
+    await runScoreWorker({ rpc: continuous.rpc, signal: controller.signal, sleep: async () => controller.abort() });
+    expect(continuous.calls).toHaveLength(1);
+  });
+  it('surfaces claim failure without exposing error payloads', async () => {
+    const fake = fakeRpc({ reject: 'knowledge_score_jobs_claim' });
+    await expect(runScoreBatch({ rpc: fake.rpc })).rejects.toThrow('SCORE_RPC_FAILED');
+  });
+  it('validates CLI flags and caps concurrency', () => {
+    expect(parseOptions(['--once', '--concurrency=99'])).toMatchObject({ once: true, concurrency: 5 });
+    expect(parseOptions([])).toMatchObject({ once: false, concurrency: 2 });
+    expect(() => parseOptions(['--concurrency=0'])).toThrow();
+    expect(() => parseOptions(['--extract'])).toThrow();
+  });
+});

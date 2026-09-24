@@ -1,0 +1,245 @@
+import importlib.util
+import http.client
+import io
+import urllib.error
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+import uuid
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location('materializer', Path(__file__).with_name('knowledge-materialize.py'))
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+
+class MaterializerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = str(Path(self.temp.name).resolve())
+        self.user, self.device, self.item = (str(uuid.uuid4()) for _ in range(3))
+        self.binding = {'user_id': self.user, 'device_id': self.device, 'project': 'https://project.example'}
+        self.document = '---\ncanonical_id: "固定身份"\n---\n\n正文\r\n秘密 SENTINEL\n'
+        self.snapshot = {'version': 'canonical-markdown-v1', 'user_id': self.user, 'capture_epoch': 1,
+                         'item_id': self.item, 'canonical_id': str(uuid.uuid4()), 'revision_id': str(uuid.uuid4()),
+                         'row_version': 2, 'canonical_path': '00-inbox/中文.md', 'markdown': self.document,
+                         'document_hash': m.digest(self.document.encode()), 'snapshot_token': 'a' * 64, 'extraction_state': 'complete'}
+        self.calls = []
+        self.fail_ack = False
+
+    def rpc(self, name, args):
+        self.calls.append((name, args))
+        self.assertEqual(args['p_user'], self.user)
+        self.assertEqual(args['p_epoch'], 1)
+        if name.endswith('_list'):
+            return [] if args['p_after'] else [self.item]
+        if name.endswith('_snapshot'):
+            return self.snapshot
+        if name.endswith('_ack'):
+            self.assertEqual((Path(self.root) / self.snapshot['canonical_path']).read_bytes(), self.document.encode())
+            if self.fail_ack:
+                raise m.MaterializationError('MATERIALIZATION_RPC_FAILED')
+            return {'status': 'verified_at_ack', 'device_id': self.device, 'revision_id': self.snapshot['revision_id']}
+        self.fail('Unknown RPC')
+
+    def run_batch(self, **kwargs):
+        return m.run_batch(self.rpc, self.root, self.user, 1, self.device, 'https://project.example', **kwargs)
+
+    def test_create_replay_fsync_and_private_permissions(self):
+        with patch.object(m.os, 'fsync', wraps=os.fsync) as sync:
+            result = self.run_batch()
+        self.assertGreater(sync.call_count, 3)
+        self.assertEqual((result['created'], result['verified'], result['errors']), (1, 1, []))
+        note = Path(self.root) / self.snapshot['canonical_path']
+        before = note.stat().st_mtime_ns
+        result = self.run_batch()
+        self.assertEqual((result['identical'], result['verified']), (1, 1))
+        self.assertEqual(note.stat().st_mtime_ns, before)
+        self.assertEqual(note.stat().st_mode & 0o777, 0o600)
+
+    def test_user_edit_is_never_overwritten_or_acknowledged(self):
+        self.run_batch()
+        note = Path(self.root) / self.snapshot['canonical_path']
+        note.write_bytes(b'Personal edited note')
+        before = note.stat().st_mtime_ns
+        self.calls.clear()
+        result = self.run_batch()
+        self.assertEqual(result['verified'], 0)
+        self.assertEqual(result['errors'][0]['code'], 'LOCAL_CONTENT_CONFLICT')
+        self.assertEqual(note.read_bytes(), b'Personal edited note')
+        self.assertEqual(note.stat().st_mtime_ns, before)
+        self.assertFalse(any(name.endswith('_ack') for name, _ in self.calls))
+
+    def test_ack_lost_then_recover_identical_snapshot(self):
+        self.fail_ack = True
+        first = self.run_batch()
+        self.assertEqual((first['created'], first['verified']), (1, 0))
+        self.fail_ack = False
+        second = self.run_batch()
+        self.assertEqual((second['identical'], second['verified']), (1, 1))
+
+    def test_deleted_file_is_recreated_despite_past_ack(self):
+        self.run_batch()
+        (Path(self.root) / self.snapshot['canonical_path']).unlink()
+        self.assertEqual(self.run_batch()['created'], 1)
+
+    def test_new_revision_reports_conflict_and_keeps_old_original(self):
+        self.run_batch()
+        old = (Path(self.root) / self.snapshot['canonical_path']).read_bytes()
+        self.document += 'New published original'
+        self.snapshot.update(markdown=self.document, document_hash=m.digest(self.document.encode()), revision_id=str(uuid.uuid4()), row_version=3)
+        self.assertEqual(self.run_batch()['verified'], 0)
+        self.assertEqual((Path(self.root) / self.snapshot['canonical_path']).read_bytes(), old)
+
+    def test_scope_tamper_and_hash_tamper_before_note_write(self):
+        for key, value in [('user_id', str(uuid.uuid4())), ('capture_epoch', 2), ('capture_epoch', True), ('item_id', str(uuid.uuid4())), ('document_hash', 'f'*64), ('snapshot_token', 'bad'), ('extraction_state', 'partial')]:
+            with self.subTest(key=key):
+                old = self.snapshot[key]
+                self.snapshot[key] = value
+                self.assertEqual(self.run_batch()['verified'], 0)
+                self.assertFalse((Path(self.root) / '00-inbox').exists())
+                self.snapshot[key] = old
+
+    def test_invalid_paths(self):
+        for path in ['../evil.md', '/outside.md', 'foo//bar.md', 'foo/../bar.md', 'foo\\bar.md', 'foo/\x00bar.md', '.hidden/note.md', 'foo /bar.md', 'e\u0301.md', 'foo:bar.md', 'foo.txt', 'a'*241+'.md']:
+            with self.subTest(path=path), self.assertRaises(m.MaterializationError):
+                m.parts_for(path)
+
+    def test_symlink_parent_refused_inside_and_outside(self):
+        with m.vault_session(self.root, self.binding):
+            pass
+        for destination in [self.root, str(Path(self.root).parent)]:
+            target = Path(self.root) / '00-inbox'
+            target.symlink_to(destination, target_is_directory=True)
+            result = self.run_batch()
+            self.assertEqual(result['verified'], 0)
+            self.assertEqual(result['errors'][0]['code'], 'LOCAL_IO_FAILED')
+            target.unlink()
+
+    def test_existing_symlink_note_is_not_followed(self):
+        with m.vault_session(self.root, self.binding):
+            pass
+        parent = Path(self.root) / '00-inbox'
+        parent.mkdir()
+        target = Path(self.root) / 'original.md'
+        target.write_text('user content')
+        (parent / '中文.md').symlink_to(target)
+        self.assertEqual(self.run_batch()['verified'], 0)
+        self.assertEqual(target.read_text(), 'user content')
+
+    def test_fifo_is_refused_without_blocking(self):
+        with m.vault_session(self.root, self.binding):
+            pass
+        parent = Path(self.root) / '00-inbox'
+        parent.mkdir()
+        os.mkfifo(parent / '中文.md')
+        self.assertEqual(self.run_batch()['verified'], 0)
+
+    def test_binding_rejects_other_user_device_or_project(self):
+        self.run_batch()
+        for kwargs in [{'user_id': str(uuid.uuid4())}, {'device_id': str(uuid.uuid4())}, {'project': 'https://other.example'}]:
+            with self.subTest(kwargs=kwargs), self.assertRaisesRegex(m.MaterializationError, 'VAULT_BINDING_CONFLICT'):
+                with m.vault_session(self.root, {**self.binding, **kwargs}):
+                    self.fail('Must not enter')
+
+    def test_first_binding_refuses_existing_vault(self):
+        (Path(self.root) / 'existing.md').write_text('original')
+        with self.assertRaisesRegex(m.MaterializationError, 'NEW_VAULT_MUST_BE_EMPTY'):
+            self.run_batch()
+        self.assertFalse(self.calls)
+
+    def test_root_symlink_refused(self):
+        link = Path(self.root) / 'alias'
+        link.symlink_to(self.root, target_is_directory=True)
+        with self.assertRaisesRegex(m.MaterializationError, 'ROOT_NOT_CANONICAL'):
+            with m.vault_session(str(link), self.binding):
+                self.fail('Must not enter')
+
+    def test_concurrent_run_refused(self):
+        with m.vault_session(self.root, self.binding):
+            with self.assertRaisesRegex(m.MaterializationError, 'LOCAL_RUN_ACTIVE'):
+                self.run_batch()
+
+    def test_no_replace_race_preserves_other_writer(self):
+        original = os.link
+        def race(src, dst, **kwargs):
+            fd = os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=kwargs['dst_dir_fd'])
+            os.write(fd, b'Other writer')
+            os.close(fd)
+            return original(src, dst, **kwargs)
+        with patch.object(m.os, 'link', side_effect=race):
+            # Bind separately because the binding itself also uses link.
+            fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with self.assertRaisesRegex(m.MaterializationError, 'LOCAL_CONTENT_CONFLICT'):
+                    m.create_or_verify(fd, 'race.md', b'Our bytes')
+            finally:
+                os.close(fd)
+        self.assertEqual((Path(self.root) / 'race.md').read_bytes(), b'Other writer')
+        self.assertFalse(any(p.name.startswith('.pa-tmp-') for p in Path(self.root).iterdir()))
+
+    def test_no_body_in_reports(self):
+        self.fail_ack = True
+        report = json.dumps(self.run_batch())
+        self.assertNotIn('SENTINEL', report)
+        self.assertNotIn('中文.md', report)
+
+    def test_bounded_scan_explicit_resume(self):
+        report = self.run_batch(max_items=1)
+        self.assertTrue(report['more'])
+        self.assertEqual(report['next_after'], self.item)
+        self.assertEqual(self.run_batch(start_after=report['next_after'])['attempted'], 0)
+
+    def test_bad_ack_is_not_success(self):
+        rpc = self.rpc
+        self.rpc = lambda name, args: {} if name.endswith('_ack') else rpc(name, args)
+        report = self.run_batch()
+        self.assertEqual(report['verified'], 0)
+        self.assertEqual(report['errors'][0]['code'], 'ACK_INVALID')
+
+    def test_gate_off_and_missing_epoch_no_network(self):
+        with patch.dict(os.environ, {}, clear=True), patch.object(sys, 'argv', ['worker']), patch.object(m, 'rpc_client') as client:
+            with self.assertRaisesRegex(m.MaterializationError, 'MATERIALIZER_DISABLED'):
+                m.main()
+            client.assert_not_called()
+        with patch.dict(os.environ, {'KNOWLEDGE_MATERIALIZER_V2': 'on'}, clear=True), patch.object(sys, 'argv', ['worker']), patch.object(m, 'rpc_client') as client:
+            with self.assertRaisesRegex(m.MaterializationError, 'EPOCH_REQUIRED'):
+                m.main()
+            client.assert_not_called()
+
+    def test_https_only_and_no_url_credentials(self):
+        for url in ['http://project.example', 'https://user:secret@project.example', 'https://project.example/path', 'https://project.example?q=secret']:
+            with self.subTest(url=url), self.assertRaises(m.MaterializationError):
+                m.rpc_client(url, 'key')
+
+    def test_epoch_list_failure_returns_fixed_code_and_resume_cursor(self):
+        def revoked(name, args):
+            raise m.MaterializationError('MATERIALIZATION_EPOCH_CHANGED')
+        self.rpc = revoked
+        report = self.run_batch()
+        self.assertEqual(report['attempted'], 0)
+        self.assertEqual(report['errors'], [{'code': 'MATERIALIZATION_EPOCH_CHANGED'}])
+        self.assertTrue(report['more'])
+        self.assertIsNone(report['next_after'])
+
+    def test_unknown_http_error_and_truncated_body_never_escape(self):
+        samples = [
+            (urllib.error.HTTPError('https://project.example', 409, 'SECRET', {}, io.BytesIO(b'{"message":"MATERIALIZATION_EPOCH_CHANGED"}')), 'MATERIALIZATION_EPOCH_CHANGED'),
+            (urllib.error.HTTPError('https://project.example', 409, 'SECRET', {}, io.BytesIO(b'{"message":"secret body"}')), 'MATERIALIZATION_RPC_FAILED'),
+            (urllib.error.HTTPError('https://project.example', 409, 'SECRET', {}, io.BytesIO(b'{"message":{}}')), 'MATERIALIZATION_RPC_FAILED'),
+            (http.client.IncompleteRead(b'secret body'), 'MATERIALIZATION_RPC_FAILED'),
+        ]
+        for failure, code in samples:
+            with self.subTest(code=code), patch.object(m.urllib.request, 'build_opener') as make:
+                make.return_value.open.side_effect = failure
+                rpc = m.rpc_client('https://project.example', 'secret-key')
+                with self.assertRaises(m.MaterializationError) as caught:
+                    rpc('knowledge_materialization_list', {})
+                self.assertEqual(str(caught.exception), code)
+                self.assertNotIn('secret', str(caught.exception))
+
+if __name__ == '__main__':
+    unittest.main()

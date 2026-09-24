@@ -1,5 +1,8 @@
 'use client';
+import { knowledgeReaderMutation } from '../../lib/local/knowledge-reader-status.js';
 import { useState, useEffect, useCallback } from 'react';
+import { useDigestReader } from '../../components/knowledge/useDigestReader.js';
+import { useTranslationReader } from '../../components/knowledge/useTranslationReader.js';
 import knowledgeRepo from '../../lib/local/repos/knowledge';
 import outbox from '../../lib/local/outbox';
 import { enqueueKnowledgeAction } from '../../lib/local/knowledge-bridge';
@@ -16,7 +19,6 @@ import WorkspaceSwitcher from '../../components/knowledge/WorkspaceSwitcher';
 
 // ── Main ──
 export default function KnowledgePage() {
-  const [mutationError, setMutationError] = useState(null);
   const [articles, setArticles] = useState([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -24,10 +26,11 @@ export default function KnowledgePage() {
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({ tags: [], folders: [] });
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
+  const [saveError, setSaveError] = useState('');
 
   const [selectedId, setSelectedId] = useState(null);
-  const [content, setContent] = useState(null);
-  const [contentLoading, setContentLoading] = useState(false);
+  const reader = useTranslationReader(selectedId, hdrs, knowledgeRepo);
+  const { content, loading: contentLoading, translating, translateArticle } = reader;
 
   const [activeFolder, setActiveFolder] = useState('');
   const [activeTag, setActiveTag] = useState('');
@@ -119,104 +122,67 @@ export default function KnowledgePage() {
     window.history.replaceState({}, '', url);
   }, [selectedId]);
 
-  // Load content when selecting — L1 cached body first for offline reading
-  useEffect(() => {
-    if (!selectedId) { setContent(null); return; }
-    setContentLoading(true);
-    setContent(null);
-    let cancelled = false;
-
-    (async () => {
-      try {
-        const cachedBody = await knowledgeRepo.getCachedArticleContent(selectedId);
-        if (!cancelled && cachedBody) {
-          setContent(cachedBody);
-        }
-      } catch { /* ignore */ }
-    })();
-
-    fetch(`/api/knowledge-content?id=${selectedId}`, { headers: hdrs })
-      .then(r => r.json())
-      .then(d => {
-        if (cancelled) return;
-        const body = d.content || d.summary || null;
-        setContent(body);
-        if (body) knowledgeRepo.setArticleContent(selectedId, body).catch(() => {});
-        // Load pre-generated digest if available
-        if (d.digest) setDigest(d.digest);
-        // Also update summary if it came from vault
-        if (d.summary) {
-          setArticles(prev => prev.map(a => a.id === selectedId && !a.summary ? { ...a, summary: d.summary } : a));
-        }
-      })
-      .catch(() => { if (!cancelled) setContent(prev => prev || null); })
-      .finally(() => { if (!cancelled) setContentLoading(false); });
-
-    return () => { cancelled = true; };
-  }, [selectedId]);
-
-  // Phase B: knowledge mutations 走 outbox。Optimistic UI + IDB → enqueue → 立即尝试 replay。
+  // Persist the intent before optimistic UI/cache changes; no network wait.
   // dedupeBucket 区分 read/star/archive，避免 toggleRead 和 toggleStar 的 patch 互相覆盖。
   const enqueueKnowledgeMutation = useCallback(async (id, status, revision) => {
-    if (process.env.NEXT_PUBLIC_PA_BRIDGE_ENABLED === 'on') {
-      await enqueueKnowledgeAction({ id, status, revision, headers: hdrs });
-      outbox.replay({ fetcher: fetch }).then(result => { if (result.dead || result.blocked) setMutationError('操作未同步：请在同步状态中检查并丢弃冲突操作，刷新列表后重新执行。'); }).catch(() => {});
-      return;
+    try {
+      if (process.env.NEXT_PUBLIC_PA_BRIDGE_ENABLED === 'on') {
+        await enqueueKnowledgeAction({ id, status, revision });
+        setSaveError('');
+        outbox.replay({ fetcher: fetch }).then(result => {
+          if (result.dead || result.blocked) setSaveError('操作未同步：请检查同步状态，刷新列表后处理冲突。');
+        }).catch(() => {});
+        return true;
+      }
+      const seq = await outbox.enqueue(knowledgeReaderMutation(id, status, hdrs));
+      if (seq == null) throw new Error('无法将阅读操作保存到本地队列');
+      setSaveError('');
+      outbox.replay({ fetcher: fetch }).catch(() => {});
+      return true;
+    } catch (error) {
+      console.error(error);
+      setSaveError('保存失败，本次操作未保存。请重试，或允许此网站存储数据后刷新页面；若仍失败，请换用新版浏览器。');
+      return false;
     }
-    await outbox.enqueue({
-      entity: 'knowledge',
-      op: 'patch',
-      ref_id: id,
-      dedupeBucket: status === 'star' || status === 'unstar' ? 'star'
-        : status === 'archive' ? 'archive'
-        : 'read',
-      request: {
-        url: '/api/knowledge-read',
-        method: 'PATCH',
-        headers: hdrs,
-        body: { id, status },
-      },
-    });
-    outbox.replay({ fetcher: fetch }).catch(() => {});
   }, []);
 
   const toggleRead = useCallback(async (article, force) => {
     const ns = force ? 'read' : (article.read_at ? 'unread' : 'read');
     if (force && article.read_at) return;
-    try { await enqueueKnowledgeMutation(article.id, ns, article.bridge_revision); setMutationError(null); }
-    catch (e) { setMutationError(e.message); return; }
+    if (!await enqueueKnowledgeMutation(article.id, ns, article.bridge_revision)) return;
     const nextReadAt = ns === 'read' ? new Date().toISOString() : null;
     setArticles(prev => prev.map(a => a.id === article.id ? { ...a, read_at: nextReadAt } : a));
     knowledgeRepo.patchArticle(article.id, { read_at: nextReadAt }).catch(() => {});
-
   }, [enqueueKnowledgeMutation]);
 
   const archiveArticle = useCallback(async (article) => {
-    try { await enqueueKnowledgeMutation(article.id, 'archive', article.bridge_revision); setMutationError(null); }
-    catch (e) { setMutationError(e.message); return; }
+    if (!await enqueueKnowledgeMutation(article.id, 'archive', article.bridge_revision)) return;
     setArticles(prev => prev.filter(a => a.id !== article.id));
     setSelectedId(null);
     setTotal(t => Math.max(0, t - 1));
     knowledgeRepo.removeArticle(article.id).catch(() => {});
-
   }, [enqueueKnowledgeMutation]);
 
   const toggleStar = useCallback(async (article) => {
     const ns = article.starred_at ? 'unstar' : 'star';
-    try { await enqueueKnowledgeMutation(article.id, ns, article.bridge_revision); setMutationError(null); }
-    catch (e) { setMutationError(e.message); return; }
+    if (!await enqueueKnowledgeMutation(article.id, ns, article.bridge_revision)) return;
     const nextStarredAt = ns === 'star' ? new Date().toISOString() : null;
     setArticles(prev => prev.map(a => a.id === article.id ? { ...a, starred_at: nextStarredAt } : a));
     knowledgeRepo.patchArticle(article.id, { starred_at: nextStarredAt }).catch(() => {});
-
   }, [enqueueKnowledgeMutation]);
 
-  const [translating, setTranslating] = useState(false);
-  const [digest, setDigest] = useState(null);
+  const digestReader = useDigestReader(selectedId, hdrs, reader.source,
+    reader.loading ? undefined : reader.original, reader.loadedArticle?.user_id);
+  const digest = reader.loadedArticle?.digest || null;
+  useEffect(() => {
+    const data = reader.loadedArticle;
+    if (!data) return;
+    if (data.summary) setArticles(prev => prev.map(a => a.id === selectedId && !a.summary ? { ...a, summary: data.summary } : a));
+  }, [reader.loadedArticle, selectedId]);
   const { ttsState, progress: ttsProgress, speed, voice: ttsVoice, startTts, pauseTts, resumeTts, stopTts, seekTo, skipForward, cycleSpeed, changeVoice } = useTts();
 
-  // Stop TTS and clear digest when switching articles
-  useEffect(() => { stopTts(); setDigest(null); }, [selectedId, stopTts]);
+  // Digest follows the committed reader session; stop TTS when switching articles
+  useEffect(() => { stopTts(); }, [selectedId, stopTts]);
 
   const handleTtsToggle = useCallback(() => {
     if (ttsState === 'loading') return;
@@ -225,48 +191,30 @@ export default function KnowledgePage() {
     if (content) startTts(content);
   }, [ttsState, content, pauseTts, resumeTts, startTts]);
 
-  const translateArticle = useCallback(async (article) => {
-    if (translating) return;
-    setTranslating(true);
-    try {
-      const res = await fetch('/api/knowledge-translate', {
-        method: 'POST', headers: hdrs, body: JSON.stringify({ id: article.id }),
-      });
-      if (!res.ok) { const e = await res.json().catch(() => ({})); alert(`翻译失败 (${res.status}): ${e.error || '请求超时或服务器错误'}`); return; }
-      // SSE stream response — read until we get the final result
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buf = '';
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buf += decoder.decode(value, { stream: true });
-      }
-      // Parse last SSE data line
-      const lines = buf.split('\n').filter(l => l.startsWith('data: '));
-      const last = lines[lines.length - 1];
-      if (last) {
-        const data = JSON.parse(last.slice(6));
-        if (data.error) { alert(`翻译失败: ${data.error}`); return; }
-        if (data.ok && data.content) { setContent(data.content); }
-      }
-    } catch (e) { console.error(e); alert('翻译请求失败'); }
-    finally { setTranslating(false); }
-  }, [translating]);
-
   const handleSearch = (e) => { e.preventDefault(); setSearchQuery(searchInput); setPage(1); };
   const clearFilters = () => { setActiveFolder(''); setActiveTag(''); setActiveStatus(''); setActiveCorpusState(''); setActiveActionState(''); setSearchQuery(''); setSearchInput(''); setPage(1); };
   const hasFilters = activeFolder || activeTag || activeStatus || activeCorpusState || activeActionState || searchQuery;
   const selected = articles.find(a => a.id === selectedId);
 
+
+  const saveFailure = saveError && (
+    <div role="alert" style={{ position: 'fixed', top: 12, left: 16, right: 16, zIndex: 300, padding: 12, background: '#3b2026', color: '#ffd3d3', borderRadius: 8 }}>
+      {saveError}
+      <button type="button" onClick={() => setSaveError('')} style={{ marginLeft: 12 }}>关闭</button>
+    </div>
+  );
+
   // ── Mobile: show reading view fullscreen ──
   if (isMobile && selected) {
     return (
       <>
-      {mutationError && <p role="alert" style={S.mutationAlert}>{mutationError}</p>}
+      {saveFailure}
       <ReadingPanel
         article={selected}
         content={content}
+        machineOriginal={reader.loading ? undefined : reader.original}
+        machineSource={reader.source}
+        machineAccount={reader.loadedArticle?.user_id}
         loading={contentLoading}
         onClose={() => setSelectedId(null)}
         onToggleRead={toggleRead}
@@ -274,7 +222,12 @@ export default function KnowledgePage() {
         onToggleStar={toggleStar}
         onTranslate={translateArticle}
         translating={translating}
+        translation={reader.translation}
+        translationStatus={reader.translationStatus}
+        contentVersion={reader.version}
+        onContentVersion={reader.selectVersion}
         digest={digest}
+        digestReader={digestReader}
         onTtsToggle={handleTtsToggle}
         onTtsStop={stopTts}
         ttsState={ttsState}
@@ -287,7 +240,7 @@ export default function KnowledgePage() {
 
   return (
     <div style={S.shell}>
-      {mutationError && <p role="alert" style={S.mutationAlert}>{mutationError}</p>}
+      {saveFailure}
       {/* ── Left Panel: List ── */}
       <div style={isMobile ? S.listFull : S.listPanel}>
         {/* Header */}
@@ -355,6 +308,9 @@ export default function KnowledgePage() {
           <ReadingPanel
             article={selected}
             content={content}
+        machineOriginal={reader.loading ? undefined : reader.original}
+        machineSource={reader.source}
+        machineAccount={reader.loadedArticle?.user_id}
             loading={contentLoading}
             onClose={() => setSelectedId(null)}
             onToggleRead={toggleRead}
@@ -362,7 +318,12 @@ export default function KnowledgePage() {
             onToggleStar={toggleStar}
             onTranslate={translateArticle}
             translating={translating}
+            translation={reader.translation}
+            translationStatus={reader.translationStatus}
+            contentVersion={reader.version}
+            onContentVersion={reader.selectVersion}
             digest={digest}
+            digestReader={digestReader}
             onTtsToggle={handleTtsToggle}
             onTtsStop={stopTts}
             ttsState={ttsState}

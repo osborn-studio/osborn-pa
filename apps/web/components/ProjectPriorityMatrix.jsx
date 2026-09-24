@@ -1,8 +1,16 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { I, ld, sv } from "./lib";
 import { loadSyncedList, saveSyncedList } from "../lib/app-state-sync";
+import AppStateAccountBoundary, { useAppStateAccount, useAccountState as useState } from "./AppStateAccountBoundary";
+import { useAppStateSyncStatus } from "../lib/use-app-state-sync-status";
+import { useDurableAppState } from '../lib/use-durable-app-state';
+import { useAppStateDraft } from '../lib/use-app-state-draft';
+import { draftObservation } from '../lib/app-state-draft-memory';
+import AppStateDurableStatus from './AppStateDurableStatus';
+import AppStateUpgradeGuidance from './AppStateUpgradeGuidance';
+import durableStyles from './AppStateDurable.module.css';
 import GanttView from "./GanttView";
 import MilestoneView from "./MilestoneView";
 import {
@@ -56,19 +64,101 @@ function positionFor(item) {
   };
 }
 
-function InlineNameEditor({ value, ariaLabel, onSave, compact = false }) {
+// Durable editors retain data, never the onSave closure from an old epoch.
+function DurableProjectEditor({ value, ariaLabel, itemId, field = 'title', surface = 'table', type = 'text', style, compact }) {
+  const account = useAppStateAccount();
+  const durable = useDurableAppState(account, PROJECT_PRIORITY_CLOUD_KEY);
+  const draftKey = `project/edit/${surface}/${itemId}/${field}`;
+  const draft = useAppStateDraft(draftKey);
+  const data = draft.value;
+  const input = useRef(null), hadDraft = useRef(!!data);
+  useEffect(() => {
+    if (field === 'title' && data && !hadDraft.current && account.isCurrent() && document.visibilityState !== 'hidden') {
+      input.current?.focus(); input.current?.select();
+    }
+    hadDraft.current = !!data;
+  }, [!!data]);
+  const busy = useRef(false), windowBlurred = useRef(false);
+  useEffect(() => {
+    const blur = () => { windowBlurred.current = true; };
+    const focus = () => { windowBlurred.current = false; };
+    window.addEventListener('blur', blur); window.addEventListener('focus', focus);
+    return () => { window.removeEventListener('blur', blur); window.removeEventListener('focus', focus); };
+  }, []);
+  useEffect(() => {
+    if (data?.operationId && durable.state.lastCommittedOperationId === data.operationId) draft.clear();
+  }, [durable.state.lastCommittedOperationId, data?.operationId]);
+  const begin = text => {
+    if (!account.isCurrent() || durable.locked) return;
+    draft.set({ ...(data || { draftId: crypto.randomUUID(), itemId, field, observed: draftObservation(durable.state) }), text });
+  };
+  const commit = async () => {
+    if (!data || !account.isCurrent() || durable.locked || busy.current) return;
+    const currentDraft = draft.memory.get(draftKey), currentState = durable.controller.getSnapshot();
+    if (!currentDraft || currentDraft.draftId !== data.draftId || currentDraft.text !== data.text ||
+      currentState.busy || currentState.recovery || currentState.decisionInput || !currentState.ready) return;
+    const next = field === 'title' ? data.text.trim() : type === 'number' ? clampPriorityValue(data.text) : data.text;
+    if (field === 'title' && !next) return;
+    const original = data.observed.value.find(item => item.id === itemId);
+    if (next === (original?.[field] ?? '')) { draft.clear(); return; }
+    busy.current = true;
+    const saving = durable.submit(data.observed.value.map(item => item.id === itemId ? { ...item, [field]: next } : item), data.observed);
+    const operationId = durable.controller.getSnapshot().recovery?.operationId;
+    draft.set({ ...data, operationId });
+    try { if (await saving && account.isCurrent()) draft.clear(); }
+    finally { busy.current = false; }
+  };
+  if (field === 'title' && !data) return <button type="button" aria-label={ariaLabel} title="点击改名"
+    onPointerDown={e => e.stopPropagation()} onClick={e => { e.stopPropagation(); begin(value || ''); }}
+    style={compact ? styles.chipNameButton : styles.nameButton}>{value}</button>;
+  const props = { ref: input, value: data?.text ?? String(value ?? ''), 'aria-label': ariaLabel,
+    disabled: durable.locked, onChange: e => begin(e.target.value),
+    onPointerDown: e => e.stopPropagation(), onClick: e => e.stopPropagation(),
+    // Defer blur until native window/visibility revocation has run. The old
+    // epoch and draft identity are checked again before any submission.
+    onBlur: e => {
+      const element = e.currentTarget;
+      setTimeout(() => {
+        if (account.isCurrent() && element.isConnected && !windowBlurred.current &&
+          document.visibilityState !== 'hidden' && document.activeElement !== element) void commit();
+      }, 0);
+    },
+    onKeyDown: e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); draft.clear(); }
+      if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void commit(); } },
+    style: style || (compact ? styles.chipNameInput : styles.nameInput),
+  };
+  return field === 'title' ? <textarea {...props} rows={1} /> : <input {...props} type={type} min={type === 'number' ? 0 : undefined} max={type === 'number' ? 100 : undefined} />;
+}
+
+function InlineNameEditor(props) {
+  const account = useAppStateAccount();
+  return account?.durable ? <DurableProjectEditor {...props} /> : <LegacyInlineNameEditor {...props} />;
+}
+
+function LegacyInlineNameEditor({ value, ariaLabel, onSave, compact = false }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value || "");
   const ref = useRef(null);
-  useEffect(() => { if (editing) setDraft(value || ""); }, [editing, value]);
+  const [localPending, setLocalPending] = useState(false);
+  const commitRef = useRef(null), committing = useRef(false);
+  const durable = useAppStateAccount()?.durable;
+  useEffect(() => { if (durable ? !editing : editing) setDraft(value || ""); }, [editing, value, durable]);
   useEffect(() => {
     if (editing && ref.current) {
       ref.current.focus();
       ref.current.select();
     }
   }, [editing]);
-  const commit = () => {
+  const commit = async () => {
+    if (committing.current) return;
     const clean = draft.trim();
+    if (durable && clean && clean !== value) {
+      committing.current = true;
+      setLocalPending(true);
+      try { if (await commitRef.current?.(clean)) setEditing(false); }
+      finally { committing.current = false; setLocalPending(false); }
+      return;
+    }
     setEditing(false);
     if (clean && clean !== value && typeof onSave === "function") onSave(clean);
   };
@@ -83,7 +173,7 @@ function InlineNameEditor({ value, ariaLabel, onSave, compact = false }) {
         aria-label={ariaLabel}
         title="点击改名"
         onPointerDown={e => e.stopPropagation()}
-        onClick={e => { e.stopPropagation(); setEditing(true); }}
+        onClick={e => { e.stopPropagation(); commitRef.current = onSave; setDraft(value || ""); setEditing(true); }}
         style={compact ? styles.chipNameButton : styles.nameButton}
       >
         {value}
@@ -93,6 +183,7 @@ function InlineNameEditor({ value, ariaLabel, onSave, compact = false }) {
   return (
     <textarea
       ref={ref}
+      disabled={durable && localPending}
       value={draft}
       rows={1}
       aria-label={ariaLabel}
@@ -146,7 +237,7 @@ function ProjectChip({ item, selected, onSelect, onPointerDown, onRename }) {
       <span style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
         <span style={{ width: 7, height: 7, borderRadius: 2, background: tierColor(item.priorityTier), flexShrink: 0 }} />
         <InlineNameEditor
-          compact
+          compact itemId={item.id} surface="canvas"
           value={item.title}
           ariaLabel={`改名项目 ${item.title}`}
           onSave={title => onRename(item.id, title)}
@@ -160,7 +251,11 @@ function ProjectChip({ item, selected, onSelect, onPointerDown, onRename }) {
   );
 }
 
-function EditableNumber({ value, onChange, ariaLabel }) {
+function DurableValueEditor(props) { return <DurableProjectEditor {...props} />; }
+
+function EditableNumber({ value, onChange, ariaLabel, itemId, field }) {
+  const account = useAppStateAccount();
+  if (account?.durable) return <DurableValueEditor itemId={itemId} field={field} value={value} onChange={onChange} ariaLabel={ariaLabel} type="number" style={styles.numberInput} />;
   return (
     <input
       type="number"
@@ -195,6 +290,7 @@ function SortHeader({ id, label, active, onSort }) {
 }
 
 function ProjectPriorityTable({ items, selectedId, sortMode, quadrantFilter, onSort, onFilter, onSelect, onUpdate, onArchive, onOpenLandscape }) {
+  const account = useAppStateAccount();
   return (
     <>
       <div style={styles.filterBar} aria-label="象限过滤">
@@ -242,17 +338,17 @@ function ProjectPriorityTable({ items, selectedId, sortMode, quadrantFilter, onS
                   }}
                 >
                   <td style={styles.td}>
-                    <InlineNameEditor
+                    <InlineNameEditor itemId={item.id} surface="table"
                       value={item.title}
                       ariaLabel={`改名项目 ${item.title}`}
                       onSave={title => onUpdate(item.id, { title })}
                     />
                   </td>
                   <td style={styles.td} onClick={e => e.stopPropagation()}>
-                    <EditableNumber value={item.importanceManual} ariaLabel={`${item.title} 重要性`} onChange={value => onUpdate(item.id, { importanceManual: value })} />
+                    <EditableNumber itemId={item.id} field="importanceManual" value={item.importanceManual} ariaLabel={`${item.title} 重要性`} onChange={value => onUpdate(item.id, { importanceManual: value })} />
                   </td>
                   <td style={styles.td} onClick={e => e.stopPropagation()}>
-                    <EditableNumber value={item.urgencyManual} ariaLabel={`${item.title} 紧急性`} onChange={value => onUpdate(item.id, { urgencyManual: value })} />
+                    <EditableNumber itemId={item.id} field="urgencyManual" value={item.urgencyManual} ariaLabel={`${item.title} 紧急性`} onChange={value => onUpdate(item.id, { urgencyManual: value })} />
                     {item.dynamicUrgency !== item.urgencyManual && (
                       <span style={styles.dynamicBadge}>动态 {item.dynamicUrgency}</span>
                     )}
@@ -262,13 +358,15 @@ function ProjectPriorityTable({ items, selectedId, sortMode, quadrantFilter, onS
                   </td>
                   <td style={{ ...styles.td, color: quadrant.color }}>{quadrant.label}</td>
                   <td style={styles.td} onClick={e => e.stopPropagation()}>
-                    <input
+                    {account?.durable ? <DurableValueEditor itemId={item.id} field="nextReviewAt" type="date" value={item.nextReviewAt || ''}
+                      ariaLabel={`${item.title} 下次复盘`} style={styles.dateInput}
+                      onChange={nextReviewAt => onUpdate(item.id, { nextReviewAt })} /> : <input
                       type="date"
                       value={item.nextReviewAt || ""}
                       onChange={e => onUpdate(item.id, { nextReviewAt: e.target.value })}
                       style={styles.dateInput}
                       aria-label={`${item.title} 下次复盘`}
-                    />
+                    />}
                   </td>
                   <td style={styles.td} onClick={e => e.stopPropagation()}>
                     <div style={styles.actionGroup}>
@@ -302,7 +400,7 @@ function PriorityCanvas({ items, selectedId, onSelect, onDragStart, onRename, ma
       <div style={styles.quadrantBottomRight}><strong>控制噪音</strong><span>不重要 / 紧急</span></div>
       <div style={styles.axisY}>重要性</div>
       <div style={styles.axisX}>紧急性</div>
-      {items.filter(item => item.status !== "archived").map(item => (
+      {items.filter(item => item.status !== "archived" || item.__draftRetained).map(item => (
         <ProjectChip
           key={item.id}
           item={item}
@@ -316,7 +414,7 @@ function PriorityCanvas({ items, selectedId, onSelect, onDragStart, onRename, ma
   );
 }
 
-function LandscapeView({ onBack }) {
+function LandscapeView({ onBack, accountScoped }) {
   return (
     <div>
       <div style={styles.landscapeHeader}>
@@ -329,67 +427,135 @@ function LandscapeView({ onBack }) {
         </div>
       </div>
       <GanttView />
-      <MilestoneView />
+      <MilestoneView accountScoped={accountScoped} />
     </div>
   );
 }
 
-export default function ProjectPriorityMatrix() {
-  const [items, setItems] = useState([]);
-  const [title, setTitle] = useState("");
+export default function ProjectPriorityMatrix({ accountScoped = process.env.NEXT_PUBLIC_APP_STATE_ACCOUNT_SCOPED === 'on', durable = process.env.NEXT_PUBLIC_APP_STATE_DURABLE === 'on' } = {}) {
+  const account = useAppStateAccount();
+  if (account) return <ProjectPriorityMatrixInner account={account} />;
+  if (accountScoped || durable) return <AppStateAccountBoundary durable={durable}><ProjectPriorityMatrixScoped /></AppStateAccountBoundary>;
+  return <ProjectPriorityMatrixInner />;
+}
+
+function ProjectPriorityMatrixScoped() {
+  return <ProjectPriorityMatrixInner account={useAppStateAccount()} />;
+}
+
+function ProjectPriorityMatrixInner({ account = null }) {
+  const isCurrent = () => !account || account.isCurrent();
+  const durable = useDurableAppState(account, PROJECT_PRIORITY_CLOUD_KEY);
+  const [legacyItems, setItems] = useState([]);
+  const [dragItems, setDragItems] = useState(null);
+  const items = durable.enabled ? dragItems ?? durable.state.value : legacyItems;
+  const titleDraft = useAppStateDraft('project/add');
+  const landscapeDraft = useAppStateDraft('project/landscape');
+  const submittedTitle = useRef(titleDraft.value?.submitted ?? null);
+  const [legacyTitle, setLegacyTitle] = useState("");
+  const title = durable.enabled ? titleDraft.value?.text || '' : legacyTitle;
+  const setTitle = text => { if (durable.enabled) { if (!text) titleDraft.clear(); else titleDraft.set({ ...titleDraft.value, text, observed: titleDraft.value?.observed || draftObservation(durable.state) }); } else setLegacyTitle(text); };
   const [selectedId, setSelectedId] = useState(null);
-  const [landscapeProjectId, setLandscapeProjectId] = useState(null);
+  const [legacyLandscape, setLegacyLandscape] = useState(null);
+  const landscapeProjectId = durable.enabled ? landscapeDraft.value?.id : legacyLandscape;
+  const setLandscapeProjectId = id => { if (durable.enabled) { if (id) landscapeDraft.set({ id }); else landscapeDraft.clear(); } else setLegacyLandscape(id); };
   const [splitRatio, setSplitRatio] = useState(45);
   const [notice, setNotice] = useState("");
   const [sortMode, setSortMode] = useState("priority");
   const [quadrantFilter, setQuadrantFilter] = useState("all");
+  const noticeTimerRef = useRef(null);
   const matrixRef = useRef(null);
   const dragCleanupRef = useRef(null);
   const splitDragCleanupRef = useRef(null);
   const layoutRef = useRef(null);
+  const { syncStatus, syncMessage, beginSync } = useAppStateSyncStatus(account, PROJECT_PRIORITY_CLOUD_KEY);
+  const [legacyReadPending, setInitialReadPending] = useState(true);
+  const initialReadPending = durable.enabled ? durable.locked : legacyReadPending;
+  useEffect(() => {
+    const submitted = submittedTitle.current;
+    if (submitted && durable.state.lastCommittedOperationId === submitted.id) {
+      if (title === submitted.title) { setTitle(''); }
+      submittedTitle.current = null;
+    }
+  }, [durable.state.lastCommittedOperationId]);
+  const pendingCompletionRef = useRef(null);
 
   // Cloud-backed load: pulls from Supabase (shared across domains/devices),
   // consolidating any legacy per-origin localStorage on first load. Falls
-  // back to the seed defaults only when neither cloud nor local has items.
+  // back to seed defaults only after a usable read with no cloud/local items.
+  const cloudReadRef = useRef(false);
   const hydratedRef = useRef(false);
   useEffect(() => {
+    if (durable.enabled) return;
     let mounted = true;
-    loadSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY).then(({ list }) => {
-      if (!mounted) return;
-      const next = Array.isArray(list) && list.length > 0 ? list : buildDefaultProjectPriorityItems();
+    cloudReadRef.current = false;
+    setInitialReadPending(true);
+    hydratedRef.current = false;
+    const complete = beginSync("loading");
+    (account ? account.session.load(PROJECT_PRIORITY_CLOUD_KEY) : loadSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY)).then(({ list, source, cloudRead }) => {
+      if (!mounted || !isCurrent()) return;
+      cloudReadRef.current = cloudRead === true;
+      hydratedRef.current = true;
+      const actualItems = Array.isArray(list) ? list : [];
+      const next = cloudRead === true && actualItems.length === 0
+        ? buildDefaultProjectPriorityItems() : actualItems;
       setItems(next);
       setSelectedId(next[0]?.id || null);
-      hydratedRef.current = true;
+      setInitialReadPending(false);
+      complete(source === "cloud");
+    }, () => {
+      if (!mounted || !isCurrent()) return;
+      setInitialReadPending(false);
+      complete(false);
     });
+    return () => { mounted = false; };
+  }, [beginSync, account]);
+
+  // Hydration may write only after this mount read a usable cloud list. User
+  // edits still attempt the local cache while an unverified read fences the PUT.
+  useEffect(() => {
+    if (durable.enabled || !isCurrent()) return;
+    if (!pendingCompletionRef.current) {
+      if (!hydratedRef.current) return;
+      if (!cloudReadRef.current) return;
+    }
+    if (items.length) {
+      const complete = pendingCompletionRef.current || beginSync();
+      pendingCompletionRef.current = null;
+      const finish = ok => { if (isCurrent()) complete(ok); };
+      (account ? account.session.save(PROJECT_PRIORITY_CLOUD_KEY, items)
+        : saveSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY, items, { cloudRead: cloudReadRef.current })).then(finish, () => finish(false));
+    }
+  }, [items, beginSync, account]);
+
+  useEffect(() => {
+    // Scoped views keep layout in memory too: no global IDB/cache access.
+    if (account) return;
+    let mounted = true;
+    ld(SPLIT_STORAGE_KEY, 45).then(value => { if (mounted) setSplitRatio(clampSplitRatio(value)); });
     return () => { mounted = false; };
   }, []);
 
-  // Write-through to cloud + localStorage on change — but never during the
-  // initial hydration (that would PUT the just-loaded list straight back).
   useEffect(() => {
-    if (!hydratedRef.current) return;
-    if (items.length) saveSyncedList(PROJECT_PRIORITY_CLOUD_KEY, PROJECT_PRIORITY_STORAGE_KEY, items);
-  }, [items]);
-
-  useEffect(() => {
-    ld(SPLIT_STORAGE_KEY, 45).then(value => setSplitRatio(clampSplitRatio(value)));
-  }, []);
-
-  useEffect(() => {
-    sv(SPLIT_STORAGE_KEY, splitRatio);
+    if (!account) sv(SPLIT_STORAGE_KEY, splitRatio);
   }, [splitRatio]);
 
-  const allEnriched = useMemo(() => sortProjectPriorityItems(items), [items]);
+  // Retain missing/filtered draft targets visibly using their original row.
+  const retained = (titleDraft.memory?.entries() || []).filter(([key]) => key.startsWith('project/edit/')).map(([, d]) => d.observed.value.find(row => row.id === d.itemId)).filter(Boolean);
+  const retainedIds = new Set(retained.map(row => row.id));
+  const allEnriched = sortProjectPriorityItems([...items.filter(row => !retainedIds.has(row.id)), ...retained.filter((row, index) => retained.findIndex(other => other.id === row.id) === index).map(row => ({ ...row, __draftRetained: true }))]);
   const tableItems = useMemo(() => {
     const filtered = quadrantFilter === "all"
       ? allEnriched
-      : allEnriched.filter(item => item.quadrant === quadrantFilter);
+      : allEnriched.filter(item => item.quadrant === quadrantFilter || retainedIds.has(item.id));
     return [...filtered].sort((a, b) => compareProjectItems(a, b, sortMode));
   }, [allEnriched, quadrantFilter, sortMode]);
   const selected = allEnriched.find(item => item.id === selectedId) || allEnriched[0];
 
-  const addProject = event => {
+  const addProject = async event => {
     event.preventDefault();
+    if (initialReadPending || !isCurrent()) return;
+    if (durable.enabled && (durable.controller.getSnapshot().busy || durable.controller.getSnapshot().recovery)) return;
     const clean = title.trim();
     if (!clean) return;
     const next = {
@@ -404,20 +570,36 @@ export default function ProjectPriorityMatrix() {
       importanceRationale: "手动新增，等待下一次复盘补充判断依据。",
       urgencyRationale: "默认不让新项目自动变成紧急事项。",
     };
+    if (durable.enabled) {
+      const saving = durable.submit([next, ...(titleDraft.value?.observed?.value || items)], titleDraft.value?.observed || durable.state);
+      submittedTitle.current = { id: durable.controller.getSnapshot().recovery?.operationId, title };
+      titleDraft.set({ ...titleDraft.value, submitted: submittedTitle.current });
+      if (await saving) {
+        setSelectedId(next.id);
+        if (isCurrent()) { setTitle(''); submittedTitle.current = null; }
+      }
+      return;
+    }
+    pendingCompletionRef.current = beginSync();
     setItems(prev => [next, ...prev]);
     setSelectedId(next.id);
     setTitle("");
     setNotice(`已添加：${clean}`);
-    window.setTimeout(() => setNotice(""), 2200);
+    clearTimeout(noticeTimerRef.current);
+    noticeTimerRef.current = window.setTimeout(() => { if (isCurrent()) setNotice(""); }, 2200);
   };
 
   const updateItem = (id, patch) => {
+    if (initialReadPending || !isCurrent()) return;
+    if (durable.enabled) return durable.submit(items.map(item => item.id === id ? { ...item, ...patch } : item));
+    pendingCompletionRef.current = beginSync();
     setItems(prev => prev.map(item => item.id === id ? { ...item, ...patch } : item));
   };
   const archiveItem = id => updateItem(id, { status: "archived", urgencyManual: 10 });
 
   const beginDrag = (event, id) => {
     event.preventDefault();
+    if (initialReadPending || !isCurrent()) return;
     setSelectedId(id);
     const startRect = matrixRef.current?.getBoundingClientRect();
     const item = allEnriched.find(item => item.id === id);
@@ -426,22 +608,31 @@ export default function ProjectPriorityMatrix() {
     const usableH = Math.max(1, startRect.height - AXIS_PAD * 2);
     const itemX = startRect.left + AXIS_PAD + (item.urgencyManual / 100) * usableW;
     const itemY = startRect.top + AXIS_PAD + ((100 - item.importanceManual) / 100) * usableH;
+    const observed = durable.state;
+    let finalItems = null;
     const grabOffset = {
       x: event.clientX - itemX,
       y: event.clientY - itemY,
     };
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const move = event => {
+      if (!isCurrent()) return;
       const rect = matrixRef.current?.getBoundingClientRect();
       if (!rect) return;
-      updateItem(id, coordinateFromPointer({
-        clientX: event.clientX - grabOffset.x,
-        clientY: event.clientY - grabOffset.y,
-      }, rect));
+      const patch = coordinateFromPointer({ clientX: event.clientX - grabOffset.x, clientY: event.clientY - grabOffset.y }, rect);
+      if (durable.enabled) {
+        finalItems = items.map(item => item.id === id ? { ...item, ...patch } : item);
+        setDragItems(finalItems);
+      } else updateItem(id, patch);
     };
-    const up = () => {
+    const up = event => {
+      if (durable.enabled && event && finalItems && isCurrent()) {
+        void durable.submit(finalItems, observed).then(() => { if (isCurrent()) setDragItems(null); });
+      } else if (durable.enabled) setDragItems(null);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("mousemove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("mouseup", up);
       dragCleanupRef.current = null;
     };
     dragCleanupRef.current?.();
@@ -454,6 +645,7 @@ export default function ProjectPriorityMatrix() {
 
   useEffect(() => {
     return () => {
+      clearTimeout(noticeTimerRef.current);
       dragCleanupRef.current?.();
       splitDragCleanupRef.current?.();
     };
@@ -461,7 +653,9 @@ export default function ProjectPriorityMatrix() {
 
   const beginSplitDrag = event => {
     event.preventDefault();
+    if (!isCurrent()) return;
     const move = event => {
+      if (!isCurrent()) return;
       const rect = layoutRef.current?.getBoundingClientRect();
       if (!rect) return;
       const ratio = ((event.clientX - rect.left) / rect.width) * 100;
@@ -470,6 +664,8 @@ export default function ProjectPriorityMatrix() {
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("mousemove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("mouseup", up);
       splitDragCleanupRef.current = null;
     };
     splitDragCleanupRef.current?.();
@@ -483,12 +679,19 @@ export default function ProjectPriorityMatrix() {
 
   const nudgeSplit = delta => setSplitRatio(value => clampSplitRatio(value + delta));
 
+  const cloudStatus = durable.enabled ? <AppStateDurableStatus durable={durable} /> : syncStatus === "upgrade_required" ? <AppStateUpgradeGuidance account={account} value={items} moduleName="要事矩阵" /> : (
+    <p role="status" aria-live="polite" aria-atomic="true" style={{ margin: "0 0 12px", fontSize: 12, color: syncStatus === "failed" ? "#e8a93e" : "#8b95a1" }}>
+      {syncMessage}
+    </p>
+  );
+
   if (landscapeProjectId) {
-    return <LandscapeView onBack={() => setLandscapeProjectId(null)} />;
+    return <>{cloudStatus}<LandscapeView accountScoped={!!account} onBack={() => setLandscapeProjectId(null)} /></>;
   }
 
   return (
     <section style={styles.root}>
+      {cloudStatus}
       <div style={styles.hero}>
         <div>
           <h2 style={styles.title}>要事矩阵</h2>
@@ -506,6 +709,7 @@ export default function ProjectPriorityMatrix() {
 
       <div
         ref={layoutRef}
+        className={durable.enabled ? durableStyles.matrixLayout : undefined}
         style={{
           ...styles.workflowLayout,
           gridTemplateColumns: `${splitRatio}fr 10px ${100 - splitRatio}fr`,
@@ -525,8 +729,8 @@ export default function ProjectPriorityMatrix() {
             onOpenLandscape={setLandscapeProjectId}
           />
           <form onSubmit={addProject} style={styles.addForm} aria-label="新增要事矩阵项目">
-            <input value={title} onChange={e => setTitle(e.target.value)} placeholder="输入项目名称" style={styles.addInput} />
-            <button type="submit" style={styles.addButton}><I.Plus /> 添加</button>
+            <input value={title} disabled={durable.enabled && durable.locked} onKeyDown={e => { if (durable.enabled && e.key === 'Escape') setTitle(''); }} onChange={e => { setTitle(e.target.value); }} placeholder="输入项目名称" style={styles.addInput} />
+            <button type="submit" disabled={initialReadPending} style={styles.addButton}><I.Plus /> 添加</button>
           </form>
         </section>
         <button

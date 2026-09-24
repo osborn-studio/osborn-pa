@@ -13,7 +13,7 @@ export async function GET(request) {
   const limit = Math.min(Number(params.get("limit")) || 50, 100);
   const repo = createReviewRepository(getServiceSupabase());
   const items = await listDueReviewItems({ userId, lane, limit }, { repo });
-  return NextResponse.json({ items });
+  return NextResponse.json({ items, user_id: userId });
 }
 
 export async function PATCH(request) {

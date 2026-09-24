@@ -1,0 +1,45 @@
+{
+  "sourceSha": "50c11f76270fc98c948d5e8998e0c185e0d8bb18",
+  "status": "implemented_tested_fable_conditions_resolved_by_parent_evidence",
+  "productionActivated": false,
+  "osstackTasks": [
+    "task_92d43961",
+    "task_1d58d240"
+  ],
+  "focusedUnitTests": 312,
+  "fullWeb": {
+    "node": "22.22.1",
+    "files": 159,
+    "tests": 2647,
+    "passed": true
+  },
+  "nativeHTTP": {
+    "passed": true,
+    "sourceSha": "50c11f76270fc98c948d5e8998e0c185e0d8bb18",
+    "checks": [
+      "actual owner cookie authentication and direct timestamp command update linked goal/event through v2 RPC",
+      "cross-entity predecessor resolves frozen linked event token and atomically reopens both rows",
+      "both UUID replays return original full frozen receipts after later commands without rewriting state",
+      "raw JSON timestamps use UTC RFC3339; equivalent +08:00 instant replays exactly, changed precondition mode/value or link mode conflicts409",
+      "actual SQL idempotency/version/missing-predecessor failures map to sanitized structured409",
+      "unlinked receipt contains only source and cannot serve as a missing event predecessor",
+      "actual legacy metadata writer invalidates predecessor version instead of silently overwriting newer context",
+      "two concurrent real HTTP requests with identical UUID/body return identical single-ledger receipt",
+      "identity injection, missing precondition, media type,16KiB body and nonPOST boundaries enforced by real route",
+      "real non-owner session denied by owner gate; anonymous request denied before body/RPC",
+      "existing v1 HTTP endpoint and receipt remain compatible alongside additive v2 endpoint"
+    ],
+    "requests": 20,
+    "scope": "real Chromium login/GoTrue cookies, actual Next HTTP and local PostgreSQL; synthetic data only, no production or full UI cutover"
+  },
+  "nativeDatabaseMigrationSource": "0ced0a28627a81047b82cfc6b61768c4b79f1f52",
+  "review": {
+    "model": "claude-fable-5-1",
+    "verdict": "CONDITIONAL: no incorrect source logic found; integration proof required",
+    "nativeFormatAndFingerprintConditions": "11 native HTTP groups validate UTC JSON timestamps, equivalent offset replay, precondition mode/value/link conflicts",
+    "authResolverCondition": "shared resolver catches auth.getUser failures and returns no identity, producing401; no typed401 throw contract",
+    "crossRealm": "not supported; structured-cloned browser JSON objects supported",
+    "scope": "Fable source review, parent executed tests; no claim of Fable executing tests"
+  },
+  "boundary": "No queue/UI consumer or old writer cutover; production completion flag remains off."
+}

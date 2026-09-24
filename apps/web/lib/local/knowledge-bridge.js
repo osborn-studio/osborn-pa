@@ -6,6 +6,9 @@ export async function enqueueKnowledgeAction({ id, status, revision, headers, va
   const event_id = crypto.randomUUID();
   return db.transaction('rw', db.table('outbox'), db.table('sync_state'), async () => {
     const rows = await db.table('outbox').where('ref_id').equals(id).toArray();
+    if (rows.some(r => r.status !== 'synced' && r.request?.url === '/api/knowledge-read' && !r.dedupe_key?.startsWith('knowledge:event:'))) {
+      throw new Error('请先在同步状态中完成之前的阅读操作，再刷新列表后重试。');
+    }
     const previous = rows.map(r => {
       try { return JSON.parse(r.request.body); } catch { return {}; }
     }).filter(b => b.event_id && Number.isSafeInteger(b.expected_revision));

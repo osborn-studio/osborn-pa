@@ -6,8 +6,9 @@
 //   - MorningView / EveningView 进入对应仪式界面
 //   - ScheduleView → DailyScheduleView（Notion 后端）
 
-import { useState, useEffect, useLayoutEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { SK, ld, sv, todayStr, todayLabel, I, S, COLS, TIMEZONES, setTZ, getTZ } from "./lib";
 import { DEFAULT_TIMEZONE, localHHMM } from "../lib/i18n/timezone.js";
 import GoalBoard from "./GoalBoard";
@@ -24,6 +25,7 @@ import EveningView from "./EveningView";
 import AppHeaderNav from "./AppHeaderNav";
 import { upsertGoalDueDateNote } from "./goal-metadata";
 import { applyGoalPatch } from "./goal-patch-state";
+import { buildGoalCreatePayload } from "./goal-create";
 import goalRepo from "../lib/local/repos/goal";
 import outbox from "../lib/local/outbox";
 
@@ -320,18 +322,12 @@ const MODULE_NAV_ITEMS = [
   { k: "priority", href: "/workspace?view=priority", icon: <I.Diamond />, label: "轻重缓急" },
   { k: "matrix", href: "/workspace?view=matrix", icon: <I.Gantt />, label: "要事矩阵" },
 ];
-function readShellViewFromUrl() {
-  if (typeof window === "undefined") return null;
-  try {
-    const v = new URLSearchParams(window.location.search).get("view");
-    if (v === "gantt") return "priority";
-    return v && SHELL_VIEW_VALUES.has(v) ? v : null;
-  } catch {
-    return null;
-  }
+function resolveShellView(v) {
+  if (v === "gantt") return "priority";
+  return SHELL_VIEW_VALUES.has(v) ? v : "workspace";
 }
 
-export default function TideCalendar({ surface = "shell" }) {
+export default function TideCalendar({ surface = "shell", queryView }) {
   const isGoalSurface = surface === "goal";
   const isCalendarSurface = surface === "calendar";
   const isMorningSurface = surface === "morning";
@@ -339,14 +335,13 @@ export default function TideCalendar({ surface = "shell" }) {
   const initMode = getTimeMode(DEFAULT_TIMEZONE);
   // On the shell, prefer ?view=<x> from the URL. Sub-surfaces ignore the
   // query param so their own initial view stays authoritative.
-  const initialView = isGoalSurface
+  const view = isGoalSurface
     ? "board"
     : isCalendarSurface
       ? "schedule"
       : isMorningSurface
         ? "_morning"
-        : (readShellViewFromUrl() || "workspace");
-  const [view, setView] = useState(initialView);
+        : resolveShellView(queryView);
   const [goals, setGoals] = useState([]);
   const [archived, setArchived] = useState([]);
   const goalCollectionsRef = useRef({ active: [], archived: [] });
@@ -369,7 +364,7 @@ export default function TideCalendar({ surface = "shell" }) {
   // middleware). The legacy inbox-token gate is permanently satisfied and no
   // credential is attached to requests anymore.
   const inboxToken = true;
-  const notionHeaders = { "Content-Type": "application/json" };
+  const notionHeaders = useMemo(() => ({ "Content-Type": "application/json" }), []);
 
   useLayoutEffect(() => {
     goalCollectionsRef.current = { active: goals, archived };
@@ -396,13 +391,20 @@ export default function TideCalendar({ surface = "shell" }) {
       if (!silent) setNotionToast({ type: "error", msg: "云端连接失败，显示本地缓存" });
       return null;
     }
-  }, [inboxToken]);
+  }, [inboxToken, notionHeaders]);
 
   // ── PATCH 单个目标 ────────────────────────────────────────────────────────
   // Phase B: 走 outbox 队列。乐观更新 IDB，立即入队，由 outbox 负责 fetch；
   // 失败/离线时保留在队列里，下次 OutboxReplay 触发自动重放。
   const patchGoal = useCallback(async (id, fields) => {
     if (!inboxToken) return;
+    const currentGoal = [
+      ...goalCollectionsRef.current.active,
+      ...goalCollectionsRef.current.archived,
+    ].find(goal => goal.id === id);
+    const requestFields = fields.column !== undefined
+      ? { ...fields, ifUnmodifiedSince: currentGoal?.updatedAt || currentGoal?.updated_at || null }
+      : fields;
     const next = applyGoalPatch(
       goalCollectionsRef.current.active,
       goalCollectionsRef.current.archived,
@@ -423,7 +425,7 @@ export default function TideCalendar({ surface = "shell" }) {
           url: `${GOALS_API}?id=${encodeURIComponent(id)}`,
           method: "PATCH",
           headers: notionHeaders,
-          body: fields,
+          body: requestFields,
         },
       });
       await outbox.replay({ fetcher: fetch });
@@ -467,6 +469,50 @@ export default function TideCalendar({ surface = "shell" }) {
       if (result) { setGoals(result.active); setArchived(result.archived); }
     })();
   }, []);
+
+  useEffect(() => {
+    if (!inboxToken || typeof window === "undefined") return undefined;
+    let disposed = false;
+    let refreshTimer = null;
+    const applyResult = (result) => {
+      if (!result || disposed) return;
+      setGoals(result.active);
+      setArchived(result.archived);
+    };
+    const applyFreshCache = () => {
+      const cached = readCache();
+      if (!cached || disposed) return;
+      const { active, archived: arch } = splitGoals(cached);
+      setGoals(active);
+      setArchived(arch);
+    };
+    const refreshFromCloud = async () => {
+      refreshTimer = null;
+      applyResult(await fetchNotionGoals(true));
+    };
+    const scheduleRefresh = () => {
+      if (refreshTimer != null) return;
+      refreshTimer = window.setTimeout(refreshFromCloud, 250);
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") scheduleRefresh();
+    };
+    const onStorage = (event) => {
+      if (event.key !== CACHE_KEY) return;
+      applyFreshCache();
+      scheduleRefresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", scheduleRefresh);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      disposed = true;
+      if (refreshTimer != null) window.clearTimeout(refreshTimer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", scheduleRefresh);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [fetchNotionGoals, inboxToken]);
 
   const handleTzChange = useCallback((newTz) => {
     setTZ(newTz);
@@ -531,16 +577,15 @@ export default function TideCalendar({ surface = "shell" }) {
     await patchGoal(id, { archived: false, archivedAt: null });
     await recordGoalReview(goal, "restored");
   }, [patchGoal, recordGoalReview]);
-  const addGoal = useCallback(async (text, colOrOptions = "today") => {
+  const addGoal = useCallback(async (text, colOrOptions) => {
     if (!inboxToken) {
       setNotionToast({ type: "error", msg: "目标创建失败：未连接 Inbox Token" });
       setTimeout(() => setNotionToast(null), 3000);
       return null;
     }
-    const options = typeof colOrOptions === "object" && colOrOptions !== null ? colOrOptions : { column: colOrOptions };
-    const { column = "today", ...extra } = options;
     try {
-      const res = await fetch(GOALS_API, { method: "POST", headers: notionHeaders, body: JSON.stringify({ text, column, source: "manual", ...extra }) });
+      const payload = buildGoalCreatePayload(text, colOrOptions);
+      const res = await fetch(GOALS_API, { method: "POST", headers: notionHeaders, body: JSON.stringify(payload) });
       const created = await res.json().catch(() => null);
       if (!res.ok) {
         const message = created?.message || "目标创建失败";
@@ -548,9 +593,34 @@ export default function TideCalendar({ surface = "shell" }) {
         setTimeout(() => setNotionToast(null), 3000);
         return null;
       }
-      const result = await fetchNotionGoals(true);
+      let result = await fetchNotionGoals(true);
+      let repairedCreated = null;
+      const persisted = (result
+        ? [...result.active, ...result.archived].find((goal) => goal.id === created?.id)
+        : null) || created;
+      if (created?.id && persisted?.column !== payload.column) {
+        const repairPrecondition = persisted?.updatedAt || created?.updatedAt || null;
+        const repairRes = await fetch(`${GOALS_API}?id=${encodeURIComponent(created.id)}`, {
+          method: "PATCH",
+          headers: notionHeaders,
+          body: JSON.stringify({ column: payload.column, ifUnmodifiedSince: repairPrecondition }),
+        });
+        const repaired = await repairRes.json().catch(() => null);
+        if (!repairRes.ok) {
+          setNotionToast({ type: "error", msg: "目标已创建，但目标列校验失败" });
+          setTimeout(() => setNotionToast(null), 3000);
+          return null;
+        }
+        repairedCreated = repaired || { ...created, column: payload.column };
+        result = await fetchNotionGoals(true);
+      }
       if (result) { setGoals(result.active); setArchived(result.archived); }
+      else if (repairedCreated) { setGoals(prev => [repairedCreated, ...prev.filter(goal => goal.id !== repairedCreated.id)]); }
       else if (created) { setGoals(prev => [created, ...prev.filter(goal => goal.id !== created.id)]); }
+      const columnLabel = COLS.find((column) => column.id === payload.column)?.label || payload.column;
+      setNotionToast({ type: "ok", msg: `已添加到${columnLabel}` });
+      setTimeout(() => setNotionToast(null), 2200);
+      if (repairedCreated) return repairedCreated;
       return created;
     } catch (err) {
       console.error("[TideCalendar] addGoal error:", err.message);
@@ -606,7 +676,7 @@ export default function TideCalendar({ surface = "shell" }) {
         await fetch(`${GOALS_API}?id=${encodeURIComponent(goal.id)}`, {
           method: "PATCH",
           headers: notionHeaders,
-          body: JSON.stringify({ column: toColumnId }),
+          body: JSON.stringify({ column: toColumnId, ifUnmodifiedSince: goal.updatedAt || goal.updated_at || null }),
         });
       }
       const result = await fetchNotionGoals(true);
@@ -631,7 +701,7 @@ export default function TideCalendar({ surface = "shell" }) {
         await fetch(`${GOALS_API}?id=${encodeURIComponent(goal.id)}`, {
           method: "PATCH",
           headers: notionHeaders,
-          body: JSON.stringify({ column: "inbox" }),
+          body: JSON.stringify({ column: "inbox", ifUnmodifiedSince: goal.updatedAt || goal.updated_at || null }),
         });
       }
       const result = await fetchNotionGoals(true);
@@ -796,20 +866,14 @@ export default function TideCalendar({ surface = "shell" }) {
     <nav style={S.nav} className="humaner-nav" aria-label="模块导航">
       {MODULE_NAV_ITEMS.map(t => {
         const active = activeKey === t.k;
-        const handleClick = (e) => {
-          if (!isShellSurface) return;
-          e.preventDefault();
-          setView(t.k);
-        };
         return (
-          <a
+          <Link
             key={t.k}
             href={t.href}
             style={{ ...S.navBtn, ...(active ? S.navAct : {}), textDecoration: "none" }}
-            onClick={handleClick}
           >
             {t.icon}<span>{t.label}</span>
-          </a>
+          </Link>
         );
       })}
     </nav>
@@ -817,14 +881,15 @@ export default function TideCalendar({ surface = "shell" }) {
   const renderGoalPrioritySurface = () => (
     <GoalPriorityMatrix goals={goals} onPatchGoal={patchGoal} onArchiveGoal={achieveAndArchiveGoal} onDeleteGoal={deleteGoal} onAddGoal={addGoal} />
   );
-  const renderSchedule = () => (
+  const renderSchedule = ({ embedded = false } = {}) => (
     // 2026-05-13 — wrap Schedule in an explicit-height flex column so the
     // WeekGridView inside gets a finite parent to size its 0:00-24:00 grid
     // against. Without this, the standalone /schedule tab let the grid
     // expand the page (because <main> has no height), and the 24h grid
     // could not "single-page fit". Workbench got the same effect via its
-    // grid row's `height: calc(100vh - 106px)`.
-    <div className="life-os-schedule-surface" style={{ height: "calc(100vh - 106px)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
+    // grid row's bounded height. In workspace mode the parent owns the
+    // height so mobile portrait/landscape can choose different layouts.
+    <div className="life-os-schedule-surface" data-workspace-embedded={embedded ? "true" : undefined} style={{ height: embedded ? "100%" : "calc(100dvh - 106px)", display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "4px 12px 0", flexShrink: 0, flexWrap: "wrap" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
           <span style={{ fontSize: 10, color: "rgba(232,230,225,.35)", fontFamily: "var(--font-mono)", textTransform: "uppercase" }}>Calendar</span>
@@ -901,26 +966,76 @@ export default function TideCalendar({ surface = "shell" }) {
     // mismatched heights. Fix: give the grid row explicit `height`, make
     // the right section a flex column, and override the GoalBoard tree's
     // height caps via scoped CSS so the columns stretch to match.
-    <div className="life-os-workspace-stack" style={{ display: "grid", gridTemplateColumns: "minmax(340px, 0.95fr) minmax(360px, 1.05fr)", gap: 0, height: "calc(100vh - 106px)", overflow: "hidden" }}>
+    <div className="life-os-workspace-stack" style={{ display: "grid", gridTemplateColumns: "minmax(340px, 0.95fr) minmax(360px, 1.05fr)", gap: 0, height: "calc(100dvh - 106px)", overflow: "hidden" }}>
       <section className="life-os-workspace-calendar-section" style={{ minWidth: 0, borderRight: "1px solid var(--border)", overflow: "hidden" }} aria-label="Calendar Skill">
-        {renderSchedule()}
+        <a className="life-os-workspace-mobile-goal-link" href="/goal" aria-label="打开目标看板">
+          <span>🎯 目标看板</span>
+          <span>打开</span>
+        </a>
+        {renderSchedule({ embedded: true })}
       </section>
       <section className="life-os-workspace-goal-section" style={{ minWidth: 0, overflow: "hidden", display: "flex", flexDirection: "column" }} aria-label="Goal Skill">
         {renderGoalBoard()}
       </section>
       <style>{`
-        /* 2026-05-16 — design doc 31, bug-1.
-           On mobile the user wants Goals first, Calendar below.
-           DOM order stays Calendar→Goal (preserves desktop side-by-side
-           and tab-focus order); we only swap the painted order inside
-           this media query. */
-        @media (max-width: 900px) {
+        .life-os-workspace-mobile-goal-link {
+          display: none;
+        }
+        /* 2026-08-19 — mobile workspace split.
+           Phone portrait is Calendar-first and hides the embedded Goal
+           board to avoid the two independent scroll containers covering
+           each other. The dedicated /goal surface remains one tap away.
+           Phone landscape keeps the desktop mental model: Calendar + Goal
+           visible side-by-side in compact columns. */
+        @media (max-width: 760px) and (orientation: portrait) {
           .life-os-workspace-stack {
             grid-template-columns: 1fr !important;
-            height: auto !important;
+            height: calc(100dvh - 122px - env(safe-area-inset-bottom, 0px)) !important;
+            overflow: hidden !important;
           }
-          .life-os-workspace-goal-section     { order: 1; border-bottom: 1px solid var(--border); }
-          .life-os-workspace-calendar-section { order: 2; border-right: none; }
+          .life-os-workspace-calendar-section {
+            height: 100%;
+            border-right: none !important;
+            display: flex;
+            flex-direction: column;
+          }
+          .life-os-workspace-goal-section {
+            display: none !important;
+          }
+          .life-os-workspace-mobile-goal-link {
+            display: flex !important;
+            align-items: center;
+            justify-content: space-between;
+            flex: 0 0 auto;
+            margin: 6px 10px 0;
+            padding: 8px 10px;
+            border: 1px solid rgba(93,175,184,.16);
+            border-radius: var(--radius-md);
+            background: rgba(93,175,184,.08);
+            color: var(--primary);
+            font-size: 12px;
+            font-weight: 600;
+            text-decoration: none;
+            font-family: var(--font-body);
+          }
+          .life-os-workspace-calendar-section .life-os-schedule-surface {
+            flex: 1 1 0;
+            min-height: 0;
+            height: 100% !important;
+          }
+        }
+        @media (max-height: 520px) and (orientation: landscape) {
+          .life-os-workspace-stack {
+            grid-template-columns: minmax(300px, 1fr) minmax(260px, .9fr) !important;
+            height: calc(100dvh - 92px) !important;
+            overflow: hidden !important;
+          }
+          .life-os-workspace-calendar-section {
+            border-right: 1px solid var(--border) !important;
+          }
+          .life-os-workspace-goal-section {
+            display: flex !important;
+          }
         }
         /* Workbench height alignment (Bug 2026-05-13).
            Stretch the GoalBoard's boardScroll → boardTrack → column chain

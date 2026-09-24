@@ -2,7 +2,7 @@
 
 [Back to index / 返回索引](README.md)
 
-This catalog lists Markdown documents under `docs/`; it does not imply that historical plans are current. / 本目录收录 docs 下的 Markdown；历史计划不自动代表当前状态。
+This catalog lists Markdown documents under `docs/`; historical plans are not current deployment evidence. / 本目录收录 docs 下的 Markdown；历史计划不自动代表当前部署状态。
 
 ## Root / 根目录
 
@@ -15,6 +15,7 @@ This catalog lists Markdown documents under `docs/`; it does not imply that hist
 - [agent-handoffs/2026-07-14-mac-mini-two-agent/02_OSSTACK_TWO_AGENT_PROTOCOL.md](agent-handoffs/2026-07-14-mac-mini-two-agent/02_OSSTACK_TWO_AGENT_PROTOCOL.md)
 - [agent-handoffs/2026-07-14-mac-mini-two-agent/03_EXECUTION_LEDGER.md](agent-handoffs/2026-07-14-mac-mini-two-agent/03_EXECUTION_LEDGER.md)
 - [agent-handoffs/2026-07-14-mac-mini-two-agent/04_PILOT_CANDIDATES.md](agent-handoffs/2026-07-14-mac-mini-two-agent/04_PILOT_CANDIDATES.md)
+- [agent-handoffs/archived-rulebook-context-2026-07-25.md](agent-handoffs/archived-rulebook-context-2026-07-25.md)
 ## architecture
 
 - [architecture/GENERATED_ASSETS.md](architecture/GENERATED_ASSETS.md)
@@ -31,6 +32,10 @@ This catalog lists Markdown documents under `docs/`; it does not imply that hist
 - [design/verification/README.md](design/verification/README.md)
 ## handoffs
 
+- [handoffs/pa-brain-cloud/AUDIT.md](handoffs/pa-brain-cloud/AUDIT.md)
+- [handoffs/pa-brain-cloud/MACHINE-ANALYSIS-VERIFICATION.md](handoffs/pa-brain-cloud/MACHINE-ANALYSIS-VERIFICATION.md)
+- [handoffs/pa-brain-cloud/MACHINE-ANALYSIS.md](handoffs/pa-brain-cloud/MACHINE-ANALYSIS.md)
+- [handoffs/pa-brain-cloud/README.md](handoffs/pa-brain-cloud/README.md)
 - [handoffs/pa-brain-s1/ADR-001.md](handoffs/pa-brain-s1/ADR-001.md)
 - [handoffs/pa-brain-s1/AUDIT.md](handoffs/pa-brain-s1/AUDIT.md)
 - [handoffs/pa-brain-s1/HANDOFF.md](handoffs/pa-brain-s1/HANDOFF.md)
@@ -54,6 +59,32 @@ This catalog lists Markdown documents under `docs/`; it does not imply that hist
 - [handoffs/pa-brain-s3/walkthrough/evidence/opus-5-harness.md](handoffs/pa-brain-s3/walkthrough/evidence/opus-5-harness.md)
 - [handoffs/pa-brain-s3/walkthrough/evidence/opus-5-incomplete-response.md](handoffs/pa-brain-s3/walkthrough/evidence/opus-5-incomplete-response.md)
 - [handoffs/pa-brain-s3/walkthrough/evidence/opus-5-production-final.md](handoffs/pa-brain-s3/walkthrough/evidence/opus-5-production-final.md)
+## knowledge-implementation
+
+- [knowledge-implementation/IMPLEMENTATION-STATUS.md](knowledge-implementation/IMPLEMENTATION-STATUS.md)
+- [knowledge-implementation/README.md](knowledge-implementation/README.md)
+- [knowledge-implementation/VALIDATION-RESULTS.md](knowledge-implementation/VALIDATION-RESULTS.md)
+- [knowledge-implementation/architecture-contracts.md](knowledge-implementation/architecture-contracts.md)
+- [knowledge-implementation/backlog.md](knowledge-implementation/backlog.md)
+- [knowledge-implementation/capture-validation.md](knowledge-implementation/capture-validation.md)
+- [knowledge-implementation/channel-feasibility.md](knowledge-implementation/channel-feasibility.md)
+- [knowledge-implementation/clipper-capture-recovery.md](knowledge-implementation/clipper-capture-recovery.md)
+- [knowledge-implementation/decisions-and-unknowns.md](knowledge-implementation/decisions-and-unknowns.md)
+- [knowledge-implementation/deployment-runbook.md](knowledge-implementation/deployment-runbook.md)
+- [knowledge-implementation/design-provenance.md](knowledge-implementation/design-provenance.md)
+- [knowledge-implementation/gui-and-flows.md](knowledge-implementation/gui-and-flows.md)
+- [knowledge-implementation/implementation-plan.md](knowledge-implementation/implementation-plan.md)
+- [knowledge-implementation/reading-queue-validation.md](knowledge-implementation/reading-queue-validation.md)
+- [knowledge-implementation/score-worker-validation.md](knowledge-implementation/score-worker-validation.md)
+- [knowledge-implementation/scoring-validation.md](knowledge-implementation/scoring-validation.md)
+- [knowledge-implementation/test-and-validation.md](knowledge-implementation/test-and-validation.md)
+## Root / 根目录
+
+- [knowledge-translation-artifacts.md](knowledge-translation-artifacts.md)
+## maintenance
+
+- [maintenance/2026-09-22-neat.md](maintenance/2026-09-22-neat.md)
+- [maintenance/workspace-tools.md](maintenance/workspace-tools.md)
 ## migration
 
 - [migration/BOOTSTRAP_README.md](migration/BOOTSTRAP_README.md)
@@ -108,11 +139,36 @@ This catalog lists Markdown documents under `docs/`; it does not imply that hist
 - [osborn-pa-cloud/38_PHASE0_TELEGRAM_CUTOVER_RUNBOOK.md](osborn-pa-cloud/38_PHASE0_TELEGRAM_CUTOVER_RUNBOOK.md)
 - [osborn-pa-cloud/39_MULTI_TENANT_FLIP_RUNBOOK.md](osborn-pa-cloud/39_MULTI_TENANT_FLIP_RUNBOOK.md)
 - [osborn-pa-cloud/40_STRATEGIC_BLINDSPOT_RADAR.md](osborn-pa-cloud/40_STRATEGIC_BLINDSPOT_RADAR.md)
+- [osborn-pa-cloud/41_ACCOUNT_SYSTEM_RUNBOOK.md](osborn-pa-cloud/41_ACCOUNT_SYSTEM_RUNBOOK.md)
 - [osborn-pa-cloud/README.md](osborn-pa-cloud/README.md)
 ## product
 
 - [product/README.md](product/README.md)
 - [product/REFACTOR_BLUEPRINT_V2_2026-07-03.md](product/REFACTOR_BLUEPRINT_V2_2026-07-03.md)
+## refactor
+
+- [refactor/app-shell-integration.md](refactor/app-shell-integration.md)
+- [refactor/app-state-consolidation-retry.md](refactor/app-state-consolidation-retry.md)
+- [refactor/app-state-private-auth.md](refactor/app-state-private-auth.md)
+- [refactor/completion-api.md](refactor/completion-api.md)
+- [refactor/completion-contract.md](refactor/completion-contract.md)
+- [refactor/completion-outbox.md](refactor/completion-outbox.md)
+- [refactor/completion-v2-api.md](refactor/completion-v2-api.md)
+- [refactor/completion-v2.md](refactor/completion-v2.md)
+- [refactor/core-validation.md](refactor/core-validation.md)
+- [refactor/dependency-security.md](refactor/dependency-security.md)
+- [refactor/goal-rollover-cas.md](refactor/goal-rollover-cas.md)
+- [refactor/knowledge-merge-planner.md](refactor/knowledge-merge-planner.md)
+- [refactor/legacy-characterization.md](refactor/legacy-characterization.md)
+- [refactor/legacy-migration-journal.md](refactor/legacy-migration-journal.md)
+- [refactor/mobile-focus-return.md](refactor/mobile-focus-return.md)
+- [refactor/queue-status-compatibility.md](refactor/queue-status-compatibility.md)
+- [refactor/routes-and-rollout.md](refactor/routes-and-rollout.md)
+- [refactor/sidebar-browser-stability.md](refactor/sidebar-browser-stability.md)
+- [refactor/sidebar-contract.md](refactor/sidebar-contract.md)
+## releases
+
+- [releases/2026-09-22-capture-binding.md](releases/2026-09-22-capture-binding.md)
 ## reviews
 
 - [reviews/fable-cto-final-review.md](reviews/fable-cto-final-review.md)
@@ -132,3 +188,4 @@ This catalog lists Markdown documents under `docs/`; it does not imply that hist
 - [superpowers/specs/2026-07-12-today-life-horizon-strategic-radar-design.md](superpowers/specs/2026-07-12-today-life-horizon-strategic-radar-design.md)
 - [superpowers/specs/2026-07-14-mac-mini-two-agent-handoff-package-design.md](superpowers/specs/2026-07-14-mac-mini-two-agent-handoff-package-design.md)
 - [superpowers/specs/2026-07-14-product-portfolio-and-knowledge-to-action-design.md](superpowers/specs/2026-07-14-product-portfolio-and-knowledge-to-action-design.md)
+- [superpowers/specs/2026-09-04-osborn-pa-account-system.md](superpowers/specs/2026-09-04-osborn-pa-account-system.md)

@@ -207,7 +207,6 @@ async function recordKnowledgeLifecycle({ userId, savedRecord, channel, status, 
 
 export async function saveKnowledge(payload, deps = {}) {
   const repo = deps.repo || createKnowledgeRepository();
-  const digestGenerator = deps.generateDigestOnSave;
   const extract = deps.extractContent || extractContent;
   const classify = deps.classifyContent || classifyContent;
   const { type, content, channel, extracted: sharedExtracted, external } = payload;
@@ -217,7 +216,7 @@ export async function saveKnowledge(payload, deps = {}) {
   // so the canonical write never runs unmocked against a real client in tests.
   const persistCanonical = deps.persistCanonical;
   // Background grain extraction (M2). Fire-and-forget after the content_item
-  // exists — never awaited, never blocks or fails a save, like the digest.
+  // exists — never awaited, never blocks or fails a save.
   const enrichGrains = deps.enrichGrains;
   // 2026-05-17 (design doc 33) — duplicate-handling strategy.
   // Default "auto" preserves legacy "return duplicate, reuse_existing".
@@ -371,9 +370,6 @@ export async function saveKnowledge(payload, deps = {}) {
       console.warn("[save] lifecycle recording skipped:", err.message);
     }
 
-    digestGenerator?.({ url: content, title: extracted.title, summary, content: extracted.content })
-      .catch((e) => console.error("[save] digest bg error:", e.message));
-
     const urlIdentity = safeDeriveIdentity({ title: extracted.title, url: content, content: extracted.content });
     const urlCanonicalRecord = persistCanonical
       ? await persistCanonical({
@@ -462,9 +458,6 @@ export async function saveKnowledge(payload, deps = {}) {
   } catch (err) {
     console.warn("[save] lifecycle recording skipped:", err.message);
   }
-
-  digestGenerator?.({ url: null, title, summary, content })
-    .catch((e) => console.error("[save] digest bg error:", e.message));
 
   const noteIdentity = safeDeriveIdentity({ title, content });
   const noteCanonicalRecord = persistCanonical

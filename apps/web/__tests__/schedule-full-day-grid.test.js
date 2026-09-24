@@ -135,9 +135,14 @@ describe('WeekGridView — end time clamping while dragging', () => {
 });
 
 describe('Schedule tab — height-constrained surface so 24h can single-page fit', () => {
-  it('renderSchedule wraps content in life-os-schedule-surface with fixed height', () => {
+  it('renderSchedule wraps standalone content in life-os-schedule-surface with dynamic viewport height', () => {
     expect(TIDE).toMatch(/className=["']life-os-schedule-surface["']/);
-    expect(TIDE).toMatch(/height:\s*["']calc\(100vh\s*-\s*106px\)["'][^}]*flexDirection:\s*["']column["']/);
+    expect(TIDE).toMatch(/height:\s*embedded\s*\?\s*["']100%["']\s*:\s*["']calc\(100dvh\s*-\s*106px\)["'][^}]*flexDirection:\s*["']column["']/);
+  });
+
+  it('workspace embeds the schedule with parent-controlled height', () => {
+    expect(TIDE).toMatch(/const renderSchedule = \(\{ embedded = false \} = \{\}\)/);
+    expect(TIDE).toMatch(/\{renderSchedule\(\{ embedded:\s*true \}\)\}/);
   });
 
   it('toolbar row is flexShrink:0 so the calendar gets all remaining vertical space', () => {

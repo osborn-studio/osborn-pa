@@ -13,7 +13,7 @@ describe('S2 frozen result contract', () => {
   it('does not cache fixture content or let shadow affect the daily read model', async()=>{
     vi.stubEnv('PA_BRIDGE_ENABLED','on');vi.stubEnv('PA_READER_BRIDGE_ENABLED','on');vi.stubEnv('PA_READER_BRIDGE_DEPLOYMENT','local_conformance');
     try {
-      const sb={rpc:async name=>({data:name==='pa_bridge_ready'?{ready:true,version:'1.0'}:true}),from:vi.fn()};
+      const sb={rpc:async name=>({data:name==='pa_bridge_ready'?{ready:true,version:'1.0',canonical_reader:true}:true}),from:vi.fn()};
       const files=await readPackDirectory(root),pack=verifyResultPack(files);
       await expect(importResult(sb,pack.result.owner_scope.user_id,files)).rejects.toThrow('not_daily_baseline');
       expect(sb.from).not.toHaveBeenCalled();
