@@ -257,3 +257,84 @@ def test_handle_falls_back_to_local_nlu_when_understand_unavailable():
     with patch("main.hm_understand", return_value=None), patch("main.claude_nlu", return_value=("add", {"t": "写报告", "col": "today"})), patch("main.cmd_add_goal", return_value="✅ 已添加到今日：写报告"):
         reply = handle("写报告", chat_id=123)
     assert reply == "✅ 已添加到今日：写报告"
+
+# CP2b: old in-place Vault writes are retired; messages/cloud goals remain.
+def test_retired_vault_entrypoints_never_post():
+    import main
+    with patch.object(main.req, "post") as post:
+        for mode in ("append", "replace", "section", "append-to-section"):
+            assert main.obsidian_write("synthetic.md", "Synthetic sample", mode, "## Reflection") is False
+        assert main.obsidian_sync_summary("Synthetic summary") is False
+        assert main.obsidian_sync_journal("Synthetic journal") is False
+        assert main.obsidian_log_decision("Synthetic decision") is False
+        post.assert_not_called()
+
+
+def test_journal_reply_does_not_claim_storage():
+    import main
+    with patch.object(main.req, "post") as post:
+        reply = main.cmd_journal("  Synthetic reflection  ")
+        assert "Synthetic reflection" in reply
+        assert "Vault 未写入" in reply
+        assert "已写入" not in reply
+        assert "手动保存" in reply
+        post.assert_not_called()
+    assert main.cmd_journal("  ").startswith("用法：")
+
+
+def test_summary_keeps_cloud_review_and_visible_reply_without_vault_write():
+    import main
+    with patch.object(main, "hm_get_goals", return_value=[]), patch.object(main, "hm_get_schedule", return_value=[]), patch.object(main, "hm_life_command", return_value=True) as review, patch.object(main.req, "post") as post:
+        reply = main.cmd_summary()
+        assert "每日摘要" in reply
+        assert "Vault 未写入" in reply
+        review.assert_called_once()
+        assert "每日摘要" in review.call_args.kwargs["data"]["generatedSummary"]
+        post.assert_not_called()
+
+
+def test_cloud_goal_success_keeps_truthful_vault_notice():
+    import main
+    goal = {"id": "synthetic-goal", "text": "Synthetic task", "done": False}
+    with patch.object(main, "hm_add_goal", return_value=True), patch.object(main, "hm_get_goals", return_value=[goal]), patch.object(main, "hm_complete_goal", return_value=True), patch.object(main.req, "post") as post:
+        assert "已添加" in main.cmd_add_goal("Synthetic task")
+        assert "Vault 未写入" in main.cmd_add_goal("Synthetic task")
+        reply = main.cmd_complete_goal("Synthetic")
+        assert "已完成" in reply and "Vault 未写入" in reply
+        post.assert_not_called()
+
+
+def test_failed_goal_does_not_claim_success_or_vault_write():
+    import main
+    with patch.object(main, "hm_add_goal", return_value=False), patch.object(main.req, "post") as post:
+        assert main.cmd_add_goal("Synthetic task") == "❌ 添加失败"
+        post.assert_not_called()
+
+
+def test_help_does_not_promise_automatic_diary_sync():
+    import main
+    assert "写入 Obsidian 每日反思" not in main.HELP
+    assert "Vault 未写入" in main.HELP
+
+
+def test_journal_webhook_still_delivers_telegram_reply():
+    import main
+    request = Mock(method="POST")
+    request.get_json.return_value = {"message": {"chat": {"id": 123}, "text": "/journal Synthetic reflection"}}
+    with patch.dict(main.CFG, {"CHAT": "123"}), patch.object(main, "tg_send") as send, patch.object(main.req, "post") as post:
+        assert main.webhook(request) == ("ok", 200)
+        send.assert_called_once()
+        assert send.call_args.args[0] == 123
+        assert "Synthetic reflection" in send.call_args.args[1]
+        assert "Vault 未写入" in send.call_args.args[1]
+        post.assert_not_called()
+
+
+def test_scheduled_summary_still_delivers_with_no_vault_write():
+    import main
+    with patch.dict(main.CFG, {"CHAT": "123"}), patch.object(main, "hm_get_goals", return_value=[]), patch.object(main, "hm_get_schedule", return_value=[]), patch.object(main, "hm_life_command", return_value=True), patch.object(main, "tg_send") as send, patch.object(main.req, "post") as post:
+        assert main.daily_reminder(Mock()) == ("ok", 200)
+        send.assert_called_once()
+        assert "每日摘要" in send.call_args.args[1]
+        assert "Vault 未写入" in send.call_args.args[1]
+        post.assert_not_called()
