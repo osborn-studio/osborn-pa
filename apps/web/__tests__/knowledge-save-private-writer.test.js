@@ -14,7 +14,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers();
 const capture = () => saveKnowledge({ type: "text", content: "Synthetic engineering note", channel: "web" }, {
   repo, classifyContent: async () => ({ folder: "00-inbox", tags: [], one_line_summary: "Synthetic" }), userId: "synthetic-owner",
 });
-it.each(["", "   "])("queues without any network call when private token is absent (%j)", async (token) => {
+it.each(["", "   ", " synthetic-private", "synthetic-private\n"])("queues without any network call when private token is absent (%j)", async (token) => {
   vi.stubEnv("INTEGRATION_TOKEN", token); fetchMock.mockResolvedValue({ ok: true });
   const { result } = await capture();
   expect(result.status).toBe("queued");
@@ -32,6 +32,8 @@ it("uses only the private credential and preserves saved semantics on success", 
   const { result } = await capture(); expect(result.status).toBe("saved");
   expect(result.materialization.sync_status).toBe("materialized");
   expect(result.materialization.direct_write_blocked_reason).toBeUndefined();
+  expect(fetchMock.mock.calls[0][1]).toMatchObject({ redirect: "error" });
+  expect(fetchMock.mock.calls[0][1].headers).toBeUndefined(); // Public health probe sends no credential.
   expect(fetchMock.mock.calls[1][1]).toMatchObject({ headers: { Authorization: "Bearer synthetic-private" }, redirect: "error" });
   expect(repo.enqueue).not.toHaveBeenCalled();
 });
@@ -86,4 +88,10 @@ it("does not POST after a rejected health probe and exposes coarse diagnostics",
   const { result } = await capture();
   expect(result.materialization).toMatchObject({ direct_write_outcome: "not_attempted", direct_write_failure: "http_rejected" });
   expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it("cancels unread health and write response bodies", async () => {
+  const healthCancel=vi.fn().mockResolvedValue(), writeCancel=vi.fn().mockResolvedValue();
+  fetchMock.mockResolvedValueOnce({ok:true,body:{cancel:healthCancel}}).mockResolvedValueOnce({ok:true,body:{cancel:writeCancel}});
+  await capture();expect(healthCancel).toHaveBeenCalledOnce();expect(writeCancel).toHaveBeenCalledOnce();
 });

@@ -125,44 +125,5 @@ describe('saveKnowledge — strategy: "ask"', () => {
 });
 
 // ── saveKnowledge — strategy: "overwrite" ──────────────────────────────────
-describe('saveKnowledge — strategy: "overwrite"', () => {
-  it('sets __overwriteExistingId in deps so persistence layer can route to update', async () => {
-    const repo = makeRepo();
-    const deps = { repo };
-    // Stub extraction so the path continues without hitting network.
-    deps.extractContent = vi.fn(async () => ({ title: 'New', content: 'body', source_type: 'webpage' }));
-    deps.classifyContent = vi.fn(async () => ({ folder: '05-knowledge', tags: [], one_line_summary: 'sum' }));
-    const payload = { type: 'url', content: EXISTING.url, strategy: 'overwrite' };
-    await saveKnowledge(payload, deps).catch(() => {}); // downstream may error on the stubbed pipeline; that's fine
-    expect(deps.__overwriteExistingId).toBe(EXISTING.id);
-    expect(deps.extractContent).toHaveBeenCalledOnce();
-    expect(deps.classifyContent).toHaveBeenCalledOnce();
-  });
-
-  it('does NOT return an early duplicate-status result (proceeds past dup check)', async () => {
-    const repo = makeRepo();
-    const deps = {
-      repo,
-      extractContent: vi.fn(async () => ({ title: 'New', content: 'body', source_type: 'webpage' })),
-      classifyContent: vi.fn(async () => ({ folder: '05-knowledge', tags: [], one_line_summary: 'sum' })),
-    };
-    const payload = { type: 'url', content: EXISTING.url, strategy: 'overwrite' };
-    const out = await saveKnowledge(payload, deps).catch((err) => ({ caught: err }));
-    // Strongest signal: __overwriteExistingId was stamped before fall-through.
-    expect(deps.__overwriteExistingId).toBe(EXISTING.id);
-    // And the result, if any, is NOT one of the early-return duplicate shapes.
-    if (out?.result) {
-      expect(['duplicate', 'duplicate_skipped', 'duplicate_needs_decision'])
-        .not.toContain(out.result.status);
-    }
-  });
-});
-
-// ── Source-level guards on the SDK + service ──────────────────────────────
-describe('SDK + service source contracts', () => {
-  it('the SDK exports KNOWLEDGE_DUP_STRATEGIES', async () => {
-    const m = await import('@osborn-pa/sdk');
-    expect(Array.isArray(m.KNOWLEDGE_DUP_STRATEGIES)).toBe(true);
-    expect(m.KNOWLEDGE_DUP_STRATEGIES.length).toBe(4);
-  });
-});
+// Overwrite persistence, immutable dependencies and stable paths are exercised
+// by knowledge-save-path-safety.test.js with complete repository fixtures.
