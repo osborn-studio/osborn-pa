@@ -8,6 +8,7 @@ export async function configuredWriterRoot(env = process.env) {
   const privateToken = env.INTEGRATION_TOKEN?.trim();
   const publicTokens = [env.INBOX_TOKEN, env.NEXT_PUBLIC_INBOX_TOKEN];
   if (
+    (!privateToken && !env.OWNER_USER_ID?.trim()) ||
     env.VERCEL || env.OBSIDIAN_WRITER_HOST !== "local-persistent" ||
     !root || !isAbsolute(root) || root.includes("\0") ||
     resolve(root) === parse(root).root ||

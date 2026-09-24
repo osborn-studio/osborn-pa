@@ -18,3 +18,7 @@ See [raw review](CP1B-OPUS-ROUND1.md). Findings are reviewer hypotheses, not aut
 | Existing arbitrary privileged paths / owner-session CSRF | Added to explicit remaining debt. This route validation does not certify these older boundaries; no global auth or path-policy migration added. |
 
 The operational gate remains separate: unknown active host/callers/request sizes prohibit merge/activation. This is a draft implementation, not a production release certificate.
+
+## Round 2 disposition
+
+See [raw review](CP1B-OPUS-ROUND2.md). Reviewer closed the first-round issues and gave conditional approval. Private-token absence was investigated against the actual privilegedAuth source: it never accepts public-token fallback. The proposed blanket requirement for a private token would incorrectly disable the supported owner-session-only path. Instead, readiness now requires at least one configured private-token or owner channel. A regression test first failed for no configured channel; after the fix, public bearer stays401, unconfigured health503, owner-only health/write200, other-user session401. Focused suite84 passed. Producer surrogate truncation is now an explicit rollout check; malformed strings remain rejected.

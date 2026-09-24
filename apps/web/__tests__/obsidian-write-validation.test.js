@@ -167,3 +167,17 @@ it("counts escaped JSON wire bytes even when decoded emoji content fits", async 
   expect(Buffer.byteLength(JSON.parse(escaped).content)).toBeLessThan(1048576);
   expect((await POST(request(escaped))).status).toBe(413); await unchanged();
 });
+
+it("never accepts public bearer with private token missing, and reports no configured auth", async () => {
+  vi.stubEnv("INTEGRATION_TOKEN", "");
+  expect((await POST(request(valid, { authorization: "Bearer synthetic-public" }))).status).toBe(401);
+  expect((await GET()).status).toBe(503); await unchanged();
+});
+it("supports owner-session-only deployments without a private integration token", async () => {
+  vi.stubEnv("INTEGRATION_TOKEN", ""); vi.stubEnv("OWNER_USER_ID", "synthetic-owner");
+  session.userId = "synthetic-owner"; session.source = "session";
+  expect((await GET()).status).toBe(200);
+  expect((await POST(request(valid, { authorization: "" }))).status).toBe(200);
+  session.userId = "other-user";
+  expect((await POST(request(valid, { authorization: "" }))).status).toBe(401);
+});
