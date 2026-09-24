@@ -175,7 +175,8 @@ def main():
         print('PASS: encrypted application backup restored to isolated local database', flush=True)
         # Conservative Supabase defaults: make insufficient REVOKEs fail here.
         sql('alter default privileges for role postgres grant all on functions to anon,authenticated,service_role;alter default privileges for role postgres grant all on tables to anon,authenticated,service_role;')
-        before_functions = json.loads(sql("select coalesce(json_object_agg(p.oid::text,md5(pg_get_functiondef(p.oid))),'{}') from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind='f' and n.nspname not in ('pg_catalog','information_schema')"))
+        before_functions = json.loads(sql("select coalesce(json_object_agg(p.oid::text,md5(pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'')||p.proowner::text)),'{}') from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind in ('f','p') and n.nspname not in ('pg_catalog','information_schema')"))
+        before_views = set(sql("select oid from pg_class where relkind in ('v','m')").splitlines())
         before_tables = set(sql("select oid from pg_class where relkind in ('r','p')").splitlines())
         for name, statement in migrations:
             stage = name
@@ -183,7 +184,7 @@ def main():
             report['migrations'].append(name)
             print('PASS: ' + name, flush=True)
         stage = 'acl_verification'
-        functions = json.loads(sql("select coalesce(json_agg(json_build_object('oid',p.oid::text,'signature',p.oid::regprocedure::text,'hash',md5(pg_get_functiondef(p.oid)),'allowed',not has_function_privilege('anon',p.oid,'EXECUTE') and not has_function_privilege('authenticated',p.oid,'EXECUTE') and not exists(select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee=0 and a.privilege_type='EXECUTE'))),'[]') from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind='f' and p.prosecdef and n.nspname not in ('pg_catalog','information_schema')"))
+        functions = json.loads(sql("select coalesce(json_agg(json_build_object('oid',p.oid::text,'signature',p.oid::regprocedure::text,'hash',md5(pg_get_functiondef(p.oid)||coalesce(p.proacl::text,'')||p.proowner::text),'allowed',not has_function_privilege('anon',p.oid,'EXECUTE') and not has_function_privilege('authenticated',p.oid,'EXECUTE') and not exists(select 1 from aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a where a.grantee=0 and a.privilege_type='EXECUTE'))),'[]') from pg_proc p join pg_namespace n on n.oid=p.pronamespace where p.prokind in ('f','p') and p.prosecdef and n.nspname not in ('pg_catalog','information_schema')"))
         exposed = [function['signature'] for function in functions if before_functions.get(function['oid']) != function['hash'] and not function['allowed']]
         if exposed:
             report['exposed_function_signatures'] = exposed
@@ -192,6 +193,12 @@ def main():
         tables = json.loads(sql("select coalesce(json_agg(json_build_object('oid',c.oid::text,'rls',c.relrowsecurity)),'[]') from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','p') and n.nspname not in ('pg_catalog','information_schema')"))
         if any(table['oid'] not in before_tables and not table['rls'] for table in tables):
             raise RuntimeError('NEW_TABLE_RLS_MISSING')
+        views = json.loads(sql("select coalesce(json_agg(json_build_object('oid',c.oid::text,'unsafe',(has_table_privilege('anon',c.oid,'SELECT') or has_table_privilege('authenticated',c.oid,'SELECT')) and not coalesce(c.reloptions @> array['security_invoker=true'],false))),'[]') from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('v','m') and n.nspname not in ('pg_catalog','information_schema')"))
+        if any(view['oid'] not in before_views and view['unsafe'] for view in views):
+            raise RuntimeError('NEW_VIEW_BYPASSES_RLS')
+        report['existing_exposed_definer_count'] = sum(not function['allowed'] for function in functions)
+        report['production_release_approved'] = False
+        report['acl_scope'] = 'new or changed definition, owner or ACL; not full existing-database security acceptance'
         report['private_rpc_acl_check'] = True
         report['migration_role_superuser'] = False
         report['conservative_default_grants_checked'] = True

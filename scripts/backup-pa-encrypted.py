@@ -29,6 +29,8 @@ def connection(ca):
                   re.findall(r'^export (PG\w+)=(.*)$', result.stdout, re.M)}
     if PROJECT not in parameters.get('PGUSER', '') and PROJECT not in parameters.get('PGHOST', ''):
         raise RuntimeError('PROJECT_MISMATCH')
+    if parameters.get('PGPORT', '5432') != '5432':
+        raise RuntimeError('SESSION_MODE_CONNECTION_REQUIRED')
     env = {key: value for key, value in os.environ.items() if not key.startswith('PG')}
     env.update(parameters, PGCONNECT_TIMEOUT='10', PGSSLMODE='verify-full', PGSSLROOTCERT=str(ca))
     return env

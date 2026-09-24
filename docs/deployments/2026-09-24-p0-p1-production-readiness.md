@@ -90,7 +90,9 @@ The private restore report confirms:
 - migration history matches; pending versions exactly match the pinned list;
 - all 20 migrations, including the ACL repair, apply to restored existing data;
 - PUBLIC/anon/authenticated cannot execute any new/changed SECURITY DEFINER
-  function, with conservative grant-all defaults and a non-superuser migration role;
+  function/procedure whose definition, ACL or owner changed, with conservative
+  grant-all defaults and a non-superuser migration role; existing exposed
+  definers require separate review and prevent overall release approval;
 - the temporary database and roles were removed.
 
 The 20 scripts contain explicit BEGIN/COMMIT transactions. This protects
@@ -145,3 +147,23 @@ Archive contents, counts, schema exports, role metadata and restore receipts sta
 in private local directories outside Git and are never supplied to Claude.
 This archive predates the backup tool provenance-field addition; do not claim
 it contains the newly added tool/commit hashes. A fresh release receipt is needed.
+
+## Migration runner investigation
+
+Installed Supabase CLI is 2.78.1. Its [ExecBatch implementation](https://github.com/supabase/cli/blob/v2.78.1/pkg/migration/file.go)
+queues migration statements before the migration-history INSERT and relies on
+the batch's implicit transaction. Our SQL contains explicit COMMIT statements,
+so the source alone does not establish DDL/history atomicity for this plan.
+Do not treat successful local per-file DDL as a tested production runner.
+A fault-injected local execution of the exact release runner is still required.
+
+Bridge regression: the SQL ACL test and original standalone source-pack/rollback
+suite pass. The source-pack verifier's mocked readiness fixture was updated for
+the existing canonical_reader contract; it is not a production readiness probe.
+
+Third Opus audit: [raw review and dispositions](2026-09-24-backup-opus-round3.md).
+The operational tool PASS describes restoration and the pending changes only;
+it is not a full audit of previously installed client-callable definer functions.
+The receipt records that limitation and explicitly refuses production approval.
+S1 and S3 synthetic PostgreSQL/pack/rollback suites passed; the source-pack
+readiness mock fix is separate from actual canonical-reader integration tests.
