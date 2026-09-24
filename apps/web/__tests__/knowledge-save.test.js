@@ -43,6 +43,8 @@ const TOKEN = "test-token-123";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("INTEGRATION_TOKEN", "synthetic-private-writer");
+  vi.stubEnv("NEXT_PUBLIC_INBOX_TOKEN", "synthetic-public");
   vi.stubEnv("INBOX_TOKEN", TOKEN);
   generateDigestOnSave.mockResolvedValue(undefined);
 });
@@ -392,4 +394,19 @@ describe("LLM Failure", () => {
     expect(json.ok).toBe(true);
     expect(json.folder).toBe("00-inbox");
   });
+});
+
+it("public capture auth still saves to queue when private writer is unconfigured", async () => {
+  vi.stubEnv("INTEGRATION_TOKEN", "");
+  checkDuplicate.mockResolvedValue({ isDuplicate: false });
+  recordSavedUrl.mockResolvedValue({ id: "synthetic-id", url: "https://example.com/synthetic" });
+  enqueue.mockResolvedValue({ id: "synthetic-queue" });
+  extractContent.mockResolvedValue({ title: "Synthetic", content: "Synthetic engineering content" });
+  classifyContent.mockResolvedValue({ folder: "00-inbox", tags: [] });
+  mockFetch.mockClear();
+  const res = await POST(makeRequest({ type: "url", content: "https://example.com/synthetic", channel: "telegram" }));
+  expect(res.status).toBe(200);
+  const body = await res.json(); expect(body.status).toBe("queued");
+  expect(body.materialization).toMatchObject({ direct_write_blocked_reason: "private_writer_unavailable", direct_write_outcome: "not_attempted" });
+  expect(mockFetch).not.toHaveBeenCalled();
 });
