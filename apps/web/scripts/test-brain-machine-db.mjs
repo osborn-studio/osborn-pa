@@ -55,6 +55,7 @@ try {
     '20260920170000_knowledge_legacy_capture.sql','20260921000000_knowledge_materialization.sql',
     '20260921010000_knowledge_legacy_write_fence.sql']) sql(file('../../../supabase/migrations/'+name));
   sql(file(migration));
+  sql(file("../../../supabase/migrations/20260924220000_brain_jev_grants.sql"));
   const accessSql=(action,input,who=user)=>rpc('brain_machine_access',[q(who),q(action),q(JSON.stringify(input))]);
   const access=(...args)=>JSON.parse(sql(accessSql(...args)));
   function fixture(who=user,body='Synthetic 原文 😀') {
@@ -82,6 +83,50 @@ try {
   const starts=await Promise.all([parallelSql(accessSql('start',execution)),parallelSql(accessSql('start',execution))]);
   assert.deepEqual(JSON.parse(starts[0]),JSON.parse(starts[1]));assert.equal(JSON.parse(starts[0]).execution_id,execution.execution_id);
   assert.equal(access('start',{...execution,execution_id:randomUUID()}).code,'BRAIN_START_CONFLICT','rewound Brain cannot start a second execution');
+  const shadowSql=(action,input,who=user)=>rpc('brain_jev_access',[q(who),q(action),q(JSON.stringify(input))]);
+  const shadow=(...args)=>JSON.parse(sql(shadowSql(...args)));
+  const gi={grant_id:randomUUID(),job_id:job.id};
+  assert.equal(shadow('shadow_check',gi).code,'BRAIN_NOT_FOUND','no implicit DeepSeek grant');
+  const consent={...gi,pins:first.pins,authorize_typesafe:true};
+  assert.equal(shadow('shadow_authorize',{...consent,authorize_typesafe:false}).code,'BRAIN_AUTHORIZATION_REQUIRED');
+  assert.equal(shadow('shadow_authorize',{...consent,pins:{...first.pins,body_hash:'f'.repeat(64)}}).code,'BRAIN_AUTHORIZATION_REQUIRED');
+  const grant=shadow('shadow_authorize',consent).grant;
+  assert.equal(grant.provider,'typesafe');assert.equal(grant.purpose,'evidence_shadow');
+  assert.equal(shadow('shadow_authorize',consent).grant.expires_at,grant.expires_at,'replay never extends expiry');
+  assert.equal(shadow('shadow_check',gi).grant.id,grant.id);
+  const duplicateGi={grant_id:randomUUID(),job_id:job.id};
+  assert.equal(shadow('shadow_authorize',{...consent,...duplicateGi}).code,'BRAIN_SOURCE_OR_GRANT_HELD','only one live grant per job');
+  assert.equal(shadow('shadow_check',gi,other).code,'BRAIN_NOT_FOUND');
+  assert.equal(shadow('shadow_check',{...gi,extra:true}).code,'BRAIN_INVALID_INPUT');
+  for(const role of ['anon','authenticated','service_role']) {
+    fails(`SET ROLE ${role}; SELECT * FROM brain_machine_private.jev_grant`);
+    if(role!=='service_role')fails(shadowSql('shadow_check',gi).replace('SET ROLE service_role',`SET ROLE ${role}`));
+  }
+  fails('TRUNCATE brain_machine_private.jev_grant CASCADE',/BRAIN_IMMUTABLE/);
+  fails('TRUNCATE brain_machine_private.jev_revocation',/BRAIN_IMMUTABLE/);
+  fails(`UPDATE brain_machine_private.jev_grant SET expires_at=now() WHERE id=${q(grant.id)}`,/BRAIN_IMMUTABLE/);
+  const revocations=await Promise.all([parallelSql(shadowSql('shadow_revoke',gi)),parallelSql(shadowSql('shadow_revoke',gi))]);
+  assert.deepEqual(JSON.parse(revocations[0]),JSON.parse(revocations[1]));
+  assert.equal(shadow('shadow_check',gi).code,'BRAIN_SOURCE_OR_GRANT_HELD');
+  assert.equal(shadow('shadow_check',duplicateGi).code,'BRAIN_NOT_FOUND','revoke cannot leave a second live grant');
+  assert.equal(shadow('shadow_authorize',consent).code,'BRAIN_SOURCE_OR_GRANT_HELD','old grant cannot reactivate');
+  let activeGi={grant_id:randomUUID(),job_id:job.id};
+  assert.equal(shadow('shadow_authorize',{...consent,...activeGi}).ok,true);
+  assert.equal(shadow('shadow_revoke',activeGi).ok,true);
+  const racers=[{grant_id:randomUUID(),job_id:job.id},{grant_id:randomUUID(),job_id:job.id}];
+  const outcomes=(await Promise.all(racers.map(ids=>parallelSql(shadowSql('shadow_authorize',{...consent,...ids}))))).map(JSON.parse);
+  assert.equal(outcomes.filter(x=>x.ok).length,1,'simultaneous new IDs yield one live grant');
+  assert.equal(outcomes.filter(x=>x.code==='BRAIN_SOURCE_OR_GRANT_HELD').length,1);
+  activeGi=racers[outcomes.findIndex(x=>x.ok)];
+
+  const changedGrant=JSON.parse(sql(`BEGIN; UPDATE saved_urls SET content='Changed source' WHERE id=${q(first.saved)}; ${shadowSql('shadow_check',activeGi)} ROLLBACK;`));
+  assert.equal(changedGrant.code,'BRAIN_SOURCE_OR_GRANT_HELD','raw source drift denies Jev');
+  const changedEpoch=JSON.parse(sql(`BEGIN; UPDATE knowledge_capture_account SET capture_epoch=capture_epoch+1 WHERE user_id=${q(user)}; ${shadowSql('shadow_check',activeGi)} ROLLBACK;`));
+  assert.equal(changedEpoch.code,'BRAIN_SOURCE_OR_GRANT_HELD','capture epoch invalidates grant');
+  const expiredId=randomUUID();sql(`INSERT INTO brain_machine_private.jev_grant(id,user_id,job_id,pins,created_at,expires_at) VALUES(${q(expiredId)},${q(user)},${q(job.id)},${q(JSON.stringify(first.pins))},now()-interval '2 hours',now()-interval '1 hour')`);
+  assert.equal(shadow('shadow_check',{...gi,grant_id:expiredId}).code,'BRAIN_SOURCE_OR_GRANT_HELD','own grant expiry denies');
+
+
   const emptyReq={request_id:randomUUID()};assert.equal(access('claim',emptyReq).job,null);
   const {DIMENSIONS,analysisDigest}=await import('../app/api/lib/brain-cloud/contract.js');
   const quote={quote:first.body,byte_start:0,byte_end:Buffer.byteLength(first.body)};
@@ -113,7 +158,9 @@ try {
   sql(`UPDATE brain_machine_private.job SET expires_at=now()-interval '1 second' WHERE id=${q(job.id)}`);
   assert.deepEqual(access('load',{saved_id:first.saved}).artifact,analysis,'processing expiry does not expire a published result');
   assert.deepEqual(access('publish',publication),published);
+  assert.equal(shadow('shadow_check',activeGi).code,'BRAIN_SOURCE_OR_GRANT_HELD','parent expiry denies Jev');
   assert.equal(access('revoke',{job_id:job.id}).ok,true);
+  assert.equal(shadow('shadow_check',activeGi).code,'BRAIN_SOURCE_OR_GRANT_HELD');
   assert.equal(access('load',{saved_id:first.saved}).artifact,null);
   assert.deepEqual(access('publish',publication),published,'immutable receipt survives revocation without returning content');
   assert.equal(access('feedback_outbox',{job_id:job.id}).ok,true,'recorded feedback remains deliverable after revoke');
@@ -157,6 +204,9 @@ try {
   assert.equal(JSON.parse(sql(`SET statement_timeout='1s'; ${accessSql('reader_source',{saved_id:long.saved})}`)).body.length,262145,'reader projection does not wait for the account write lock');
   await writer;
   assert.equal(sql('SELECT jsonb_agg(to_jsonb(j) ORDER BY id) FROM brain_machine_private.job j'),stateBeforeRead,'reader projection makes no job-state writes');
+  sql(file('../../../supabase/rollbacks/20260924220000_brain_jev_grants.sql'));
+  fails(shadowSql('shadow_check',activeGi));
+  assert.equal(sql('SELECT count(*) FROM brain_machine_private.jev_revocation'),'2');
   sql(file('../../../supabase/rollbacks/20260923180000_brain_machine_analysis.sql'));
   fails(accessSql('load',{saved_id:first.saved}));
   assert.equal(sql('SELECT count(*) FROM brain_machine_private.result'),'2','rollback retains publication evidence');
