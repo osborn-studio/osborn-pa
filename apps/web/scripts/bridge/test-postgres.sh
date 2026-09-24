@@ -27,7 +27,10 @@ if [[ "${PA_TEST_S3:-}" == "1" ]]; then
  cmp "$repo_root/apps/web/scripts/migrations/0027-pa-reader-bridge.sql" "$repo_root/supabase/migrations/20260922120000_pa_reader_bridge.sql"
  "${psql_cmd[@]}" -f "$repo_root/apps/web/scripts/migrations/0027-pa-reader-bridge.sql" > "$run_dir/0027.log"
 fi
+"${psql_cmd[@]}" -c "grant execute on function public.pa_bridge_scope_move_guard() to anon, authenticated" > "$run_dir/legacy-trigger-acl.log"
+"${psql_cmd[@]}" -f "$repo_root/supabase/migrations/20260924140000_pa_bridge_trigger_acl.sql" > "$run_dir/trigger-acl-migration.log"
 "${psql_cmd[@]}" -f "$repo_root/apps/web/scripts/bridge/postgres-test.sql" > "$run_dir/transactions.log"
+"${psql_cmd[@]}" -f "$repo_root/apps/web/scripts/bridge/trigger-acl-test.sql" > "$run_dir/trigger-acl-test.log"
 "${psql_cmd[@]}" -Atc "select payload from s1_export_fixture" > "$run_dir/export-snapshot.json"
 "${psql_cmd[@]}" -Atc "select row_to_json(v) from pa_source_version v order by ingested_at desc limit 1" > "$run_dir/persisted-version.json"
 "${psql_cmd[@]}" -Atc "select json_agg(envelope order by producer_sequence) from pa_bridge_outbox" > "$run_dir/events.json"

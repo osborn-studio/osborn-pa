@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "baseline_commit": "9011e8e27e811d4f69d7b33ac953f836c43e9bc1",
+  "project_ref": "pmdexudremfmsanuvnze",
+  "observed_at": "2026-09-24",
+  "schema_sha256": "7875cc9f0e66a879ece18ed247b0c0461323ef258d5c3337544362d4928599fa",
+  "schema_scope": "public only; schema-only; no owner/ACL; auth fixture is synthetic",
+  "migrations": [
+    {
+      "path": "supabase/migrations/20260914060000_life_completion_commands.sql",
+      "sha256": "39a1c85c7ba849f6442e5022a206f6ad304594175d41fb2f1404402803d27e15"
+    },
+    {
+      "path": "supabase/migrations/20260914070000_life_completion_v2.sql",
+      "sha256": "128869a829569a0b4e78908fe0fcbbea37566927b3f4ba5ecc7b8a7d9a0b8f4d"
+    },
+    {
+      "path": "supabase/migrations/20260917040000_app_state_revision.sql",
+      "sha256": "6b762b6b335e14ac6dc92a7c3a0e68f4e6fbdd79d83da6437031f10f79098f56"
+    },
+    {
+      "path": "supabase/migrations/20260917050000_app_state_operation_receipts.sql",
+      "sha256": "6ebcaeeceded26de056c574a2fe28dd2aa1e96a6ee14f52656c31dde98ee10a4"
+    },
+    {
+      "path": "supabase/migrations/20260919010000_app_state_write_fence.sql",
+      "sha256": "0abac167a917d4889e0b23217833086f06c6f30be836b5c130fa0e4cf56a1b20"
+    },
+    {
+      "path": "supabase/migrations/20260920170000_knowledge_legacy_capture.sql",
+      "sha256": "745365964eff002a2ed31895d1e0ca9ca9ac6f542e9913748ddc96d43fe0387c"
+    },
+    {
+      "path": "supabase/migrations/20260921000000_knowledge_materialization.sql",
+      "sha256": "47974a401d5ac87acffd73b673c6010443b185f470770e86cbf64f7103a715a8"
+    },
+    {
+      "path": "supabase/migrations/20260921010000_knowledge_legacy_write_fence.sql",
+      "sha256": "d7a45d05e1af6937928d350f082427c83dcf8ee18087712035f8e7034297f40b"
+    },
+    {
+      "path": "supabase/migrations/20260921020000_knowledge_translation_artifacts.sql",
+      "sha256": "062f470736e4229bbdf092aa61ef1f16e6e53cdfc3dbac9adcc4de53553d7318"
+    },
+    {
+      "path": "supabase/migrations/20260921030000_knowledge_reader_status.sql",
+      "sha256": "94bc5cfbd37ef5ddf19746177fc9ed978841b3e5fbe754cb4dd0cadebfbbe818"
+    },
+    {
+      "path": "supabase/migrations/20260921040000_knowledge_digest_artifacts.sql",
+      "sha256": "107f67e1a0011201eb15054dee4a98ebdb13941bf2a12e498f95b226e02039c2"
+    },
+    {
+      "path": "supabase/migrations/20260921050000_knowledge_goal_command.sql",
+      "sha256": "5421847dca0728b58fcdf5100bd503ba8c646794bb47cbc6f7140dfdc7e9b26f"
+    },
+    {
+      "path": "supabase/migrations/20260922090000_pa_bridge.sql",
+      "sha256": "23174e4421c4722faf0514794dbcb6ed565887747f87f6e6e686b9963ae3bf85"
+    },
+    {
+      "path": "supabase/migrations/20260922120000_pa_reader_bridge.sql",
+      "sha256": "14ec508a256334c668321b32607142d0408a8906a54ce041b91ae5c9de62e15b"
+    },
+    {
+      "path": "supabase/migrations/20260923090000_pa_bridge_canonical_reader.sql",
+      "sha256": "9fb0776b550917287d44ddd2945bb892b331d8fa0db919f5b042dbb3d25502d6"
+    },
+    {
+      "path": "supabase/migrations/20260924040000_brain_reading_loop.sql",
+      "sha256": "d5682c450d6dee88491a65ceea522f4f1a486bd810b44fab5e5430a1e7c0b049"
+    },
+    {
+      "path": "supabase/migrations/20260924080000_brain_policy_control.sql",
+      "sha256": "a369715b46f6d2ec549b09b7f6f9ec3a02f393da0b8695c4d3f3e8fa8509b0d6"
+    },
+    {
+      "path": "supabase/migrations/20260924120000_life_horizon_feedback_v2.sql",
+      "sha256": "75279c0a3a018197b79d12137ec16f1bec3cf527666af28f2cc050f37d801cf6"
+    },
+    {
+      "path": "supabase/migrations/20260924130000_brain_policy_learning.sql",
+      "sha256": "b89d6241010c6dd79918c84bce1916ff59fd7f8b10522a2ae887e44c3e31d9ee"
+    },
+    {
+      "path": "supabase/migrations/20260924140000_pa_bridge_trigger_acl.sql",
+      "sha256": "670601a06c522747c631b302b3d3c0c0ddae6e2efadb54bc8196fdb2585fb421"
+    }
+  ]
+}

@@ -45,3 +45,5 @@ Run `osstack neat --all --format json` from the repository root, and refresh the
 - [Brain 今日阅读 W2/W3：实现、验证与部署门槛](handoffs/brain-reading-loop/README.md)
 
 - [Compass P0/P1 candidate: rollout and open gates / 开发候选、上线门槛与未闭合项](handoffs/compass-pa/P0-P1-ROLLOUT.md)
+
+- [P0/P1 production readiness and encrypted restore / 生产就绪与加密恢复验证](deployments/2026-09-24-p0-p1-production-readiness.md)
