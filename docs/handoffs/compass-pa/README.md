@@ -20,7 +20,9 @@ Existing successful append/replace/section/append-to-section semantics stay inta
 
 [Opus round 1](OPUS-ROUND1.md) found a weak Error-serialization test. Fixed with exact logger argument assertions, positive write-spy controls and a real path-resolution failure case. The permission test now asserts the response body. The existing section separator formatting remains explicitly documented.
 
-Raw filesystem code/message logging was not reintroduced for diagnostics. Suggestions about atomic rename, UTF-8, input validation and concurrent symlinks belong to later reviewed work; in particular, rename does not promise safety against uncooperative editors. Audit round 2 result is recorded separately when completed.
+Raw filesystem code/message logging was not reintroduced for diagnostics. Suggestions about atomic rename, UTF-8, input validation and concurrent symlinks belong to later reviewed work; in particular, rename does not promise safety against uncooperative editors. [Opus round 2](OPUS-ROUND2.md) found no blocking defects within CP1a. Accepted scope clarifications: injected ENOSPC tests prove error redaction, not preservation after a real partially completed write; directories can be created before a read fails. No atomicity or concurrency guarantee is made. The path-failure test title was narrowed to “before writing”. An ordinary Error without code also follows the existing non-ENOENT branch; the reviewer’s optional extra case remains non-blocking.
+
+The suggested dangling-leaf-symlink concern is already rejected by the current resolver’s lstat/isSymbolicLink check; concurrent replacement remains a separate limitation. A temp+rename strategy alone would not protect uncooperative editors, so no such migration was silently added.
 
 ## Rollout boundary
 
