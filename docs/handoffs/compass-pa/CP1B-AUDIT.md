@@ -22,3 +22,7 @@ The operational gate remains separate: unknown active host/callers/request sizes
 ## Round 2 disposition
 
 See [raw review](CP1B-OPUS-ROUND2.md). Reviewer closed the first-round issues and gave conditional approval. Private-token absence was investigated against the actual privilegedAuth source: it never accepts public-token fallback. The proposed blanket requirement for a private token would incorrectly disable the supported owner-session-only path. Instead, readiness now requires at least one configured private-token or owner channel. A regression test first failed for no configured channel; after the fix, public bearer stays401, unconfigured health503, owner-only health/write200, other-user session401. Focused suite84 passed. Producer surrogate truncation is now an explicit rollout check; malformed strings remain rejected.
+
+## Final targeted verification
+
+[Round3](CP1B-OPUS-ROUND3.md) reviewed the actual authentication helper, updated config gate and synthetic tests, and reported no blocking finding in the auth-readiness change. It did not run tests or approve production activation. Minor follow-ups retained: whitespace normalization differs between readiness and existing auth comparison, and the session mock does not prove the real authentication provider's behavior. Operator config should have no surrounding whitespace; health is not a login probe. No authentication refactor was added to this slice. Final local full suite:231 files/5055 passed; build and real HTTP smoke pass.
