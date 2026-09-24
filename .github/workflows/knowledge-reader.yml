@@ -49,6 +49,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql postgresql-client xvfb
           npx playwright install --with-deps chromium
+      - name: Pinned release policy and atomic migration fault tests
+        run: |
+          pg_bin=$(pg_config --bindir)
+          export PATH="$pg_bin:$PATH"
+          run_dir=$(mktemp -d)
+          trap '"$pg_bin/pg_ctl" -D "$run_dir/data" stop -m immediate >/dev/null 2>&1 || true' EXIT
+          "$pg_bin/initdb" -D "$run_dir/data" -A trust --no-locale > "$run_dir/init.log"
+          "$pg_bin/pg_ctl" -D "$run_dir/data" -l "$run_dir/server.log" -o "-k $run_dir -h 127.0.0.1 -p 55440" start || { cat "$run_dir/server.log"; exit 1; }
+          PA_TEST_NATIVE_PORT=55440 python3 scripts/test-pa-release-policy.py
+          PA_TEST_NATIVE_PORT=55440 python3 scripts/test-pa-migration-bundle.py
+          python3 scripts/test-pa-backup-tools.py
+          python3 scripts/test-pa-release-evidence.py
+          python3 scripts/test-pa-release-reconcile.py
       - name: Web unit and contract tests
         run: npm test --workspace human-calendar
       - name: Offline IMA import planning
@@ -109,18 +122,6 @@ jobs:
         run: node apps/web/scripts/test-knowledge-digest-browser.mjs
       - name: PostgreSQL canonical legacy reader status and receipt ordering
         run: node apps/web/scripts/test-knowledge-reader-status-db.mjs
-      - name: Pinned release policy and atomic migration fault tests
-        run: |
-          pg_bin=$(pg_config --bindir)
-          run_dir=$(mktemp -d)
-          trap '"$pg_bin/pg_ctl" -D "$run_dir/data" stop -m immediate >/dev/null 2>&1 || true' EXIT
-          "$pg_bin/initdb" -D "$run_dir/data" -A trust --no-locale > "$run_dir/init.log"
-          "$pg_bin/pg_ctl" -D "$run_dir/data" -l "$run_dir/server.log" -o "-k $run_dir -h 127.0.0.1 -p 55440" start || { cat "$run_dir/server.log"; exit 1; }
-          PA_TEST_NATIVE_PORT=55440 python3 scripts/test-pa-release-policy.py
-          PA_TEST_NATIVE_PORT=55440 python3 scripts/test-pa-migration-bundle.py
-          python3 scripts/test-pa-backup-tools.py
-          python3 scripts/test-pa-release-evidence.py
-          python3 scripts/test-pa-release-reconcile.py
       - name: Bridge trigger ACL and legacy pack regression
         run: env -u PGUSER -u PGHOST -u PGPORT npm run test:bridge:postgres --workspace apps/web
       - name: PostgreSQL Brain bridge canonical fence and durable receipt integration
