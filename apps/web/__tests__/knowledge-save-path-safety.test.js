@@ -54,6 +54,22 @@ it('bounds Unicode filenames by bytes while keeping separate capture identity',a
 });
 it('refuses an unsafe existing path before changing canonical storage or sending a write',async()=>{
  repo.getByUrl.mockResolvedValue({...existing,obsidian_path:'../private.md'});
- await expect(saveKnowledge(url(existing.url,'overwrite'),deps)).rejects.toThrow('INVALID_EXISTING_CANONICAL_PATH');
+ expect(await saveKnowledge(url(existing.url,'overwrite'),deps)).toMatchObject({statusCode:409});
+ expect(deps.extractContent).not.toHaveBeenCalled();expect(deps.classifyContent).not.toHaveBeenCalled();
  expect(repo.replaceOwned).not.toHaveBeenCalled();expect(tryDirectVaultWrite).not.toHaveBeenCalled();expect(repo.enqueue).not.toHaveBeenCalled();
+});
+
+it.each(['.obsidian','x'.repeat(300),'03-projects/../../elsewhere'])('rejects unsafe classifier folder on text capture (%s)',async folder=>{
+ deps.classifyContent.mockResolvedValue({folder,tags:[],one_line_summary:'Synthetic'});
+ await saveKnowledge({type:'text',content:'Synthetic text',channel:'web'},deps);
+ expect(repo.enqueue.mock.calls[0][0].folder).toBe('00-inbox');
+});
+it.each(['',null])('assigns a new safe path for legacy missing path %j',async obsidian_path=>{
+ repo.getByUrl.mockResolvedValue({...existing,obsidian_path});
+ await saveKnowledge(url(existing.url,'overwrite'),deps);
+ expect(repo.replaceOwned.mock.calls[0][1].obsidianPath).toMatch(/^00-inbox\/Same-title-/);
+});
+it('isolates concurrent overwrite and new capture with shared dependencies',async()=>{
+ await Promise.all([saveKnowledge(url(existing.url,'overwrite'),deps),saveKnowledge(url('https://example.com/new'),deps)]);
+ expect(repo.replaceOwned).toHaveBeenCalledTimes(1);expect(repo.create).toHaveBeenCalledTimes(1);
 });
