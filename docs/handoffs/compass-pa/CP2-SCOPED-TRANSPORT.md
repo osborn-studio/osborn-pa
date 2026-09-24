@@ -27,8 +27,8 @@ Server configuration (all required):
 
 No provisioning command is automatically run. Distribute the token privately,
 not via shell arguments, Git, browser storage or an LLM. Keep the service-role
-key on PA Cloud. The digest does not provide scope by itself; the route's fixed
-RPC/owner/device/epoch checks enforce scope. The token permits access to that
+key on PA Cloud. The digest does not provide scope by itself; the route and transactional database grant both enforce scope; the database
+row is authoritative. The token permits access to that
 owner's eligible canonical snapshots, not a single-document grant.
 
 Client configuration:
@@ -95,7 +95,8 @@ recovery or account-wide erasure, and it does not activate CP2.
   redirect rejection, existing no-overwrite/ACK/recovery tests.
 - Actual local HTTPS with a temporary trusted synthetic CA exercises the Python
   client against the real handler for all three operations plus cross-owner
-  denial. Database response is synthetic; existing CI RPC tests cover SQL.
+  denial. That HTTPS fixture stubs database responses. A separate real PostgreSQL test
+  invokes the actual migration wrapper and underlying materialization SQL.
 - Before personal installation: dedicated OS identity, approved exclusive root,
   legacy permission/credential retirement, drain, root recovery and operator
   secret custody remain required. Sidebar remains off.
@@ -112,3 +113,36 @@ Real PostgreSQL tests apply the migration twice and exercise real list/snapshot/
 ACK, foreign owner/device/epoch denial, expiry, public/service-role table ACLs,
 and concurrent revoke-versus-call locking. An already built local Next server
 also verified disabled POST=503 and GET=405; no production configuration changed.
+
+## CI infrastructure blocker
+
+PR67's GitHub jobs failed before executing any steps. The check annotation says
+recent account payments failed or the spending limit must be increased. This is
+not a test verdict. Local verification remains as recorded, but remote CI is not
+passed. Keep the candidate unmerged/unreleased until Actions is restored and the
+required checks actually run. No billing or spending settings were changed.
+
+## External audit disposition
+
+[Round 1](CP2-SCOPED-OPUS-ROUND1.md) requested changes. Verified findings fixed:
+transport error cursor handling, non-string operation confusion, DB-independent
+revocation, UUID validator parity, serialized response budget and timeout headroom.
+The duplicate-key fixture now uses an otherwise valid complete envelope.
+[Round 2](CP2-SCOPED-OPUS-ROUND2.md) found no merge blockers for a default-off
+candidate. This is static code review, not production or personal-data acceptance.
+The final full suite was rerun after the reviewed changes: 5,189 passed.
+
+Remaining reviewed limits are explicit: database operators must not re-enable
+revoked rows (no monotonicity trigger); old direct-service-role consumers remain
+outside the grant boundary; large escaped snapshots stop the scan; a source
+revision changing after local write can require manual conflict recovery. On a
+response-size stop, pause the job and retain its cursor; do not truncate the note,
+skip the item, edit the binding, or silently fall back to an admin credential.
+A reviewed larger-object/chunked transport is required if such a document must
+be materialized through this endpoint. That capability is not claimed here.
+
+The inspected workflows run local synthetic PostgreSQL fixtures, not production
+migration commands. No external Supabase/GitHub integration auto-apply policy has
+been independently verified; confirm that policy before merging/deploying this
+migration. This task has not applied it to production. Deployment smoke checks and
+restore-time grant revocation remain prerequisites to activation.
