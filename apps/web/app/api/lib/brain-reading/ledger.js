@@ -7,6 +7,7 @@ export function deletionLedger(env, fetchImpl=fetch) {
  const endpoint=new URL(url);
  if(endpoint.protocol!=='https:'||endpoint.username||endpoint.password||endpoint.search||endpoint.hash)fail('LEDGER_NOT_VERIFIED',503);
  const namespace=env.BRAIN_READING_LEDGER_NAMESPACE;
+ if((env.LH_LEDGER_NAMESPACE && namespace?.toLowerCase()===env.LH_LEDGER_NAMESPACE.toLowerCase()) || (env.LH_LEDGER_INDEX_KEY && key===env.LH_LEDGER_INDEX_KEY))fail('LEDGER_NAMESPACE_CONFLICT',503);
  if(typeof namespace!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(namespace))fail('LEDGER_NOT_VERIFIED',503);
  const days=Number(env.BRAIN_READING_BACKUP_WINDOW_DAYS),generation=Number(env.BRAIN_READING_RUNTIME_GENERATION);
  if(!Number.isSafeInteger(generation)||generation<1)fail('RESTORE_GATE_CLOSED',503);

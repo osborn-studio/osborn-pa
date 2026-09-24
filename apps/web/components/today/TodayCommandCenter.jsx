@@ -26,10 +26,11 @@
 // show "撤销". Undo DELETEs the same route, which routes through the
 // canonical goal/schedule services — never Notion or browser storage.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useRef } from 'react';
 import { useTranslations } from 'next-intl';
 import { getTZ } from '../lib';
 import { localDateISO } from '../../lib/i18n/timezone.js';
+import { createFeedbackClient } from '../../lib/life-horizon-feedback-client.js';
 import KnowledgeBriefing from '../KnowledgeBriefing';
 import DecisionCard from './DecisionCard';
 import TodayEvidencePanel from './TodayEvidencePanel';
@@ -243,6 +244,15 @@ export default function TodayCommandCenter() {
   const [lastSuccessfulAt, setLastSuccessfulAt] = useState(null);
   const [errorMessage, setErrorMessage] = useState(null);
   const [busyAction, setBusyAction] = useState(null);
+  const feedbackClient = useRef(null);
+  if (!feedbackClient.current) feedbackClient.current = createFeedbackClient();
+  const generationRequest = useRef(null);
+  const generationStorageKey=useRef(null);
+  const [confirmFeedbackClear,setConfirmFeedbackClear]=useState(false);
+  const [decisionFeedback,setDecisionFeedback]=useState({});
+  const [decisionFeedbackStatus,setDecisionFeedbackStatus]=useState({});
+  const [feedbackEnabled, setFeedbackEnabled] = useState(false);
+  const [feedbackState, setFeedbackState] = useState('idle');
   const [feedbackAt, setFeedbackAt] = useState(null);
   const [feedbackChoice, setFeedbackChoice] = useState(null);
   // Task 11: per-decision reversible action state, keyed by decision
@@ -250,9 +260,36 @@ export default function TodayCommandCenter() {
   // retryable, message }.
   const [actionResults, setActionResults] = useState({});
 
-  const fetchDecision = useCallback(async () => {
+  const fetchDecision = useCallback(async (fresh = false) => {
     setStatus('loading');
     setErrorMessage(null);
+    setFeedbackEnabled(false);
+    setFeedbackChoice(null); setFeedbackAt(null); setDecisionFeedback({});setDecisionFeedbackStatus({}); setFeedbackState('idle');
+    try {
+      const context=await feedbackClient.current.state();
+      const generationKey=`pa:lh-generation:${context.ownerScope}:${context.epoch}:${today}:${tz}`;
+      generationStorageKey.current=generationKey;
+      if(fresh===true)generationRequest.current=null;
+      if(!generationRequest.current && fresh!==true)try{
+        const cached=JSON.parse(sessionStorage.getItem(generationKey));
+        if(cached && Date.parse(context.serverNow)-Date.parse(cached.issuedAt)<86400000)generationRequest.current=cached;
+      }catch{}
+      generationRequest.current ||= {generationId: crypto.randomUUID(), issuedAt: context.serverNow, date: today, timezone: tz};
+      try{sessionStorage.setItem(generationKey,JSON.stringify(generationRequest.current));}catch{}
+      const payload = await feedbackClient.current.generate(generationRequest.current);
+      generationRequest.current = null;
+      setDecision(payload); setLastSuccessful(payload); setLastSuccessfulAt(payload.generatedAt); setStatus('ready'); setFeedbackEnabled(true);
+      try {
+      const prior = await feedbackClient.current.read({kind:'daily',date:today,timezone:tz});
+      setFeedbackChoice(prior.value); setFeedbackAt(prior.receivedAt);
+      const restored=await Promise.all(payload.decisions.filter(d=>d.decisionId).map(async d=>[d.decisionId,(await feedbackClient.current.read({kind:'decision',decisionId:d.decisionId,category:d.category})).value]));
+      setDecisionFeedback(Object.fromEntries(restored));
+      } catch { setFeedbackState('read_unavailable'); }
+      return;
+    } catch {
+      // Suggestions remain readable when persistence is disabled. Never send feedback to the v1 echo route.
+      setFeedbackEnabled(false);
+    }
     try {
       const res = await fetch('/api/life-horizon/daily-decision', {
         method: 'POST',
@@ -431,31 +468,35 @@ export default function TodayCommandCenter() {
     }
   }, [actionResults]);
 
-  const handleDecisionFeedback = useCallback((d, kind) => {
-    if (!d) return;
-    setBusyAction(d.category || d.title || 'feedback');
-    // Delegate to the shared feedback endpoint; keep the local state so we
-    // do not blank the card while the request is in flight.
-    fetch('/api/life-horizon/feedback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ decisionCategory: d.category, kind, at: new Date().toISOString() }),
-    })
-      .catch(() => null)
-      .finally(() => setBusyAction(null));
-  }, []);
+  const handleDecisionFeedback = useCallback(async (d, kind) => {
+    if (!feedbackEnabled || !d?.decisionId || busyAction) return;
+    setBusyAction(d.category); setDecisionFeedbackStatus(v=>({...v,[d.decisionId]:'saving'}));
+    try {
+      await feedbackClient.current.submit({kind:'decision',decisionId:d.decisionId,category:d.category},kind==='skip'?'skipped':kind);
+      setDecisionFeedback(values=>({...values,[d.decisionId]:kind==='skip'?'skipped':kind}));
+      setDecisionFeedbackStatus(v=>({...v,[d.decisionId]:'saved'}));
+    } catch(e) { setDecisionFeedbackStatus(v=>({...v,[d.decisionId]:e.status===409?'conflict':e.message==='retry_pending_action_first'?'retry_pending':'error'})); }
+    finally { setBusyAction(null); }
+  }, [feedbackEnabled,busyAction]);
 
-  const submitFeedback = useCallback((choice) => {
-    setFeedbackChoice(choice);
-    setFeedbackAt(new Date().toISOString());
-    fetch('/api/life-horizon/feedback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify({ scope: 'daily', choice, at: new Date().toISOString() }),
-    }).catch(() => null);
-  }, []);
+  const submitFeedback = useCallback(async (choice) => {
+    if (!feedbackEnabled || feedbackState === 'saving') return;
+    setFeedbackState('saving');
+    try {
+      const receipt=await feedbackClient.current.submit({kind:'daily',date:today,timezone:tz},choice);
+      setFeedbackChoice(choice); setFeedbackAt(receipt.receivedAt); setFeedbackState('saved');
+    } catch(e) { setFeedbackState(e.status===409?'conflict':e.message==='retry_pending_action_first'?'retry_pending':'error'); }
+  }, [feedbackEnabled,feedbackState,today,tz]);
+
+  const clearFeedback = async () => {
+    setFeedbackState('saving');
+    try {
+      await feedbackClient.current.clear();
+      try{sessionStorage.removeItem(generationStorageKey.current);}catch{}
+      generationRequest.current=null;setDecision(null);setLastSuccessful(null);setLastSuccessfulAt(null);
+      setFeedbackEnabled(false);setFeedbackChoice(null);setFeedbackAt(null);setDecisionFeedback({});setDecisionFeedbackStatus({});setConfirmFeedbackClear(false);setFeedbackState('cleared');
+    } catch {setFeedbackState('error');}
+  };
 
   const generatedLabel = lastSuccessfulAt
     ? new Date(lastSuccessfulAt).toLocaleString('zh-CN', { hour: '2-digit', minute: '2-digit', month: '2-digit', day: '2-digit' })
@@ -495,7 +536,7 @@ export default function TodayCommandCenter() {
             <button
               type="button"
               style={RETRY_BUTTON}
-              onClick={fetchDecision}
+              onClick={() => fetchDecision(true)}
               aria-label="重新生成今日简报"
               title="重新生成今日简报"
             >
@@ -558,9 +599,10 @@ export default function TodayCommandCenter() {
                     decision={d}
                     onAddGoal={handleAddGoal}
                     onAddSchedule={handleAddSchedule}
-                    onFeedback={handleDecisionFeedback}
+                    onFeedback={feedbackEnabled && d.decisionId ? handleDecisionFeedback : undefined}
                     onUndo={handleUndo}
                     busyAction={busyAction}
+                    feedbackLabel={decisionFeedbackStatus[d.decisionId] && decisionFeedbackStatus[d.decisionId]!=='saved' ? t(`feedback_${decisionFeedbackStatus[d.decisionId]}`) : decisionFeedback[d.decisionId] ? t(`decisionFeedback_${decisionFeedback[d.decisionId]}`) : null}
                     actionResult={actionResults[d.category || d.title]}
                   />
                 ))
@@ -607,10 +649,8 @@ export default function TodayCommandCenter() {
               <h2 style={CARD_TITLE}>今日反馈</h2>
               <div style={FEEDBACK_BUTTON_ROW} role="group" aria-label="今日反馈选项">
                 {[
-                  { key: 'helpful', label: '有帮助' },
-                  { key: 'not_helpful', label: '无帮助' },
-                  { key: 'executed', label: '已执行' },
-                  { key: 'skip', label: '跳过' },
+                  { key: 'useful', label: t('feedbackUseful') },
+                  { key: 'not_useful', label: t('feedbackNotUseful') },
                 ].map((choice) => (
                   <button
                     key={choice.key}
@@ -620,6 +660,7 @@ export default function TodayCommandCenter() {
                       borderColor: feedbackChoice === choice.key ? 'var(--primary)' : 'var(--border-glow)',
                       color: feedbackChoice === choice.key ? 'var(--primary)' : 'var(--text)',
                     }}
+                    disabled={!feedbackEnabled || feedbackState==='saving'}
                     onClick={() => submitFeedback(choice.key)}
                     aria-label={`提交今日反馈：${choice.label}`}
                     title={`提交反馈：${choice.label}`}
@@ -628,6 +669,9 @@ export default function TodayCommandCenter() {
                   </button>
                 ))}
               </div>
+              <p role="status">{t(feedbackState==='cleared'?'feedback_cleared':!feedbackEnabled ? 'feedbackUnavailable' : `feedback_${feedbackState}`)}</p>
+              {feedbackEnabled && <button type="button" aria-label={t(confirmFeedbackClear?'feedbackClearConfirm':'feedbackClear')} disabled={feedbackState==='saving'||Boolean(busyAction)} onClick={()=>confirmFeedbackClear ? clearFeedback() : setConfirmFeedbackClear(true)}>{t(confirmFeedbackClear?'feedbackClearConfirm':'feedbackClear')}</button>}
+              {confirmFeedbackClear && <button type="button" aria-label={t('feedbackClearCancel')} onClick={()=>setConfirmFeedbackClear(false)}>{t('feedbackClearCancel')}</button>}
               {feedbackAt ? (
                 <p style={{ ...META, margin: '0 0 10px' }}>
                   上次反馈：{new Date(feedbackAt).toLocaleString('zh-CN', { hour: '2-digit', minute: '2-digit' })}

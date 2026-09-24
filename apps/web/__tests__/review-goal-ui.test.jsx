@@ -39,7 +39,9 @@ it('explicit prepare shows partial provenance, nine horizons and blank exact quo
     expect(payload.selected_quote).toBe('  exact\nquote  '); expect(payload.goal.text).toBe('  Chosen title  '); expect(payload.goal.column).toBe('next_month');
     return response(receipt(payload));
   };
-  await click('确认创建目标'); expect(host.textContent).toContain('目标已创建');
+  await click('确认创建目标');
+  // IndexedDB commit + React render have no fixed 30ms completion guarantee.
+  await vi.waitFor(async () => { await flush(); expect(host.textContent).toContain('目标已创建'); });
   expect(requests.map(request => request.payload.operation)).toEqual(['preflight', 'confirm']);
   expect(requests.every(request => request.url === '/api/knowledge-goal')).toBe(true);
 });

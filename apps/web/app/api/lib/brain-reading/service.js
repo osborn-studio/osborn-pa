@@ -2,10 +2,11 @@ import {reduce,validateEvent,fail,exact,uuid} from './state.js';
 import {REGISTRY,MANIFEST_HASH,runPolicy} from './policy.js';
 const iso=s=>new Date(s).toISOString();
 const sourceId=r=>{try{return new URL(r.url).hostname||r.channel||'unknown';}catch{return r.channel||'unknown';}};
-export function createService({rpc,ledger,policy=runPolicy,now=()=>new Date().toISOString()}) {
+export function createService({rpc,ledger,learning,policy=runPolicy,now=()=>new Date().toISOString()}) {
  async function call(user,action,input) {const r=await rpc(user,action,{...input,runtime_generation:ledger.generation,manifest_hash:MANIFEST_HASH});if(!r?.ok)fail(r?.code||'READING_UNAVAILABLE',r?.code==='PERSONAL_CONTEXT_GONE'?410:409);return r;}
  async function sync(user) {let epoch=await ledger.latest(user);try{await call(user,'restore',{epoch});}catch(e){if(e.code!=='LEDGER_BEHIND')throw e;epoch=await ledger.latest(user);await call(user,'restore',{epoch});}return epoch;}
- async function state(user) {const epoch=await sync(user);return call(user,'state',{epoch});}
+ async function state(user) {const epoch=await sync(user);const s=await call(user,'state',{epoch});if(learning){try{const l=await learning(user,'status',{runtime_generation:ledger.generation});s.learning_enabled=l.ok&&l.learning_enabled;}catch{s.learning_enabled=false;}}return s;}
+ async function exposure(user,input){const epoch=await sync(user);if(input.epoch!==epoch)fail('EPOCH_STALE');if(input.runtime_generation!==ledger.generation)fail('RUNTIME_STALE');if(!learning)fail('LEARNING_DISABLED',503);const r=await learning(user,'exposure',input);if(!r?.ok)fail(r?.code||'LEARNING_DISABLED');return r;}
  async function event(user,e) {
   validateEvent(e);if(e.runtime_generation!==ledger.generation)fail('RUNTIME_STALE');const epoch=await sync(user);if(e.epoch!==epoch)fail('EPOCH_STALE');
   const prior=await call(user,'event',{epoch,event_id:e.event_id});
@@ -54,7 +55,7 @@ export function createService({rpc,ledger,policy=runPolicy,now=()=>new Date().to
   const stored={scope,as_of,policy_artifact:s.artifact,selected:result.selected,policy_plan_hash:result.policy_plan_hash,coverage:result.coverage,request:result.request};
   return call(user,'commit',{epoch,plan_id:req.request_id,request:result.request,result:stored,state:next,pins,write_revision:s.write_revision,generation:s.generation,artifact:s.artifact});
  }
- return {state,event,clear,plan};
+ return {state,event,clear,plan,exposure};
 }
 
 export function buildPolicyInput(s,user,req) {
