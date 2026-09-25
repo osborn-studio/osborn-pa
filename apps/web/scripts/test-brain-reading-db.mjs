@@ -70,6 +70,7 @@ try {
   sql(file('../../../supabase/migrations/20260924080000_brain_policy_control.sql'));
   sql(file('../../../supabase/migrations/20260924130000_brain_policy_learning.sql'));
   sql(file('../../../supabase/migrations/20260925120000_brain_reading_actions.sql'));
+  sql(file('../../../supabase/migrations/20260925140000_brain_daily_actions.sql'));
   sql(`UPDATE brain_reading_private.policy SET enabled=true,traffic_class='synthetic',operator_id=${q(user)}`);
   const {MANIFEST_HASH,CANDIDATE,BASELINE}=await import('../app/api/lib/brain-reading/policy.js');
   for(const role of ['anon','authenticated','service_role'])fails(`SET ROLE ${role}; SELECT brain_reading_private.reading_access_v1(${q(user)},'state','{}')`);
@@ -90,7 +91,7 @@ try {
     let client=createClient();
     ledger.latest=async u=>{if(ledgerFail)throw new Error('LEDGER_DOWN');return client.latest(u);};
     ledger.advance=async(...args)=>{if(ledgerFail)throw new Error('LEDGER_DOWN');return client.advance(...args);};
-    bumpProvider=async()=>{const r=await fetch(new URL('/__test/bump',endpoint),{method:'POST',headers:{authorization:`Bearer ${providerEnv.BRAIN_READING_LEDGER_TOKEN}`}});assert.equal(r.status,200);providerEnv.BRAIN_READING_RUNTIME_GENERATION='2';client=createClient();};
+    bumpProvider=async()=>{const r=await fetch(new URL('/__test/bump',endpoint),{method:'POST',headers:{authorization:`Bearer ${providerEnv.BRAIN_READING_LEDGER_TOKEN}`}});assert.equal(r.status,200);providerEnv.BRAIN_READING_RUNTIME_GENERATION=String(Number(providerEnv.BRAIN_READING_RUNTIME_GENERATION)+1);client=createClient();};
   }
   const ra=(action,input,who=user)=>rpc('brain_reading_access',[q(who),q(action),q(JSON.stringify({runtime_generation:1,manifest_hash:MANIFEST_HASH,...input}))]);
   const read=(action,input,who=user)=>JSON.parse(sql(ra(action,input,who)));
@@ -153,7 +154,7 @@ try {
   assert.ok(!(await service.state(user)).state.presentation.completed_hashes.includes(x.body_hash));
   // Current authorization check strips all source-derived fields after archive.
   sql(`UPDATE saved_urls SET archived_at=now() WHERE id=${q(x.saved_id)}`);
-  assert.deepEqual((await listActions()).actions,[{id:actionInput.action_id,revision:4,unavailable:true}]);assert.equal((await listActions()).unavailable_count,1);
+  assert.deepEqual((await listActions()).actions,[{id:actionInput.action_id,revision:4,unavailable:true,has_execution:false,execution_suspended:false}]);assert.equal((await listActions()).unavailable_count,1);
   await assert.rejects(service.actions(user,actionInput),/SOURCE_UNAVAILABLE/);
   const deletion={operation:'delete',epoch:1,runtime_generation:1,action_id:actionInput.action_id,request_id:randomUUID(),expected_revision:4};
   await service.actions(user,deletion);assert.equal((await service.actions(user,deletion)).replayed,true);
@@ -199,6 +200,8 @@ try {
   assert.equal(JSON.parse(sql(rpc('brain_learning_access',[q(user),q('status'),q(JSON.stringify({runtime_generation:1}))]))).learning_enabled,false);
   const {verifyLearningReal}=await import('./verify-brain-learning-real.mjs');
   await verifyLearningReal({sql,q,rpc,fixture,read,service,BASELINE,CANDIDATE,MANIFEST_HASH});
+  const {verifyDailyActions}=await import('./brain-daily-actions-db.mjs');
+  const loop=await verifyDailyActions({sql,parallelSql,q,rpc,service,user,other,ledger});
   const fixtureContainer=process.env.PA_READING_TEST_CONTAINER;
   if(fixtureContainer)assert.match(fixtureContainer,/^[a-f0-9]{12,64}$/);
   // CI uses pg_dump shipped with its PG17 service, avoiding host PG16 mismatch.
@@ -207,6 +210,7 @@ try {
   const fullBackup=execFileSync(dumpCommand,dumpArgs,{env,encoding:'utf8',maxBuffer:32*1024*1024});
   const clear={epoch:1,runtime_generation:1,event_id:randomUUID(),expected_revision:3};
   const advance=ledger.advance;ledger.advance=async()=>{throw new Error('WRITE_DOWN');};await assert.rejects(service.clear(user,clear),/WRITE_DOWN/);
+  assert.equal(sql(`SELECT count(*) FROM brain_reading_private.reading_action WHERE user_id=${q(user)}`),'0','clear start immediately erases reading execution tasks');
   const clearing=await service.state(user);assert.equal(clearing.state,undefined);assert.equal(clearing.clearing.event_id,clear.event_id);
   ledger.advance=advance;await service.clear(user,clear);
   assert.equal(sql(`SELECT count(*) FROM brain_reading_private.action_draft WHERE user_id=${q(user)}`),'0','clear erases action text');
@@ -223,24 +227,50 @@ try {
   call(database,fullBackup);
   ledgerFail=true;await assert.rejects(service.state(user),/LEDGER_DOWN/);ledgerFail=false;
   assert.equal((await service.state(user)).state.profile.epoch,2);assert.equal(sql(`SELECT count(*) FROM brain_reading_private.action_draft WHERE user_id=${q(user)}`),'0','PITR reconciliation erases restored action text');assert.equal(sql(`SELECT count(*) FROM brain_reading_private.plan WHERE user_id=${q(user)}`),'0');
+  assert.equal(sql(`SELECT count(*) FROM brain_reading_private.reading_action WHERE user_id=${q(user)}`),'0','restored task copies erased by independent epoch');
   sql('UPDATE brain_reading_private.policy SET enabled=false');assert.equal((await service.state(user)).policy_enabled,false);sql('UPDATE brain_reading_private.policy SET enabled=true');
-  if(process.env.BRAIN_READING_BROWSER==='on'){const {verifyBrowser}=await import('./brain-reading-browser.mjs');await verifyBrowser(service,other,{beforeViewport:()=>sql(`update brain_reading_private.policy set operator_id=${q(other)},traffic_class='personal';update brain_reading_private.learning_config set enabled=true`),exposureCount:()=>Number(sql(`select count(*) from brain_reading_private.exposure where user_id=${q(other)}`)),failClearOnce:()=>{const original=ledger.advance;ledger.advance=async(...args)=>{ledger.advance=original;throw Object.assign(new Error('LEDGER_UNAVAILABLE'),{code:'LEDGER_UNAVAILABLE',status:503});};}});}
+  if(process.env.BRAIN_READING_BROWSER==='on'){const {verifyBrowser}=await import('./brain-reading-browser.mjs');await verifyBrowser({...service,...loop},other,{beforeViewport:()=>sql(`update brain_reading_private.policy set operator_id=${q(other)},traffic_class='personal';update brain_reading_private.learning_config set enabled=true`),exposureCount:()=>Number(sql(`select count(*) from brain_reading_private.exposure where user_id=${q(other)}`)),failClearOnce:()=>{const original=ledger.advance;ledger.advance=async(...args)=>{ledger.advance=original;throw Object.assign(new Error('LEDGER_UNAVAILABLE'),{code:'LEDGER_UNAVAILABLE',status:503});};}});}
   // Recovery deployment generation invalidates old CAS even without another clear.
   const recoveryPlan=await service.plan(user,{...planReq(true),epoch:2});
   const recoveryDraft={...actionInput,epoch:2,action_id:randomUUID(),request_id:randomUUID(),plan_id:recoveryPlan.plan.plan_id,canonical_id:recoveryPlan.plan.selected[0].canonical_id};
   await service.actions(user,recoveryDraft);
   await service.actions(user,{...recoveryDraft,expected_revision:1,request_id:randomUUID(),status:'accepted'});
+  const recoveryExecution=await loop.action_create(user,{epoch:2,runtime_generation:1,draft_id:recoveryDraft.action_id,expected_revision:2,request_id:randomUUID(),confirmed:true});
+  await loop.action_complete(user,{epoch:2,runtime_generation:1,action_id:recoveryExecution.action_id,expected_revision:0,request_id:randomUUID(),result:'Synthetic recovery result'});
   await bumpProvider();ledger.generation=2;assert.equal((await service.state(user)).runtime_generation,2);
   assert.equal(sql(`SELECT status='draft' AND accepted_at IS NULL AND confirmation_required AND revision=3 FROM brain_reading_private.action_draft WHERE id=${q(recoveryDraft.action_id)}`),'t','generation-only recovery invalidates acceptance and requires reconfirmation');
+  assert.equal(sql(`SELECT count(*) FROM brain_reading_private.reading_action WHERE user_id=${q(user)} AND suspended`),'1','generation restore suspends execution, requiring renewed confirmation');
   await assert.rejects(service.event(user,{...e,epoch:2}),/RUNTIME_STALE/);
   assert.equal(read('restore',{epoch:2,runtime_generation:1}).code,'RUNTIME_STALE');
   assert.equal(sql('SELECT enabled FROM brain_reading_private.policy'),'f','generation restoration forces pause');
   assert.equal(read('state',{epoch:1,runtime_generation:1},other).code,'RUNTIME_STALE','global fence also protects unsynchronized accounts');
   assert.equal((await service.state(other)).runtime_generation,2,'service restores other accounts before reading at a new global generation');
+  await bumpProvider();ledger.generation=3;await service.state(user);
+  assert.equal(sql(`SELECT count(*) FROM brain_reading_private.reading_action WHERE user_id=${q(user)} AND suspended`),'1','a second runtime restore preserves suspended result');
+  sql('UPDATE brain_reading_private.policy SET enabled=true');
+  const suspendedExecution=(await loop.loop_state(user,{epoch:2,runtime_generation:3})).actions;
+  assert.deepEqual(suspendedExecution,[{id:recoveryExecution.action_id,draft_id:recoveryDraft.action_id,suspended:true}],'restored outcomes hidden before renewed confirmation');
+  const restoreDrafts=await service.actions(user,{operation:'list',epoch:2,runtime_generation:3});
+  assert.equal(restoreDrafts.actions[0].has_execution,true);assert.equal(restoreDrafts.actions[0].execution_suspended,true);
+  await assert.rejects(loop.action_complete(user,{epoch:2,runtime_generation:3,action_id:recoveryExecution.action_id,expected_revision:0,request_id:randomUUID(),result:'stale result'}),/ACTION_CONFIRMATION_REQUIRED/);
+  await service.actions(user,{...recoveryDraft,runtime_generation:3,expected_revision:4,request_id:randomUUID(),status:'accepted'});
+  const resumedExecution=await loop.action_create(user,{epoch:2,runtime_generation:3,draft_id:recoveryDraft.action_id,expected_revision:5,request_id:randomUUID(),confirmed:true});
+  assert.equal(resumedExecution.action_id,recoveryExecution.action_id);
+  assert.equal((await loop.loop_state(user,{epoch:2,runtime_generation:3})).actions[0].result,'Synthetic recovery result','renewed confirmation preserves result without duplicate execution');
+  await bumpProvider();ledger.generation=4;await service.state(user);sql('UPDATE brain_reading_private.policy SET enabled=true');
+  const editRestored={...recoveryDraft,runtime_generation:4,expected_revision:6,request_id:randomUUID(),text:'Changed explicit intent after recovery',status:'draft'};
+  await service.actions(user,editRestored);
+  assert.equal(sql(`SELECT count(*) FROM brain_reading_private.reading_action WHERE user_id=${q(user)}`),'0','editing suspended intent withdraws old result');
+  await service.actions(user,{...editRestored,expected_revision:7,request_id:randomUUID(),status:'accepted'});
+  const changedExecution=await loop.action_create(user,{epoch:2,runtime_generation:4,draft_id:recoveryDraft.action_id,expected_revision:8,request_id:randomUUID(),confirmed:true});
+  assert.notEqual(changedExecution.action_id,recoveryExecution.action_id);
+  assert.equal((await loop.loop_state(user,{epoch:2,runtime_generation:4})).actions[0].result,null);
+  sql(file('../../../supabase/rollbacks/20260925140000_brain_daily_actions.sql'));
+  assert.equal(read('actions_list',{epoch:2,runtime_generation:4}).actions[0].has_execution,undefined,'daily wrapper rollback restores prior draft contract');
   sql(file('../../../supabase/rollbacks/20260925120000_brain_reading_actions.sql'));
   sql('UPDATE brain_reading_private.policy SET enabled=true');
-  assert.equal(read('actions_list',{epoch:2,runtime_generation:2}).code,'INVALID_ACTION');
-  assert.equal(read('state',{epoch:2,runtime_generation:2}).ok,true,'rollback restores the existing reading RPC');
+  assert.equal(read('actions_list',{epoch:2,runtime_generation:4}).code,'INVALID_ACTION');
+  assert.equal(read('state',{epoch:2,runtime_generation:4}).ok,true,'rollback restores the existing reading RPC');
   console.log('PASS: action draft create/replay/CAS/accept/source revocation/clear/PITR/rollback');
   console.log('PASS: real PostgreSQL ownership, concurrent CAS/idempotency, policy worker, reading/feedback/undo, revocation, clear, PITR reconciliation, runtime generation');
 } finally { if(created)call('postgres',`DROP DATABASE ${database} WITH (FORCE)`); }
