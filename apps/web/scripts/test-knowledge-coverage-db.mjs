@@ -145,7 +145,11 @@ try {
   // Automatic pointer publication, two owners, real worker, exact available text.
   setGate(users[1],true); const partial=fixture({language:'en',domain:'unknown',extraction_state:'partial',source_metadata:{}});
   const other=fixture({language:'ja'},users[1]);
-  assert.deepEqual(await runCoverageBatch({rpc}),{claimed:2,succeeded:2,failed:0});
+  // The load-control default leases one job per execution slot. Both owners
+  // must still be processed, across two batches, without preleasing the queue.
+  assert.deepEqual(await runCoverageBatch({rpc}),{claimed:1,succeeded:1,failed:0});
+  assert.equal(count('knowledge_rule_score',`revision_id IN ('${partial.id}','${other.id}')`),1);
+  assert.deepEqual(await runCoverageBatch({rpc}),{claimed:1,succeeded:1,failed:0});
   for(const r of [partial,other]) assert.deepEqual(JSON.parse(sql(`SELECT result_snapshot FROM knowledge_rule_score WHERE revision_id='${r.id}'`)),scoreAvailableArticleRevision(r));
   // Full pinned profiles, fuzzy ordering, fast rejection, bodylessness and malformed metadata.
   const cases=[...['finance','biopharma','technology','socio-political','linguistics','mindset','Clinical tech','AI','unknown',null].map(domain=>({domain})),
