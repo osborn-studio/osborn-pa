@@ -23,3 +23,9 @@ No source content, schema, authorization rule or model configuration changes.
 This is Reader access, not evidence that a person read or approved an article. The existing 30-second automatic read marker is unchanged and must not count as genuine feedback or completion of the three human reading loops. The browser fixture starts with an already-read article; its open-time no-write assertion makes no claim about that timer.
 
 The existing bridge mutation revision semantics are unchanged. No investment action is performed. Deployment evidence and batch outcomes are recorded separately; passing local checks does not establish production rollout.
+
+## Batched CI operation
+
+Article processing and private per-article receipts do not produce Git commits or Actions runs. Keep related code, migration, test and documentation work local until a complete reviewable increment passes local verification and audit; push that increment once. Do not push individual article results, intermediate logs or documentation-only progress reports.
+
+PA CI runs on pull requests and pushes to main, rather than running the same branch push and pull request in parallel. Superseded runs of the same PR/workflow are cancelled. Main and manually dispatched running checks are not cancelled by that setting. Existing test commands and the Node 22/24 database/browser matrix remain intact. Brain already restricts push checks to main and has a concurrency group, so it does not need a separate CI-only push.
