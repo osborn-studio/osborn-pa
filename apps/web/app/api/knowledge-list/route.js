@@ -3,6 +3,8 @@
 //     &workspace=<id> - restrict to articles shared into that workspace (M4)
 // Auth: owner session or private integration bearer.
 
+import { createHash } from "node:crypto";
+import { createReadCache } from "../lib/knowledge/read-cache.js";
 import { bridgeEnabled, requireBridge } from "../lib/bridge/service.js";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { NextResponse } from "next/server";
@@ -13,6 +15,12 @@ import { resolveAuthorizedUser, buildScope } from "../lib/auth/resolve-user.js";
 
 // A uuid that never matches a real row. An empty workspace must yield an
 // empty list, never fall back to an unfiltered query.
+const countCache = createReadCache();
+const metadataCache = createReadCache();
+const cacheKey = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const boundedRead = query => query.abortSignal(AbortSignal.timeout(8000));
+const privateHeaders = { "Cache-Control": "private, no-store" };
+
 const NO_MATCH = "00000000-0000-0000-0000-000000000000";
 
 async function auth(request) {
@@ -26,7 +34,8 @@ async function auth(request) {
 let _hasLifecycleColumns = null;
 async function hasLifecycleColumns(sb) {
   if (_hasLifecycleColumns !== null) return _hasLifecycleColumns;
-  const { error } = await sb.from("saved_urls").select("corpus_state").limit(1);
+  const { error } = await boundedRead(sb.from("saved_urls").select("corpus_state").limit(1));
+  if (error && !/column .*corpus_state.* does not exist/i.test(error.message || "")) throw error;
   _hasLifecycleColumns = !(error && /column .*corpus_state.* does not exist/i.test(error.message || ""));
   return _hasLifecycleColumns;
 }
@@ -43,8 +52,8 @@ export async function GET(request) {
 
   try {
     const url = new URL(request.url);
-    const page = Math.max(1, parseInt(url.searchParams.get("page") || "1"));
-    const limit = Math.min(50, Math.max(1, parseInt(url.searchParams.get("limit") || "20")));
+    const page = Math.max(1, (parseInt(url.searchParams.get("page") || "1", 10) || 1));
+    const limit = Math.min(50, Math.max(1, (parseInt(url.searchParams.get("limit") || "20", 10) || 20)));
     const folder = url.searchParams.get("folder");
     const tag = url.searchParams.get("tag");
     const q = url.searchParams.get("q");
@@ -73,49 +82,62 @@ export async function GET(request) {
       workspaceIds = member && savedUrlIds.length ? savedUrlIds : [NO_MATCH];
     }
     const readScope = workspaceIds ? { ...scope, scopeReads: false } : scope;
-    let query = sb
-      .from("saved_urls")
-      .select(lifecycleReady ? `${baseCols}, corpus_state, action_state, review_after` : baseCols, { count: "exact" });
+    function filteredQuery(selectOptions = {}) {
+      let query = sb
+        .from("saved_urls")
+        .select(lifecycleReady ? `${baseCols}, corpus_state, action_state, review_after` : baseCols, selectOptions);
 
-    // Archive filter: show archived only when explicitly requested
-    if (status === "archived") {
-      query = query.not("archived_at", "is", null);
-    } else {
-      query = query.is("archived_at", null);
-    }
+      // Archive filter: show archived only when explicitly requested
+      if (status === "archived") {
+        query = query.not("archived_at", "is", null);
+      } else {
+        query = query.is("archived_at", null);
+      }
 
-    // Filters
-    if (folder) {
-      query = query.like("obsidian_path", `${folder}/%`);
-    }
-    if (tag) {
-      query = query.contains("tags", [tag]);
-    }
-    if (q) {
-      query = query.ilike("title", `%${q}%`);
-    }
-    if (lifecycleReady && corpusState) query = query.eq("corpus_state", corpusState);
-    if (lifecycleReady && actionState) query = query.eq("action_state", actionState);
-    if (status === "unread") {
-      query = query.is("read_at", null);
-    } else if (status === "read") {
-      query = query.not("read_at", "is", null);
-    } else if (status === "starred") {
-      query = query.not("starred_at", "is", null);
-    }
-    if (workspaceIds) {
-      query = query.in("id", workspaceIds);
-    }
+      // Filters
+      if (folder) {
+        query = query.like("obsidian_path", `${folder}/%`);
+      }
+      if (tag) {
+        query = query.contains("tags", [tag]);
+      }
+      if (q) {
+        query = query.ilike("title", `%${q}%`);
+      }
+      if (lifecycleReady && corpusState) query = query.eq("corpus_state", corpusState);
+      if (lifecycleReady && actionState) query = query.eq("action_state", actionState);
+      if (status === "unread") {
+        query = query.is("read_at", null);
+      } else if (status === "read") {
+        query = query.not("read_at", "is", null);
+      } else if (status === "starred") {
+        query = query.not("starred_at", "is", null);
+      }
+      if (workspaceIds) {
+        query = query.in("id", workspaceIds);
+      }
 
+      return applyReadScope(query, readScope);
+    }
+    // Membership is revalidated on every request; changed shared IDs cannot
+    // reuse a previous workspace cache entry. Include scope mode and principal.
+    const scopeKey = cacheKey([userId, scope.scopeReads, workspace,
+      workspaceIds ? [...workspaceIds].sort() : null, lifecycleReady]);
+    const totalsKey = cacheKey([scopeKey, folder, tag, q, status, corpusState, actionState]);
+    const totals = await countCache.get(totalsKey, async () => {
+      const result = await boundedRead(filteredQuery({ count: "exact", head: true }));
+      if (result.error || !Number.isFinite(result.count)) throw result.error || Error("COUNT_UNAVAILABLE");
+      return { count: result.count, asOf: new Date().toISOString() };
+    });
+    // Article rows stay fresh; only auxiliary counts/facets have a 30s TTL.
+    let query = filteredQuery();
     // Pagination
     const from = (page - 1) * limit;
     query = query
       .order("created_at", { ascending: false })
       .range(from, from + limit - 1);
 
-    query = applyReadScope(query, readScope);
-
-    const { data, count, error } = await query;
+    const { data, error } = await boundedRead(query);
     if (error) throw error;
 
     // Backfill lifecycle defaults so clients see a stable shape pre-0012.
@@ -123,47 +145,38 @@ export async function GET(request) {
       ? (data || [])
       : (data || []).map((row) => ({ ...row, ...LIFECYCLE_DEFAULTS }));
 
-    let pendingReviewCount = 0;
-    if (lifecycleReady) {
-      let pendingQuery = sb
-        .from("saved_urls")
-        .select("*", { count: "exact", head: true })
-        .eq("action_state", "pending")
-        .is("archived_at", null);
-      if (workspaceIds) pendingQuery = pendingQuery.in("id", workspaceIds);
-      pendingReviewCount = (await applyReadScope(pendingQuery, readScope)).count || 0;
+    const metadata = await metadataCache.get(scopeKey, async () => {
+      let pendingReviewCount = 0;
+      if (lifecycleReady) {
+        let pendingQuery = sb.from("saved_urls")
+          .select("id", { count: "exact", head: true })
+          .eq("action_state", "pending").is("archived_at", null);
+        if (workspaceIds) pendingQuery = pendingQuery.in("id", workspaceIds);
+        const result = await boundedRead(applyReadScope(pendingQuery, readScope));
+        if (result.error || !Number.isFinite(result.count)) throw result.error || Error("COUNT_UNAVAILABLE");
+        pendingReviewCount = result.count;
+      }
+      // One bounded scan instead of two independent scans per page. This is
+      // deliberately a sample; never claim all facets were retrieved.
+      let facetsQuery = sb.from("saved_urls").select("tags, obsidian_path")
+        .order("id", { ascending: true }).range(0, 999);
+      if (workspaceIds) facetsQuery = facetsQuery.in("id", workspaceIds);
+      const result = await boundedRead(applyReadScope(facetsQuery, readScope));
+      if (result.error) throw result.error;
+      const tags = new Set(); const folders = new Set();
+      for (const row of result.data || []) {
+        for (const tag of row.tags || []) tags.add(tag);
+        if (row.obsidian_path) folders.add(row.obsidian_path.split("/")[0]);
+      }
+      return { pendingReviewCount, tags: [...tags].sort(), folders: [...folders].sort(),
+        asOf: new Date().toISOString() };
+    });
+    const pageTags = new Set(metadata.tags); const pageFolders = new Set(metadata.folders);
+    for (const row of data || []) {
+      for (const tag of row.tags || []) pageTags.add(tag);
+      if (row.obsidian_path) pageFolders.add(row.obsidian_path.split("/")[0]);
     }
-
-    // Extract unique folders and tags for filter UI
-    let tagsQuery = sb.from("saved_urls").select("tags");
-    if (workspaceIds) tagsQuery = tagsQuery.in("id", workspaceIds);
-    const { data: allTags } = await applyReadScope(tagsQuery, readScope);
-
-    const tagSet = new Set();
-    const folderSet = new Set();
-    (allTags || []).forEach((row) => {
-      (row.tags || []).forEach((t) => tagSet.add(t));
-    });
-
-    // Get folders from obsidian_path
-    (data || []).forEach((row) => {
-      if (row.obsidian_path) {
-        const f = row.obsidian_path.split("/")[0];
-        if (f) folderSet.add(f);
-      }
-    });
-
-    // Get all folders (separate query for full list)
-    let pathsQuery = sb.from("saved_urls").select("obsidian_path");
-    if (workspaceIds) pathsQuery = pathsQuery.in("id", workspaceIds);
-    const { data: allPaths } = await applyReadScope(pathsQuery, readScope);
-    (allPaths || []).forEach((row) => {
-      if (row.obsidian_path) {
-        const f = row.obsidian_path.split("/")[0];
-        if (f) folderSet.add(f);
-      }
-    });
-
+    const count = totals.count;
     return NextResponse.json({
       articles,
       bridge_status: bridgeReady ? "ready" : "unavailable",
@@ -172,12 +185,16 @@ export async function GET(request) {
       page,
       limit,
       pages: Math.ceil((count || 0) / limit),
-      pending_review_count: pendingReviewCount || 0,
+      pending_review_count: metadata.pendingReviewCount,
+      counts_as_of: totals.asOf,
+      metadata_as_of: metadata.asOf,
+      metadata_ttl_seconds: 30,
+      filters_complete: false,
       filters: {
-        tags: [...tagSet].sort(),
-        folders: [...folderSet].sort(),
+        tags: [...pageTags].sort(),
+        folders: [...pageFolders].sort(),
       },
-    });
+    }, { headers: privateHeaders });
   } catch (err) {
     console.error("[knowledge-list]", { code: err?.code || "unavailable" });
     return NextResponse.json({ error: "Knowledge list unavailable" }, { status: 500 });

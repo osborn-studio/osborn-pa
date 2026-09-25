@@ -4,6 +4,7 @@
 Covers public, auth and application *_private schemas. Not Storage object bytes,
 cluster role definitions. Ownership and ACLs are retained in the archive. Private output must stay outside the repository.
 """
+from pa_production_guard import guarded, production_run, production_popen
 import argparse
 import hashlib
 import json
@@ -21,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def connection(ca):
-    result = subprocess.run(['supabase', 'db', 'dump', '--linked', '--schema', 'public', '--dry-run'],
+    result = production_run(['supabase', 'db', 'dump', '--linked', '--schema', 'public', '--dry-run'],
                             capture_output=True, text=True, timeout=60, cwd=ROOT)
     if result.returncode:
         raise RuntimeError('CONNECTION_PREPARATION_FAILED')
@@ -58,11 +59,16 @@ def main():
         parser.error('INVALID_AGE_RECIPIENT')
     if not args.ca.is_file():
         parser.error('CA_CERTIFICATE_REQUIRED')
-    env = connection(args.ca.resolve())
+    return backup(destination, output, manifest, recipient, args.ca.resolve())
+
+
+@guarded(PROJECT)
+def backup(destination, output, manifest, recipient, ca):
+    env = connection(ca)
     # One exported snapshot binds table counts, migration history and the dump.
     # Metadata is private and never printed. Keep the exporting session alive.
     snapshot_error = tempfile.TemporaryFile()
-    session = subprocess.Popen(['psql', '-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1'],
+    session = production_popen(['psql', '-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1'],
                                env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                stderr=snapshot_error, text=True)
 
@@ -114,8 +120,8 @@ def write_backup(destination, output, manifest, recipient, env, schemas, snapsho
         fd, temporary = tempfile.mkstemp(prefix='.encrypted-', dir=destination)
         try:
             with os.fdopen(fd, 'wb') as encrypted:
-                dump = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=dump_error)
-                encrypt = subprocess.Popen(['age', '-r', recipient], stdin=dump.stdout, stdout=encrypted, stderr=age_error)
+                dump = production_popen(command, env=env, stdout=subprocess.PIPE, stderr=dump_error)
+                encrypt = production_popen(['age', '-r', recipient], stdin=dump.stdout, stdout=encrypted, stderr=age_error)
                 dump.stdout.close()
                 try:
                     encryption_code = encrypt.wait(timeout=600)
