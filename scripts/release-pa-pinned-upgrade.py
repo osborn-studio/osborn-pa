@@ -3,6 +3,7 @@
 Default is read-only. --execute uses the same atomic SQL renderer/policy as rehearsal.
 No credentials, row values, raw SQL errors or private backup metadata are printed.
 """
+from pa_production_guard import guarded, production_run, production_popen
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -24,7 +25,7 @@ from pa_release_reconcile import backend_pid, classify_history
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = 'pmdexudremfmsanuvnze'
-HELPERS = ['pa_local_postgres.py', 'pa_migration_bundle.py', 'run-pa-private-rehearsal.py', 'pa_release_policy.py', 'pa_release_reconcile.py']
+HELPERS = ['pa_production_guard.py', 'pa_local_postgres.py', 'pa_migration_bundle.py', 'run-pa-private-rehearsal.py', 'pa_release_policy.py', 'pa_release_reconcile.py']
 
 
 def digest(path):
@@ -81,6 +82,7 @@ def load_candidate(backup, plan_path, ca, *, execute=False):
     return meta, versions, migrations, bundle
 
 
+@guarded(PROJECT)
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--backup', type=Path, required=True)
@@ -115,7 +117,7 @@ def main():
     env['PGAPPNAME'] = run_name
 
     def query(statement, timeout=30, *, mutating=False):
-        return subprocess.run(['psql','-X','-w','-qAt','-v','ON_ERROR_STOP=1','-v','VERBOSITY=sqlstate'],
+        return production_run(['psql','-X','-w','-qAt','-v','ON_ERROR_STOP=1','-v','VERBOSITY=sqlstate'],
                               input=statement if mutating else "begin read only;set local role postgres;set local statement_timeout='10s';\n" + statement + '\ncommit;', env=env,
                               capture_output=True, text=True, timeout=timeout)
 
@@ -140,7 +142,7 @@ def main():
     # Prove that a marker explicitly SET in SQL is visible from a second
     # connection. A startup PGAPPNAME alone is not reliable through a pooler.
     probe_name = run_name + '-probe'
-    probe = subprocess.Popen(['psql','-X','-w','-qAt','-v','ON_ERROR_STOP=1'],env=env,
+    probe = production_popen(['psql','-X','-w','-qAt','-v','ON_ERROR_STOP=1'],env=env,
                              stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True)
     try:
         probe.stdin.write("set statement_timeout='8s';set application_name="+literal(probe_name)+";select 'PA_RELEASE_PID:'||pg_backend_pid();select pg_sleep(5) from pg_catalog.pg_class limit 1;\n")
