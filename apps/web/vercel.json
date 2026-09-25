@@ -30,6 +30,10 @@
     {
       "path": "/api/brain-policy-learning",
       "schedule": "30 4 * * *"
+    },
+    {
+      "path": "/api/brain-reading-daily",
+      "schedule": "10 0 * * *"
     }
   ]
 }
