@@ -24,7 +24,7 @@ it('preserves Markdown, code, tables and original switch; names mobile translati
 });
 it('maps vault images safely and renders unavailable hint',async()=>{
   await render('![local](_attachments/article/image.png)',{translationStatus:'stale'});
-  expect(host.querySelector('[role="status"]').textContent).toContain('重新加载');
+  expect([...host.querySelectorAll('[role="status"]')].some(node=>node.textContent.includes('译文暂不可用，请重新加载'))).toBe(true);
   await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='显示图片：local').click());
   expect(host.querySelector('img').getAttribute('src')).toBe('/api/vault-image?path=_attachments%2Farticle%2Fimage.png');
   await render('![unsafe](_attachments/../secret.png)');expect(host.querySelector('img')).toBeNull();
