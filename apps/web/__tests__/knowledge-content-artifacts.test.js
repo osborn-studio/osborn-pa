@@ -92,3 +92,13 @@ it('canonical reader failure never presents a legacy placeholder as original',as
  expect(response.headers.get('cache-control')).toBe('private, no-store');
  expect(article.content).toBe('Legacy placeholder');
 });
+
+// Off-page reader links obtain action metadata from the same authorized snapshot.
+it.each([false, true])('returns source links and mutation revision for off-page selection (legacy=%s)', async legacy => {
+  const fields={id:ID,read_at:'2026-09-22',url:'https://example.org/source',created_at:'2026-09-24',source_name:'Source',author:'Author',starred_at:'2026-09-23',bridge_revision:7};
+  Object.assign(article,fields);Object.assign(source.original,fields);
+  if(legacy)sb.rpc.mockResolvedValue({error:{code:'PGRST202'}});
+  const response=await GET(request());const body=await response.json();
+  expect(body).toMatchObject(fields);expect(body.source).toBe(fields.url);
+  expect(response.headers.get('cache-control')).toBe('private, no-store');
+});
