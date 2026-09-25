@@ -20,6 +20,7 @@ function makeSupabaseSpy(rows = []) {
   const eqCalls = [];
   const builder = {
     select() { return builder; },
+    abortSignal() { return builder; },
     order() { return builder; },
     range() { return builder; },
     limit() { return builder; },

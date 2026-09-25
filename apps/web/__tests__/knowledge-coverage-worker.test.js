@@ -16,7 +16,7 @@ function fakeRpc({ count = 1, reject = null, read = async () => revision } = {})
   const rpc = async (name, args) => {
     calls.push({ name, args });
     if (reject === name) return { data: null, error: { message: 'private body SECRET token' } };
-    if (name === 'knowledge_coverage_jobs_claim') return { data: Array.from({ length: count }, (_, i) => claimedJob(i)), error: null };
+    if (name === 'knowledge_coverage_jobs_claim') return { data: Array.from({ length: Math.min(count, args.p_batch_size) }, (_, i) => claimedJob(i)), error: null };
     if (name === 'knowledge_coverage_job_input') return { data: await read(), error: null };
     if (name === 'knowledge_coverage_job_complete') scores.push(args.p_result);
     if (name === 'knowledge_coverage_job_fail') failures.push(args);
@@ -87,9 +87,9 @@ describe('score-only worker control flow', () => {
       active++; peak = Math.max(peak, active);
       await new Promise(resolve => setTimeout(resolve, 5)); active--; return revision;
     } });
-    expect(await runCoverageBatch({ rpc: fake.rpc, concurrency: 2, batchSize: 500 })).toMatchObject({ succeeded: 5 });
+    expect(await runCoverageBatch({ rpc: fake.rpc, concurrency: 2, batchSize: 500 })).toMatchObject({ succeeded: 2 });
     expect(peak).toBe(2);
-    expect(fake.calls[0].args).toEqual({ p_batch_size: 5, p_lease_seconds: 60 });
+    expect(fake.calls[0].args).toEqual({ p_batch_size: 2, p_lease_seconds: 60 });
   });
   it('renews during slow RPC work and stops after lease loss', async () => {
     vi.useFakeTimers();
@@ -130,9 +130,23 @@ describe('score-only worker control flow', () => {
     expect(parseOptions(['--once', '--user=' + jobId(1)])).toMatchObject({ userId: jobId(1) });
     expect(() => parseOptions(['--user=all'])).toThrow('INVALID_WORKER_OPTIONS');
   });
+  it('paces successful work and repeated RPC failures using actual batch results', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      for (const reject of [null, 'knowledge_coverage_jobs_claim']) {
+        const controller = new AbortController(); const waits = [];
+        const fake = fakeRpc({ reject });
+        await runCoverageWorker({ rpc: fake.rpc, signal: controller.signal,
+
+          sleep: async ms => { waits.push(ms); if (waits.length === 2) controller.abort(); } });
+        expect(waits).toEqual(reject ? [10000, 20000] : [5000, 5000]);
+        expect(fake.calls[0].args.p_batch_size).toBe(1);
+      }
+    } finally { vi.restoreAllMocks(); }
+  });
   it('validates CLI flags and caps concurrency', () => {
     expect(parseOptions(['--once', '--concurrency=99'])).toMatchObject({ once: true, concurrency: 5 });
-    expect(parseOptions([])).toMatchObject({ once: false, concurrency: 2 });
+    expect(parseOptions([])).toMatchObject({ once: false, concurrency: 1 });
     expect(() => parseOptions(['--concurrency=0'])).toThrow();
     expect(() => parseOptions(['--extract'])).toThrow();
   });

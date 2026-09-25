@@ -1,3 +1,4 @@
+import { createWorkerPacing } from './worker-pacing.mjs';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { scoreArticleRevision } from '../app/api/lib/knowledge/article-quality/index.js';
@@ -72,9 +73,9 @@ async function processJob(rpc, job) {
   }
 }
 
-export async function runScoreBatch({ rpc, concurrency = 2, batchSize = 5, log = () => {} } = {}) {
+export async function runScoreBatch({ rpc, concurrency = 1, batchSize = 5, log = () => {} } = {}) {
   const width = bounded(concurrency, 2, 5);
-  const size = bounded(batchSize, 5, 5);
+  const size = Math.min(width, bounded(batchSize, 5, 5));
   const jobs = await invoke(rpc, 'knowledge_score_jobs_claim', { p_batch_size: size, p_lease_seconds: 60 });
   validateClaims(jobs, size); // Validate the entire batch before any input/write.
   let cursor = 0; let succeeded = 0;
@@ -95,19 +96,21 @@ const sleep = async (ms, signal) => {
 };
 
 export async function runScoreWorker({ once = false, signal, sleep: pause = sleep, log = () => {}, ...options } = {}) {
+  const nextDelay = createWorkerPacing();
   while (!signal?.aborted) {
-    try { await runScoreBatch({ ...options, log }); }
+    let summary = null;
+    try { summary = await runScoreBatch({ batchSize: 1, ...options, log }); }
     catch {
       log({ error_code: 'SCORE_BATCH_FAILED' });
       if (once) throw new Error('SCORE_BATCH_FAILED');
     }
     if (once || signal?.aborted) break;
-    await pause(2000, signal);
+    await pause(nextDelay(summary), signal);
   }
 }
 
 export function parseOptions(args) {
-  const options = { once: false, concurrency: 2 };
+  const options = { once: false, concurrency: 1 };
   for (const arg of args) {
     if (arg === '--once') options.once = true;
     else if (arg === '--continuous') options.once = false;

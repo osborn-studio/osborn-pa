@@ -29,7 +29,7 @@ function stubWithoutLifecycle() {
     const b = {
       _err: missing ? { message: 'column saved_urls.corpus_state does not exist' } : null,
       not: () => b, is: () => b, like: () => b, contains: () => b, ilike: () => b, eq: () => b,
-      order: () => b, range: () => b, limit: () => (missing ? { error: b._err } : { error: null, data: rows }),
+      order: () => b, range: () => b, limit: () => b, abortSignal: () => b,
       then: undefined,
     };
     // Resolve as a thenable for `await query`

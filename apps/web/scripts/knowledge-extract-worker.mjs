@@ -1,3 +1,4 @@
+import { createWorkerPacing } from './worker-pacing.mjs';
 import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { EXTRACTOR_VERSION, ExtractionTransientError, extractPublicArticle } from '../app/api/lib/knowledge/public-extractor.js';
@@ -96,9 +97,9 @@ async function processJob(rpc, job, { extract, provenance }) {
   }
 }
 
-export async function runExtractBatch({ rpc, extract = extractPublicArticle, concurrency = 2, batchSize = 5, domain = null, language = null, log = () => {} } = {}) {
+export async function runExtractBatch({ rpc, extract = extractPublicArticle, concurrency = 1, batchSize = 5, domain = null, language = null, log = () => {} } = {}) {
   const width = bounded(concurrency, 2, 3);
-  const size = bounded(batchSize, 5, 5);
+  const size = Math.min(width, bounded(batchSize, 5, 5));
   const provenance = { domain, language };
   applyProvenance({}, provenance); // Fail before claiming if operator provenance is invalid.
   const jobs = await invoke(rpc, 'knowledge_extract_jobs_claim', { p_batch_size: size, p_lease_seconds: LEASE_SECONDS });
@@ -122,19 +123,21 @@ const sleep = async (ms, signal) => {
 };
 
 export async function runExtractWorker({ once = false, signal, sleep: pause = sleep, log = () => {}, ...options } = {}) {
+  const nextDelay = createWorkerPacing();
   while (!signal?.aborted) {
-    try { await runExtractBatch({ ...options, log }); }
+    let summary = null;
+    try { summary = await runExtractBatch({ batchSize: 1, ...options, log }); }
     catch {
       log({ error_code: 'EXTRACT_BATCH_FAILED' });
       if (once) throw new Error('EXTRACT_BATCH_FAILED');
     }
     if (once || signal?.aborted) break;
-    await pause(5000, signal);
+    await pause(nextDelay(summary), signal);
   }
 }
 
 export function parseOptions(args) {
-  const options = { once: false, concurrency: 2, batchSize: 5, domain: null, language: null };
+  const options = { once: false, concurrency: 1, batchSize: 1, domain: null, language: null };
   for (const arg of args) {
     if (arg === '--once') options.once = true;
     else if (arg === '--continuous') options.once = false;
