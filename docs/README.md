@@ -1,3 +1,5 @@
+> 2026-09-25 scale increment: [pending feedback delivery and release gates](deployment/SCALE-FEEDBACK-20260925.md). Source completion and production activation are reported separately.
+
 # Documentation / 文档导航
 
 Start with the [English README](../README.md) or [中文 README](../README.zh-CN.md), then [development guide / 开发指南](../CONTRIBUTING.md).
