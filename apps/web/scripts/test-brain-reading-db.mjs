@@ -68,6 +68,8 @@ try {
   sql('UPDATE brain_reading_private.policy SET enabled=true');
   assert.equal(sql(`SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE (n.nspname='brain_reading_private' OR (n.nspname='public' AND p.proname='brain_reading_access')) AND p.proconfig @> ARRAY['search_path=pg_catalog, pg_temp'] AND NOT pg_has_role('service_role',p.proowner,'MEMBER')`),'5');
   sql(file('../../../supabase/migrations/20260924080000_brain_policy_control.sql'));
+  sql(file('../../../supabase/migrations/20260924130000_brain_policy_learning.sql'));
+  sql(file('../../../supabase/migrations/20260925120000_brain_reading_actions.sql'));
   sql(`UPDATE brain_reading_private.policy SET enabled=true,traffic_class='synthetic',operator_id=${q(user)}`);
   const {MANIFEST_HASH,CANDIDATE,BASELINE}=await import('../app/api/lib/brain-reading/policy.js');
   for(const role of ['anon','authenticated','service_role'])fails(`SET ROLE ${role}; SELECT brain_reading_private.reading_access_v1(${q(user)},'state','{}')`);
@@ -121,6 +123,27 @@ try {
   const pres=(await service.state(user)).state.presentation.revision;
   assert.equal(pres,1,'same day replay does not advance served');
   const x=p.plan.selected[0];
+  const actionInput={operation:'save',epoch:1,runtime_generation:1,action_id:randomUUID(),request_id:randomUUID(),expected_revision:0,plan_id:p.plan.plan_id,canonical_id:x.canonical_id,text:'核对这篇文章的假设',status:'draft'};
+  const listActions=()=>service.actions(user,{operation:'list',epoch:1,runtime_generation:1});
+  for(const role of ['anon','authenticated','service_role'])fails(`SET ROLE ${role}; SELECT * FROM brain_reading_private.action_draft`);
+  await assert.rejects(service.actions(other,actionInput),/PERSONAL_CONTEXT_GONE/);
+  await assert.rejects(service.actions(user,{...actionInput,status:'accepted'}),/REVISION_CONFLICT/);
+  assert.equal((await service.actions(user,actionInput)).revision,1);
+  assert.equal((await service.actions(user,actionInput)).replayed,true);
+  await assert.rejects(service.actions(user,{...actionInput,text:'changed'}),/EVENT_CONFLICT/);
+  const accepted={...actionInput,expected_revision:1,request_id:randomUUID(),status:'accepted'};
+  const actionRace=await Promise.allSettled([service.actions(user,accepted),service.actions(user,{...accepted,request_id:randomUUID(),status:'dismissed'})]);
+  assert.equal(actionRace.filter(x=>x.status==='fulfilled').length,1);
+  assert.equal((await listActions()).actions[0].revision,2);
+  assert.equal((await listActions()).actions[0].saved_id,x.saved_id);
+  await assert.rejects(service.actions(user,{...accepted,request_id:randomUUID(),expected_revision:2,canonical_id:randomUUID()}),/SOURCE_CONFLICT/);
+  const reopened={...actionInput,request_id:randomUUID(),expected_revision:2};
+  await service.actions(user,reopened);
+  const acceptAgain={...reopened,request_id:randomUUID(),expected_revision:3,status:'accepted'};
+  await assert.rejects(service.actions(user,{...acceptAgain,text:'unseen wording'}),/ACTION_REOPEN_REQUIRED/);
+  await service.actions(user,acceptAgain);
+  assert.ok((await listActions()).actions[0].accepted_at);
+  await assert.rejects(service.actions(user,{...acceptAgain,request_id:randomUUID(),expected_revision:4,text:'different commitment'}),/ACTION_REOPEN_REQUIRED/);
   const value=event('article_value',x.body_hash,'useful',0,p.plan.plan_id);await service.event(user,value);
   assert.equal((await service.state(user)).state.profile.revision,2);assert.equal((await service.state(user)).state.presentation.revision,1);
   await assert.rejects(service.event(other,{...value,event_id:randomUUID()}),/PERSONAL_CONTEXT_GONE/);
@@ -130,6 +153,16 @@ try {
   assert.ok(!(await service.state(user)).state.presentation.completed_hashes.includes(x.body_hash));
   // Current authorization check strips all source-derived fields after archive.
   sql(`UPDATE saved_urls SET archived_at=now() WHERE id=${q(x.saved_id)}`);
+  assert.deepEqual((await listActions()).actions,[{id:actionInput.action_id,revision:4,unavailable:true}]);assert.equal((await listActions()).unavailable_count,1);
+  await assert.rejects(service.actions(user,actionInput),/SOURCE_UNAVAILABLE/);
+  const deletion={operation:'delete',epoch:1,runtime_generation:1,action_id:actionInput.action_id,request_id:randomUUID(),expected_revision:4};
+  await service.actions(user,deletion);assert.equal((await service.actions(user,deletion)).replayed,true);
+  assert.equal((await listActions()).actions.length,0);
+  assert.equal(sql(`SELECT text='' AND pin='{}'::jsonb AND NOT (request ? 'text') FROM brain_reading_private.action_draft WHERE id=${q(actionInput.action_id)}`),'t');
+  await assert.rejects(service.actions(user,actionInput),/PERSONAL_CONTEXT_GONE/);
+  const retained={...actionInput,action_id:randomUUID(),request_id:randomUUID(),canonical_id:p.plan.selected[1].canonical_id};
+  await service.actions(user,retained);
+
   const load=read('load',{epoch:1,plan_id:p.plan.plan_id});assert.ok(!load.plan.selected.some(i=>i.body_hash===x.body_hash));assert.ok(load.plan.unavailable_count>0);
   await assert.rejects(service.event(user,{...value,event_id:randomUUID(),expected_revision:1}),/SOURCE_UNAVAILABLE/);
   const guard=read('state',{epoch:1});
@@ -163,7 +196,6 @@ try {
 
   const {verifyPolicyControl}=await import('./brain-policy-control-db.mjs');
   await verifyPolicyControl({sql,parallelSql,q,rpc,read,ra,user,other,ledger,MANIFEST_HASH,CANDIDATE,BASELINE});
-  sql(file('../../../supabase/migrations/20260924130000_brain_policy_learning.sql'));
   assert.equal(JSON.parse(sql(rpc('brain_learning_access',[q(user),q('status'),q(JSON.stringify({runtime_generation:1}))]))).learning_enabled,false);
   const {verifyLearningReal}=await import('./verify-brain-learning-real.mjs');
   await verifyLearningReal({sql,q,rpc,fixture,read,service,BASELINE,CANDIDATE,MANIFEST_HASH});
@@ -177,6 +209,7 @@ try {
   const advance=ledger.advance;ledger.advance=async()=>{throw new Error('WRITE_DOWN');};await assert.rejects(service.clear(user,clear),/WRITE_DOWN/);
   const clearing=await service.state(user);assert.equal(clearing.state,undefined);assert.equal(clearing.clearing.event_id,clear.event_id);
   ledger.advance=advance;await service.clear(user,clear);
+  assert.equal(sql(`SELECT count(*) FROM brain_reading_private.action_draft WHERE user_id=${q(user)}`),'0','clear erases action text');
   assert.equal((await service.state(user)).state.profile.epoch,2);
   assert.equal(sql(`SELECT count(*) FROM brain_reading_private.policy_shadow WHERE user_id=${q(user)}`),'0','clear removes old epoch shadow aggregates');
   const recoveryBefore=sql(`SELECT to_jsonb(a)::text FROM brain_reading_private.account a WHERE user_id=${q(user)}`);
@@ -189,15 +222,25 @@ try {
   call('postgres',`CREATE DATABASE ${database} TEMPLATE template0 ENCODING 'UTF8'`);
   call(database,fullBackup);
   ledgerFail=true;await assert.rejects(service.state(user),/LEDGER_DOWN/);ledgerFail=false;
-  assert.equal((await service.state(user)).state.profile.epoch,2);assert.equal(sql(`SELECT count(*) FROM brain_reading_private.plan WHERE user_id=${q(user)}`),'0');
+  assert.equal((await service.state(user)).state.profile.epoch,2);assert.equal(sql(`SELECT count(*) FROM brain_reading_private.action_draft WHERE user_id=${q(user)}`),'0','PITR reconciliation erases restored action text');assert.equal(sql(`SELECT count(*) FROM brain_reading_private.plan WHERE user_id=${q(user)}`),'0');
   sql('UPDATE brain_reading_private.policy SET enabled=false');assert.equal((await service.state(user)).policy_enabled,false);sql('UPDATE brain_reading_private.policy SET enabled=true');
   if(process.env.BRAIN_READING_BROWSER==='on'){const {verifyBrowser}=await import('./brain-reading-browser.mjs');await verifyBrowser(service,other,{beforeViewport:()=>sql(`update brain_reading_private.policy set operator_id=${q(other)},traffic_class='personal';update brain_reading_private.learning_config set enabled=true`),exposureCount:()=>Number(sql(`select count(*) from brain_reading_private.exposure where user_id=${q(other)}`)),failClearOnce:()=>{const original=ledger.advance;ledger.advance=async(...args)=>{ledger.advance=original;throw Object.assign(new Error('LEDGER_UNAVAILABLE'),{code:'LEDGER_UNAVAILABLE',status:503});};}});}
   // Recovery deployment generation invalidates old CAS even without another clear.
+  const recoveryPlan=await service.plan(user,{...planReq(true),epoch:2});
+  const recoveryDraft={...actionInput,epoch:2,action_id:randomUUID(),request_id:randomUUID(),plan_id:recoveryPlan.plan.plan_id,canonical_id:recoveryPlan.plan.selected[0].canonical_id};
+  await service.actions(user,recoveryDraft);
+  await service.actions(user,{...recoveryDraft,expected_revision:1,request_id:randomUUID(),status:'accepted'});
   await bumpProvider();ledger.generation=2;assert.equal((await service.state(user)).runtime_generation,2);
+  assert.equal(sql(`SELECT status='draft' AND accepted_at IS NULL AND confirmation_required AND revision=3 FROM brain_reading_private.action_draft WHERE id=${q(recoveryDraft.action_id)}`),'t','generation-only recovery invalidates acceptance and requires reconfirmation');
   await assert.rejects(service.event(user,{...e,epoch:2}),/RUNTIME_STALE/);
   assert.equal(read('restore',{epoch:2,runtime_generation:1}).code,'RUNTIME_STALE');
   assert.equal(sql('SELECT enabled FROM brain_reading_private.policy'),'f','generation restoration forces pause');
   assert.equal(read('state',{epoch:1,runtime_generation:1},other).code,'RUNTIME_STALE','global fence also protects unsynchronized accounts');
   assert.equal((await service.state(other)).runtime_generation,2,'service restores other accounts before reading at a new global generation');
+  sql(file('../../../supabase/rollbacks/20260925120000_brain_reading_actions.sql'));
+  sql('UPDATE brain_reading_private.policy SET enabled=true');
+  assert.equal(read('actions_list',{epoch:2,runtime_generation:2}).code,'INVALID_ACTION');
+  assert.equal(read('state',{epoch:2,runtime_generation:2}).ok,true,'rollback restores the existing reading RPC');
+  console.log('PASS: action draft create/replay/CAS/accept/source revocation/clear/PITR/rollback');
   console.log('PASS: real PostgreSQL ownership, concurrent CAS/idempotency, policy worker, reading/feedback/undo, revocation, clear, PITR reconciliation, runtime generation');
 } finally { if(created)call('postgres',`DROP DATABASE ${database} WITH (FORCE)`); }

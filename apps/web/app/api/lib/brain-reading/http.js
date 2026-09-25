@@ -1,3 +1,4 @@
+import {validateAction} from './actions.js';
 import {parseStrict} from '../bridge/json.js';
 import {exact,uuid,fail,validateEvent} from './state.js';
 const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
@@ -18,6 +19,7 @@ export function createHandler({env,authenticate,service}) {
    if(!uuid(identity.userId)||identity.source!=='session'||identity.userId!==config.OWNER_USER_ID)fail('SESSION_REQUIRED',403);
    const v=await readInput(request);if(config.BRAIN_READING_ENABLED!=='owner'&&!['state','clear'].includes(v?.action))fail('READING_DISABLED',503);let fields;
    if(v?.action==='state')fields=['action'];
+   else if(v?.action==='actions')fields=['action','input'];
    else if(v?.action==='event')fields=['action','event'];
    else if(v?.action==='plan')fields=['action','epoch','runtime_generation','request_id','budget_minutes','include_completed','refresh'];
    else if(v?.action==='clear')fields=['action','epoch','runtime_generation','event_id','expected_revision'];
@@ -25,12 +27,13 @@ export function createHandler({env,authenticate,service}) {
    else fail('INVALID_INPUT',422);
    exact(v,fields);
    if(v.action==='event')validateEvent(v.event);
+   if(v.action==='actions')validateAction(v.input);
    if(['plan','clear','exposure'].includes(v.action)&&(!Number.isSafeInteger(v.epoch)||v.epoch<1||!Number.isSafeInteger(v.runtime_generation)||v.runtime_generation<1))fail('INVALID_INPUT',422);
    if(v.action==='exposure'&&(!uuid(v.plan_id)||!/^[a-f0-9]{64}$/.test(v.body_hash)))fail('INVALID_INPUT',422);
    if(v.action==='plan'&&(!uuid(v.request_id)||![60,90,120].includes(v.budget_minutes)||typeof v.include_completed!=='boolean'||typeof v.refresh!=='boolean'))fail('INVALID_INPUT',422);
    if(v.action==='clear'&&(!uuid(v.event_id)||!Number.isSafeInteger(v.expected_revision)||v.expected_revision<0))fail('INVALID_INPUT',422);
    const s=service();const {action,...input}=v;
-   const result=await s[action](identity.userId,action==='event'?v.event:input);if(action==='state'&&config.BRAIN_READING_ENABLED!=='owner')result.policy_enabled=false;return reply(result);
+   const result=await s[action](identity.userId,action==='event'?v.event:action==='actions'?v.input:input);if(action==='state'&&config.BRAIN_READING_ENABLED!=='owner')result.policy_enabled=false;return reply(result);
   }catch(error){
    const code=typeof error.code==='string'&&/^[A-Z_]{1,64}$/.test(error.code)?error.code:'READING_UNAVAILABLE';
    return reply({ok:false,code},error.status||503);

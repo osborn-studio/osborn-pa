@@ -1,0 +1,10 @@
+begin;
+set local lock_timeout='5s';
+drop function public.brain_reading_access(uuid,text,jsonb);
+alter function brain_reading_private.reading_access_v2(uuid,text,jsonb) rename to brain_reading_access;
+alter function brain_reading_private.brain_reading_access(uuid,text,jsonb) set schema public;
+grant execute on function public.brain_reading_access(uuid,text,jsonb) to service_role;
+drop trigger clear_actions on brain_reading_private.account;
+drop function brain_reading_private.clear_actions();
+drop table brain_reading_private.action_draft;
+commit;
