@@ -44,3 +44,18 @@ it('owner may revoke Jev while its rollout flag is off',async()=>{
  expect(x.rpc.mock.calls[0][0]).toBe('brain_jev_access');
  const denied=setup({source:'integration_token'});expect((await denied.send({action:'shadow_revoke',grant_id:randomUUID(),job_id:job})).status).toBe(403);
 });
+
+it('pending feedback is worker-only and cannot accept caller owner or cursor',async()=>{
+ const x=setup({worker:true,data:{ok:true,events:[]}});
+ expect((await x.send({action:'feedback_pending'})).status).toBe(200);
+ expect(x.rpc.mock.calls[0]).toEqual(['brain_machine_feedback_pending',{p_user:owner,p_action:'feedback_pending',p_input:{}}]);
+ for(const extra of [{user_id:owner},{cursor:'fake'},{job_id:job}])expect((await x.send({action:'feedback_pending',...extra})).status).toBe(400);
+ expect((await setup().send({action:'feedback_pending'})).status).toBe(400);
+});
+
+it('feedback replay only accepts a nullable UUID cursor and worker identity',async()=>{
+ const x=setup({worker:true});expect((await x.send({action:'feedback_replay',after_event_id:null})).status).toBe(200);
+ expect(x.rpc.mock.calls[0][0]).toBe('brain_machine_feedback_pending');
+ expect((await x.send({action:'feedback_replay',after_event_id:12})).status).toBe(400);
+ expect((await setup().send({action:'feedback_replay',after_event_id:null})).status).toBe(400);
+});
