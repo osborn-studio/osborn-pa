@@ -5,6 +5,13 @@ import {deletionLedger} from '../app/api/lib/brain-reading/ledger.js';
 const owner=randomUUID(),state=vi.fn(async()=>({ok:true}));
 const handler=(opts={})=>createHandler({env:()=>({BRAIN_READING_ENABLED:'owner',OWNER_USER_ID:owner}),authenticate:async()=>({userId:owner,source:'session'}),service:()=>({state}),...opts});
 const req=(body,headers={})=>new Request('https://pa.test/api/brain-reading',{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
+it('unenrolled dark launch returns honest setup status without touching the ledger; clear still reaches protection',async()=>{
+ const service=vi.fn(()=>{throw Object.assign(new Error(),{code:'LEDGER_NOT_VERIFIED',status:503});});
+ const h=handler({env:()=>({OWNER_USER_ID:owner}),service});
+ expect(await (await h(req({action:'state'}))).json()).toMatchObject({ok:true,state:null,availability:'not_enabled'});expect(service).not.toHaveBeenCalled();
+ const enrolled=handler({env:()=>({OWNER_USER_ID:owner,BRAIN_READING_LEDGER_URL:'https://ledger.test'}),service});
+ expect((await enrolled(req({action:'state'}))).status).toBe(503);expect(service).toHaveBeenCalled();
+});
 it('disabled, cross-site, public tokens, other users, forged fields fail before service',async()=>{
  state.mockClear();
  expect((await handler({env:()=>({OWNER_USER_ID:owner})})(req({action:'plan'}))).status).toBe(503);
