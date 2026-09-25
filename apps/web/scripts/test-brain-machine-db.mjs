@@ -56,6 +56,11 @@ try {
     '20260921010000_knowledge_legacy_write_fence.sql']) sql(file('../../../supabase/migrations/'+name));
   sql(file(migration));
   sql(file("../../../supabase/migrations/20260924220000_brain_jev_grants.sql"));
+  sql(file('../../../supabase/migrations/20260925010000_brain_feedback_pending.sql'));
+  sql(file('../../../supabase/migrations/20260925010000_brain_feedback_pending.sql'));
+  const pending=(who=user)=>JSON.parse(sql(rpc('brain_machine_feedback_pending',[q(who),q('feedback_pending'),q('{}')])));
+  for(const role of ['anon','authenticated']) fails(`SET ROLE ${role}; SELECT public.brain_machine_feedback_pending(${q(user)},'feedback_pending','{}')`);
+  assert.equal(pending().events.length,0);
   const accessSql=(action,input,who=user)=>rpc('brain_machine_access',[q(who),q(action),q(JSON.stringify(input))]);
   const access=(...args)=>JSON.parse(sql(accessSql(...args)));
   function fixture(who=user,body='Synthetic 原文 😀') {
@@ -204,12 +209,30 @@ try {
   assert.equal(JSON.parse(sql(`SET statement_timeout='1s'; ${accessSql('reader_source',{saved_id:long.saved})}`)).body.length,262145,'reader projection does not wait for the account write lock');
   await writer;
   assert.equal(sql('SELECT jsonb_agg(to_jsonb(j) ORDER BY id) FROM brain_machine_private.job j'),stateBeforeRead,'reader projection makes no job-state writes');
+  // Thousand article pool, sparse feedback, deterministic bounded draining, and foreign owner isolation.
+  sql(`INSERT INTO brain_machine_private.job(id,user_id,saved_id,pins,model,expires_at,state)
+    SELECT gen_random_uuid(),${q(user)},gen_random_uuid(),jsonb_build_object('synthetic',n),'deepseek-flash',now()+interval '1 day','failed' FROM generate_series(1,1000) n;
+    INSERT INTO brain_machine_private.feedback(event_id,user_id,job_id,revision,value)
+    SELECT gen_random_uuid(),user_id,id,1,'useful' FROM brain_machine_private.job WHERE user_id=${q(user)} AND error_code IS NULL AND state='failed' ORDER BY id LIMIT 25;`);
+  assert.equal(pending(other).events.length,0);
+  const page=pending().events;
+  assert.equal(page.length,20); assert.deepEqual(pending().events,page,'lost response never advances a cursor');
+  for(const event of page) assert.equal(access('feedback_ack',{job_id:event.job_id,event_id:event.event_id,receipt_id:randomUUID()}).ok,true);
+  assert.equal(pending().events.length,5,'ACK drains only delivered events');
+  const replay=(after,who=user)=>JSON.parse(sql(rpc('brain_machine_feedback_pending',[q(who),q('feedback_replay'),q(JSON.stringify({after_event_id:after}))])));
+  const restored=replay(null).events;assert.equal(restored.length,20);
+  assert.ok(restored.every(e=>e.receipt_id),'recovery exports existing receipts without re-ACK');
+  assert.equal(replay(restored.at(-1).event_id).events.length,1);
+  assert.equal(replay(null,other).events.length,0);
+  assert.deepEqual(replay(null).events,restored,'recovery reads never consume remote receipt history');
+  sql(file('../../../supabase/rollbacks/20260925010000_brain_feedback_pending.sql'));
+  fails(rpc('brain_machine_feedback_pending',[q(user),q('feedback_pending'),q('{}')]),/does not exist/);
   sql(file('../../../supabase/rollbacks/20260924220000_brain_jev_grants.sql'));
   fails(shadowSql('shadow_check',activeGi));
   assert.equal(sql('SELECT count(*) FROM brain_machine_private.jev_revocation'),'2');
   sql(file('../../../supabase/rollbacks/20260923180000_brain_machine_analysis.sql'));
   fails(accessSql('load',{saved_id:first.saved}));
   assert.equal(sql('SELECT count(*) FROM brain_machine_private.result'),'2','rollback retains publication evidence');
-  assert.equal(sql('SELECT count(*) FROM brain_machine_private.feedback_receipt'),'1','rollback retains durable receipts');
+  assert.equal(sql('SELECT count(*) FROM brain_machine_private.feedback_receipt'),'21','rollback retains durable receipts');
   console.log('PASS: PostgreSQL source isolation, concurrent claim/publication replay, immutable artifacts, CAS feedback, outbox receipts, stale/withdrawn source holds, unchanged originals.');
 } finally { if(created) call('postgres',`DROP DATABASE ${database} WITH (FORCE)`); }
