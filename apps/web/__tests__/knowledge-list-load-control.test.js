@@ -12,7 +12,7 @@ function db() {
     const filters = []; let sliced = false;
     const b = { eq: (k,v) => { filters.push(r => r[k] === v); return b; },
       in: (k,v) => { filters.push(r => v.includes(r[k])); return b; },
-      is: () => b, not: () => b, like: () => b, contains: () => b, ilike: () => b,
+      is: (k,v) => { filters.push(r => r[k] == v); return b; }, not: (k,op,v) => { filters.push(r => !(r[k] == v)); return b; }, like: () => b, contains: () => b, ilike: () => b,
       abortSignal: () => b, order: () => b, range: () => { sliced = true; return b; }, limit: () => b,
       then: resolve => {
         calls.push({ cols, opts, sliced });
@@ -55,5 +55,26 @@ describe('list load control integration', () => {
   it('does not turn a failed count into zero or retain the failed result', async () => {
     failCount = true; expect((await request()).status).toBe(500);
     failCount = false; expect((await (await request()).json()).total).toBe(1);
+  });
+  it('a burst of identical requests issues one count and one facet scan; a burst during failure fails together and recovers', async () => {
+    const burst = await Promise.all(Array.from({ length: 5 }, () => request()));
+    expect(burst.map(r => r.status)).toEqual([200, 200, 200, 200, 200]);
+    expect(calls.filter(c => c.opts.count).length).toBe(2); // exact total + pending-review count, once each
+    expect(calls.filter(c => c.cols === 'tags, obsidian_path')).toHaveLength(1);
+    expect(calls.filter(c => c.sliced && c.cols !== 'tags, obsidian_path')).toHaveLength(5); // article rows stay per-request
+    calls = []; failCount = true;
+    const failing = await Promise.all(Array.from({ length: 3 }, () => request('status=unread')));
+    expect(failing.map(r => r.status)).toEqual([500, 500, 500]);
+    expect(calls.filter(c => c.opts.count && c.cols !== 'id')).toHaveLength(1);
+    failCount = false;
+    expect((await (await request('status=unread')).json()).total).toBe(1);
+  });
+  it('totals are keyed by every list filter so a cached count never answers a different filter', async () => {
+    rows.push({ id:'c', user_id:'alice', tags:['private-a'], obsidian_path:'a/o.md', action_state:'pending', read_at:'2026-09-25' });
+    expect((await (await request()).json()).total).toBe(2);
+    expect((await (await request('status=read')).json()).total).toBe(1);
+    expect((await (await request('status=unread')).json()).total).toBe(1);
+    expect((await (await request('q=zzz')).json()).total).toBe(2); // fake db ignores ilike; only the key matters
+    expect(calls.filter(c => c.opts.count && c.cols !== 'id')).toHaveLength(4);
   });
 });
