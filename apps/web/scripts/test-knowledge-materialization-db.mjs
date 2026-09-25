@@ -306,6 +306,43 @@ print('verified exact database Markdown on temporary disk')`;
   const otherScope={p_user:users[1],p_epoch:1};
   assert.deepEqual(rpcNow('knowledge_materialization_list',otherScope),[other.canonical.content_item_id]);
   rpcFails('knowledge_materialization_ack',{...ackArgs,p_user:users[1]},/MATERIALIZATION_UNAVAILABLE/);
+  // Real device-grant transaction, layered over the existing SQL materializer.
+  const grantMigration='../../../supabase/migrations/20260924230000_materializer_device_grants.sql';
+  sql(file(grantMigration)); sql(file(grantMigration));
+  const tokenHash='a'.repeat(64);
+  sql(`INSERT INTO pa_materializer_private.device_grant(token_hash,user_id,device_id,capture_epoch,not_before,expires_at)
+    VALUES(${quote(tokenHash)},${quote(users[0])},${quote(device)},1,clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour')`);
+  const granted=(operation,params)=>rpcNow('knowledge_materialization_device_access',{p_token_hash:tokenHash,p_operation:operation,p_params:params});
+  const grantFail=(operation,params,pattern=/MATERIALIZATION_SCOPE_MISMATCH/)=>rpcFails('knowledge_materialization_device_access',{p_token_hash:tokenHash,p_operation:operation,p_params:params},pattern);
+  const grantList={...scope,p_after:null,p_limit:25};
+  assert.deepEqual(granted('list',grantList),[item]);
+  assert.deepEqual(granted('snapshot',{...scope,p_item:item}),document);
+  assert.equal(granted('ack',ackArgs).status,'verified_at_ack');
+  grantFail('list',{...grantList,p_user:users[1]});
+  grantFail('list',{...grantList,p_epoch:2});
+  grantFail('ack',{...ackArgs,p_device:randomUUID()});
+  grantFail('list',{...grantList,p_extra:true},/MATERIALIZATION_INPUT_INVALID/);
+  grantFail('remove',grantList,/MATERIALIZATION_INPUT_INVALID/);
+  for(const role of ['anon','authenticated','service_role']) {
+    fails(`SET ROLE ${role};SELECT * FROM pa_materializer_private.device_grant`,/permission denied/);
+    fails(`SET ROLE ${role};UPDATE pa_materializer_private.device_grant SET revoked_at=null`,/permission denied/);
+  }
+  for(const role of ['anon','authenticated']) assert.equal(sql(`SELECT has_function_privilege('${role}','public.knowledge_materialization_device_access(text,text,jsonb)','EXECUTE')`),'f');
+  sql(`UPDATE pa_materializer_private.device_grant SET expires_at=clock_timestamp()-interval '1 second'`);
+  grantFail('list',grantList,/MATERIALIZATION_GRANT_INACTIVE/);
+  sql(`UPDATE pa_materializer_private.device_grant SET expires_at=clock_timestamp()+interval '1 hour'`);
+  const revoking=parallelSql(`SET application_name='pa-materializer-revoke-fixture';BEGIN;UPDATE pa_materializer_private.device_grant SET revoked_at=clock_timestamp();SELECT pg_sleep(1);COMMIT;`);
+  let locked=false;
+  for(let attempt=0;attempt<80;attempt++) {
+    locked=sql(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE application_name='pa-materializer-revoke-fixture' AND wait_event='PgSleep')`)==='t';
+    if(locked)break;
+    await new Promise(resolve=>setTimeout(resolve,10));
+  }
+  assert.ok(locked,'revocation transaction acquired grant lock');
+  grantFail('list',grantList,/MATERIALIZATION_GRANT_INACTIVE/);
+  await revoking;
+  grantFail('ack',ackArgs,/MATERIALIZATION_GRANT_INACTIVE/);
+  assert.equal(count('knowledge_materialization_receipt'),2);
   sql(`UPDATE knowledge_capture_account SET capture_epoch=2 WHERE user_id=${quote(users[0])}`);
   rpcFails('knowledge_materialization_list',scope,/MATERIALIZATION_EPOCH_CHANGED/);
   rpcFails('knowledge_materialization_ack',ackArgs,/MATERIALIZATION_EPOCH_CHANGED/);
