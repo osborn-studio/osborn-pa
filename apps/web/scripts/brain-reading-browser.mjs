@@ -43,7 +43,13 @@ export async function verifyBrowser(service,owner,hooks={}){
     for(let attempt=0;attempt<60 && hooks.exposureCount()===0;attempt++)await new Promise(r=>setTimeout(r,100));
     assert.ok(hooks.exposureCount()>0,'visible card produces a committed exposure through real HTTP and SQL');
    }
-   await page.getByText('我的问题与兴趣',{exact:true}).click();
+   const interests=page.locator('details').filter({has:page.getByText('我的问题与兴趣',{exact:true})});
+   // Empty profiles expand by default; verify both that contract and manual toggling.
+   assert.equal(await interests.getAttribute('open'),'','empty profile expands interests by default');
+   await interests.locator('summary').click();
+   await page.getByLabel('AI 工程',{exact:true}).waitFor({state:'hidden'});
+   await interests.locator('summary').click();
+   await page.getByLabel('AI 工程',{exact:true}).waitFor({state:'visible'});
    await page.getByLabel('AI 工程',{exact:true}).selectOption('more');
    await page.getByText(/匹配明确兴趣 · 质量/).first().waitFor();
    lost=true;await page.getByRole('button',{name:'有帮助',exact:true}).first().click();
