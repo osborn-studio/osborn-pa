@@ -3,6 +3,7 @@
 
 import { NextResponse } from "next/server";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 
 const SYSTEM_PROMPT = `你是 OSBORN，一个 JARVIS 风格的个人AI助理。用户会用中文语音跟你说话，你需要：
 
@@ -158,14 +159,11 @@ export async function POST(request) {
         }
 
         case "mac_command": {
-          // Write to Supabase command queue (if available)
+          // Write to Supabase command queue (if available). The table is
+          // RLS-locked to the service role (migration 20260925230000), so this
+          // privileged server route uses the service client, never an anon client.
           try {
-            const { createClient } = await import("@supabase/supabase-js");
-            const supabase = createClient(
-              process.env.SUPABASE_URL,
-              process.env.SUPABASE_ANON_KEY
-            );
-            const { error } = await supabase
+            const { error } = await getServiceSupabase()
               .from("mac_command_queue")
               .insert({ command: params.text || transcript, status: "pending" });
             if (error) {
