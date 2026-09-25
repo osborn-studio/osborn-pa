@@ -44,3 +44,5 @@ Source only; production enablement is still gated. W4b outcome learning is defer
 
 See [action draft contract and release notes](ACTION-DRAFTS.md) for the owner-only
 reading-to-action slice, source authorization, retries and deletion semantics.
+
+Daily preparation and confirmed execution follow-up: [product flow and rollout](DAILY-ACTION-ROLLOUT.md). Separate flags remain off until owner/ledger activation; execution outcomes stay within Reader’s deletion and restore boundary.

@@ -49,7 +49,15 @@ for (const pathSnippet of [
 
 for (const scriptName of ["ci:governance", "ci:workspace", "ci:all"]) {
   assert.ok(pkg.scripts[scriptName], `package.json is missing script ${scriptName}`);
-  expectIncludes(workflow, `npm run ${scriptName}`, "workflow");
 }
 
+expectIncludes(workflow, "run: npm run ci:all", "workflow");
+for (const [aggregate, members] of Object.entries({
+  "ci:all": ["ci:workspace", "test:web", "test:bot", "test:clipper", "test:safari-clipper"],
+  "ci:workspace": ["ci:governance", "test:shared"],
+})) {
+  const commands = pkg.scripts[aggregate].split("&&").map(command => command.trim());
+  for (const member of members) assert.ok(commands.includes(`npm run ${member}`), `${aggregate} must retain ${member}`);
+}
+assert.equal((workflow.match(/run: npm run ci:(?:all|workspace|governance)\b/g) || []).length, 1);
 console.log("workflow integrity ok");
