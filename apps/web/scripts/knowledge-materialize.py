@@ -181,7 +181,7 @@ def run_batch(rpc, root, user, epoch, device, project, max_items=100, start_afte
                 except (MaterializationError, OSError, UnicodeError) as error:
                     code = str(error) if isinstance(error, MaterializationError) else 'LOCAL_IO_FAILED'
                     report['errors'].append({'item_id': item, 'code': code})
-                    if code in ('MATERIALIZATION_EPOCH_CHANGED', 'MATERIALIZATION_RPC_FAILED'):
+                    if code in ('MATERIALIZATION_EPOCH_CHANGED', 'MATERIALIZATION_RPC_FAILED', 'RPC_RESPONSE_TOO_LARGE'):
                         # Keep the last completed cursor so uncertain writes/ACKs
                         # are retried with identical bytes, never skipped.
                         report.update(more=True, next_after=after)
@@ -197,17 +197,21 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
-def rpc_client(url, key):
+def rpc_client(url, key, *, scoped=False):
     parsed = urllib.parse.urlsplit(url)
     require(parsed.scheme == 'https' and parsed.hostname and not parsed.username and not parsed.password
             and parsed.path in ('', '/') and not parsed.query and not parsed.fragment, 'SUPABASE_URL_INVALID')
-    require(bool(key), 'SERVICE_KEY_REQUIRED')
+    require(bool(re.fullmatch(r'[A-Za-z0-9_-]{43,128}', key)) if scoped else bool(key), 'MATERIALIZER_TOKEN_REQUIRED' if scoped else 'SERVICE_KEY_REQUIRED')
     base = url.rstrip('/')
     opener = urllib.request.build_opener(NoRedirect())
     def rpc(name, params):
         require(name in ('knowledge_materialization_list', 'knowledge_materialization_snapshot', 'knowledge_materialization_ack'), 'RPC_INVALID')
-        request = urllib.request.Request(base + '/rest/v1/rpc/' + name, data=json.dumps(params).encode('utf-8'), method='POST',
-                                        headers={'apikey': key, 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'})
+        payload = {'version': 1, 'operation': name.removeprefix('knowledge_materialization_'), 'params': params} if scoped else params
+        headers = {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}
+        if not scoped:
+            headers['apikey'] = key
+        request = urllib.request.Request(base + ('/api/knowledge-materialization' if scoped else '/rest/v1/rpc/' + name),
+                                         data=json.dumps(payload).encode('utf-8'), method='POST', headers=headers)
         try:
             with opener.open(request, timeout=20) as response:
                 data = response.read(16 * 1024 * 1024 + 1)
@@ -244,8 +248,15 @@ def main():
     device = os.environ.get('KNOWLEDGE_MATERIALIZER_DEVICE_ID', '')
     epoch_string = os.environ.get('KNOWLEDGE_MATERIALIZER_EPOCH', '')
     require(bool(re.fullmatch(r'0|[1-9][0-9]{0,15}', epoch_string)), 'EPOCH_REQUIRED')
-    url = os.environ.get('SUPABASE_URL', '')
-    rpc = rpc_client(url, os.environ.get('SUPABASE_SERVICE_ROLE_KEY', ''))
+    transport = os.environ.get('KNOWLEDGE_MATERIALIZER_TRANSPORT', 'scoped')
+    require(transport in ('scoped', 'service-role'), 'TRANSPORT_INVALID')
+    if transport == 'scoped':
+        url = os.environ.get('PA_MATERIALIZER_ORIGIN', '')
+        rpc = rpc_client(url, os.environ.get('PA_MATERIALIZER_TOKEN', ''), scoped=True)
+    else:
+        # Explicit operator-only compatibility path, never an automatic fallback.
+        url = os.environ.get('SUPABASE_URL', '')
+        rpc = rpc_client(url, os.environ.get('SUPABASE_SERVICE_ROLE_KEY', ''))
     report = run_batch(rpc, root, user, int(epoch_string), device, url.rstrip('/'), start_after=os.environ.get('KNOWLEDGE_MATERIALIZER_AFTER') or None)
     print(json.dumps(report, ensure_ascii=False))
     return 2 if report['errors'] or report['more'] else 0
