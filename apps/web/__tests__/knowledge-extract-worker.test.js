@@ -14,7 +14,7 @@ function fakeRpc({ count = 1, reject = null, read = async () => input } = {}) {
   const rpc = async (name, args) => {
     calls.push({ name, args });
     if (reject === name) return { data: null, error: { message: 'private body SECRET_ERROR' } };
-    if (name === 'knowledge_extract_jobs_claim') return { data: Array.from({ length: count }, (_, i) => claimedJob(i)), error: null };
+    if (name === 'knowledge_extract_jobs_claim') return { data: Array.from({ length: Math.min(count, args.p_batch_size) }, (_, i) => claimedJob(i)), error: null };
     if (name === 'knowledge_extract_job_input') return { data: await read(), error: null };
     if (name === 'knowledge_extract_job_complete') results.push(args.p_result);
     if (name === 'knowledge_extract_job_fail') failures.push(args);
@@ -37,7 +37,7 @@ describe('extraction worker control flow', () => {
       expect(call.args.p_job_id).toBe(jobId(0)); expect(call.args.p_lease_token).toBe(leaseToken(0));
       expect(call.args).not.toHaveProperty('p_user_id'); expect(call.args).not.toHaveProperty('p_item_id'); expect(call.args).not.toHaveProperty('p_url');
     }
-    expect(fake.calls[0].args).toEqual({ p_batch_size: 5, p_lease_seconds: 120 });
+    expect(fake.calls[0].args).toEqual({ p_batch_size: 1, p_lease_seconds: 120 });
   });
   it('leaves domain not_applicable (null) and page language untouched unless the operator sets them', async () => {
     const fake = fakeRpc();
@@ -60,7 +60,7 @@ describe('extraction worker control flow', () => {
     const outcomes = ['partial', 'blocked', 'failed'];
     const fake = fakeRpc({ count: 3 }); let i = 0;
     const extract = async () => { const outcome = outcomes[i++]; return complete({ outcome, reason_code: 'synthetic_reason', body_text: outcome === 'partial' ? body : '', body_hash: hashText(outcome === 'partial' ? body : ''), article_format: undefined }); };
-    expect(await runExtractBatch({ rpc: fake.rpc, extract, concurrency: 1 })).toEqual({ claimed: 3, complete: 0, partial: 1, blocked: 1, failed: 1, retried: 0 });
+    expect(await runExtractBatch({ rpc: fake.rpc, extract, concurrency: 3 })).toEqual({ claimed: 3, complete: 0, partial: 1, blocked: 1, failed: 1, retried: 0 });
     const transient = fakeRpc();
     expect(await runExtractBatch({ rpc: transient.rpc, extract: async () => { throw new ExtractionTransientError('http_503'); } })).toMatchObject({ retried: 1 });
     expect(transient.failures).toEqual([{ p_job_id: jobId(0), p_lease_token: leaseToken(0), p_error_code: 'EXTRACT_FETCH_FAILED' }]);
@@ -113,8 +113,8 @@ describe('extraction worker control flow', () => {
     let active = 0; let peak = 0;
     const fake = fakeRpc({ count: 5 });
     const extract = async () => { active++; peak = Math.max(peak, active); await new Promise(resolve => setTimeout(resolve, 5)); active--; return complete(); };
-    expect(await runExtractBatch({ rpc: fake.rpc, extract, concurrency: 99, batchSize: 500 })).toMatchObject({ complete: 5 });
-    expect(peak).toBe(3); expect(fake.calls[0].args).toEqual({ p_batch_size: 5, p_lease_seconds: 120 });
+    expect(await runExtractBatch({ rpc: fake.rpc, extract, concurrency: 99, batchSize: 500 })).toMatchObject({ complete: 3 });
+    expect(peak).toBe(3); expect(fake.calls[0].args).toEqual({ p_batch_size: 3, p_lease_seconds: 120 });
   });
   it('renews the lease during slow fetches and never publishes after lease loss', async () => {
     vi.useFakeTimers();
@@ -138,9 +138,23 @@ describe('extraction worker control flow', () => {
     await expect(runExtractWorker({ rpc: broken.rpc, once: true, log: e => logs.push(e) })).rejects.toThrow('EXTRACT_BATCH_FAILED');
     expect(logs).toEqual([{ error_code: 'EXTRACT_BATCH_FAILED' }]);
   });
+  it('paces successful work and repeated RPC failures using actual batch results', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    try {
+      for (const reject of [null, 'knowledge_extract_jobs_claim']) {
+        const controller = new AbortController(); const waits = [];
+        const fake = fakeRpc({ reject });
+        await runExtractWorker({ rpc: fake.rpc, signal: controller.signal,
+          extract: async () => complete(),
+          sleep: async ms => { waits.push(ms); if (waits.length === 2) controller.abort(); } });
+        expect(waits).toEqual(reject ? [10000, 20000] : [5000, 5000]);
+        expect(fake.calls[0].args.p_batch_size).toBe(1);
+      }
+    } finally { vi.restoreAllMocks(); }
+  });
   it('validates CLI flags, caps concurrency/batch and requires an explicit launch gate', () => {
     expect(parseOptions(['--once', '--concurrency=99', '--batch=50', '--domain=finance', '--language=zh-CN'])).toEqual({ once: true, concurrency: 3, batchSize: 5, domain: 'finance', language: 'zh-CN' });
-    expect(parseOptions([])).toEqual({ once: false, concurrency: 2, batchSize: 5, domain: null, language: null });
+    expect(parseOptions([])).toEqual({ once: false, concurrency: 1, batchSize: 1, domain: null, language: null });
     expect(() => parseOptions(['--domain=all'])).toThrow('INVALID_DOMAIN'); expect(() => parseOptions(['--language=zh_CN'])).toThrow('INVALID_LANGUAGE');
     expect(() => parseOptions(['--concurrency=0'])).toThrow(); expect(() => parseOptions(['--score'])).toThrow('INVALID_WORKER_OPTIONS');
     expect(() => resolveConfig({})).toThrow('EXTRACT_WORKER_DISABLED');

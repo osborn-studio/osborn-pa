@@ -65,6 +65,7 @@ jobs:
           PA_TEST_NATIVE_PORT=55440 python3 scripts/test-pa-release-policy.py
           PA_TEST_NATIVE_PORT=55440 python3 scripts/test-pa-personal-notes.py
           PA_TEST_NATIVE_PORT=55440 python3 scripts/test-pa-migration-bundle.py
+          python3 scripts/test-pa-production-guard.py
           python3 scripts/test-pa-backup-tools.py
           python3 scripts/test-pa-release-evidence.py
           python3 scripts/test-pa-release-reconcile.py
