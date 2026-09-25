@@ -1,5 +1,4 @@
 'use client';
-import { useEffect, useRef } from 'react';
 import { ytId, fl, ago } from './helpers';
 import { I } from './icons';
 import { S } from './styles';
@@ -9,20 +8,12 @@ import BrainResult from './BrainResult';
 import MachineAnalysis from './MachineAnalysis';
 import TtsPlayerBar from './TtsPlayerBar';
 import WorkspaceAssign from './WorkspaceAssign';
+import PersonalArticleNotes from './PersonalArticleNotes';
 
 // ── Reading Panel (shared between desktop right-pane and mobile full-screen) ──
-export default function ReadingPanel({ article, content, loading, machineOriginal, machineSource, machineAccount, onClose, onToggleRead, onArchive, onToggleStar, onTranslate, translating, translation, translationStatus, contentVersion, onContentVersion, digest, digestReader, onTtsToggle, onTtsStop, ttsState, ttsProps, isMobile }) {
-  const readTimerRef = useRef(null);
+export default function ReadingPanel({ article, content, loading, machineOriginal, machineSource, machineAccount, onPersonalDirty, onClose, onToggleRead, onArchive, onToggleStar, onTranslate, translating, translation, translationStatus, contentVersion, onContentVersion, digest, digestReader, onTtsToggle, onTtsStop, ttsState, ttsProps, isMobile }) {
   const vid = ytId(article.url);
   const folder = article.obsidian_path?.split('/')[0] || '00-inbox';
-
-  // Auto-mark-read after 30s
-  useEffect(() => {
-    if (!article.read_at) {
-      readTimerRef.current = setTimeout(() => onToggleRead(article, true), 30000);
-    }
-    return () => { if (readTimerRef.current) clearTimeout(readTimerRef.current); };
-  }, [article, onToggleRead]);
 
   return (
     <div style={isMobile ? S.mobileReader : { ...S.readerPane, minWidth: 0 }}>
@@ -93,6 +84,8 @@ export default function ReadingPanel({ article, content, loading, machineOrigina
             {article.tags.map(t => <span key={t} style={S.rTag}>{t}</span>)}
           </div>
         )}
+
+        <PersonalArticleNotes key={`${article.id}:${machineAccount || ""}`} savedId={article.id} accountKey={machineAccount} onDirtyChange={onPersonalDirty} />
 
         {/* Share to a workspace (M4 enterprise-view) */}
         <WorkspaceAssign article={article} />

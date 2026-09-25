@@ -1,6 +1,6 @@
 'use client';
 import { knowledgeReaderMutation } from '../../lib/local/knowledge-reader-status.js';
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useReaderSelection } from '../../components/knowledge/useReaderSelection.js';
 import { useDigestReader } from '../../components/knowledge/useDigestReader.js';
 import { useTranslationReader } from '../../components/knowledge/useTranslationReader.js';
@@ -29,7 +29,13 @@ export default function KnowledgePage() {
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
   const [saveError, setSaveError] = useState('');
 
-  const { selectedId, setSelectedId, selectedPatch, patchSelected } = useReaderSelection();
+  const { selectedId, setSelectedId: selectArticle, selectedPatch, patchSelected } = useReaderSelection();
+  const personalDirty = useRef(false);
+  const onPersonalDirty = useCallback(value => { personalDirty.current = value; }, []);
+  const setSelectedId = useCallback(id => {
+    if (personalDirty.current && !window.confirm('个人记录尚未保存或保存结果未确认。确定离开这篇文章？')) return;
+    personalDirty.current = false; selectArticle(id);
+  }, [selectArticle]);
   const reader = useTranslationReader(selectedId, hdrs, knowledgeRepo);
   const { content, loading: contentLoading, translating, translateArticle } = reader;
 
@@ -213,6 +219,7 @@ export default function KnowledgePage() {
         machineOriginal={reader.loading ? undefined : reader.original}
         machineSource={reader.source}
         machineAccount={reader.loadedArticle?.user_id}
+        onPersonalDirty={onPersonalDirty}
         loading={contentLoading}
         onClose={() => setSelectedId(null)}
         onToggleRead={toggleRead}
@@ -310,6 +317,7 @@ export default function KnowledgePage() {
         machineOriginal={reader.loading ? undefined : reader.original}
         machineSource={reader.source}
         machineAccount={reader.loadedArticle?.user_id}
+        onPersonalDirty={onPersonalDirty}
             loading={contentLoading}
             onClose={() => setSelectedId(null)}
             onToggleRead={toggleRead}

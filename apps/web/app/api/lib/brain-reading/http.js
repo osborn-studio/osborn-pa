@@ -36,6 +36,9 @@ export function createHandler({env,authenticate,service}) {
    if(v.action==='exposure'&&(!uuid(v.plan_id)||!/^[a-f0-9]{64}$/.test(v.body_hash)))fail('INVALID_INPUT',422);
    if(v.action==='plan'&&(!uuid(v.request_id)||![60,90,120].includes(v.budget_minutes)||typeof v.include_completed!=='boolean'||typeof v.refresh!=='boolean'))fail('INVALID_INPUT',422);
    if(v.action==='clear'&&(!uuid(v.event_id)||!Number.isSafeInteger(v.expected_revision)||v.expected_revision<0))fail('INVALID_INPUT',422);
+   // A dark launch with no ledger must present setup status, not a backend error.
+   // Once enrolled, still load real state while disabled so erasure stays available.
+   if(v.action==='state'&&config.BRAIN_READING_ENABLED!=='owner'&&!config.BRAIN_READING_LEDGER_URL)return reply({ok:true,state:null,availability:'not_enabled',policy_enabled:false,daily_loop_enabled:false});
    const s=service();const {action,...input}=v;
    const result=await s[action](identity.userId,action==='event'?v.event:action==='actions'?v.input:input);if(action==='state'&&config.BRAIN_READING_ENABLED!=='owner')result.policy_enabled=false;if(action==='state')result.daily_loop_enabled=config.BRAIN_DAILY_LOOP_ENABLED==='owner';return reply(result);
   }catch(error){
