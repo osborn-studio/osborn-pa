@@ -40,6 +40,28 @@ it('independent ledger requires verification, retention, generation and durable 
  await expect(deletionLedger(env,async()=>Response.json({})).latest(owner)).rejects.toThrow('LEDGER_UNAVAILABLE');
  await expect(deletionLedger(env,async()=>{throw new Error('secret');}).latest(owner)).rejects.toThrow('LEDGER_UNAVAILABLE');
 });
+it('ledger client refuses a foreign subject, a mismatched advance echo, a closed restore gate, oversize bodies and a shared namespace',async()=>{
+ const env={BRAIN_READING_LEDGER_URL:'https://ledger.test/v1',BRAIN_READING_LEDGER_TOKEN:'test-only',BRAIN_READING_LEDGER_INDEX_KEY:'s'.repeat(32),BRAIN_READING_LEDGER_VERIFIED:'on',BRAIN_READING_BACKUP_WINDOW_DAYS:'30',BRAIN_READING_RUNTIME_GENERATION:'1',BRAIN_READING_LEDGER_NAMESPACE:'00000000-0000-4000-8000-000000000001'};
+ const ok=b=>({protocol:b.protocol,namespace_id:b.namespace_id,subject:b.subject,epoch:b.epoch||1,operation_id:b.operation_id,durable:true,retention_days:30,receipt:'synthetic',runtime_generation:1});
+ const respond=mutate=>vi.fn(async(url,options)=>{const b=JSON.parse(options.body);return mutate(ok(b),b);});
+ const options=[];const good=vi.fn(async(url,init)=>{options.push(init);return Response.json(ok(JSON.parse(init.body)));});
+ await deletionLedger(env,good).latest(owner);
+ expect(options[0]).toMatchObject({method:'POST',redirect:'error',cache:'no-store'});expect(options[0].signal).toBeInstanceOf(AbortSignal);
+ // Another subject's epoch must never be applied to this user, even from a well-formed reply.
+ await expect(deletionLedger(env,respond(r=>Response.json({...r,subject:'0'.repeat(64)}))).latest(owner)).rejects.toThrow('LEDGER_UNAVAILABLE');
+ // An advance receipt for a different operation is not proof that this operation persisted.
+ await expect(deletionLedger(env,respond(r=>Response.json({...r,operation_id:randomUUID()}))).advance(owner,2,randomUUID())).rejects.toThrow('LEDGER_UNAVAILABLE');
+ // Old instance rejection: the ledger's 409 gate never becomes a usable epoch.
+ await expect(deletionLedger(env,respond(()=>Response.json({error:'RESTORE_GATE_CLOSED'},{status:409}))).latest(owner)).rejects.toThrow('LEDGER_UNAVAILABLE');
+ // A well-formed body behind a non-2xx status is still not a usable epoch.
+ await expect(deletionLedger(env,respond(r=>Response.json(r,{status:409}))).latest(owner)).rejects.toThrow('LEDGER_UNAVAILABLE');
+ await expect(deletionLedger(env,respond(r=>Response.json({...r,padding:'x'.repeat(5000)}))).latest(owner)).rejects.toThrow('LEDGER_UNAVAILABLE');
+ await expect(deletionLedger(env,respond(r=>Response.json({...r,retention_days:29}))).latest(owner)).rejects.toThrow('LEDGER_UNAVAILABLE');
+ expect(()=>deletionLedger({...env,LH_LEDGER_NAMESPACE:env.BRAIN_READING_LEDGER_NAMESPACE.toUpperCase()})).toThrow('LEDGER_NAMESPACE_CONFLICT');
+ expect(()=>deletionLedger({...env,LH_LEDGER_INDEX_KEY:env.BRAIN_READING_LEDGER_INDEX_KEY})).toThrow('LEDGER_NAMESPACE_CONFLICT');
+ expect(()=>deletionLedger({...env,BRAIN_READING_LEDGER_URL:'http://ledger.test/v1'})).toThrow('LEDGER_NOT_VERIFIED');
+ expect(()=>deletionLedger({...env,BRAIN_READING_RUNTIME_GENERATION:'0'})).toThrow('RESTORE_GATE_CLOSED');
+});
 it('exposure has its own strict schema and passes only owner-bound validated values',async()=>{
  const exposure=vi.fn(async()=>({ok:true}));const h=handler({service:()=>({exposure})});
  const input={action:'exposure',epoch:1,runtime_generation:1,plan_id:randomUUID(),body_hash:'a'.repeat(64)};
