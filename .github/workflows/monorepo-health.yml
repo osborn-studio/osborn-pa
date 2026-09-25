@@ -53,11 +53,6 @@ jobs:
       - name: Install bot test dependencies
         run: python -m pip install pytest -r apps/bot-telegram/requirements.txt
 
-      - name: Run governance checks
-        run: npm run ci:governance
-
-      - name: Run shared package checks
-        run: npm run ci:workspace
-
+      # ci:all already includes ci:workspace and ci:governance.
       - name: Run full workspace suite
         run: npm run ci:all

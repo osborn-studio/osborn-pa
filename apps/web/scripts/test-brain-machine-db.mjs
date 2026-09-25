@@ -58,6 +58,11 @@ try {
   sql(file("../../../supabase/migrations/20260924220000_brain_jev_grants.sql"));
   sql(file('../../../supabase/migrations/20260925010000_brain_feedback_pending.sql'));
   sql(file('../../../supabase/migrations/20260925010000_brain_feedback_pending.sql'));
+  const grantRls=file("../../../supabase/migrations/20260925130000_jev_grant_rls.sql");
+  sql(grantRls);sql(grantRls);
+  assert.equal(sql("SELECT rolsuper FROM pg_roles WHERE rolname='service_role'"),'f');
+  assert.equal(sql("SELECT count(*)=2 AND bool_and(relrowsecurity AND NOT relforcerowsecurity AND relowner=(SELECT proowner FROM pg_proc WHERE oid='public.brain_jev_access(uuid,text,jsonb)'::regprocedure)) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='brain_machine_private' AND c.relname IN ('jev_grant','jev_revocation')"),'t');
+
   const pending=(who=user)=>JSON.parse(sql(rpc('brain_machine_feedback_pending',[q(who),q('feedback_pending'),q('{}')])));
   for(const role of ['anon','authenticated']) fails(`SET ROLE ${role}; SELECT public.brain_machine_feedback_pending(${q(user)},'feedback_pending','{}')`);
   assert.equal(pending().events.length,0);

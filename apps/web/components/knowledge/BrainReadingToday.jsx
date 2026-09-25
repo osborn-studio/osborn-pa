@@ -1,14 +1,16 @@
 'use client';
 import {useState,useEffect,useRef} from 'react';
+import DailyActionPanel from './DailyActionPanel.jsx';
 const TOPICS=[['ai-engineering','AI 工程'],['investment-research','投资研究'],['knowledge-systems','知识系统']];
 const P={H:'匹配当前问题',M:'匹配明确兴趣',L:'命中少看主题',U:'尚无明确匹配'};
-const ERR={ACTION_REOPEN_REQUIRED:'请先重新打开草稿，再修改或采纳。',READING_DISABLED:'今日阅读尚未启用，请继续使用资料库。',SESSION_REQUIRED:'请先登录你的 PA 账号。',LEDGER_NOT_VERIFIED:'恢复与清除保护尚未验收，推荐暂不可用。',LEDGER_UNAVAILABLE:'清除保护服务暂时不可用，请稍后重试。',REVISION_CONFLICT:'另一处修改了状态。已刷新，请重新表达这次操作。',EVENT_CONFLICT:'此请求与已保存操作不同，请刷新后重试。',EPOCH_STALE:'画像已被清除。旧操作已丢弃，请重新设置。',RUNTIME_STALE:'服务已恢复或升级，旧操作已丢弃。请刷新后重新设置。',SOURCE_UNAVAILABLE:'原文已更新或不可用，请换一批。',CLEARING:'正在清除，完成前暂停读取画像。',PERSONAL_CONTEXT_GONE:'这份推荐已被清除或到期，请重新生成。',POLICY_DISABLED:'推荐已暂停；你仍可清除个人数据。',LEDGER_BEHIND:'恢复保护需要维护，请稍后再试。',SOURCE_CONFLICT:'生成期间原文已变化，请重新换一批。',CLEAR_CONFLICT:'清除状态已变化，请刷新确认。',STATE_LIMIT:'已达到本版个人状态容量上限，请先移除不需要的设置。',INVALID_INPUT:'设置格式或长度不符合要求，请检查关键词数量、日期和文本。',EXPIRY_REQUIRED:'到期日或暂缓日期必须在未来。',POLICY_TIMEOUT:'推荐计算超时，请稍后重试。',UNDO_CONFLICT:'该设置后来已改变，不能撤销，请直接重新设置。'};
+const ERR={DAILY_LOOP_DISABLED:'每日行动闭环尚未启用。',ACTION_GONE:'任务已删除，请刷新查看。',ACTION_CONFIRMATION_REQUIRED:'请先采纳草稿，再确认创建任务。',DAILY_STALE:'准备状态已变化，请重试。',ACTION_REOPEN_REQUIRED:'请先重新打开草稿，再修改或采纳。',READING_DISABLED:'今日阅读尚未启用，请继续使用资料库。',SESSION_REQUIRED:'请先登录你的 PA 账号。',LEDGER_NOT_VERIFIED:'恢复与清除保护尚未验收，推荐暂不可用。',LEDGER_UNAVAILABLE:'清除保护服务暂时不可用，请稍后重试。',REVISION_CONFLICT:'另一处修改了状态。已刷新，请重新表达这次操作。',EVENT_CONFLICT:'此请求与已保存操作不同，请刷新后重试。',EPOCH_STALE:'画像已被清除。旧操作已丢弃，请重新设置。',RUNTIME_STALE:'服务已恢复或升级，旧操作已丢弃。请刷新后重新设置。',SOURCE_UNAVAILABLE:'原文已更新或不可用，请换一批。',CLEARING:'正在清除，完成前暂停读取画像。',PERSONAL_CONTEXT_GONE:'这份推荐已被清除或到期，请重新生成。',POLICY_DISABLED:'推荐已暂停；你仍可清除个人数据。',LEDGER_BEHIND:'恢复保护需要维护，请稍后再试。',SOURCE_CONFLICT:'生成期间原文已变化，请重新换一批。',CLEAR_CONFLICT:'清除状态已变化，请刷新确认。',STATE_LIMIT:'已达到本版个人状态容量上限，请先移除不需要的设置。',INVALID_INPUT:'设置格式或长度不符合要求，请检查关键词数量、日期和文本。',EXPIRY_REQUIRED:'到期日或暂缓日期必须在未来。',POLICY_TIMEOUT:'推荐计算超时，请稍后重试。',UNDO_CONFLICT:'该设置后来已改变，不能撤销，请直接重新设置。'};
 async function api(body){
  const response=await fetch('/api/brain-reading',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),cache:'no-store'});
  const result=await response.json();if(!response.ok||!result.ok)throw Object.assign(new Error(result.code||'READING_UNAVAILABLE'),{code:result.code,status:response.status});return result;
 }
 export default function BrainReadingToday(){
  const [snapshot,setSnapshot]=useState(null),[plan,setPlan]=useState(null),[budget,setBudget]=useState(90),[completed,setCompleted]=useState(false),[error,setError]=useState(''),[busy,setBusy]=useState(true),[undo,setUndo]=useState(null),[retry,setRetry]=useState(false),[confirmClear,setConfirmClear]=useState(false);
+ const [loop,setLoop]=useState(null);
  const [pauseBusy,setPauseBusy]=useState(false);
  const [actions,setActions]=useState([]),[actionText,setActionText]=useState({}),[unavailableActions,setUnavailableActions]=useState(0);
  const [question,setQuestion]=useState(''),[keywords,setKeywords]=useState(''),[expiry,setExpiry]=useState(()=>new Date(Date.now()+14*86400000).toISOString().slice(0,10));
@@ -31,16 +33,31 @@ export default function BrainReadingToday(){
   return()=>{observer.disconnect();timers.forEach(clearTimeout);};
  },[plan,snapshot?.learning_enabled,snapshot?.runtime_generation]);
  async function emergencyPause(){
-  actionFence.current++;pauseRequested.current=true;setPauseBusy(true);setActions([]);setPlan(null);setError('');
+  actionFence.current++;pauseRequested.current=true;setPauseBusy(true);setActions([]);setLoop(null);setPlan(null);setError('');
   try{const r=await fetch('/api/brain-policy-pause',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'pause',request_id:crypto.randomUUID(),reason:'owner_emergency'})});const d=await r.json();if(!r.ok||!d.ok)throw new Error();setSnapshot(s=>s?{...s,policy_enabled:false}:s);setError('推荐已暂停。版本切换不会解除暂停。');}catch{setError('暂停尚未确认，请重试或联系维护。');}finally{setPauseBusy(false);}
  }
- async function loadActions(s){const fence=actionFence.current;if(!s.state||s.policy_enabled===false){setActions([]);setUnavailableActions(0);return;}const r=await api({action:'actions',input:{operation:'list',epoch:s.state.profile.epoch,runtime_generation:s.runtime_generation}});if(fence!==actionFence.current||pauseRequested.current)return;setActions(r.actions);setUnavailableActions(r.unavailable_count);}
- async function loadState(){const s=await api({action:'state'});setSnapshot(s);return s;}
- async function loadPlan(s,refresh=false,b=budget,inc=completed){if(pauseRequested.current||!s.state)return;if(s.policy_enabled===false){setPlan(null);setError('推荐已暂停；仍可查看设置并清除个人数据。');return;}const r=await api({action:'plan',epoch:s.state.profile.epoch,runtime_generation:s.runtime_generation,request_id:crypto.randomUUID(),budget_minutes:b,include_completed:inc,refresh});if(pauseRequested.current)return;setPlan(r.plan);const latest=await api({action:'state'});setSnapshot(latest);}
- useEffect(()=>{let active=true;(async()=>{try{const s=await api({action:'state'});if(!active)return;setSnapshot(s);if(s.state){await loadActions(s);await loadPlan(s);}}catch(e){if(active)setError(ERR[e.code]||'暂时无法载入推荐，请继续使用资料库。');}finally{if(active)setBusy(false);}})();return()=>{active=false;};},[]);
+ async function loadActions(s,reconcile=true){
+  const fence=actionFence.current;
+  if(!s.state||s.policy_enabled===false){setActions([]);setLoop(null);setUnavailableActions(0);return;}
+  const r=await api({action:'actions',input:{operation:'list',epoch:s.state.profile.epoch,runtime_generation:s.runtime_generation}});
+  let l=null,loopFailed=false;
+  if(s.daily_loop_enabled){try{l=await api({action:'loop_state',epoch:s.state.profile.epoch,runtime_generation:s.runtime_generation});}catch{loopFailed=true;}}
+  // Check after BOTH payloads: a clear on another device has no browser broadcast.
+  const latest=await api({action:'state'});
+  if(fence!==actionFence.current||pauseRequested.current)return;
+  if(latest.clearing||latest.policy_enabled===false||latest.runtime_generation!==s.runtime_generation||latest.state?.profile.epoch!==s.state.profile.epoch){
+   actionFence.current++;setPlan(null);setSnapshot(latest);setActions([]);setLoop(null);setUnavailableActions(0);
+   if(reconcile)await loadActions(latest,false);return;
+  }
+  setActions(r.actions);setUnavailableActions(r.unavailable_count);setLoop(l);
+  if(loopFailed)setError('每日准备与执行记录暂不可用，已有阅读功能仍可使用。');
+ }
+ async function loadState(){const fence=actionFence.current;const s=await api({action:'state'});if(fence!==actionFence.current)throw Object.assign(new Error('RUNTIME_STALE'),{code:'RUNTIME_STALE'});setSnapshot(s);return s;}
+ async function loadPlan(s,refresh=false,b=budget,inc=completed){const fence=actionFence.current;if(pauseRequested.current||!s.state)return;if(s.policy_enabled===false){setPlan(null);setError('推荐已暂停；仍可查看设置并清除个人数据。');return;}const r=await api({action:'plan',epoch:s.state.profile.epoch,runtime_generation:s.runtime_generation,request_id:crypto.randomUUID(),budget_minutes:b,include_completed:inc,refresh});if(pauseRequested.current||fence!==actionFence.current)return;const latest=await api({action:'state'});if(fence!==actionFence.current||pauseRequested.current)return;if(latest.clearing||latest.policy_enabled===false||latest.runtime_generation!==s.runtime_generation||latest.state?.profile.epoch!==s.state.profile.epoch){actionFence.current++;setPlan(null);setSnapshot(latest);await loadActions(latest);return;}setPlan(r.plan);setSnapshot(latest);}
+ useEffect(()=>{let active=true;(async()=>{try{const s=await api({action:'state'});if(!active)return;setSnapshot(s);if(s.state){if(s.daily_loop_enabled&&s.policy_enabled!==false){try{await api({action:'daily',epoch:s.state.profile.epoch,runtime_generation:s.runtime_generation});}catch{setError('今日自动准备暂不可用，你仍可手动阅读或重试。');}}await loadActions(s);await loadPlan(s);}}catch(e){if(active)setError(ERR[e.code]||'暂时无法载入推荐，请继续使用资料库。');}finally{if(active)setBusy(false);}})();return()=>{active=false;};},[]);
  useEffect(()=>{
   let alive=true;
-  const invalidate=()=>{actionFence.current++;pending.current=null;setRetry(false);setUndo(null);setPlan(null);setSnapshot(null);setActions([]);setUnavailableActions(0);setActionText({});};
+  const invalidate=()=>{actionFence.current++;pending.current=null;setRetry(false);setUndo(null);setPlan(null);setSnapshot(null);setActions([]);setLoop(null);setUnavailableActions(0);setActionText({});};
   const refreshFence=async()=>{try{const s=await api({action:'state'});if(!alive)return;const old=snapshotRef.current;if(s.clearing||s.runtime_generation!==old?.runtime_generation||s.state?.profile.epoch!==old?.state?.profile.epoch){invalidate();setSnapshot(s);}}catch{if(alive)invalidate();}};
   const onVisible=()=>{if(document.visibilityState==='visible')refreshFence();};
   const channel=typeof BroadcastChannel==='undefined'?null:new BroadcastChannel('brain-personal-clear');
@@ -50,19 +67,20 @@ export default function BrainReadingToday(){
  },[]);
  async function request(body){
   if(pending.current&&pending.current!==body&&body.action!=='clear')return false;
-  actionFence.current++;setBusy(true);setError('');setRetry(false);pending.current=body;
+  const operationFence=++actionFence.current;setBusy(true);setError('');setRetry(false);pending.current=body;
   let r;
-  try{r=await api(body);}catch(e){
+  try{r=await api(body);if(operationFence!==actionFence.current){setBusy(false);return false;}}catch(e){
+   if(operationFence!==actionFence.current){setBusy(false);return false;}
    setError(ERR[e.code]||'操作未确认，请检查连接后重试。');
    const transient=!e.status||e.status>=500;
    setRetry(transient);
    if(!transient){pending.current=null;setUndo(null);}
    if(body.action==='clear'){
     // Hide personal material immediately, preserving the exact clear operation.
-    setPlan(null);setActions([]);setUnavailableActions(0);setActionText({});setUndo(null);setSnapshot({runtime_generation:body.runtime_generation,clearing:{epoch:body.epoch,event_id:body.event_id,expected_revision:body.expected_revision}});
+    setPlan(null);setActions([]);setLoop(null);setUnavailableActions(0);setActionText({});setUndo(null);setSnapshot({runtime_generation:body.runtime_generation,clearing:{epoch:body.epoch,event_id:body.event_id,expected_revision:body.expected_revision}});
     try{await loadState();}catch{}
-   }else if(['EPOCH_STALE','RUNTIME_STALE','REVISION_CONFLICT','SOURCE_UNAVAILABLE','SOURCE_CONFLICT','UNDO_CONFLICT','PERSONAL_CONTEXT_GONE','CLEARING','SESSION_REQUIRED'].includes(e.code)){
-    setPlan(null);setActions([]);setSnapshot(null);try{const s=await loadState();await loadActions(s);}catch{}
+   }else if(['ACTION_GONE','DAILY_STALE','ACTION_CONFIRMATION_REQUIRED','POLICY_DISABLED','EPOCH_STALE','RUNTIME_STALE','REVISION_CONFLICT','SOURCE_UNAVAILABLE','SOURCE_CONFLICT','UNDO_CONFLICT','PERSONAL_CONTEXT_GONE','CLEARING','SESSION_REQUIRED'].includes(e.code)){
+    setPlan(null);setActions([]);setLoop(null);setSnapshot(null);try{const s=await loadState();await loadActions(s);}catch{}
    }
    setBusy(false);return false;
   }
@@ -70,8 +88,8 @@ export default function BrainReadingToday(){
   if(body.action==='actions')setActionText(t=>{const next={...t};delete next[body.input.action_id];if(body.input.expected_revision===0)delete next[body.input.canonical_id];return next;});
   if(body.action==='event'&&body.event.type!=='undo')setUndo(r.record);
   if(body.action==='clear'||body.event?.type==='undo')setUndo(null);
-  if(body.action==='clear'){setActionText({});setActions([]);setUnavailableActions(0);setConfirmClear(false);const channel=typeof BroadcastChannel==='undefined'?null:new BroadcastChannel('brain-personal-clear');channel?.postMessage({kind:'cleared'});channel?.close();}
-  try{const s=await loadState();await loadActions(s);await loadPlan(s);}catch{setError('操作已保存，但推荐暂时无法刷新。请稍后点击换一批。');}
+  if(body.action==='clear'){setActionText({});setActions([]);setLoop(null);setUnavailableActions(0);setConfirmClear(false);const channel=typeof BroadcastChannel==='undefined'?null:new BroadcastChannel('brain-personal-clear');channel?.postMessage({kind:'cleared'});channel?.close();}
+  try{const s=await loadState();await loadActions(s);if(body.action!=='daily'||r.run.status==='ready')await loadPlan(s);}catch{setError('操作已保存，但推荐暂时无法刷新。请稍后点击换一批。');}
   setBusy(false);return true;
  }
  function event(type,target,value,planId=null){
@@ -80,8 +98,9 @@ export default function BrainReadingToday(){
   const revision=g==='value'?(current.values[valueTarget]?.revision||0):current[g].revision;
   return request({action:'event',event:{event_id:crypto.randomUUID(),epoch:current.profile.epoch,runtime_generation:snapshot.runtime_generation,type,target,value,expected_revision:revision,plan_id:planId}});
  }
- function deleteAction(a){return request({action:'actions',input:{operation:'delete',epoch:current.profile.epoch,runtime_generation:snapshot.runtime_generation,action_id:a.id,request_id:crypto.randomUUID(),expected_revision:a.revision}});}
+ function deleteAction(a){if(a.has_execution&&!window.confirm('删除这项行动会同时删除执行记录与实际结果，是否继续？'))return Promise.resolve(false);return request({action:'actions',input:{operation:'delete',epoch:current.profile.epoch,runtime_generation:snapshot.runtime_generation,action_id:a.id,request_id:crypto.randomUUID(),expected_revision:a.revision}});}
  function saveAction(x,status='draft',existing=false){
+  if(existing&&status!=='accepted'&&x.has_execution&&!window.confirm('重新打开草稿会移除现有执行记录与实际结果，是否继续？'))return Promise.resolve(false);
   return request({action:'actions',input:{operation:'save',epoch:current.profile.epoch,runtime_generation:snapshot.runtime_generation,action_id:existing?x.id:crypto.randomUUID(),request_id:crypto.randomUUID(),expected_revision:existing?x.revision:0,plan_id:existing?x.plan_id:plan.plan_id,canonical_id:x.canonical_id,text:existing?x.text:actionText[x.canonical_id],status}}).then(ok=>{if(ok&&!existing)setActionText(t=>({...t,[x.canonical_id]:''}));});
  }
  async function refresh(b=budget,inc=completed){setBusy(true);setError('');try{const s=await loadState();await loadActions(s);await loadPlan(s,true,b,inc);}catch(e){setError(ERR[e.code]||'推荐暂时不可用。');}finally{setBusy(false);}}
@@ -127,12 +146,13 @@ export default function BrainReadingToday(){
      <small className="note">读完与暂缓同时适用于同一正文的副本。“帮助不大”不会改变主题偏好。摘要纠错请在原阅读面板提交。</small>
     </li>)}</ol>
    </section>}
-   <section className="card" aria-label="读后行动"><h2>读后行动</h2><p className="note">由你明确采纳后才记为行动；采纳不代表执行完成，也不会自动下单或发送任务。清除个人推荐数据会同时删除这些草稿。</p>
+   {snapshot.daily_loop_enabled&&<DailyActionPanel key={`${current.profile.epoch}:${snapshot.runtime_generation}`} loop={loop} actions={actions} busy={busy||retry} submit={(action,input)=>request({action,epoch:current.profile.epoch,runtime_generation:snapshot.runtime_generation,...input})}/>}
+   <section className="card" aria-label="读后行动"><h2>读后行动</h2><p className="note">由你明确采纳后才记为行动；采纳不代表执行完成，也不会自动下单或发送任务。{snapshot.daily_loop_enabled?'采纳后可继续确认创建执行任务。重新打开或删除草稿会移除关联任务与结果。清除个人推荐数据会同时删除这些记录。':'清除个人推荐数据会同时删除这些草稿。'}</p>
     {!!unavailableActions&&<p>{unavailableActions} 条行动的原文已变化或不可用，内容已隐藏。</p>}
     {!actions.length&&<p>阅读后写下下一步，保存到这里。</p>}
     {actions.map(a=>a.unavailable?<article className="card" key={a.id}><p>原文已更新或不可用，行动内容已隐藏。</p><button disabled={busy||retry} onClick={()=>deleteAction(a)}>删除不可用的行动</button></article>:<article className="card" key={a.id}><p>{a.text}</p>{a.confirmation_required&&<p>备份恢复后，请核对原文并重新确认这项行动。</p>}<a href={`/knowledge?open=${encodeURIComponent(a.saved_id)}`}>核对原文：{a.title||'未命名资料'}</a><p>{a.status==='accepted'?'已采纳':a.status==='dismissed'?'已放弃':'待确认草稿'}{a.accepted_at?` · ${new Date(a.accepted_at).toLocaleString()}`:''}</p><div className="row">{a.status==='draft'?<><form className="form" onSubmit={e=>{e.preventDefault();saveAction({...a,text:actionText[a.id]??a.text},'draft',true);}}><label>修改行动草稿<input required maxLength={2000} value={actionText[a.id]??a.text} onChange={e=>setActionText(t=>({...t,[a.id]:e.target.value}))}/></label><button disabled={busy||retry||(actionText[a.id]??a.text)===a.text}>保存修改</button></form><button disabled={busy||retry||(actionText[a.id]??a.text)!==a.text} onClick={()=>saveAction(a,'accepted',true)}>采纳这项行动</button><button disabled={busy||retry} onClick={()=>saveAction(a,'dismissed',true)}>放弃</button></>:<button disabled={busy||retry} onClick={()=>saveAction(a,'draft',true)}>重新打开草稿</button>}<button disabled={busy||retry} onClick={()=>deleteAction(a)}>删除行动</button></div></article>)}
    </section>
-   <section className="card"><h2>清除个人推荐数据</h2><p>删除行动草稿、问题、偏好、价值反馈、阅读状态及推荐理由，保留原文章。备份按保留期到期删除；恢复时先应用独立清除记录，防止旧画像重新出现。此操作不可撤销。</p>
+   <section className="card"><h2>清除个人推荐数据</h2><p>删除行动草稿、{snapshot.daily_loop_enabled?'关联执行任务及结果、':''}问题、偏好、价值反馈、阅读状态及推荐理由，保留原文章。备份按保留期到期删除；恢复时先应用独立清除记录，防止旧画像重新出现。此操作不可撤销。</p>
     {!confirmClear?<button disabled={busy} onClick={()=>setConfirmClear(true)}>清除画像与推荐记录</button>:<div className="row"><button disabled={busy} onClick={clear}>确认清除</button><button disabled={busy} onClick={()=>setConfirmClear(false)}>取消</button></div>}
    </section>
   </>}
