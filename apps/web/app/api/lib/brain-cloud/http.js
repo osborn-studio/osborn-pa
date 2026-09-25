@@ -5,9 +5,9 @@ const fields = {
  source:['saved_id'], enqueue:['saved_id','pins','model','authorize_external_processing','authorization_id'],
  load:['saved_id'], revoke:['job_id'], feedback:['job_id','event_id','expected_revision','value'],
  start:['job_id','execution_id'], report:['job_id','error_code'], claim:['request_id'], job:['job_id'], publish:['job_id','analysis','digest'],
- feedback_outbox:['job_id'], feedback_ack:['job_id','event_id','receipt_id'],
+ feedback_replay:['after_event_id'], feedback_pending:[], feedback_outbox:['job_id'], feedback_ack:['job_id','event_id','receipt_id'],
 };
-const workerActions=new Set(['shadow_check','start','claim','job','publish','report','feedback_outbox','feedback_ack']);
+const workerActions=new Set(['shadow_check','start','claim','job','publish','report','feedback_replay','feedback_pending','feedback_outbox','feedback_ack']);
 const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
 async function input(request) {
  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')fail('json_required');
@@ -32,13 +32,14 @@ export function createHandler({worker=false,env,authenticate,supabase}) {
    if(action.startsWith('shadow_')&&action!=='shadow_revoke'&&config.BRAIN_JEV_GRANTS_ENABLED!=='owner')fail('machine_disabled');
    if(['shadow_authorize','shadow_revoke'].includes(action)&&identity.source!=='session')fail('session_required');
    if(action==='shadow_authorize'){validatePins(body.pins);if(body.authorize_typesafe!==true)fail('invalid_request');}
+   if(action==='feedback_replay'&&body.after_event_id!==null&&(typeof body.after_event_id!=='string'||!UUID.test(body.after_event_id)))fail('invalid_request');
    if(action==='feedback'&&identity.source!=='session')fail('session_required');
    if(action==='enqueue') {validatePins(body.pins);if(body.saved_id!==body.pins.saved_id||body.authorize_external_processing!==true||!['deepseek-flash','deepseek-v4-pro'].includes(body.model))fail('invalid_request');}
    if(action==='feedback'&&(!Number.isSafeInteger(body.expected_revision)||body.expected_revision<0||!['useful','not_useful','needs_correction'].includes(body.value)))fail('invalid_request');
    if(action==='report'&&!['invalid_source','provider_auth','quota','outcome_unknown','validation','dependency_unavailable'].includes(body.error_code))fail('invalid_request');
    const sb=supabase();
    const rpc=async(action,input)=>{
-    const {data,error}=await sb.rpc(action.startsWith('shadow_')?'brain_jev_access':'brain_machine_access',{p_user:owner,p_action:action,p_input:input});
+    const {data,error}=await sb.rpc(['feedback_pending','feedback_replay'].includes(action)?'brain_machine_feedback_pending':action.startsWith('shadow_')?'brain_jev_access':'brain_machine_access',{p_user:owner,p_action:action,p_input:input});
     if(error||!data||typeof data.ok!=='boolean')fail('machine_unavailable');
     if(!data.ok)fail(/^BRAIN_[A-Z_]+$/.test(data.code||'')?data.code:'source_unavailable');
     return data;
