@@ -39,3 +39,8 @@ Runtime source is `packages/brain-reading-runtime`. After changing it, bump its 
 
 W4a follow-up: [dual-policy control, shadow comparison and controlled rollout](../../brain-policy-control.md).
 Source only; production enablement is still gated. W4b outcome learning is deferred.
+
+## Read-to-action drafts
+
+See [action draft contract and release notes](ACTION-DRAFTS.md) for the owner-only
+reading-to-action slice, source authorization, retries and deletion semantics.

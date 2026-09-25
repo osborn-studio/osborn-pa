@@ -1,3 +1,4 @@
+import {validateAction} from './actions.js';
 import {reduce,validateEvent,fail,exact,uuid} from './state.js';
 import {REGISTRY,MANIFEST_HASH,runPolicy} from './policy.js';
 const iso=s=>new Date(s).toISOString();
@@ -20,6 +21,12 @@ export function createService({rpc,ledger,learning,policy=runPolicy,now=()=>new 
   if(original&&original.event.runtime_generation!==ledger.generation)fail('UNDO_CONFLICT');
   const next=reduce(snapshot.state,e,now(),original);
   return call(user,'apply',{epoch,event_id:e.event_id,input:e,...next,write_revision:snapshot.write_revision});
+ }
+ async function actions(user,input) {
+  validateAction(input);
+  if(input.runtime_generation!==ledger.generation)fail('RUNTIME_STALE');
+  const epoch=await sync(user);if(input.epoch!==epoch)fail('EPOCH_STALE');
+  return call(user,input.operation==='list'?'actions_list':input.operation==='delete'?'actions_delete':'actions_save',input);
  }
  async function clear(user,input) {
   exact(input,['epoch','runtime_generation','event_id','expected_revision']);
@@ -55,7 +62,7 @@ export function createService({rpc,ledger,learning,policy=runPolicy,now=()=>new 
   const stored={scope,as_of,policy_artifact:s.artifact,selected:result.selected,policy_plan_hash:result.policy_plan_hash,coverage:result.coverage,request:result.request};
   return call(user,'commit',{epoch,plan_id:req.request_id,request:result.request,result:stored,state:next,pins,write_revision:s.write_revision,generation:s.generation,artifact:s.artifact});
  }
- return {state,event,clear,plan,exposure};
+ return {state,event,clear,plan,exposure,actions};
 }
 
 export function buildPolicyInput(s,user,req) {
