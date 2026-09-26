@@ -49,6 +49,6 @@ LC_ALL=en_US.UTF-8 node apps/web/scripts/bridge/walkthrough-reader.mjs /absolute
 
 **第四站的 S3 前置门槛已解除。** 云端 D1 授权/传输/部署门槛保持独立，不阻止离线 S4 开工，也不因本次通过而自动解除。
 
-## 已知断点（2026-09-26，真实迁移 harness 在 main 上暴露）
+## 2026-09-26：桥接快照改读 canonical 正文
 
-在当前 main 上，harness 走真实 `capture-v2` 入库后，桥接导出的 `snapshots/raw.txt` 是 `Unverified capture; extraction pending.`，而不是文章正文。原因：canonical 采集把正文写进 `knowledge_content_revision`，`saved_urls.content` 只放占位符，而 `pa_bridge_export_snapshot` 仍以 `saved_urls.content` 为快照文本并以其哈希校验版本。S3.4 通过时走的是遗留 `knowledge-save` 直写路径，正文当时就在 `saved_urls.content` 里。harness 在导出后立即以 `BRIDGE_EXPORTS_PLACEHOLDER_BODY` 失败关闭，不把占位符送进 Brain。修复属于 S1↔S3 边界（桥接快照改读 canonical 修订正文，或 canonical 采集/物化把正文回填到遗留行），需要单独评审；在此之前 main 上的这条演练在导出站停止。
+真实迁移 harness 在 main 上暴露：canonical 采集把正文写进 `knowledge_content_revision`，`saved_urls.content` 只放占位符，而桥接快照/导出/Reader 上下文都以 `saved_urls.content` 为文本与哈希来源，Brain 会拿到 `Unverified capture; extraction pending.`。迁移 `20260926090000_pa_bridge_canonical_body.sql`（回滚见 `supabase/rollbacks/`）让 `pa_bridge_capture`/`pa_bridge_snapshot`/`pa_bridge_export_snapshot`/`pa_bridge_event_apply`/`pa_reader_context` 一律以"当前正文"为准：有可用 canonical 修订（`complete`/`partial` 且非空）取修订正文，否则退回遗留列；新增 `pa_bridge_canonical_body`、`pa_bridge_current_body_sha256` 两个 service-role 辅助函数，应用侧 `ownedSource` 改用后者比对。harness 在导出后仍以 `BRIDGE_EXPORTS_PLACEHOLDER_BODY` 失败关闭作为回归护栏；本次修复后在 main 上七项检查全部通过（79 步迁移链）。
