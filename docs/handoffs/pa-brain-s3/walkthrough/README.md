@@ -37,12 +37,18 @@
 
 ## 重现
 
-需 Node/Bun、Playwright、PostgreSQL 17、本机 PostgREST 可执行文件与原版 Brain checkout。运行前读取用途授权，仅本任务已获准的合成样例可使用。
+需 Node/Bun、Playwright、PostgreSQL 17（含 pgvector 扩展）、本机 PostgREST 可执行文件与原版 Brain checkout。运行前读取用途授权，仅本任务已获准的合成样例可使用。
 
 ```sh
-node apps/web/scripts/bridge/walkthrough-reader.mjs /absolute/path/to/postgrest /absolute/path/to/Osborn-brain-studio /absolute/path/to/AUTHORIZATION.json
+LC_ALL=en_US.UTF-8 node apps/web/scripts/bridge/walkthrough-reader.mjs /absolute/path/to/postgrest /absolute/path/to/Osborn-brain /absolute/path/to/AUTHORIZATION.json
 ```
 
-脚本新建数据库并停止所有服务；不读取开发者 .env。`pa.build_clean=false` 如实保留工作区状态，源码 SHA 指向实际实现提交。没有生产迁移、Jev 调用或外部可信时间戳声称。
+脚本新建数据库并停止所有服务；不读取开发者 .env。
+
+**2026-09-26 起 harness 应用真实迁移**（`apps/web/scripts/bridge/local-schema.mjs`）：在空集群上建 Supabase 平台替身（角色、`auth` schema 与 `auth.uid()`、迁移账本、默认权限）、迁移前就存在的两张基表（`saved_urls`、`articles_queue`，形状取自遗留 ALTER 与应用写入器）、遗留 DDL 历史（002–0012，以及只在远端手工应用过的 0017–0019 按历史位置插入），再按文件名顺序应用 `supabase/migrations/` 全部文件并写入 `supabase_migrations.schema_migrations`。不再手写最小 schema。文章入库改走真实 `capture-v2` 路由（`knowledge_capture` RPC），事前按运维顺序建账户行并激活遗留写围栏，随后按 `canonical-store.js` 的做法以 service role 调用 `pa_bridge_capture`。集群必须是 UTF-8（`initdb -E UTF8 --locale=C`）。可选 `PA_WALKTHROUGH_ARTICLE=<json 文件>` 用已获准的公开文本替换合成样例（`{title, raw}`）。回归测试：`node --test apps/web/scripts/test-bridge-local-schema.mjs`。`pa.build_clean=false` 如实保留工作区状态，源码 SHA 指向实际实现提交。没有生产迁移、Jev 调用或外部可信时间戳声称。
 
 **第四站的 S3 前置门槛已解除。** 云端 D1 授权/传输/部署门槛保持独立，不阻止离线 S4 开工，也不因本次通过而自动解除。
+
+## 已知断点（2026-09-26，真实迁移 harness 在 main 上暴露）
+
+在当前 main 上，harness 走真实 `capture-v2` 入库后，桥接导出的 `snapshots/raw.txt` 是 `Unverified capture; extraction pending.`，而不是文章正文。原因：canonical 采集把正文写进 `knowledge_content_revision`，`saved_urls.content` 只放占位符，而 `pa_bridge_export_snapshot` 仍以 `saved_urls.content` 为快照文本并以其哈希校验版本。S3.4 通过时走的是遗留 `knowledge-save` 直写路径，正文当时就在 `saved_urls.content` 里。harness 在导出后立即以 `BRIDGE_EXPORTS_PLACEHOLDER_BODY` 失败关闭，不把占位符送进 Brain。修复属于 S1↔S3 边界（桥接快照改读 canonical 修订正文，或 canonical 采集/物化把正文回填到遗留行），需要单独评审；在此之前 main 上的这条演练在导出站停止。

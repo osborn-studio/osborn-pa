@@ -77,6 +77,10 @@ jobs:
         run: node --test apps/web/scripts/test-ima-import-plan.mjs
       - name: Durable capture delivery and local checkpoint recovery
         run: node --test apps/web/scripts/test-capture-delivery.mjs
+      - name: Real-migration bootstrap for the local conformance harness
+        run: |
+          sudo apt-get install -y postgresql-16-pgvector || sudo apt-get install -y postgresql-pgvector
+          PG_BIN=$(pg_config --bindir) LC_ALL=C.UTF-8 node --test apps/web/scripts/test-bridge-local-schema.mjs
       - name: PostgreSQL app-state conditional writes
         run: node apps/web/scripts/test-app-state-cas-db.mjs
       - name: PostgreSQL app-state operation receipts
