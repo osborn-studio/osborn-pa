@@ -31,7 +31,7 @@ if(article)assert(typeof article.title==='string'&&typeof article.raw==='string'
 let title=article?article.title:'S3.4 authorized synthetic engineering sample';
 const raw=article?(article.raw.endsWith('\n')?article.raw:article.raw+'\n'):'Explicit file delivery preserves the original event identifier.\nA durable consumer receipt confirms storage before the producer marks delivery.\nThis synthetic example contains no private article or investment claim.\n';
 const lit=s=>"'"+String(s).replaceAll("'","''")+"'";
-const sql=s=>execFileSync(join(pg,'psql'),['-h',socket,'-p','55441','-d','postgres','-X','-qAt','-v','ON_ERROR_STOP=1',...PSQL_VARIABLES],{input:s,encoding:'utf8'});
+const sql=s=>execFileSync(join(pg,'psql'),['-h',socket,'-p','55441','-U','pa_s34_owner','-d','postgres','-X','-qAt','-v','ON_ERROR_STOP=1',...PSQL_VARIABLES],{input:s,encoding:'utf8'});
 const processes=[],logs={},checks=[];let gateway,browser,pgStarted=false;
 const safeEnv=Object.fromEntries(['PATH','HOME','TMPDIR'].filter(k=>process.env[k]).map(k=>[k,process.env[k]]));
 function launch(name,bin,args,options={}){const p=spawn(bin,args,{...options,env:{...safeEnv,...options.env},stdio:['ignore','pipe','pipe']});processes.push(p);logs[name]='';p.stdout.on('data',b=>logs[name]+=b);p.stderr.on('data',b=>logs[name]+=b);return p;}
@@ -40,7 +40,7 @@ async function ready(url,p){for(let i=0;i<240;i++){if(p?.exitCode!==null&&p?.exi
 try{
  await fs.mkdir(socket,{mode:0o700});
  // UTF-8 cluster: the knowledge migrations use Unicode literals that SQL_ASCII (--no-locale) cannot hold.
- execFileSync(join(pg,'initdb'),['-D',join(root,'pg'),'-A','trust','-E','UTF8','--locale=C'],{stdio:'ignore'});
+ execFileSync(join(pg,'initdb'),['-D',join(root,'pg'),'-U','pa_s34_owner','-A','trust','-E','UTF8','--locale=C'],{stdio:'ignore'});
  execFileSync(join(pg,'pg_ctl'),['-D',join(root,'pg'),'-l',join(root,'postgres.log'),'-o',`-k ${socket} -h '' -p 55441`,'start'],{stdio:'ignore'});pgStarted=true;
  // Real schema: pre-migration base tables, legacy DDL history, then every supabase/migrations file in order,
  // exactly as the remote got it. The harness no longer carries a hand-written minimal schema.
