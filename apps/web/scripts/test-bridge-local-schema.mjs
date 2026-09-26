@@ -30,10 +30,11 @@ test('step list is ordered, complete and free of rollback files',async()=>{
 
 test('applies on a bare UTF-8 cluster; bridge and reader report ready; ledger matches',async()=>{
  const root=await fs.mkdtemp('/tmp/pa-schema-test-'),socket=join(root,'socket');await fs.mkdir(socket,{mode:0o700});
- const env={...process.env,LC_ALL:'en_US.UTF-8',LANG:'en_US.UTF-8'};
- execFileSync(join(pg,'initdb'),['-D',join(root,'pg'),'-A','trust','-E','UTF8','--locale=C'],{stdio:'ignore',env});
+ // One explicit bootstrap user for initdb and psql: CI exports PGUSER=postgres, which would otherwise diverge from the OS user initdb picks.
+ const {PGUSER:_u,PGPASSWORD:_p,PGHOST:_h,PGPORT:_o,PGDATABASE:_d,...rest}=process.env;const env={...rest,LC_ALL:'en_US.UTF-8',LANG:'en_US.UTF-8'};const owner='pa_schema_test';
+ execFileSync(join(pg,'initdb'),['-D',join(root,'pg'),'-U',owner,'-A','trust','-E','UTF8','--locale=C'],{stdio:'ignore',env});
  execFileSync(join(pg,'pg_ctl'),['-D',join(root,'pg'),'-l',join(root,'postgres.log'),'-o',`-k ${socket} -h '' -p ${port}`,'start'],{stdio:'ignore',env});
- const sql=s=>execFileSync(join(pg,'psql'),['-h',socket,'-p',port,'-d','postgres','-X','-qAt','-v','ON_ERROR_STOP=1',...PSQL_VARIABLES],{input:s,encoding:'utf8',env}).trim();
+ const sql=s=>execFileSync(join(pg,'psql'),['-h',socket,'-p',port,'-U',owner,'-d','postgres','-X','-qAt','-v','ON_ERROR_STOP=1',...PSQL_VARIABLES],{input:s,encoding:'utf8',env}).trim();
  try{
   const steps=await realMigrationSteps(repo);
   for(const step of steps){sql(step.sql);if(step.version)sql(recordVersion(step.version));}
