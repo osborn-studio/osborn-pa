@@ -81,6 +81,8 @@ test('bridge snapshot and export carry the canonical revision body for a capture
   // Re-capture is idempotent: same body → same version.
   const again=JSON.parse(sql(`select public.pa_bridge_capture('${uid}','${saved}','${canonical}','t',null,'manual','knowledge',null,true)`));
   assert.equal(again.versionId,bridged.versionId);
+  // The legacy placeholder is not snapshot-able once a canonical body exists (snapshot and consumers must agree).
+  assert.throws(()=>sql(`select public.pa_bridge_snapshot('${uid}','${item}','${saved}','Unverified capture; extraction pending.',true)`),/revision_conflict/);
   // The Reader context reports the same canonical hash, so an imported result pack matches.
   const ctx=JSON.parse(sql(`select public.pa_reader_context('${uid}','${saved}')`));
   assert.equal(ctx.sources[0].content_hash,sql(`select encode(sha256(convert_to(${lit(body)},'UTF8')),'hex')`));

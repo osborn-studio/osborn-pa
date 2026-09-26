@@ -39,7 +39,8 @@ begin
   if p_available is null then raise exception 'invalid_schema'; end if;
   canonical_body:=public.pa_bridge_canonical_body(p_user,p_item);
   select content into legacy_body from public.saved_urls where id=p_saved and user_id=p_user;
-  if p_available and p_raw is distinct from coalesce(canonical_body,legacy_body) and p_raw is distinct from legacy_body then raise exception 'revision_conflict'; end if;
+  -- Only the current body is snapshot-able: when a canonical revision exists the legacy column (placeholder) is not accepted.
+  if p_available and p_raw is distinct from coalesce(canonical_body,legacy_body) then raise exception 'revision_conflict'; end if;
   if p_available and (p_raw is null or octet_length(p_raw)>1048576) then raise exception 'input_limit'; end if;
   if not p_available then p_raw:=null; end if;
   hash:=case when p_raw is null then null else encode(sha256(convert_to(p_raw,'UTF8')),'hex') end;
