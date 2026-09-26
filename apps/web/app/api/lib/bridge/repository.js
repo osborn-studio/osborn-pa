@@ -18,7 +18,12 @@ export async function ownedSource(sb, userId, savedId, versionId = null) {
   q = q.eq('version_id', selectedVersion);
   const v = await q.order('ingested_at', { ascending: false }).order('version_id', { ascending: false }).limit(1).maybeSingle();
   if (v.error || !v.data) fail('source_unavailable', 'Install migration 0026 and re-capture or explicitly snapshot the owned item. Legacy save success is insufficient.');
-  if (!versionId && v.data.extraction_status === 'available' && sha256(s.data.content || '') !== v.data.raw_sha256) fail('source_unavailable', 'Current saved text has no matching snapshot. Run explicit snapshot repair.');
+  if (!versionId && v.data.extraction_status === 'available') {
+    // The current body is the canonical revision when it exists, else the legacy column (server-side rule).
+    const current = await sb.rpc('pa_bridge_current_body_sha256', { p_user: userId, p_saved: savedId });
+    if (current.error || typeof current.data !== 'string') fail('bridge_unavailable');
+    if (current.data !== v.data.raw_sha256) fail('source_unavailable', 'Current saved text has no matching snapshot. Run explicit snapshot repair.');
+  }
   if (v.data.workspace_id !== c.data.workspace_id) fail('scope_denied', 'The workspace changed; re-snapshot and explicitly authorize the new scope.');
   const scope = { user_id: userId, workspace_id: c.data.workspace_id || null };
   const state = await sb.from('pa_bridge_scope').select('revoked_at,sequence').eq('scope_key', `${userId}:${scope.workspace_id || 'personal'}`).maybeSingle();
