@@ -14,6 +14,8 @@ import {
 } from "../lib/auth/integration-auth.js";
 
 import { createCaptureEntryHandler, captureError } from "../lib/knowledge/capture-entry.js";
+import { importImaArticle } from "../lib/knowledge/ima-import.js";
+import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 
 const captureEntry = createCaptureEntryHandler();
 
@@ -87,10 +89,13 @@ export async function POST(request) {
   if (imaConnector && !userId) {
     return withCors(NextResponse.json({ error: "Owner not configured", code: "OWNER_UNCONFIGURED" }, { status: 503 }));
   }
-  const service = createKnowledgeService(buildScope({ userId }));
 
   try {
-    const { result, error, code, statusCode = 500 } = await service.save(payload, { userId });
+    // The connector's articles take the canonical IMA import (legacy row + canonical identity and
+    // revision in one transaction); the legacy save path would leave them unusable by Brain.
+    const { result, error, code, statusCode = 500 } = imaConnector
+      ? await importImaArticle(payload, { db: getServiceSupabase(), userId })
+      : await createKnowledgeService(buildScope({ userId })).save(payload, { userId });
     if (error) {
       return withCors(NextResponse.json({ error, ...(code ? { code } : {}) }, { status: statusCode }));
     }
