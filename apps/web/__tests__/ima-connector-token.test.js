@@ -104,6 +104,48 @@ describe("IMA connector scoped token", () => {
     expect(res.status).toBe(401);
   });
 
+  describe("standing auto-analysis (BRAIN_AUTO_ANALYSIS=ima)", () => {
+    const PINS = { saved_id: "s1", revision_id: "33333333-3333-4333-8333-333333333333" };
+    function brain(enqueue = { ok: true, job: { id: "job-1" } }) {
+      rpc.mockImplementation(async (name, { p_action } = {}) => {
+        if (name === "knowledge_ima_import") return { data: { ok: true, status: "queued", saved_id: "s1", item_id: "i1", canonical_id: "c1", revision_id: "r1" }, error: null };
+        if (p_action === "source") return { data: { ok: true, pins: PINS }, error: null };
+        return { data: enqueue, error: null };
+      });
+    }
+    const brainCalls = () => rpc.mock.calls.filter(([name]) => name === "brain_machine_access").map(([, p]) => p.p_action);
+
+    it("enqueues cloud analysis for a newly imported article", async () => {
+      vi.stubEnv("BRAIN_MACHINE_ENABLED", "owner");
+      vi.stubEnv("BRAIN_AUTO_ANALYSIS", "ima");
+      brain();
+      const res = await POST(request(imaBody()));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ status: "queued", analysis: { state: "queued", job_id: "job-1" } });
+      expect(brainCalls()).toEqual(["source", "enqueue"]);
+    });
+
+    it("never analyzes duplicates, and never without the standing authorization", async () => {
+      vi.stubEnv("BRAIN_MACHINE_ENABLED", "owner");
+      vi.stubEnv("BRAIN_AUTO_ANALYSIS", "ima");
+      rpc.mockResolvedValue({ data: { ok: true, status: "duplicate", reason: "external_id", saved_id: "s0", item_id: "i0" }, error: null });
+      expect(await (await POST(request(imaBody()))).json()).not.toHaveProperty("analysis");
+      vi.stubEnv("BRAIN_AUTO_ANALYSIS", "");
+      brain();
+      expect(await (await POST(request(imaBody()))).json()).not.toHaveProperty("analysis");
+      expect(brainCalls()).toEqual([]);
+    });
+
+    it("keeps the import result when the analysis cannot be enqueued", async () => {
+      vi.stubEnv("BRAIN_MACHINE_ENABLED", "owner");
+      vi.stubEnv("BRAIN_AUTO_ANALYSIS", "ima");
+      brain({ ok: false, code: "BRAIN_SOURCE_OR_GRANT_HELD" });
+      const res = await POST(request(imaBody()));
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ status: "queued", analysis: { state: "skipped", code: "BRAIN_SOURCE_OR_GRANT_HELD" } });
+    });
+  });
+
   it("leaves the existing tokens unchanged", async () => {
     const res = await POST(request(imaBody({ channel: "telegram" }), "synthetic-private-writer"));
     expect(res.status).toBe(200);
