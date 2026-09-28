@@ -127,15 +127,17 @@ export default function ReadingPanel({ article, content, loading, machineOrigina
             {article.read_at ? <I.Check /> : <I.Circle />}<span>{article.read_at ? '已读' : '未读'}</span>
           </button>
         </div>
-        <div style={{ ...S.mobileScroll, paddingBottom: 96 }}>{articleBody}</div>
-        <section aria-label="我的记录" style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 110, maxHeight: sheetOpen ? '75dvh' : undefined, display: 'flex', flexDirection: 'column', borderRadius: '16px 16px 0 0', background: 'var(--bg-1)', borderTop: '1px solid var(--border-glow)' }}>
+        <div style={S.mobileScroll}>{articleBody}</div>
+        {tts}
+        {/* A block at the bottom of the reader column, below the player: it never covers the
+            playback controls or the article; expanded, it scrolls within 75% of the screen. */}
+        <section aria-label="我的记录" style={{ flexShrink: 0, maxHeight: sheetOpen ? '75dvh' : undefined, display: 'flex', flexDirection: 'column', borderRadius: '16px 16px 0 0', background: 'var(--bg-1)', borderTop: '1px solid var(--border-glow)' }}>
           <button type="button" aria-expanded={sheetOpen} onClick={() => setSheetOpen(o => !o)} style={{ ...tool, justifyContent: 'space-between', width: '100%', minHeight: 52, padding: '0 16px', fontWeight: 700, fontSize: 14 }}>
             <span>我的记录</span><span style={{ fontWeight: 400, fontSize: 12.5, color: 'var(--primary)' }}>{sheetOpen ? '收起' : '展开'}</span>
           </button>
           {/* Kept mounted while collapsed so an unsaved note draft survives. */}
           <div hidden={!sheetOpen} style={{ overflowY: 'auto', padding: '4px 16px 24px', display: sheetOpen ? 'grid' : 'none', gap: 20 }}>{record}</div>
         </section>
-        {tts}
       </div>
     );
   }
