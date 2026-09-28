@@ -80,7 +80,7 @@ export default function PersonalArticleNotes({savedId,accountKey,onDirtyChange})
       {!adding&&<button type="button" onClick={()=>setAdding(true)} style={{...chip,border:'1px dashed var(--border-glow, rgba(100,210,255,0.28))',background:'transparent',color:'var(--text-muted, #8a97a8)',cursor:'pointer'}}>+ 添加</button>}
      </div>
      {adding&&<div style={{display:'flex',gap:6}}>
-      <input aria-label="我的关键词" value={newKeyword} maxLength={40} autoFocus placeholder="输入后回车保存" onChange={e=>setNewKeyword(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addKeyword(e);if(e.key==='Escape'){setAdding(false);setNewKeyword('');}}} style={{flexGrow:1,minWidth:0,minHeight:36,boxSizing:'border-box'}}/>
+      <input aria-label="我的关键词" value={newKeyword} maxLength={40} autoFocus placeholder="输入后回车保存" onChange={e=>setNewKeyword(e.target.value)} onKeyDown={e=>{if(e.nativeEvent.isComposing||e.keyCode===229)return; /* Enter confirming an IME composition */ if(e.key==='Enter')addKeyword(e);if(e.key==='Escape'){setAdding(false);setNewKeyword('');}}} style={{flexGrow:1,minWidth:0,minHeight:36,boxSizing:'border-box'}}/>
       <button type="button" onClick={addKeyword} style={{minHeight:36}}>添加</button>
      </div>}
     </div>

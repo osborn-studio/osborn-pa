@@ -24,7 +24,8 @@ function readSidebarPreference() {
 function writeSidebarPreference(open) {
   try { window.localStorage.setItem(SIDEBAR_KEY, open ? 'open' : 'closed'); } catch { /* per-viewer convenience only */ }
 }
-const bar = { height: 56, flexShrink: 0, display: 'flex', alignItems: 'center', gap: 4, padding: '0 12px', borderBottom: '1px solid var(--border)', background: 'var(--glass)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' };
+// Wraps onto a second row when the reader pane is narrow (e.g. 768px with the list open).
+const bar = { minHeight: 56, flexShrink: 0, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, padding: '8px 12px', boxSizing: 'border-box', borderBottom: '1px solid var(--border)', background: 'var(--glass)', backdropFilter: 'blur(12px)', WebkitBackdropFilter: 'blur(12px)' };
 const tool = { minWidth: 40, minHeight: 40, padding: '0 10px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 8, border: 'none', background: 'transparent', color: 'var(--text)', fontSize: 13, cursor: 'pointer' };
 const toggle = on => ({ ...tool, padding: 0, border: '1px solid var(--border-glow)', background: on ? 'var(--bg-3)' : 'transparent' });
 const reading = { fontFamily: "'Noto Serif SC', 'Songti SC', Georgia, serif", fontSize: 17, lineHeight: 1.9, color: 'var(--text)', overflowWrap: 'break-word', wordBreak: 'break-word', maxWidth: '100%', overflow: 'hidden' };

@@ -70,8 +70,9 @@ describe('ReadingPanel layout',()=>{
   await act(async()=>button('显示或隐藏文章列表').click());
   expect(onToggleList).toHaveBeenLastCalledWith(false);
  });
- it('keeps every article action in the top bar',async()=>{
+ it('keeps every article action in the top bar, wrapping in a narrow pane',async()=>{
   await render(<ReadingPanel {...props}/>);
+  expect(host.querySelector('header').style.flexWrap).toBe('wrap');
   for(const name of ['关闭文章','✓ 标为已读','归档','在浏览器打开原文'])expect(button(name)||host.querySelector(`[aria-label="${name}"]`)).toBeTruthy();
   expect(host.querySelector('header').textContent).toContain('归档');
  });
@@ -103,6 +104,16 @@ describe('PersonalArticleNotes keywords',()=>{
   const requests=[];await load(['保留','删除'],requests);
   await act(async()=>button('删除关键词 删除').click());
   expect(JSON.parse(requests[1].options.body)).toMatchObject({keywords:['保留'],expected_revision:1});
+ });
+ it('ignores Enter while an IME composition is being confirmed',async()=>{
+  const requests=[];await load([],requests);
+  await act(async()=>button('+ 添加').click());
+  const input=host.querySelector('input[aria-label="我的关键词"]');
+  await act(async()=>{const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(input,'zhong');input.dispatchEvent(new Event('input',{bubbles:true}));});
+  await act(async()=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',isComposing:true,bubbles:true})));
+  await act(async()=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:229,bubbles:true})));
+  expect(requests).toHaveLength(1);
+  expect(host.querySelector('input[aria-label="我的关键词"]')).toBe(input);
  });
  it('rejects a thirteenth keyword without touching the draft',async()=>{
   const requests=[];await load(Array.from({length:12},(_,i)=>`词${i}`),requests);
