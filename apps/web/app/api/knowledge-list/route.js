@@ -12,6 +12,7 @@ import { getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
 import { workspaceSavedUrlIds } from "../lib/knowledge/workspace-store.js";
 import { resolveAuthorizedUser, buildScope } from "../lib/auth/resolve-user.js";
+import { attachMachineBadges } from "../lib/brain-cloud/list-badges.js";
 
 // A uuid that never matches a real row. An empty workspace must yield an
 // empty list, never fall back to an unfiltered query.
@@ -141,9 +142,11 @@ export async function GET(request) {
     if (error) throw error;
 
     // Backfill lifecycle defaults so clients see a stable shape pre-0012.
-    const articles = lifecycleReady
+    const listed = lifecycleReady
       ? (data || [])
       : (data || []).map((row) => ({ ...row, ...LIFECYCLE_DEFAULTS }));
+    // Score and reading-verdict badges from the latest live cloud analysis (best effort).
+    const articles = await attachMachineBadges(listed, { getDb: () => getServiceSupabase(), userId });
 
     const metadata = await metadataCache.get(scopeKey, async () => {
       let pendingReviewCount = 0;
