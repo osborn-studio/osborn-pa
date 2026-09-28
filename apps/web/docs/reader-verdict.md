@@ -12,8 +12,8 @@ verdict, in the list and above the article, so the reader knows whether it deser
 ## List badges
 
 `public.brain_machine_article_status(p_user, p_saved_ids)` (migration
-`20260928130000_brain_machine_article_status.sql`, service-only, read-only, ≤100 ids) returns each
-article's latest job state and — only when `load` would show the result (job live, pins equal to
+`20260928130000_brain_machine_article_status.sql`, service-only, writes nothing, ≤100 ids) returns each
+article's latest job state and — only when `load` would show the result (job live, the same `source` check as `load`, pins equal to
 the current source) — its `conclusion` and eight dimension values. Revoked/held/failed jobs and
 changed or removed sources never expose values (`stale`). No summary, claims or other result text
 is returned. `knowledge-list` attaches `machine: {state, score, verdict, label}` per article on a best-effort

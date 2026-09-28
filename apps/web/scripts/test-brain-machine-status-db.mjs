@@ -100,6 +100,13 @@ try {
   assert.deepEqual(s[c.saved], { saved_id: c.saved, state: 'held', conclusion: null, values: null });
   assert.deepEqual(s[d.saved], { saved_id: d.saved, state: 'stale', conclusion: null, values: null }, 'a changed or removed source hides the result');
 
+  // A changed legacy body with unchanged revision ids is rejected by load, so no score either.
+  const e = fixture();
+  publish(e.job, 'read', [3, 3, 3, 3, 3, 3, 3, 3]);
+  assert.equal(status([e.saved])[e.saved].state, 'published');
+  sql(`UPDATE saved_urls SET content='edited after publication' WHERE id=${q(e.saved)}`);
+  assert.deepEqual(status([e.saved])[e.saved], { saved_id: e.saved, state: 'stale', conclusion: null, values: null });
+
   // Re-authorizing after a hold: the latest job wins.
   sql(`UPDATE content_item SET removed_at=null WHERE saved_url_id=${q(d.saved)}`);
   const again = access('enqueue', { authorization_id: randomUUID(), saved_id: c.saved, pins: access('source', { saved_id: c.saved }).pins, model: 'deepseek-flash', authorize_external_processing: true }).job;

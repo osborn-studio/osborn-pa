@@ -38,6 +38,20 @@ describe("attachMachineBadges", () => {
     expect(await attachMachineBadges(articles(), { getDb: throwing, userId: OWNER, env })).toEqual(articles());
   });
 
+  it("gives up on a stalled status read and returns the list unchanged", async () => {
+    const db = { rpc: vi.fn(() => new Promise(() => {})) };
+    const started = Date.now();
+    expect(await attachMachineBadges(articles(), { db, userId: OWNER, env, timeoutMs: 20 })).toEqual(articles());
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it("passes an abort deadline to the Supabase request when supported", async () => {
+    const abortSignal = vi.fn(function () { return Promise.resolve({ data: [], error: null }); });
+    const db = { rpc: vi.fn(() => ({ abortSignal })) };
+    await attachMachineBadges(articles(), { db, userId: OWNER, env });
+    expect(abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
+  });
+
   it("returns the articles unchanged when the status read fails", async () => {
     for (const db of [
       { rpc: vi.fn(async () => ({ data: null, error: { message: "boom" } })) },
