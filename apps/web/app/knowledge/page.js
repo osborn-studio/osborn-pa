@@ -27,6 +27,13 @@ export default function KnowledgePage() {
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({ tags: [], folders: [] });
   const [pendingReviewCount, setPendingReviewCount] = useState(0);
+  // Reader three-column layout: the article list can be hidden while reading (desktop only).
+  const [listOpen, setListOpen] = useState(true);
+  useEffect(() => { try { setListOpen(window.localStorage.getItem('pa.reader.list') !== 'closed'); } catch { /* default open */ } }, []);
+  const toggleList = useCallback((open) => {
+    setListOpen(open);
+    try { window.localStorage.setItem('pa.reader.list', open ? 'open' : 'closed'); } catch { /* per-viewer convenience only */ }
+  }, []);
   const [saveError, setSaveError] = useState('');
 
   const { selectedId, setSelectedId: selectArticle, selectedPatch, patchSelected } = useReaderSelection();
@@ -246,8 +253,8 @@ export default function KnowledgePage() {
   return (
     <div style={S.shell}>
       {saveFailure}
-      {/* ── Left Panel: List ── */}
-      <div style={isMobile ? S.listFull : S.listPanel}>
+      {/* ── Left Panel: List (hidden while reading when the reader collapses it) ── */}
+      <div hidden={!isMobile && !!selected && !listOpen} style={{ ...(isMobile ? S.listFull : S.listPanel), ...(!isMobile && selected && !listOpen ? { display: 'none' } : {}) }}>
         {/* Header */}
         <div style={S.listHeader}>
           <div style={S.listHeaderTop}>
@@ -336,6 +343,8 @@ export default function KnowledgePage() {
             ttsState={ttsState}
             ttsProps={{ progress: ttsProgress, speed, voice: ttsVoice, seekTo, skipForward, cycleSpeed, changeVoice }}
             isMobile={false}
+            listOpen={listOpen}
+            onToggleList={toggleList}
           />
         ) : (
           openingMessage || <div style={S.readerEmpty}>

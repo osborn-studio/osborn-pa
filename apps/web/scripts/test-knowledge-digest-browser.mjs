@@ -42,11 +42,13 @@ try{
   saved.clear();calls.length=0;
   const context=await browser.newContext({viewport:{width,height:900}}),page=await context.newPage();
   await page.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());
-  await page.goto(`http://127.0.0.1:${server.address().port}`);
+  // Reader redesign: on phones "我的记录" is a bottom sheet, collapsed when an article opens.
+  const openRecord=async()=>{if(width<700)await page.getByRole('button',{name:/^我的记录/}).dispatchEvent('click');};  // the harness's own fixed control bar overlaps the sheet
+  await page.goto(`http://127.0.0.1:${server.address().port}`);await openRecord();
   await page.getByText('当前版本暂无摘要',{exact:false}).waitFor();assert.equal(calls.filter(c=>c.action==='generate').length,0);
   await page.getByRole('button',{name:'生成当前版本摘要'}).click();await page.getByText('Current digest ownerA',{exact:true}).waitFor();
   await page.getByText('旧版摘要 · 未版本化',{exact:true}).waitFor();await page.getByText('Original body',{exact:true}).waitFor();
-  await page.reload();await page.getByText('Current digest ownerA',{exact:true}).waitFor();assert.equal(calls.filter(c=>c.action==='generate').length,1,'reload makes no paid request');
+  await page.reload();await openRecord();await page.getByText('Current digest ownerA',{exact:true}).waitFor();assert.equal(calls.filter(c=>c.action==='generate').length,1,'reload makes no paid request');
   await page.getByRole('button',{name:'重新加载摘要'}).click();await page.getByText('Current digest ownerA',{exact:true}).waitFor();
   holdNext=true;await page.getByRole('button',{name:'重新加载摘要'}).click();await waitHeld();
   await page.getByRole('button',{name:'Article B',exact:true}).click();held();held=null;
@@ -54,7 +56,7 @@ try{
   await page.getByRole('button',{name:'Article A',exact:true}).click();await page.getByText('Current digest ownerA',{exact:true}).waitFor();
   holdNext=true;await page.getByRole('button',{name:'重新加载摘要'}).click();await waitHeld();await page.getByRole('button',{name:'Close reader'}).click();held();held=null;
   assert.equal(await page.getByText('Current digest ownerA',{exact:true}).count(),0);
-  await page.getByRole('button',{name:'Article A',exact:true}).click();await page.getByText('Current digest ownerA',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Article A',exact:true}).click();await openRecord();await page.getByText('Current digest ownerA',{exact:true}).waitFor();
   await page.getByRole('button',{name:'New epoch'}).click();await page.getByText('正文版本已变化，请重新加载文章',{exact:false}).waitFor();
   await page.getByRole('button',{name:'Switch account'}).click();await page.getByText('当前版本暂无摘要',{exact:false}).waitFor();
   assert.equal(await page.getByText('Current digest ownerA',{exact:true}).count(),0,'no account cache leak');
@@ -62,7 +64,7 @@ try{
   console.log(`PASS Chromium ${width}: retained reader generation, cached reload, original/legacy preservation, delayed article/close, epoch rejection and account isolation`);
   // Exercise actual page -> content response -> account-bound hook composition.
   await page.goto(`http://127.0.0.1:${server.address().port}/retained`);
-  await page.getByText('Retained page article',{exact:true}).click();
+  await page.getByText('Retained page article',{exact:true}).click();await openRecord();
   await page.getByText('当前版本暂无摘要',{exact:false}).waitFor();
   await page.getByRole('button',{name:'生成当前版本摘要'}).click();
   await page.getByText('Current digest owner'+retainedId,{exact:true}).waitFor();
