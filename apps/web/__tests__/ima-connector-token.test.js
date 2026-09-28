@@ -1,11 +1,16 @@
 // __tests__/ima-connector-token.test.js — the IMA connector's scoped bearer on /api/knowledge-save.
 // The Mac connector must not hold the all-powerful INTEGRATION_TOKEN: IMA_CONNECTOR_TOKEN may only
-// create or dedupe `channel: "ima"` items identified by an IMA media id, as the owner.
+// create or dedupe `channel: "ima"` items identified by an IMA media id, as the owner, through the
+// canonical IMA import (never the legacy save path).
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const save = vi.fn();
+const rpc = vi.fn();
 vi.mock("../app/api/lib/runtime/composition.js", () => ({
   createKnowledgeService: vi.fn(() => ({ save })),
+}));
+vi.mock("../app/api/lib/knowledge/supabase.js", () => ({
+  getServiceSupabase: vi.fn(() => ({ rpc })),
 }));
 
 import { POST } from "../app/api/knowledge-save/route.js";
@@ -41,16 +46,26 @@ beforeEach(() => {
   vi.stubEnv("IMA_CONNECTOR_TOKEN", SCOPED);
   vi.stubEnv("OWNER_USER_ID", OWNER);
   save.mockResolvedValue({ result: { ok: true, status: "queued" } });
+  rpc.mockResolvedValue({ data: { ok: true, status: "queued", saved_id: "s1", item_id: "i1", revision_id: "r1" }, error: null });
 });
 
 describe("IMA connector scoped token", () => {
-  it("creates an IMA item as the owner", async () => {
+  it("imports an IMA item canonically as the owner, never through the legacy save", async () => {
     const res = await POST(request(imaBody()));
     expect(res.status).toBe(200);
-    expect(save).toHaveBeenCalledTimes(1);
-    const [payload, options] = save.mock.calls[0];
-    expect(payload).toMatchObject({ channel: "ima", external: { id: MEDIA_ID } });
-    expect(options).toEqual({ userId: OWNER });
+    expect(await res.json()).toMatchObject({ status: "queued", id: "s1", canonical: { item_id: "i1" } });
+    expect(save).not.toHaveBeenCalled();
+    expect(rpc).toHaveBeenCalledTimes(1);
+    const [name, params] = rpc.mock.calls[0];
+    expect(name).toBe("knowledge_ima_import");
+    expect(params).toMatchObject({ p_user: OWNER, p_article: { external_id: MEDIA_ID, body: imaBody().extracted.content } });
+  });
+
+  it("passes the import's refusal through with its status", async () => {
+    rpc.mockResolvedValue({ data: { ok: false, code: "LEGACY_IDENTITY_REVIEW_REQUIRED" }, error: null });
+    const res = await POST(request(imaBody()));
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("IDENTITY_REVIEW_REQUIRED");
   });
 
   it.each([
@@ -65,6 +80,7 @@ describe("IMA connector scoped token", () => {
     expect(res.status).toBe(403);
     expect((await res.json()).code).toBe("IMA_CONNECTOR_SCOPE");
     expect(save).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("allows the idempotent strategies", async () => {
@@ -79,6 +95,7 @@ describe("IMA connector scoped token", () => {
     const res = await POST(request(imaBody()));
     expect(res.status).toBe(503);
     expect(save).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   });
 
   it("is not a credential when unset", async () => {
@@ -90,5 +107,7 @@ describe("IMA connector scoped token", () => {
   it("leaves the existing tokens unchanged", async () => {
     const res = await POST(request(imaBody({ channel: "telegram" }), "synthetic-private-writer"));
     expect(res.status).toBe(200);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(rpc).not.toHaveBeenCalled();
   });
 });
