@@ -7,7 +7,7 @@ vi.mock('../app/api/lib/services/knowledge-save.js', () => ({ saveKnowledge: vi.
 vi.mock('../app/api/lib/knowledge/legacy-capture-adapter.js', async importOriginal => ({ ...await importOriginal(), saveLegacyCapture: vi.fn(async () => ({ result: { status: 'queued' } })) }));
 // Keep the real consumer policy, but make this machine's marker deterministic.
 vi.mock('node:fs', async importOriginal => ({ ...await importOriginal(), lstatSync: vi.fn(() => { throw Object.assign(new Error('absent'), { code: 'ENOENT' }); }) }));
-vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ integrationBearerAuth: vi.fn(() => true) }));
+vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ integrationBearerAuth: vi.fn(() => true), imaConnectorBearer: vi.fn(() => false), imaConnectorScopeError: vi.fn(() => null) }));
 vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveUserIdOrOwner: vi.fn(async () => ({ userId: '11111111-1111-4111-8111-111111111111' })), buildScope: value => value }));
 import { integrationBearerAuth } from '../app/api/lib/auth/integration-auth.js';
 import { POST } from '../app/api/knowledge-save/route.js';
