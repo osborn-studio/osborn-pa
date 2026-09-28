@@ -19,6 +19,9 @@ BEGIN
   IF p_user IS NULL OR p_saved_ids IS NULL OR cardinality(p_saved_ids) > 100 THEN
     RAISE EXCEPTION 'INVALID_INPUT' USING errcode='22023';
   END IF;
+  -- The same owner serialization as brain_machine_access, taken before reading jobs, so a
+  -- concurrent revoke or enqueue is either fully visible or not yet started.
+  PERFORM 1 FROM public.knowledge_capture_account WHERE user_id=p_user FOR UPDATE;
   FOR l IN
     SELECT DISTINCT ON (j.saved_id) j.*
     FROM brain_machine_private.job j
@@ -28,6 +31,8 @@ BEGIN
     payload := NULL;
     IF l.revoked_at IS NOT NULL OR l.state='revoked' THEN st := 'revoked';
     ELSIF l.state IN ('held','failed') THEN st := l.state;
+    -- load turns expired unclaimed work into held; project the same without writing.
+    ELSIF l.state='pending' AND l.expires_at<=clock_timestamp() THEN st := 'held';
     ELSE
       -- Exactly the source validity `load` applies: identity, import mapping, legacy body,
       -- revision hash, size and pins. Anything it would reject shows no score.
