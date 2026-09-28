@@ -225,11 +225,16 @@ export async function runConnector({
         const item = state.items?.[id];
         if (!item || (entry.status !== "ingested" && entry.status !== "duplicate")) continue;
         const read = readStable(join(syncDir, item.filename), now(), stabilityMs);
-        if (read.sha256 && read.sha256 !== entry.sha256) summary.changed_after_ingest.push(id);
+        // Seeded entries were never read by the connector, so there is no baseline to compare with.
+        if (entry.sha256 && read.sha256 && read.sha256 !== entry.sha256) summary.changed_after_ingest.push(id);
       }
     }
 
-    for (const candidate of selectCandidates({ state, ledger, since, limit, now: now() })) {
+    // The limit counts articles actually handled: missing or still-changing files are skipped
+    // without using up the batch, so they cannot hold back the articles behind them.
+    let handled = 0;
+    for (const candidate of selectCandidates({ state, ledger, since, limit: Number.POSITIVE_INFINITY, now: now() })) {
+      if (handled >= limit) break;
       const { mediaId, filename } = candidate;
       const entry = ledger[mediaId] ?? { first_seen_at: new Date(now()).toISOString(), attempts: 0 };
       const settle = (status, fields) => {
@@ -238,6 +243,7 @@ export async function runConnector({
         save();
       };
       if (filename.includes("/") || filename.includes("\\") || filename.startsWith(".")) {
+        handled++;
         settle("review", { pa_code: "unsafe_filename" });
         summary.review++;
         continue;
@@ -251,6 +257,7 @@ export async function runConnector({
         summary.unstable.push(mediaId);
         continue;
       }
+      handled++;
       if (read.tooLarge) {
         settle("review", { pa_code: "article_too_large" });
         summary.review++;

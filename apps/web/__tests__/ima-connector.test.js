@@ -283,6 +283,32 @@ describe("runConnector", () => {
   });
 });
 
+describe("batch limit", () => {
+  it("does not let missing or still-changing files use up the batch", async () => {
+    const f = fixture([
+      { id: "wechatarticle_gone", synced_at: "2026-09-27T01:00:00Z" },
+      { id: "wechatarticle_busy", synced_at: "2026-09-27T02:00:00Z" },
+      { id: "wechatarticle_ready", synced_at: "2026-09-27T03:00:00Z" },
+    ]);
+    rmSync(join(f.syncDir, "wechatarticle_gone.md"));
+    const busy = join(f.syncDir, "wechatarticle_busy.md");
+    utimesSync(busy, NOW / 1000, NOW / 1000);
+    const summary = await run(f, vi.fn(), { dryRun: true, limit: 1 });
+    expect(summary.would_post).toEqual(["wechatarticle_ready"]);
+    expect(summary.missing).toEqual(["wechatarticle_gone"]);
+    expect(summary.unstable).toEqual(["wechatarticle_busy"]);
+  });
+});
+
+describe("recheck", () => {
+  it("does not report seeded entries, which have no recorded hash, as changed", async () => {
+    const f = fixture([{ id: "wechatarticle_a" }]);
+    seedLedger({ stateDir: f.stateDir, ids: ["wechatarticle_a"], now: () => NOW });
+    const summary = await run(f, vi.fn(), { dryRun: true, recheckIngested: true });
+    expect(summary.changed_after_ingest).toEqual([]);
+  });
+});
+
 describe("seed guard", () => {
   it("refuses a real run on an empty ledger when seeding is required, but allows a dry run", async () => {
     const f = fixture([{ id: "wechatarticle_a" }]);
