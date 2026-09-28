@@ -302,7 +302,16 @@ export async function runConnector({
           signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
         status = response.status;
-        answer = await response.json().catch(() => null);
+        try {
+          answer = await response.json();
+        } catch (error) {
+          // A 2xx whose body never arrived may or may not have been saved; resending is safe because
+          // PA dedupes by media id, so treat it as a transport failure rather than a review case.
+          if (response.ok) {
+            status = null;
+            transportError = error?.message ?? String(error);
+          }
+        }
       } catch (error) {
         transportError = error?.message ?? String(error);
       }
