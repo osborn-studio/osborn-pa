@@ -63,6 +63,20 @@ Mac 上不能放权限最大的 `INTEGRATION_TOKEN`。`/api/knowledge-save` 新�
 检查都在保存之前完成；原有两种令牌的行为不变。实现见 `app/api/lib/auth/integration-auth.js`
 （`imaConnectorBearer`、`imaConnectorScopeError`），测试见 `__tests__/ima-connector-token.test.js`。
 
+## 2b. 新 IMA 文章自动分析（owner 2026-09-28 决定）
+
+owner 决定新 IMA 文章不再逐篇点“分析”，改为常设授权；历史 1086 篇与其他渠道不在范围内。
+
+- 开关：PA 环境变量 `BRAIN_AUTO_ANALYSIS=ima`（且 `BRAIN_MACHINE_ENABLED=owner`）。删除该变量即撤销授权。
+- 触发：仅在专用令牌的请求**新建**文章（`queued`）后；重复文章不触发。
+  依次调用 `brain_machine_access` 的 `source` 与 `enqueue`，模型固定 `deepseek-flash`，
+  `authorization_id` 由内容修订 id 确定性生成（同一修订重试只对应一次授权、一个任务）。
+- 入库已提交，分析入队的结果只作为附加字段 `analysis: {state: queued|skipped|error, job_id?, code?}` 返回，
+  失败不改变入库结果；未入队的文章仍可在 Reader 手动授权。
+- 费用上限仍由云端 Brain 的预算账本（累计 300 元）和 `max_jobs` 控制；实测约 0.05 元/篇。
+- 代码：`apps/web/app/api/lib/brain-cloud/auto-analysis.js`；测试 `__tests__/brain-auto-analysis.test.js`、
+  `__tests__/ima-connector-token.test.js`。
+
 ## 3. 连接器行为（`apps/web/scripts/ima-connector.mjs`）
 
 - **候选**：同步状态里 `written: true` 的文章，台账里没有记录，或者到了重试时间的。

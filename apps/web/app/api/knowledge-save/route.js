@@ -15,6 +15,7 @@ import {
 
 import { createCaptureEntryHandler, captureError } from "../lib/knowledge/capture-entry.js";
 import { importImaArticle } from "../lib/knowledge/ima-import.js";
+import { autoAnalysisEnabled, autoAnalyzeSaved } from "../lib/brain-cloud/auto-analysis.js";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 
 const captureEntry = createCaptureEntryHandler();
@@ -93,11 +94,17 @@ export async function POST(request) {
   try {
     // The connector's articles take the canonical IMA import (legacy row + canonical identity and
     // revision in one transaction); the legacy save path would leave them unusable by Brain.
+    const db = imaConnector ? getServiceSupabase() : null;
     const { result, error, code, statusCode = 500 } = imaConnector
-      ? await importImaArticle(payload, { db: getServiceSupabase(), userId })
+      ? await importImaArticle(payload, { db, userId })
       : await createKnowledgeService(buildScope({ userId })).save(payload, { userId });
     if (error) {
       return withCors(NextResponse.json({ error, ...(code ? { code } : {}) }, { status: statusCode }));
+    }
+    // Standing owner authorization: a newly imported IMA article is analyzed without a Reader
+    // click. The import has committed; the enqueue outcome is additive and never changes it.
+    if (imaConnector && result?.status === "queued" && autoAnalysisEnabled()) {
+      result.analysis = await autoAnalyzeSaved({ db, userId, savedId: result.id });
     }
     return withCors(NextResponse.json(result));
   } catch (err) {
