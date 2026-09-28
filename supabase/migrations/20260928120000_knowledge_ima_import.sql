@@ -23,7 +23,7 @@ DECLARE
   v_ext text; v_url text; v_url_norm text; v_title text; v_body text;
   v_source_path text; v_source_name text; v_imported_at timestamptz;
   v_saved_url text; v_source_type text; v_body_hash text; v_tags text[] := ARRAY['source/ima','connector/ima'];
-  epoch bigint; hit_saved uuid; hit_item uuid; hit_removed boolean;
+  epoch bigint; hit_saved uuid; hit_item uuid; hit_canonical uuid; hit_removed boolean;
   saved public.saved_urls; v_permit uuid; applied jsonb;
 BEGIN
   IF current_setting('transaction_isolation')<>'read committed' THEN
@@ -64,16 +64,21 @@ BEGIN
   INSERT INTO public.knowledge_capture_account(user_id) VALUES(p_user) ON CONFLICT DO NOTHING;
   SELECT capture_epoch INTO epoch FROM public.knowledge_capture_account WHERE user_id=p_user FOR UPDATE;
 
-  -- External identity wins, as in the legacy service; an archived/removed hit is not revived.
+  -- External identity wins, as in the legacy service. A removed item is never revived or
+  -- reported as an accepted duplicate.
   SELECT s.id INTO hit_saved FROM public.saved_urls s WHERE s.user_id=p_user AND s.channel='ima' AND s.external_id=v_ext;
   IF FOUND THEN
-    SELECT i.id INTO hit_item FROM public.content_item i WHERE i.user_id=p_user AND i.saved_url_id=hit_saved AND i.removed_at IS NULL;
-    RETURN jsonb_build_object('ok',true,'status','duplicate','reason','external_id','saved_id',hit_saved,'item_id',hit_item);
+    SELECT i.id, i.canonical_id, i.removed_at IS NOT NULL INTO hit_item, hit_canonical, hit_removed
+      FROM public.content_item i WHERE i.user_id=p_user AND i.saved_url_id=hit_saved
+      ORDER BY (i.removed_at IS NULL) DESC, i.id LIMIT 1;
+    IF hit_removed THEN RETURN jsonb_build_object('ok',false,'code','ITEM_REMOVED'); END IF;
+    RETURN jsonb_build_object('ok',true,'status','duplicate','reason','external_id','saved_id',hit_saved,
+      'item_id',hit_item,'canonical_id',hit_canonical);
   END IF;
 
   IF v_url_norm IS NOT NULL THEN
     v_saved_url := v_url; v_source_type := 'webpage';
-    SELECT i.id, i.saved_url_id, i.removed_at IS NOT NULL INTO hit_item, hit_saved, hit_removed
+    SELECT i.id, i.saved_url_id, i.canonical_id, i.removed_at IS NOT NULL INTO hit_item, hit_saved, hit_canonical, hit_removed
       FROM public.content_item i
       WHERE i.user_id=p_user AND (i.url_norm=v_url_norm OR i.id IN (SELECT al.item_id FROM public.knowledge_identity_alias al
         WHERE al.user_id=p_user AND al.kind='url' AND al.normalization_version='url-conservative-v1'
@@ -83,7 +88,7 @@ BEGIN
     -- Only the audited note_clip / note: representation gets exact body identity.
     v_saved_url := 'note://ima/'||encode(sha256(convert_to(v_ext,'UTF8')),'hex'); v_source_type := 'note_clip';
     v_body_hash := encode(sha256(convert_to(v_body,'UTF8')),'hex');
-    SELECT i.id, i.saved_url_id, i.removed_at IS NOT NULL INTO hit_item, hit_saved, hit_removed
+    SELECT i.id, i.saved_url_id, i.canonical_id, i.removed_at IS NOT NULL INTO hit_item, hit_saved, hit_canonical, hit_removed
       FROM public.content_item i JOIN public.knowledge_identity_alias al ON al.item_id=i.id
       WHERE i.user_id=p_user AND al.user_id=p_user AND al.kind='body' AND al.normalization_version='body-exact-v1'
         AND al.alias_hash=v_body_hash
@@ -92,7 +97,7 @@ BEGIN
   IF hit_item IS NOT NULL THEN
     IF hit_removed THEN RETURN jsonb_build_object('ok',false,'code','ITEM_REMOVED'); END IF;
     RETURN jsonb_build_object('ok',true,'status','duplicate','reason',CASE WHEN v_url_norm IS NULL THEN 'body' ELSE 'url' END,
-      'saved_id',hit_saved,'item_id',hit_item);
+      'saved_id',hit_saved,'item_id',hit_item,'canonical_id',hit_canonical);
   END IF;
   SELECT s.id INTO hit_saved FROM public.saved_urls s WHERE s.user_id=p_user AND s.url=v_saved_url;
   IF FOUND THEN
@@ -121,7 +126,8 @@ BEGIN
       RETURN jsonb_build_object('ok',false,'code','LEGACY_IDENTITY_REVIEW_REQUIRED');
   END;
   RETURN jsonb_build_object('ok',true,'status','queued','saved_id',saved.id,
-    'item_id',applied->>'item_id','revision_id',applied->>'revision_id');
+    'item_id',applied->>'item_id','revision_id',applied->>'revision_id',
+    'canonical_id',(SELECT i.canonical_id FROM public.content_item i WHERE i.id=(applied->>'item_id')::uuid));
 END $$;
 
 REVOKE ALL ON FUNCTION public.knowledge_ima_import(uuid,jsonb) FROM PUBLIC,anon,authenticated;

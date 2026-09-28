@@ -53,11 +53,11 @@ export async function importImaArticle(payload, { db, userId }) {
   }
   const base = { ok: true, id: data?.saved_id, channel: 'ima', external_id: external.id };
   if (data?.ok === true && data.status === 'queued') {
-    return { result: { ...base, status: 'queued', canonical: { item_id: data.item_id, revision_id: data.revision_id },
+    return { result: { ...base, status: 'queued', canonical: { id: data.canonical_id, item_id: data.item_id, revision_id: data.revision_id },
       materialization_state: 'pending' } };
   }
   if (data?.ok === true && data.status === 'duplicate') {
-    return { result: { ...base, status: 'duplicate', duplicate_reason: data.reason, canonical: { item_id: data.item_id ?? null } } };
+    return { result: { ...base, status: 'duplicate', duplicate_reason: data.reason, canonical: { id: data.canonical_id ?? null, item_id: data.item_id ?? null } } };
   }
   return refusal('CAPTURE_UNAVAILABLE', 503);
 }

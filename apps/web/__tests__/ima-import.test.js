@@ -25,7 +25,7 @@ function db(data, error = null) {
 
 describe("importImaArticle", () => {
   it("sends one closed article to the service RPC with PA's URL normalization", async () => {
-    const client = db({ ok: true, status: "queued", saved_id: "s1", item_id: "i1", revision_id: "r1" });
+    const client = db({ ok: true, status: "queued", saved_id: "s1", item_id: "i1", canonical_id: "c1", revision_id: "r1" });
     const out = await importImaArticle(payload(), { db: client, userId: OWNER });
     expect(client.rpc).toHaveBeenCalledWith("knowledge_ima_import", {
       p_user: OWNER,
@@ -43,7 +43,7 @@ describe("importImaArticle", () => {
     expect(out).toEqual({
       result: {
         ok: true, status: "queued", id: "s1", channel: "ima", external_id: MEDIA_ID,
-        canonical: { item_id: "i1", revision_id: "r1" }, materialization_state: "pending",
+        canonical: { id: "c1", item_id: "i1", revision_id: "r1" }, materialization_state: "pending",
       },
     });
   });
@@ -55,9 +55,9 @@ describe("importImaArticle", () => {
   });
 
   it("reports duplicates with the existing identity", async () => {
-    const client = db({ ok: true, status: "duplicate", reason: "url", saved_id: "s0", item_id: "i0" });
+    const client = db({ ok: true, status: "duplicate", reason: "url", saved_id: "s0", item_id: "i0", canonical_id: "c0" });
     const out = await importImaArticle(payload(), { db: client, userId: OWNER });
-    expect(out.result).toMatchObject({ status: "duplicate", duplicate_reason: "url", id: "s0", canonical: { item_id: "i0" } });
+    expect(out.result).toMatchObject({ status: "duplicate", duplicate_reason: "url", id: "s0", canonical: { id: "c0", item_id: "i0" } });
   });
 
   it.each([

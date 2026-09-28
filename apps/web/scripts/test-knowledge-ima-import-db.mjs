@@ -81,6 +81,7 @@ try {
   // New web article: legacy row + canonical identity + unverified revision + import receipt.
   const first = importIma(article('wechatarticle_a'));
   assert.equal(first.ok, true); assert.equal(first.status, 'queued');
+  assert.equal(first.canonical_id, sql(`SELECT canonical_id FROM content_item WHERE id=${q(first.item_id)}`));
   const saved = JSON.parse(sql(`SELECT to_jsonb(s) FROM saved_urls s WHERE id=${q(first.saved_id)}`));
   assert.equal(saved.user_id, user); assert.equal(saved.channel, 'ima'); assert.equal(saved.external_id, 'wechatarticle_a');
   assert.equal(saved.url, 'https://mp.weixin.qq.com/s/wechatarticle_a?utm_source=x'); assert.equal(saved.source_type, 'webpage');
@@ -105,7 +106,7 @@ try {
   // Replays and identity duplicates never write.
   let before = counts();
   const replay = importIma(article('wechatarticle_a', { body: 'changed body' }));
-  assert.deepEqual([replay.status, replay.reason, replay.saved_id, replay.item_id], ['duplicate', 'external_id', first.saved_id, first.item_id]);
+  assert.deepEqual([replay.status, replay.reason, replay.saved_id, replay.item_id, replay.canonical_id], ['duplicate', 'external_id', first.saved_id, first.item_id, first.canonical_id]);
   const sameUrl = importIma(article('wechatarticle_other', { url: 'https://mp.weixin.qq.com/s/wechatarticle_a#frag', url_norm: 'https://mp.weixin.qq.com/s/wechatarticle_a' }));
   assert.deepEqual([sameUrl.status, sameUrl.reason, sameUrl.item_id], ['duplicate', 'url', first.item_id]);
   assert.deepEqual(counts(), before);
@@ -129,6 +130,7 @@ try {
   sql(`UPDATE content_item SET removed_at=now() WHERE id=${q(first.item_id)}`);
   const removed = importIma(article('wechatarticle_again', { url: 'https://mp.weixin.qq.com/s/wechatarticle_a', url_norm: 'https://mp.weixin.qq.com/s/wechatarticle_a' }));
   assert.deepEqual(removed, { ok: false, code: 'ITEM_REMOVED' }, 'a removed item is never revived');
+  assert.deepEqual(importIma(article('wechatarticle_a')), { ok: false, code: 'ITEM_REMOVED' }, 'nor accepted as a duplicate by its media id');
   sql(`UPDATE content_item SET removed_at=null WHERE id=${q(first.item_id)}`);
   assert.deepEqual(counts(), before);
 
