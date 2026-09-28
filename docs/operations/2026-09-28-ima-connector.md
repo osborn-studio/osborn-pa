@@ -38,7 +38,8 @@ Mac 上不能放权限最大的 `INTEGRATION_TOKEN`。`/api/knowledge-save` 新�
 ## 3. 连接器行为（`apps/web/scripts/ima-connector.mjs`）
 
 - **候选**：同步状态里 `written: true` 的文章，台账里没有记录，或者到了重试时间的。
-  按 `synced_at`、id 排序，每次最多 `--limit` 篇（默认 20，上限 200）。
+  按 `synced_at`、id 排序，每次最多处理 `--limit` 篇（默认 20，上限 200）；
+  文件缺失或仍在变化的文章只是跳过，不占名额，所以不会挡住后面的文章。
   默认不按时间过滤；`--since` 仍可用来人为设定下限。
 - **防止把历史全发一遍**：台账为空、又没给 `--since` 时，正式运行直接拒绝（`ledger_not_seeded`）；
   `--dry-run` 不受限制。台账先用 PA 里已有的 IMA id 播种（见 §5），这些文章会被记为 `duplicate/seeded`。
@@ -55,7 +56,7 @@ Mac 上不能放权限最大的 `INTEGRATION_TOKEN`。`/api/knowledge-save` 新�
 | 其他 4xx、未知的 2xx | `review` | 等人工处理 |
 
 - 输出一行 JSON 摘要：`posted ingested duplicate retry review failed`，以及 `would_post`、
-  `review_items`（id 和原因）、`unstable`、`missing`、`changed_after_ingest`（配合 `--recheck-ingested`）。
+  `review_items`（id 和原因）、`unstable`、`missing`、`changed_after_ingest`（配合 `--recheck-ingested`；只比较连接器自己读过、记有 sha256 的条目，播种条目没有基准，不参与）。
 - 同一时间只允许一个实例（状态目录里的 `.lock`，进程已不存在时自动回收）；台账原子写入。
 - 令牌文件权限必须是 0600，否则拒绝（`token_file_not_private`）。
 
