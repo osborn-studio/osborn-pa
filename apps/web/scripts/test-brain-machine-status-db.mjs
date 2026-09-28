@@ -100,6 +100,12 @@ try {
   assert.deepEqual(s[c.saved], { saved_id: c.saved, state: 'held', conclusion: null, values: null });
   assert.deepEqual(s[d.saved], { saved_id: d.saved, state: 'stale', conclusion: null, values: null }, 'a changed or removed source hides the result');
 
+  // An unclaimed job past its expiry can no longer run: shown as stopped, not in progress.
+  const x = fixture();
+  sql(`UPDATE brain_machine_private.job SET expires_at=clock_timestamp()-interval '1 minute' WHERE id=${q(x.job)}`);
+  assert.deepEqual(status([x.saved])[x.saved], { saved_id: x.saved, state: 'held', conclusion: null, values: null });
+  assert.equal(sql(`SELECT state FROM brain_machine_private.job WHERE id=${q(x.job)}`), 'pending', 'projection only; the reader writes nothing');
+
   // A changed legacy body with unchanged revision ids is rejected by load, so no score either.
   const e = fixture();
   publish(e.job, 'read', [3, 3, 3, 3, 3, 3, 3, 3]);
