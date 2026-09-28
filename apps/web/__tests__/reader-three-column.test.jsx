@@ -93,4 +93,39 @@ describe('PersonalArticleNotes keywords',()=>{
   expect(requests[1].options.method).toBe('PUT');
   expect(command).toMatchObject({keywords:['旧词','新词'],judgment:'verify',note:'',expected_revision:1});
  });
+
+ const load=async(keywords,requests)=>{
+  vi.stubGlobal('fetch',vi.fn((url,options)=>new Promise(resolve=>requests.push({url,options,resolve}))));
+  await render(<PersonalArticleNotes savedId="A" accountKey="owner"/>);
+  await act(async()=>requests[0].resolve(Response.json({ok:true,saved_id:'A',revision:1,keywords,note:'',judgment:'unrated'})));
+ };
+ it('removes a keyword and saves the rest',async()=>{
+  const requests=[];await load(['保留','删除'],requests);
+  await act(async()=>button('删除关键词 删除').click());
+  expect(JSON.parse(requests[1].options.body)).toMatchObject({keywords:['保留'],expected_revision:1});
+ });
+ it('rejects a thirteenth keyword without touching the draft',async()=>{
+  const requests=[];await load(Array.from({length:12},(_,i)=>`词${i}`),requests);
+  await act(async()=>button('+ 添加').click());
+  const input=host.querySelector('input[aria-label="我的关键词"]');
+  await act(async()=>{const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(input,'第十三');input.dispatchEvent(new Event('input',{bubbles:true}));});
+  await act(async()=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
+  expect(requests).toHaveLength(1);
+  expect(host.textContent).toContain('最多 12 个关键词');
+  expect(host.textContent).not.toContain('第十三×');
+ });
 });
+
+describe('ReadingPanel on phones',()=>{
+ it('places the record sheet below the playback bar instead of over it',async()=>{
+  const tts={progress:0,speed:1,voice:'v',seekTo:()=>{},skipForward:()=>{},cycleSpeed:()=>{},changeVoice:()=>{}};
+  await render(<ReadingPanel article={{id:'A',title:'T',read_at:null}} content="Body" ttsState="playing" ttsProps={tts} onToggleRead={()=>{}} onToggleStar={()=>{}} onArchive={()=>{}} onClose={()=>{}} onTtsToggle={()=>{}} onTtsStop={()=>{}} isMobile/>);
+  const sheet=host.querySelector('section[aria-label="我的记录"]');
+  expect(sheet.style.position).not.toBe('fixed');
+  const player=sheet.previousElementSibling;
+  expect(player).toBeTruthy();
+  expect(player.textContent).not.toBe('');
+  expect(sheet.querySelector('button[aria-expanded="false"]').textContent).toContain('我的记录');
+ });
+});
+

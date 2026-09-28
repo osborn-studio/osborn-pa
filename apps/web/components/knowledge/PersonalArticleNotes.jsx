@@ -54,11 +54,19 @@ export default function PersonalArticleNotes({savedId,accountKey,onDirtyChange})
  }
  const [adding,setAdding]=useState(false),[newKeyword,setNewKeyword]=useState('');
  const mine=loaded?[...new Set(draft.keywords.split(/[,，\n]/).map(w=>w.trim()).filter(Boolean))]:[];
+ function commitKeywords(words){
+  const next={...draft,keywords:words.join('，')};
+  dirty.current=true;onDirtyChange?.(true);setDraft(next);save(null,next);
+ }
  function addKeyword(e){
   e.preventDefault();const word=newKeyword.trim();if(!word)return;
-  const next={...draft,keywords:[...new Set([...mine,word])].join('，')};
-  dirty.current=true;onDirtyChange?.(true);setDraft(next);setNewKeyword('');setAdding(false);save(null,next);
+  // Validate before touching the draft, so a rejected keyword never blocks later saves.
+  if(mine.includes(word)){setNewKeyword('');setAdding(false);return;}
+  if(mine.length>=12){setMessage('最多 12 个关键词，请先删除一个。');return;}
+  if(word.length>40||/[\u0000\uD800-\uDFFF]/u.test(word)){setMessage('关键词不超过 40 字，且不能包含特殊字符。');return;}
+  setNewKeyword('');setAdding(false);commitKeywords([...mine,word]);
  }
+ const removeKeyword=word=>commitKeywords(mine.filter(w=>w!==word));
  const heading={fontSize:12,fontWeight:600,color:'var(--text-muted, #8a97a8)',letterSpacing:'0.04em',margin:0};
  const chip={display:'inline-flex',alignItems:'center',minHeight:28,padding:'0 10px',borderRadius:6,background:'var(--bg-3, #162236)',fontSize:12.5};
  const quiet={minHeight:32,padding:0,border:'none',background:'transparent',color:'var(--text-muted, #8a97a8)',fontSize:12.5,cursor:'pointer',textAlign:'left'};
@@ -68,7 +76,7 @@ export default function PersonalArticleNotes({savedId,accountKey,onDirtyChange})
     <div style={{display:'grid',gap:8}}>
      <h3 style={heading}>我的关键词</h3>
      <div style={{display:'flex',flexWrap:'wrap',gap:6,alignItems:'center'}}>
-      {mine.map(w=><span key={w} style={chip}>{w}</span>)}
+      {mine.map(w=><span key={w} style={{...chip,gap:4,paddingRight:2}}>{w}<button type="button" aria-label={`删除关键词 ${w}`} onClick={()=>removeKeyword(w)} style={{minWidth:28,minHeight:28,padding:0,border:'none',background:'transparent',color:'var(--text-muted, #8a97a8)',cursor:'pointer'}}>×</button></span>)}
       {!adding&&<button type="button" onClick={()=>setAdding(true)} style={{...chip,border:'1px dashed var(--border-glow, rgba(100,210,255,0.28))',background:'transparent',color:'var(--text-muted, #8a97a8)',cursor:'pointer'}}>+ 添加</button>}
      </div>
      {adding&&<div style={{display:'flex',gap:6}}>
