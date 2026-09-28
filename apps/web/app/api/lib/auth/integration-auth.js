@@ -31,6 +31,36 @@ export function integrationBearerAuth(request) {
   return false;
 }
 
+/**
+ * IMA connector tier: IMA_CONNECTOR_TOKEN may only create or dedupe `channel: "ima"` items
+ * identified by an IMA media id, as the owner (see imaConnectorScopeError). It is recognised only
+ * when set and distinct from the other tokens, so a shared value never narrows or widens them.
+ */
+export function imaConnectorBearer(request) {
+  const tok = bearerToken(request);
+  const scoped = process.env.IMA_CONNECTOR_TOKEN;
+  if (!tok || !scoped || tok !== scoped) return false;
+  return scoped !== process.env.INTEGRATION_TOKEN && scoped !== process.env.INBOX_TOKEN;
+}
+
+const IMA_CONNECTOR_FIELDS = new Set(["type", "content", "channel", "extracted", "external", "strategy"]);
+const IMA_MEDIA_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,255}$/;
+
+/** Why a body is outside the IMA connector's scope, or null when it is allowed. */
+export function imaConnectorScopeError(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return "body must be an object";
+  const extra = Object.keys(body).filter((key) => !IMA_CONNECTOR_FIELDS.has(key));
+  if (extra.length) return `unexpected fields: ${extra.sort().join(", ")}`;
+  if (body.channel !== "ima") return "channel must be ima";
+  if (body.type !== "url" && body.type !== "text") return "type must be url or text";
+  const id = body.external?.id;
+  if (typeof id !== "string" || !IMA_MEDIA_ID.test(id)) return "external.id must be an IMA media id";
+  if (body.strategy !== undefined && body.strategy !== "auto" && body.strategy !== "skip") {
+    return "strategy must be auto or skip";
+  }
+  return null;
+}
+
 /** Private-integration bearer only (sync). Never matches the inbox token. */
 export function privilegedBearerAuth(request) {
   const tok = bearerToken(request);

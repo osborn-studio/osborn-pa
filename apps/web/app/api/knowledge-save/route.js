@@ -6,8 +6,12 @@
 import { NextResponse } from "next/server";
 import { createKnowledgeSavePayload } from "@osborn-pa/sdk";
 import { createKnowledgeService } from "../lib/runtime/composition.js";
-import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
-import { integrationBearerAuth } from "../lib/auth/integration-auth.js";
+import { resolveUserIdOrOwner, buildScope, getOwnerUserId } from "../lib/auth/resolve-user.js";
+import {
+  imaConnectorBearer,
+  imaConnectorScopeError,
+  integrationBearerAuth,
+} from "../lib/auth/integration-auth.js";
 
 import { createCaptureEntryHandler, captureError } from "../lib/knowledge/capture-entry.js";
 
@@ -44,8 +48,9 @@ export async function POST(request) {
   if (request.headers.has("X-PA-Capture-Protocol")) {
     return withCors(await captureEntry(request));
   }
-  // Auth
-  if (!auth(request)) {
+  // Auth: the IMA connector's scoped token, or the capture tokens.
+  const imaConnector = imaConnectorBearer(request);
+  if (!imaConnector && !auth(request)) {
     return withCors(NextResponse.json({ error: "Unauthorized" }, { status: 401 }));
   }
 
@@ -61,6 +66,13 @@ export async function POST(request) {
     return withCors(captureError("CAPTURE_PROTOCOL_REQUIRED", 400));
   }
 
+  if (imaConnector) {
+    const scopeError = imaConnectorScopeError(body);
+    if (scopeError) {
+      return withCors(NextResponse.json({ error: scopeError, code: "IMA_CONNECTOR_SCOPE" }, { status: 403 }));
+    }
+  }
+
   let payload;
   try {
     payload = createKnowledgeSavePayload(body);
@@ -70,7 +82,11 @@ export async function POST(request) {
 
   // Phase 3 scoping：解析请求身份 → 写入 stamp user_id；
   // MULTI_TENANT_READS 打开前读仍全局（buildScope.scopeReads=false）
-  const { userId } = await resolveUserIdOrOwner(request);
+  // The scoped connector token always acts as the owner and fails closed without one.
+  const { userId } = imaConnector ? { userId: getOwnerUserId() } : await resolveUserIdOrOwner(request);
+  if (imaConnector && !userId) {
+    return withCors(NextResponse.json({ error: "Owner not configured", code: "OWNER_UNCONFIGURED" }, { status: 503 }));
+  }
   const service = createKnowledgeService(buildScope({ userId }));
 
   try {
