@@ -212,6 +212,14 @@ describe("runConnector", () => {
     expect(summary.review_items).toEqual([{ id: "wechatarticle_b", code: "frontmatter_missing" }]);
   });
 
+  it("retries when a 2xx response body cannot be read, since PA dedupes the resend", async () => {
+    const f = fixture([{ id: "wechatarticle_a" }]);
+    const fetchImpl = vi.fn(async () => ({ status: 200, ok: true, json: async () => { throw new TypeError("terminated"); } }));
+    const summary = await run(f, fetchImpl);
+    expect(summary).toMatchObject({ retry: 1, review: 0 });
+    expect(ledger(f).wechatarticle_a).toMatchObject({ status: "retry", attempts: 1, last_error: "terminated" });
+  });
+
   it("gives up after the maximum attempts", async () => {
     const f = fixture([{ id: "wechatarticle_a" }]);
     const fetchImpl = vi.fn(async () => paResponse(500, {}));
