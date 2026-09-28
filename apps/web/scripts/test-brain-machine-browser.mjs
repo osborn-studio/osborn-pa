@@ -43,6 +43,9 @@ try{
   await page.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.getByText('Synthetic analysis A',{exact:true}).waitFor().catch(async e=>{console.error({errors,text:await page.locator('body').innerText(),calls});throw e;});
+  // Reader redesign: on phones "我的记录" is a bottom sheet, collapsed when an article opens.
+  const openRecord=async()=>{if(width<700)await page.getByRole('button',{name:/^我的记录/}).dispatchEvent('click');};
+  await openRecord();
   await page.getByText('AI 分析，未经人工复核；引用与原文逐字核对，观点尚未验证。',{exact:true}).waitFor();
   await page.getByText('八维评分与依据',{exact:true}).click();assert.equal(await page.locator('dt').count(),8);
   await page.getByText('关键判断与原文引用',{exact:true}).click();await page.getByText('Synthetic claim',{exact:true}).waitFor();
@@ -51,7 +54,7 @@ try{
   failFeedback=true;await page.getByRole('button',{name:'有帮助',exact:true}).click();await page.getByRole('alert').waitFor();
   await page.getByRole('button',{name:'有帮助',exact:true}).click();await page.getByText('你的反馈：有帮助。已保存到 PA；等待 Brain 回执。',{exact:true}).waitFor();
   const decisions=calls.filter(c=>c.action==='feedback');assert.equal(decisions.length,2);assert.deepEqual(decisions[0],decisions[1],'lost response retries exact event, revision and decision');
-  await page.reload();await page.getByText('你的反馈：有帮助。已保存到 PA；等待 Brain 回执。',{exact:true}).waitFor();
+  await page.reload();await page.getByText('Synthetic analysis A',{exact:true}).waitFor();await openRecord();await page.getByText('你的反馈：有帮助。已保存到 PA；等待 Brain 回执。',{exact:true}).waitFor();
   assert.equal(calls.filter(c=>c.action==='feedback').length,2,'reload never invents a decision');
   holdNext=true;await page.getByRole('button',{name:'重新加载分析'}).click();await waitHeld();
   await page.getByRole('button',{name:'Article B',exact:true}).click();held();held=null;
@@ -64,7 +67,7 @@ try{
   assert.equal(await page.getByText('Synthetic analysis A',{exact:true}).count(),0,'session failure hides prior analysis');
   await page.getByRole('button',{name:'重新加载分析'}).focus();await page.keyboard.press('Enter');
   await page.getByText('请登录后查看分析。',{exact:true}).waitFor();assert.equal(errors.length,0,errors.join('\n'));
-  denied=false;await page.reload();await page.getByText('Synthetic analysis A',{exact:true}).waitFor();
+  denied=false;await page.reload();await page.getByText('Synthetic analysis A',{exact:true}).waitFor();await openRecord();
   await page.getByText('停止或撤回本次分析',{exact:true}).click();await page.getByRole('button',{name:'撤回本次任务授权'}).click();
   await page.getByRole('button',{name:'重新授权分析（可能再次产生调用）'}).waitFor();
   assert.equal(await page.getByText('Synthetic analysis A',{exact:true}).count(),0);

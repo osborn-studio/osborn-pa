@@ -1,75 +1,61 @@
 'use client';
-import {useEffect,useRef,useState} from 'react';
-const names={relevance:'相关性',verifiability:'可核验性',novelty:'新颖性',freshness:'时效性',explanatory_depth:'解释深度',actionability:'可行动性',corroboration:'交叉佐证',attention_return:'注意力回报'};
+import {analysisVerdict} from '../../app/api/lib/brain-cloud/verdict.js';
+// The cloud analysis section of the Reader's "我的记录" sidebar (Reader redesign 2026-09-28).
+// Presentation only: state and commands come from useMachineAnalysis, shared with the verdict
+// strip above the article, which is where the summary is shown.
+export const dimensionNames={relevance:'相关性',verifiability:'可核验性',novelty:'新颖性',freshness:'时效性',explanatory_depth:'解释深度',actionability:'可行动性',corroboration:'交叉佐证',attention_return:'注意力回报'};
 const feedbackLabels={useful:'有帮助',not_useful:'帮助不大',needs_correction:'需要纠正'};
-const errors={scope_denied:'请登录后查看分析。',session_required:'请登录后记录你自己的判断。',machine_disabled:'云端分析尚未启用。',BRAIN_SOURCE_OR_GRANT_HELD:'来源或授权已变化，分析暂停展示。',BRAIN_FEEDBACK_CONFLICT:'反馈版本已变化，请重新加载后再决定。',BRAIN_AUTHORIZATION_REQUIRED:'来源已更新，请重新加载后授权。',BRAIN_NO_BODY:'当前没有可分析的正文。',BRAIN_SOURCE_TOO_LARGE:'正文超过本批处理上限，已保留原文。'};
-async function request(body,signal){
- const bounded=AbortSignal.any([signal,AbortSignal.timeout(15000)]);
- let response,value;
- try{response=await fetch('/api/brain-machine',{method:'POST',credentials:'same-origin',cache:'no-store',signal:bounded,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
- value=await response.json();}catch{throw new Error('暂时无法核对分析状态，请重新加载。');}
- if(!response.ok||value.ok!==true)throw Object.assign(new Error(errors[value.code]||'暂时无法核对分析状态，请重新加载。'),{code:value.code});return value;
+const heading={fontSize:12,fontWeight:600,color:'var(--text-muted, #8a97a8)',letterSpacing:'0.04em',margin:0};
+const chip={display:'inline-flex',alignItems:'center',minHeight:28,padding:'0 10px',borderRadius:6,background:'var(--bg-3, #162236)',color:'var(--text, #e0e6ed)',fontSize:12.5};
+const quote={whiteSpace:'pre-wrap',margin:'8px 0',paddingLeft:12,borderLeft:'2px solid var(--primary, #4ecdc4)'};
+const textButton={minHeight:32,padding:0,border:'none',background:'transparent',color:'var(--primary, #4ecdc4)',fontSize:12.5,cursor:'pointer',textAlign:'left'};
+export function verdictOf(artifact){
+ return artifact?analysisVerdict({conclusion:artifact.conclusion,values:(artifact.dimensions||[]).map(d=>d.value)}):null;
 }
-const panel={border:'1px solid var(--border, rgba(232,230,225,.2))',padding:16,borderRadius:8,margin:'20px 0',overflowWrap:'anywhere',lineHeight:1.6};
-export default function MachineAnalysis({savedId,originalBody,sourcePins,accountKey}){
- const key=JSON.stringify([savedId,originalBody,sourcePins,accountKey]);
- const [view,setView]=useState(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[reload,setReload]=useState(0);
- const live=useRef(0),controller=useRef(null),pending=useRef(null);
- useEffect(()=>{
-  const serial=++live.current,abort=new AbortController();controller.current=abort;setView(null);setError('');setBusy(false);pending.current=null;
-  if(typeof originalBody!=='string'||!accountKey)return()=>{++live.current;abort.abort();};
-  request({action:'load',saved_id:savedId},abort.signal).then(async data=>{
-   const pins=data.pins;
-   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(originalBody));
-   const bodyHash=Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
-   if(!pins||pins.saved_id!==savedId||pins.body_hash!==bodyHash||data.job&&data.job.user_id!==accountKey||sourcePins&&['item_id','revision_id','body_hash','capture_epoch'].some(k=>sourcePins[k]!=null&&sourcePins[k]!==pins[k]))throw new Error('正文版本已变化，请重新加载文章。');
-   if(live.current===serial)setView({...data,savedId,key});
-  }).catch(e=>{if(live.current===serial&&!abort.signal.aborted)setError(e.message);});
-  return()=>{++live.current;abort.abort();};
- },[key,reload]); // key binds the displayed original, canonical pins and account
- useEffect(()=>{const visibility=()=>{if(document.visibilityState==='hidden'){++live.current;controller.current?.abort();setView(null);}else setReload(x=>x+1);};document.addEventListener('visibilitychange',visibility);return()=>document.removeEventListener('visibilitychange',visibility);},[]);
- const current=view?.key===key?view:null;
- async function run(fn){if(busy)return;const serial=live.current;setBusy(true);setError('');try{await fn(serial);}catch(e){if(live.current===serial&&!controller.current?.signal.aborted)setError(e.message);}finally{if(live.current===serial)setBusy(false);}}
- const refresh=()=>setReload(x=>x+1);
- const enqueue=()=>run(async serial=>{
-  if(!current?.pins)throw new Error('来源已更新，请重新加载后授权。');
-  const data=await request({action:'enqueue',authorization_id:crypto.randomUUID(),saved_id:savedId,pins:current.pins,model:'deepseek-flash',authorize_external_processing:true},controller.current.signal);
-  if(serial===live.current)setView({...data,savedId,key});
- });
- const revoke=()=>run(async serial=>{
-  await request({action:'revoke',job_id:current.job.id},controller.current.signal);
-  if(serial===live.current)refresh();
- });
- const feedback=value=>run(async serial=>{
-  if(!current?.artifact)return;
-  // A lost response can be retried only with the same event and decision.
-  const command=pending.current||{action:'feedback',job_id:current.job.id,event_id:crypto.randomUUID(),expected_revision:current.feedback?.revision||0,value};
-  pending.current=command;
-  let data;
-  try{data=await request(command,controller.current.signal);}catch(error){if(serial===live.current&&['BRAIN_FEEDBACK_CONFLICT','BRAIN_EVENT_CONFLICT','BRAIN_SOURCE_OR_GRANT_HELD','session_required'].includes(error.code))pending.current=null;throw error;}
-  if(serial===live.current){pending.current=null;setView(v=>!v.feedback||data.feedback.revision>=v.feedback.revision?{...v,feedback:data.feedback,feedback_delivery:'pending'}:v);}
- });
- const a=current?.artifact;
- const held=current?.job&&['held','failed','revoked'].includes(current.job.state);
- return <section aria-label="云端 AI 分析" style={panel} aria-busy={busy}>
-  <h2 style={{fontSize:16,margin:'0 0 8px'}}>云端 AI 分析</h2>
-  <p>AI 分析，未经人工复核；引用与原文逐字核对，观点尚未验证。</p>
-  {!current&&!error&&<p role="status">{typeof originalBody!=='string'?'原文暂不可用，请重新加载文章。':'正在核对来源和分析状态…'}</p>}
-  {current&&!a&&<p role="status">{held?'上次分析已停止，需要你重新授权后才会再调用模型。':current.job?'已进入分析队列；结果尚未回传。':'此文尚无云端分析。'}</p>}
-  {current&&(!current.job||held)&&<><p>授权后，本篇正文会发送至 DeepSeek 进行分析。</p><button type="button" disabled={busy} onClick={enqueue}>{held?'重新授权分析（可能再次产生调用）':'授权 DeepSeek 分析此文'}</button></>}
+export default function MachineAnalysis({analysis}){
+ const {current,artifact:a,held,busy,error,originalAvailable,pendingValue,enqueue,revoke,feedback,refresh}=analysis;
+ const bars=a?.dimensions||[];
+ return <section aria-label="云端 AI 分析" aria-busy={busy} style={{display:'grid',gap:16,overflowWrap:'anywhere',lineHeight:1.55}}>
+  <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:8}}>
+   <h2 style={{fontSize:14,margin:0}}>云端 AI 分析</h2>
+   {a&&<span style={{fontSize:11.5,color:'var(--text-muted, #8a97a8)'}}>{a.model} · {a.source_completeness==='partial'?'部分正文':'来源完整性未知'}</span>}
+  </div>
+  <p style={{margin:0,fontSize:12,color:'var(--text-muted, #8a97a8)'}}>AI 分析，未经人工复核；引用与原文逐字核对，观点尚未验证。</p>
+  {!current&&!error&&<p role="status" style={{margin:0,fontSize:13}}>{!originalAvailable?'原文暂不可用，请重新加载文章。':'正在核对来源和分析状态…'}</p>}
+  {current&&!a&&<p role="status" style={{margin:0,fontSize:13}}>{held?'上次分析已停止，需要你重新授权后才会再调用模型。':current.job?'已进入分析队列；结果尚未回传。':'此文尚无云端分析。'}</p>}
+  {current&&(!current.job||held)&&<div style={{display:'grid',gap:8}}><p style={{margin:0,fontSize:13}}>授权后，本篇正文会发送至 DeepSeek 进行分析。</p><button type="button" disabled={busy} onClick={enqueue} style={{minHeight:40}}>{held?'重新授权分析（可能再次产生调用）':'授权 DeepSeek 分析此文'}</button></div>}
   {a&&<>
-   <p style={{whiteSpace:'pre-wrap'}}>{a.summary}</p>
-   <details><summary>八维评分与依据</summary><dl>{a.dimensions.map(d=><div key={d.id}><dt><strong>{names[d.id]}</strong> · {d.value===null?'暂不评分':`${d.value} / 3`}</dt><dd style={{margin:'4px 0 16px'}}>{d.reason}{d.evidence.kind==='source'?<blockquote style={{whiteSpace:'pre-wrap',margin:'8px 0',paddingLeft:12,borderLeft:'2px solid var(--primary, #4ecdc4)'}}>{d.evidence.quote}</blockquote>:<p>依据：{d.evidence.basis}</p>}</dd></div>)}</dl></details>
-   <details><summary>关键判断与原文引用</summary>{a.claims.length?a.claims.map((c,i)=><div key={i}><p>{c.text}</p><blockquote style={{whiteSpace:'pre-wrap',margin:'8px 0',paddingLeft:12,borderLeft:'2px solid var(--primary, #4ecdc4)'}}>{c.quote}</blockquote></div>):<p>本次没有可展示的关键判断。</p>}</details>
-   <p>来源完整性：{a.source_completeness==='partial'?'部分正文':'未知'} · {a.model}</p>
-   <fieldset disabled={busy} style={{border:0,padding:0,marginTop:16}}><legend>这份分析对你有帮助吗？</legend><div style={{display:'flex',flexWrap:'wrap',gap:8}}>{Object.entries(feedbackLabels).map(([value,label])=><button key={value} type="button" disabled={!!pending.current&&pending.current.value!==value} onClick={()=>feedback(value)}>{label}</button>)}</div></fieldset>
-   {current.feedback&&<p role="status">你的反馈：{feedbackLabels[current.feedback.value]}。已保存到 PA；{current.feedback_delivery==='acknowledged'?'Brain 已确认收妥。':'等待 Brain 回执。'}</p>}
+   <fieldset disabled={busy} style={{border:0,padding:0,margin:0,minWidth:0,display:'grid',gap:8}}>
+    <legend style={{...heading,marginBottom:8}}>这篇对我</legend>
+    <div style={{display:'grid',gridTemplateColumns:'repeat(3, minmax(0, 1fr))',gap:6}}>
+     {Object.entries(feedbackLabels).map(([value,label])=>{const on=current.feedback?.value===value;return <button key={value} type="button" aria-pressed={on} disabled={!!pendingValue&&pendingValue!==value} onClick={()=>feedback(value)} style={{minHeight:40,borderRadius:8,border:`1px solid ${on?'rgba(78,205,196,0.5)':'var(--border, rgba(100,210,255,0.14))'}`,background:on?'rgba(78,205,196,0.16)':'var(--bg-2, #111a2b)',color:on?'var(--primary-bright, #7eeee5)':'var(--text, #e0e6ed)',fontWeight:600,cursor:'pointer'}}>{label}</button>;})}
+    </div>
+   </fieldset>
+   {current.feedback&&<p role="status" style={{margin:0,fontSize:12.5}}>你的反馈：{feedbackLabels[current.feedback.value]}。已保存到 PA；{current.feedback_delivery==='acknowledged'?'Brain 已确认收妥。':'等待 Brain 回执。'}</p>}
+   {a.topics?.length>0&&<div style={{display:'grid',gap:8}}>
+    <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline'}}><h3 style={heading}>关键词</h3><span style={{fontSize:11,color:'var(--text-muted, #8a97a8)'}}>由云分析生成</span></div>
+    <ul aria-label="云分析关键词" style={{listStyle:'none',margin:0,padding:0,display:'flex',flexWrap:'wrap',gap:6}}>{a.topics.map(t=><li key={t} style={chip}>{t}</li>)}</ul>
+   </div>}
+   <div style={{display:'grid',gap:8}}>
+    <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline'}}><h3 style={heading}>八维评分</h3><span style={{fontSize:11,color:'var(--text-muted, #8a97a8)'}}>每项 0–3</span></div>
+    <ul aria-label="八维评分" style={{listStyle:'none',margin:0,padding:0,display:'grid',gap:7}}>{bars.map(d=><li key={d.id} style={{display:'grid',gridTemplateColumns:'78px minmax(0, 1fr) 30px',alignItems:'center',gap:10,fontSize:12.5}}>
+     <span>{dimensionNames[d.id]}</span>
+     <span aria-hidden="true" style={{height:6,borderRadius:3,background:'var(--bg-4, #1c2b42)',overflow:'hidden'}}><span style={{display:'block',height:6,borderRadius:3,width:d.value===null?0:`${Math.round(d.value/3*100)}%`,background:d.value>=3?'var(--primary, #4ecdc4)':d.value===2?'#3a9e97':'var(--accent, #e8a87c)'}}/></span>
+     <span style={{textAlign:'right',fontVariantNumeric:'tabular-nums'}}>{d.value===null?'—':d.value}</span>
+    </li>)}</ul>
+    <details><summary style={{...textButton,display:'list-item'}}>八维评分与依据</summary><dl style={{margin:'8px 0 0'}}>{bars.map(d=><div key={d.id}><dt style={{fontSize:13}}><strong>{dimensionNames[d.id]}</strong> · {d.value===null?'暂不评分':`${d.value} / 3`}</dt><dd style={{margin:'4px 0 14px',fontSize:12.5}}>{d.reason}{d.evidence.kind==='source'?<blockquote style={quote}>{d.evidence.quote}</blockquote>:<p>依据：{d.evidence.basis}</p>}</dd></div>)}</dl></details>
+    <details><summary style={{...textButton,display:'list-item'}}>关键判断与原文引用</summary>{a.claims.length?a.claims.map((c,i)=><div key={i} style={{fontSize:12.5}}><p>{c.text}</p><blockquote style={quote}>{c.quote}</blockquote></div>):<p style={{fontSize:12.5}}>本次没有可展示的关键判断。</p>}</details>
+   </div>
+   {a.next_actions?.length>0&&<div style={{display:'grid',gap:8}}>
+    <h3 style={heading}>建议下一步</h3>
+    <ul style={{margin:0,paddingLeft:18,display:'grid',gap:4,fontSize:13}}>{a.next_actions.map((x,i)=><li key={i}>{x}</li>)}</ul>
+   </div>}
   </>}
-  {current?.job&&!held&&<details><summary>停止或撤回本次分析</summary>
-   <p>撤回只针对本次任务，并隐藏其结果。已发出的模型调用可能仍会计费；再次授权可能产生新的调用。已经记录的阅读反馈仍会送达 Brain。</p>
-   <button type="button" disabled={busy} onClick={revoke}>撤回本次任务授权</button>
+  {current?.job&&!held&&<details><summary style={{...textButton,color:'var(--text-muted, #8a97a8)',display:'list-item'}}>停止或撤回本次分析</summary>
+   <p style={{fontSize:12.5}}>撤回只针对本次任务，并隐藏其结果。已发出的模型调用可能仍会计费；再次授权可能产生新的调用。已经记录的阅读反馈仍会送达 Brain。</p>
+   <button type="button" disabled={busy} onClick={revoke} style={{minHeight:40}}>撤回本次任务授权</button>
   </details>}
-  {error&&<p role="alert">{error}</p>}
-  <button type="button" onClick={refresh}>重新加载分析</button>
+  {error&&<p role="alert" style={{margin:0,fontSize:13}}>{error}</p>}
+  <button type="button" onClick={refresh} style={{...textButton,color:'var(--text-muted, #8a97a8)'}}>重新加载分析</button>
  </section>;
 }
