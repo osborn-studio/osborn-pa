@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { TRANSLATION_RECIPE } from '../app/api/lib/knowledge/translation-artifacts.js';
+import { SEED_TRANSLATION_RECIPE as TRANSLATION_RECIPE } from './helpers/seed-contracts.js';
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
