@@ -8,5 +8,6 @@ export default defineConfig({
     globals: true,
     environment: "node",
     include: ["__tests__/**/*.test.{js,jsx}"],
+    setupFiles: ["./__tests__/setup/llm-config.js"],
   },
 });
