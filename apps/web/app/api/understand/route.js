@@ -11,6 +11,7 @@
 import { NextResponse } from "next/server";
 import { auth, shanghaiToday, unauthorized } from "../lib/notion";
 import { callLLM } from "../lib/llm";
+import { usageRecorder } from "../lib/llm/usage.js";
 import { getMemory, appendMemory } from "../lib/memory";
 import { createUnderstandActionService } from "../lib/runtime/composition.js";
 import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
@@ -62,7 +63,11 @@ export async function POST(request) {
   const userMsg = memory.length > 0
     ? `[用户最新消息，请根据此消息分类] ${input.trim()}`
     : input.trim();
-  const llmResult = await callLLM({
+  // One usage recorder and the request signal for classification and semantic matching.
+  const usage = usageRecorder();
+  const llm = (opts) => callLLM({ ...opts, signal: request.signal, usage });
+  const llmResult = await llm({
+    task: "understand",
     system: buildUnderstandSystemPrompt(today),
     user: userMsg,
     context: memory,
@@ -71,7 +76,7 @@ export async function POST(request) {
   // LLM 失败时优雅降级为 unknown（而不是返回 500 错误）
   let classified;
   if (!llmResult.ok) {
-    if (llmResult.error === "OPENAI_API_KEY 未配置") {
+    if (llmResult.error === "LLM_NOT_CONFIGURED") {
       return NextResponse.json({
         status: "error",
         reply_text: "OSBORN 服务未配置，请联系管理员。",
@@ -120,12 +125,12 @@ export async function POST(request) {
       }
       case "update":
         actionResult = await understandService.update(data, today, {
-          semanticMatch: (keyword, candidates) => semanticMatchCandidates(keyword, candidates, { callLLM }),
+          semanticMatch: (keyword, candidates) => semanticMatchCandidates(keyword, candidates, { callLLM: llm }),
         });
         break;
       case "delete":
         actionResult = await understandService.delete(data, today, {
-          semanticMatch: (keyword, candidates) => semanticMatchCandidates(keyword, candidates, { callLLM }),
+          semanticMatch: (keyword, candidates) => semanticMatchCandidates(keyword, candidates, { callLLM: llm }),
         });
         break;
       case "correction":

@@ -103,6 +103,7 @@ export function createKnowledgeService(scope = {}) {
         persistCanonical: (args) => persistCanonical(args, effScope),
         enrichGrains: (args) => extractAndStoreGrains(args, effScope),
         userId,
+        signal: context.signal,
       });
     },
   };

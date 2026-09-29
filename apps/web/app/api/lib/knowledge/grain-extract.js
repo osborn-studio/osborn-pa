@@ -75,12 +75,7 @@ export async function extractGrains(item = {}, opts = {}) {
 
   let raw;
   try {
-    raw = await chatCompletion({
-      messages: buildPrompt(item.title, content),
-      max_tokens: 1500,
-      temperature: 0.2,
-      response_format: { type: "json_object" },
-    });
+    raw = await chatCompletion({ task: "grain", signal: opts.signal, messages: buildPrompt(item.title, content) });
   } catch {
     return assignOrdinals(paragraphGrains(content, maxGrains));
   }

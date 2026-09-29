@@ -45,12 +45,12 @@ export async function POST(request) {
       activityRepo: createActivityRepository(sb),
       reviewSessionRepo: createReviewSessionRepository(sb),
       refine: body.refine === false ? null : (draft) => chatCompletion({
+        task: "polish",
+        signal: request.signal,
         messages: [
           { role: "system", content: "将事实日记润色成简洁、克制的第一人称中文日记。不得添加未提供的事件或判断，只返回正文。" },
           { role: "user", content: draft },
         ],
-        max_tokens: 500,
-        temperature: 0.2,
       }),
     });
     return NextResponse.json({ entry });

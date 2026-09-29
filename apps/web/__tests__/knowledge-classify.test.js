@@ -123,3 +123,17 @@ describe("generateTitle", () => {
     expect(title).toContain("...");
   });
 });
+
+describe("task binding (PA configurable LLM, L2)", () => {
+  it("classifyContent uses the classify task and forwards the signal", async () => {
+    const signal = new AbortController().signal;
+    callLLM.mockResolvedValueOnce({ ok: true, raw: '{"folder":"05-knowledge","tags":[],"one_line_summary":"s"}' });
+    await classifyContent({ title: "t", content: "c" }, { signal });
+    expect(callLLM.mock.calls.at(-1)[0]).toMatchObject({ task: "classify", signal });
+  });
+  it("generateTitle uses the title task and accepts plain-text output", async () => {
+    callLLM.mockResolvedValueOnce({ ok: true, raw: "周报计划" });
+    expect(await generateTitle("本周计划写周报", { signal: undefined })).toBe("周报计划");
+    expect(callLLM.mock.calls.at(-1)[0]).toMatchObject({ task: "title" });
+  });
+});

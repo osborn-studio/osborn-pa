@@ -50,3 +50,11 @@ describe("understand rules", () => {
     expect(candidate).toEqual({ title: "项目会" });
   });
 });
+
+describe("semantic match task binding", () => {
+  it("uses the understand_match task", async () => {
+    const callLLM = vi.fn().mockResolvedValue({ ok: true, raw: "1" });
+    await semanticMatchCandidates("项目", [{ title: "项目会" }], { callLLM });
+    expect(callLLM.mock.calls[0][0]).toMatchObject({ task: "understand_match" });
+  });
+});

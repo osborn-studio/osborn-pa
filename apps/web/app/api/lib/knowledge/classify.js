@@ -22,16 +22,16 @@ const DEFAULT_RESULT = { folder: "00-inbox", tags: [], one_line_summary: "" };
  * @param {{ title: string, content: string }} input
  * @returns {{ folder: string, tags: string[], one_line_summary: string }}
  */
-export async function classifyContent({ title, content }) {
+export async function classifyContent({ title, content }, { signal } = {}) {
   // Truncate content for LLM context
   const truncatedContent = content?.slice(0, 3000) || "";
 
   try {
     const result = await callLLM({
+      task: "classify",
+      signal,
       system: CLASSIFY_SYSTEM,
       user: `标题: ${title}\n\n内容摘要:\n${truncatedContent}`,
-      maxTokens: 300,
-      temperature: 0,
     });
 
     if (!result.ok) {
@@ -59,13 +59,13 @@ export async function classifyContent({ title, content }) {
 /**
  * Generate title for plain text using LLM.
  */
-export async function generateTitle(text) {
+export async function generateTitle(text, { signal } = {}) {
   try {
     const result = await callLLM({
+      task: "title",
+      signal,
       system: "根据以下文字内容，生成一个简短的中文标题（10字以内）。只返回标题文字，不要任何额外内容。",
       user: text.slice(0, 2000),
-      maxTokens: 50,
-      temperature: 0,
     });
 
     if (result.ok && result.raw?.trim()) {
