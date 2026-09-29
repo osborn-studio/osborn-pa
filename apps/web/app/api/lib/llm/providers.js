@@ -32,15 +32,20 @@ export function buildRequest(providerId, model, messages, params, key) {
     init: { method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key.value}` },
       body: JSON.stringify({ model, ...params, messages }) } };
 }
+const GEMINI_REFUSALS = new Set(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII']);
 const count = v => (Number.isSafeInteger(v) && v >= 0 ? v : null);
 export function parseResponse(protocol, json) {
   if (protocol === 'gemini') {
+    const responseModel = typeof json?.modelVersion === 'string' ? json.modelVersion : null;
+    const inputTokens = count(json?.usageMetadata?.promptTokenCount), outputTokens = count(json?.usageMetadata?.candidatesTokenCount);
+    // A blocked prompt or safety-stopped candidate is an explicit refusal: never retried elsewhere.
+    if (json?.promptFeedback?.blockReason) return { text: '', finish: 'stop', responseModel, inputTokens, outputTokens, refusal: true };
     const c = json?.candidates;
     if (!Array.isArray(c) || c.length !== 1) throw new LLMError('LLM_INVALID_ENVELOPE', 'invalid_output', 502);
+    const reason = c[0]?.finishReason;
     const text = c[0]?.content?.parts?.map(p => p?.text ?? '').join('') ?? '';
-    return { text, finish: c[0]?.finishReason === 'STOP' ? 'stop' : String(c[0]?.finishReason || 'unknown').toLowerCase(),
-      responseModel: typeof json.modelVersion === 'string' ? json.modelVersion : null,
-      inputTokens: count(json.usageMetadata?.promptTokenCount), outputTokens: count(json.usageMetadata?.candidatesTokenCount), refusal: false };
+    return { text, finish: reason === 'STOP' ? 'stop' : String(reason || 'unknown').toLowerCase(), responseModel, inputTokens, outputTokens,
+      refusal: GEMINI_REFUSALS.has(reason) };
   }
   const c = json?.choices;
   if (!Array.isArray(c) || c.length !== 1 || typeof c[0]?.message !== 'object') throw new LLMError('LLM_INVALID_ENVELOPE', 'invalid_output', 502);

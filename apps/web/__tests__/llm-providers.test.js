@@ -40,4 +40,10 @@ describe('provider catalog', () => {
       .toEqual({ text: 'y', finish: 'stop', responseModel: 'g1', inputTokens: 1, outputTokens: 2, refusal: false });
     expect(() => parseResponse('openai_compatible', { choices: [] })).toThrow('LLM_INVALID_ENVELOPE');
   });
+  it('normalizes Gemini safety blocks to refusals', () => {
+    expect(parseResponse('gemini', { promptFeedback: { blockReason: 'SAFETY' } })).toMatchObject({ refusal: true, text: '' });
+    for (const reason of ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'])
+      expect(parseResponse('gemini', { candidates: [{ finishReason: reason, content: { parts: [] } }] }).refusal).toBe(true);
+    expect(parseResponse('gemini', { candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: 'x' }] } }] }).refusal).toBe(false);
+  });
 });
