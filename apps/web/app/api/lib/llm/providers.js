@@ -5,6 +5,8 @@ const entry = (protocol, base, keys) => Object.freeze({ protocol, base, keys: Ob
 export const PROVIDERS = Object.freeze({
   dashscope_cn: entry('openai_compatible', 'https://dashscope.aliyuncs.com/compatible-mode/v1', ['DASHSCOPE_TEXT_API_KEY', 'DASHSCOPE_API_KEY']),
   dashscope_us: entry('openai_compatible', 'https://dashscope-us.aliyuncs.com/compatible-mode/v1', ['DASHSCOPE_API_KEY']),
+  // Alibaba Cloud Model Studio international (Singapore) keys are only valid on this host.
+  dashscope_intl: entry('openai_compatible', 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', ['DASHSCOPE_TEXT_API_KEY', 'DASHSCOPE_API_KEY']),
   openai: entry('openai_compatible', 'https://api.openai.com/v1', ['OPENAI_API_KEY']),
   deepseek: entry('openai_compatible', 'https://api.deepseek.com', ['DEEPSEEK_API_KEY']),
   gemini: entry('gemini', 'https://generativelanguage.googleapis.com/v1beta', ['GEMINI_API_KEY']),
