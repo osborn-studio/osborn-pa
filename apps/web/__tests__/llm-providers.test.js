@@ -1,0 +1,43 @@
+import { describe, it, expect } from 'vitest';
+import { PROVIDERS, providerKey, buildRequest, parseResponse } from '../app/api/lib/llm/providers.js';
+
+const env = { OPENAI_API_KEY: 'sk-o', DASHSCOPE_API_KEY: 'ds-a', JINA_API_KEY: 'j' };
+describe('provider catalog', () => {
+  it('binds each key variable to one fixed https endpoint', () => {
+    expect(Object.keys(PROVIDERS).sort()).toEqual(['dashscope_cn', 'dashscope_us', 'deepseek', 'gemini', 'openai']);
+    for (const p of Object.values(PROVIDERS)) {
+      expect(p.base).toMatch(/^https:\/\/[a-z0-9.-]+(\/[a-z0-9./-]*)?$/);
+      for (const k of p.keys) expect(k).toMatch(/_API_KEY$/);
+    }
+    expect(Object.isFrozen(PROVIDERS.openai)).toBe(true);
+  });
+  it('takes the first configured variable and never an unlisted one', () => {
+    expect(providerKey('dashscope_cn', env)).toEqual({ name: 'DASHSCOPE_API_KEY', value: 'ds-a' });
+    expect(providerKey('dashscope_cn', { ...env, DASHSCOPE_TEXT_API_KEY: 'ds-t' }).name).toBe('DASHSCOPE_TEXT_API_KEY');
+    expect(providerKey('deepseek', env)).toBeNull();
+    expect(providerKey('nope', env)).toBeNull();
+  });
+  it('builds an OpenAI-compatible request to the catalog URL without following redirects', () => {
+    const { url, init } = buildRequest('openai', 'gpt-4o-mini', [{ role: 'user', content: 'hi' }], { max_tokens: 5, temperature: 0 }, { name: 'OPENAI_API_KEY', value: 'sk-o' });
+    expect(url).toBe('https://api.openai.com/v1/chat/completions');
+    expect(init.redirect).toBe('error');
+    expect(init.headers.Authorization).toBe('Bearer sk-o');
+    expect(JSON.parse(init.body)).toEqual({ model: 'gpt-4o-mini', max_tokens: 5, temperature: 0, messages: [{ role: 'user', content: 'hi' }] });
+  });
+  it('sends the Gemini key in a header, never the URL', () => {
+    const { url, init } = buildRequest('gemini', 'gemini-2.0-flash', [{ role: 'system', content: 's' }, { role: 'user', content: 'u' }], { max_tokens: 9, temperature: 0 }, { name: 'GEMINI_API_KEY', value: 'g' });
+    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent');
+    expect(url).not.toContain('key=');
+    expect(init.headers['x-goog-api-key']).toBe('g');
+    expect(JSON.parse(init.body)).toEqual({ system_instruction: { parts: [{ text: 's' }] }, contents: [{ role: 'user', parts: [{ text: 'u' }] }], generationConfig: { maxOutputTokens: 9, temperature: 0 } });
+  });
+  it('parses OpenAI and Gemini envelopes into one shape; unknown usage is null', () => {
+    expect(parseResponse('openai_compatible', { model: 'm1', choices: [{ finish_reason: 'stop', message: { content: ' x ' } }], usage: { prompt_tokens: 3, completion_tokens: 4 } }))
+      .toEqual({ text: ' x ', finish: 'stop', responseModel: 'm1', inputTokens: 3, outputTokens: 4, refusal: false });
+    expect(parseResponse('openai_compatible', { model: 'm1', choices: [{ finish_reason: 'length', message: { content: 'x' } }] }))
+      .toMatchObject({ finish: 'length', inputTokens: null, outputTokens: null });
+    expect(parseResponse('gemini', { modelVersion: 'g1', candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'y' }] } }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 2 } }))
+      .toEqual({ text: 'y', finish: 'stop', responseModel: 'g1', inputTokens: 1, outputTokens: 2, refusal: false });
+    expect(() => parseResponse('openai_compatible', { choices: [] })).toThrow('LLM_INVALID_ENVELOPE');
+  });
+});
