@@ -1,9 +1,10 @@
 // app/api/portal-translate/route.js — Translate EN↔CN for agent files
 // POST /api/portal-translate { text, from, to }
-// Uses OpenAI (gpt-4o-mini) — OPENAI_API_KEY already on Vercel
+// Model from the portal_translate task in /settings/llm (unified client).
 
 import { NextResponse } from "next/server";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { complete } from "../lib/llm/client.js";
 
 const GLOSSARY = {
   soul: "灵魂", identity: "身份", heartbeat: "心跳", memory: "记忆",
@@ -27,11 +28,6 @@ export async function POST(request) {
       return NextResponse.json({ translated: "" });
     }
 
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ error: "OPENAI_API_KEY not configured" }, { status: 500 });
-    }
-
     const fromLabel = from === "en" ? "English" : "Chinese";
     const toLabel = to === "en" ? "English" : "Chinese";
     const glossaryStr = Object.entries(GLOSSARY)
@@ -48,32 +44,15 @@ export async function POST(request) {
       `\nUse these fixed translations:\n${glossaryStr}`,
     ].join("\n");
 
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "authorization": `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        max_tokens: 4096,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: text },
-        ],
-      }),
-    });
-
-    if (!res.ok) {
-      const err = await res.text();
-      return NextResponse.json({ error: `OpenAI API error: ${err}` }, { status: 502 });
+    let translated;
+    try {
+      translated = (await complete({ task: "portal_translate", signal: request.signal, messages: [{ role: "system", content: systemPrompt }, { role: "user", content: text }] })).text;
+    } catch (error) {
+      return NextResponse.json({ error: error.code || "LLM_FAILED" }, { status: error.code === "LLM_NOT_CONFIGURED" ? 503 : 502 });
     }
-
-    const data = await res.json();
-    const translated = data.choices?.[0]?.message?.content || "";
 
     return NextResponse.json({ translated });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return NextResponse.json({ error: "PORTAL_TRANSLATE_FAILED" }, { status: 500 });
   }
 }
