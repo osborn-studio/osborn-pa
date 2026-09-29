@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import { TRANSLATION_RECIPE, translationPromptHash } from '../app/api/lib/knowledge/translation-artifacts.js';
+import { SEED_TRANSLATION_RECIPE as TRANSLATION_RECIPE, seedTranslationPromptHash as translationPromptHash } from './helpers/seed-contracts.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ getServiceSupabase:vi.fn(), resolveAuthorizedUser:vi.fn() }));
 vi.mock('../app/api/lib/knowledge/supabase.js', () => ({getServiceSupabase:mocks.getServiceSupabase}));
@@ -101,4 +101,12 @@ it.each([false, true])('returns source links and mutation revision for off-page 
   const response=await GET(request());const body=await response.json();
   expect(body).toMatchObject(fields);expect(body.source).toBe(fields.url);
   expect(response.headers.get('cache-control')).toBe('private, no-store');
+});
+describe('translation reader without a provider key (PA configurable LLM, L2)',()=>{
+  it('still returns the matching stored translation and uses the seed recipe',async()=>{
+    vi.stubEnv('OPENAI_API_KEY','');
+    const body=await (await GET(request())).json();
+    expect(body.translations[0].bilingual_body).toBe('Bilingual');
+    expect(sb.rpc).toHaveBeenCalledWith('knowledge_translation_preflight',expect.objectContaining({p_recipe:TRANSLATION_RECIPE}));
+  });
 });

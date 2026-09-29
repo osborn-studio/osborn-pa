@@ -1,9 +1,8 @@
 // app/api/lib/llm.js — LLM 调用封装
-// Fallback 链：OpenAI → Qwen (阿里通义) → Gemini
-// 策略：按顺序尝试，任一成功即返回，全部失败才报错
+// 文字任务：callLLM / chatCompletion 是统一客户端（lib/llm/client.js）的适配层，必须带任务名。
+// 视觉与音频（callVision / callGeminiVision / callGeminiAudio）不在第一阶段范围内，保持原实现。
 
-const DEFAULT_TIMEOUT = 15_000;
-const DEFAULT_MAX_TOKENS = 800;
+import { complete, extractJSON as extract, isRefusal as refusal } from "./llm/client.js";
 
 // ── 调用计量埋点（blueprint v2 PR7，为 Phase 6 entitlements 预热）──────────────
 // 默认输出结构化日志行；Phase 6 接 audit_log/quota 时用 setLLMMeter 替换。
@@ -20,242 +19,35 @@ function recordLLMCall(event) {
   try { _meter(event); } catch { /* metering must never break a call */ }
 }
 
-// ── 提供商配置 ──────────────────────────────────────────────────────────────────
+// ── 统一客户端适配（PA 可配置大语言模型，设计 §6）────────────────────────────────
+// 调用方只传任务名；模型、温度、输出上限、超时由 /settings/llm 的任务配置决定。
 
-function getProviders() {
-  const providers = [];
-
-  const openaiKey = process.env.OPENAI_API_KEY;
-  if (openaiKey) {
-    providers.push({
-      name: "openai",
-      call: (msgs, opts) => callOpenAICompat(
-        openaiKey, "https://api.openai.com/v1/chat/completions",
-        opts.model || "gpt-4o-mini", msgs, opts,
-      ),
-    });
-  }
-
-  // Qwen (DashScope OpenAI-compatible endpoint)
-  // DASHSCOPE_TEXT_API_KEY 用于文字分类，DASHSCOPE_API_KEY 用于 Vision/通用
-  const qwenKey = process.env.DASHSCOPE_TEXT_API_KEY || process.env.DASHSCOPE_API_KEY;
-  if (qwenKey) {
-    providers.push({
-      name: "qwen",
-      call: (msgs, opts) => callOpenAICompat(
-        qwenKey, "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions",
-        opts.qwenModel || "qwen-turbo", msgs, opts,
-      ),
-    });
-  }
-
-  const geminiKey = process.env.GEMINI_API_KEY;
-  if (geminiKey) {
-    providers.push({
-      name: "gemini",
-      call: (msgs, opts) => callGemini(geminiKey, msgs, opts),
-    });
-  }
-
-  return providers;
-}
-
-// ── OpenAI 兼容调用（OpenAI / Qwen / DeepSeek 共用）─────────────────────────
-
-async function callOpenAICompat(apiKey, endpoint, model, messages, opts) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), opts.timeout);
-
-  const body = {
-    model,
-    max_tokens: opts.maxTokens,
-    temperature: opts.temperature,
-    messages,
-  };
-  if (opts.response_format) body.response_format = opts.response_format;
-
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify(body),
-    signal: controller.signal,
-  });
-
-  clearTimeout(timer);
-
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`${model} ${res.status}: ${err.slice(0, 200)}`);
-  }
-
-  const data = await res.json();
-  return data.choices?.[0]?.message?.content?.trim() || "";
-}
-
-// ── Gemini 调用 ─────────────────────────────────────────────────────────────────
-
-async function callGemini(apiKey, messages, opts) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), opts.timeout);
-
-  const systemInstruction = messages.find(m => m.role === "system")?.content || "";
-  const contents = messages
-    .filter(m => m.role !== "system")
-    .map(m => ({
-      role: m.role === "assistant" ? "model" : "user",
-      parts: [{ text: m.content }],
-    }));
-
-  const model = opts.geminiModel || "gemini-2.0-flash";
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      system_instruction: systemInstruction ? { parts: [{ text: systemInstruction }] } : undefined,
-      contents,
-      generationConfig: {
-        maxOutputTokens: opts.maxTokens,
-        temperature: opts.temperature,
-      },
-    }),
-    signal: controller.signal,
-  });
-
-  clearTimeout(timer);
-
-  if (!res.ok) {
-    const err = await res.text();
-    throw new Error(`Gemini ${res.status}: ${err.slice(0, 200)}`);
-  }
-
-  const data = await res.json();
-  return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
-}
-
-// ── 主入口：带 fallback 的 LLM 调用 ────────────────────────────────────────────
+export const extractJSON = extract;
+export const isRefusal = refusal;
 
 /**
- * 调用 LLM 并返回解析后的 JSON
- * Fallback 链：OpenAI → Qwen → Gemini
+ * Adapter over the unified client (design §6). Return shape unchanged:
+ * { ok, data, raw, provider } on success, { ok:false, error } otherwise.
  */
-export async function callLLM(opts) {
-  const {
-    system,
-    user,
-    context = [],
-    model,
-    qwenModel,
-    geminiModel,
-    maxTokens = DEFAULT_MAX_TOKENS,
-    timeout = DEFAULT_TIMEOUT,
-    temperature = 0,
-  } = opts;
-
-  const providers = getProviders();
-  if (providers.length === 0) {
-    return { ok: false, error: "未配置任何 LLM API Key（OPENAI_API_KEY / DASHSCOPE_API_KEY / GEMINI_API_KEY）" };
+export async function callLLM({ task, system, user, context = [], signal, usage } = {}) {
+  if (!task) return { ok: false, error: "LLM_TASK_REQUIRED" };
+  const messages = [{ role: "system", content: system }, ...context, { role: "user", content: user }];
+  try {
+    const r = await complete({ task, messages, signal, usage });
+    recordLLMCall({ fn: "callLLM", task, provider: r.provider, model: r.model, ok: true });
+    return { ok: true, data: r.json ?? null, raw: r.text, provider: r.provider };
+  } catch (error) {
+    recordLLMCall({ fn: "callLLM", task, provider: null, ok: false, reason: error.cls });
+    return { ok: false, error: error.cls === "refused" ? "refusal" : error.code || "LLM_FAILED" };
   }
-
-  const messages = [
-    { role: "system", content: system },
-    ...context,
-    { role: "user", content: user },
-  ];
-
-  const callOpts = { model, qwenModel, geminiModel, maxTokens, timeout, temperature };
-
-  const t0 = Date.now();
-  for (const provider of providers) {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const raw = await provider.call(messages, callOpts);
-
-        if (!raw) {
-          if (attempt === 0) continue;
-          break;
-        }
-
-        if (isRefusal(raw)) {
-          recordLLMCall({ fn: "callLLM", provider: provider.name, ok: false, reason: "refusal", ms: Date.now() - t0 });
-          return { ok: false, error: "refusal", raw, provider: provider.name };
-        }
-
-        const parsed = extractJSON(raw);
-        if (parsed) {
-          recordLLMCall({ fn: "callLLM", provider: provider.name, ok: true, ms: Date.now() - t0 });
-          return { ok: true, data: parsed, raw, provider: provider.name };
-        }
-
-        if (attempt === 0) {
-          console.warn(`[llm/${provider.name}] JSON 提取失败，重试...`);
-          continue;
-        }
-        break;
-      } catch (err) {
-        const errMsg = err.name === "AbortError" ? "超时" : err.message;
-        console.error(`[llm/${provider.name}] attempt ${attempt}: ${errMsg}`);
-        if (attempt === 0) continue;
-        break;
-      }
-    }
-    console.warn(`[llm] ${provider.name} 失败，尝试下一个 provider...`);
-  }
-
-  recordLLMCall({ fn: "callLLM", provider: null, ok: false, reason: "all_failed", ms: Date.now() - t0 });
-  return { ok: false, error: "所有 LLM 提供商均失败" };
 }
 
-// ── chatCompletion — 原 knowledge/llm.js 的入口，迁入统一 provider 基建 ────────
-// （blueprint v2 PR7）语义保持：OpenAI gpt-4o-mini 优先，失败落到 DashScope
-// 美区端点；DashScope 不保证支持 response_format，落链时剥离。返回裸字符串，
-// 空响应视为失败。knowledge 管线 5 个调用方经 knowledge/llm.js re-export 使用。
-
-const KNOWLEDGE_FALLBACK_URL = "https://dashscope-us.aliyuncs.com/compatible-mode/v1/chat/completions";
-const KNOWLEDGE_FALLBACK_MODEL = "qwen3-asr-flash-us";
-
-export async function chatCompletion({ messages, max_tokens = 1024, temperature = 0.3, response_format, timeout = 30_000 }) {
-  const openaiKey = process.env.OPENAI_API_KEY;
-  const dashscopeKey = process.env.DASHSCOPE_API_KEY;
-  const opts = { maxTokens: max_tokens, temperature, timeout, response_format };
-
-  if (openaiKey) {
-    const t0 = Date.now();
-    try {
-      const content = await callOpenAICompat(
-        openaiKey, "https://api.openai.com/v1/chat/completions", "gpt-4o-mini", messages, opts,
-      );
-      if (!content) throw new Error("gpt-4o-mini: empty response");
-      recordLLMCall({ fn: "chatCompletion", provider: "openai", model: "gpt-4o-mini", ok: true, ms: Date.now() - t0 });
-      return content;
-    } catch (e) {
-      recordLLMCall({ fn: "chatCompletion", provider: "openai", model: "gpt-4o-mini", ok: false, ms: Date.now() - t0 });
-      console.warn("[llm] OpenAI failed, trying Qwen fallback:", e.message);
-    }
-  }
-
-  if (dashscopeKey) {
-    const t0 = Date.now();
-    try {
-      const content = await callOpenAICompat(
-        dashscopeKey, KNOWLEDGE_FALLBACK_URL, KNOWLEDGE_FALLBACK_MODEL, messages,
-        { ...opts, response_format: null },
-      );
-      if (!content) throw new Error(`${KNOWLEDGE_FALLBACK_MODEL}: empty response`);
-      recordLLMCall({ fn: "chatCompletion", provider: "qwen", model: KNOWLEDGE_FALLBACK_MODEL, ok: true, ms: Date.now() - t0 });
-      return content;
-    } catch (e) {
-      recordLLMCall({ fn: "chatCompletion", provider: "qwen", model: KNOWLEDGE_FALLBACK_MODEL, ok: false, ms: Date.now() - t0 });
-      console.error("[llm] Qwen fallback also failed:", e.message);
-      throw e;
-    }
-  }
-
-  throw new Error("No LLM API key configured (OPENAI_API_KEY or DASHSCOPE_API_KEY)");
+/** Adapter: returns the raw string, throws on failure (knowledge pipeline semantics). */
+export async function chatCompletion({ task, messages, signal, usage } = {}) {
+  if (!task) throw new Error("LLM_TASK_REQUIRED");
+  const r = await complete({ task, messages, signal, usage });
+  recordLLMCall({ fn: "chatCompletion", task, provider: r.provider, model: r.model, ok: true });
+  return r.text;
 }
 
 // ── Vision 调用（带 fallback）────────────────────────────────────────────────
@@ -444,31 +236,4 @@ export async function callGeminiAudio(base64Audio, mimeType, opts = {}) {
     if (err.name === "AbortError") return { ok: false, error: "Gemini 语音识别超时" };
     return { ok: false, error: err.message };
   }
-}
-
-// ── 工具函数 ────────────────────────────────────────────────────────────────────
-
-export function extractJSON(raw) {
-  if (!raw) return null;
-  try { return JSON.parse(raw); } catch { /* continue */ }
-  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (fenced) {
-    try { return JSON.parse(fenced[1].trim()); } catch { /* continue */ }
-  }
-  const braceMatch = raw.match(/\{[\s\S]*\}/);
-  if (braceMatch) {
-    try { return JSON.parse(braceMatch[0]); } catch { /* continue */ }
-  }
-  return null;
-}
-
-export function isRefusal(raw) {
-  if (!raw) return false;
-  const lower = raw.toLowerCase();
-  const refusalPatterns = [
-    "i cannot", "i can't", "i'm unable", "i am unable",
-    "as an ai", "as a language model",
-    "无法完成", "不能帮助", "抱歉，我无法", "很抱歉，我不能",
-  ];
-  return refusalPatterns.some(p => lower.includes(p));
 }

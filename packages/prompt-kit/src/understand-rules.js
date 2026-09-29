@@ -63,10 +63,9 @@ export async function semanticMatchCandidates(keyword, candidates, deps = {}) {
 
   const titles = candidates.map((candidate, index) => `${index + 1}. ${candidate.title}`).join("\n");
   const result = await callLLM({
+    task: "understand_match",
     system: `从以下列表中选出最匹配"${keyword}"的一项，只返回序号数字。如果没有匹配，返回 0。`,
     user: titles,
-    maxTokens: 10,
-    temperature: 0,
   });
   if (!result.ok) return null;
 

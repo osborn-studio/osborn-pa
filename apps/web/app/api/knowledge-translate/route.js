@@ -6,8 +6,10 @@
 import { readTranslationStream, parseCompleteTranslations } from "../lib/knowledge/translation-stream.js";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
-import { TRANSLATION_RECIPE, TRANSLATION_MODEL, MAX_SOURCE_BYTES, MAX_ARTIFACT_BYTES, UUID,
-  TRANSLATION_CONTRACT, artifactMatches, translationPromptHash, rpcFailure, byteLength, translationError, translationPreflight, readTranslationRequest } from "../lib/knowledge/translation-artifacts.js";
+import { MAX_SOURCE_BYTES, MAX_ARTIFACT_BYTES, UUID, TRANSLATION_BATCH_SIZE, translationContract, recipeForContract,
+  artifactMatches, translationPromptHash, rpcFailure, byteLength, translationError, translationPreflight, readTranslationRequest } from "../lib/knowledge/translation-artifacts.js";
+import { resolveTask, complete } from "../lib/llm/client.js";
+import { usageRecorder } from "../lib/llm/usage.js";
 
 function splitParagraphs(text) {
   if (!text) return [];
@@ -40,7 +42,7 @@ function splitParagraphs(text) {
 
 export const maxDuration = 300; // Provider work remains subject to the platform duration limit.
 
-export function createTranslationBatches(blocks, batchSize = TRANSLATION_CONTRACT.batchSize) {
+export function createTranslationBatches(blocks, batchSize = TRANSLATION_BATCH_SIZE) {
   const batches = [];
   for (let start = 0; start < blocks.length; start += batchSize) {
     const batch = blocks.slice(start, start + batchSize);
@@ -59,11 +61,15 @@ export function parseNumberedTranslations(rawTranslation, expectedCount) {
 export async function POST(request) {
   const { userId } = await resolveAuthorizedUser(request);
   if (!userId || !UUID.test(userId) || !process.env.OWNER_USER_ID || userId !== process.env.OWNER_USER_ID) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  let id, source, sb;
+  let id, source, sb, snapshot, contract;
   try {
     id = await readTranslationRequest(request);
+    // One snapshot for preflight, every batch and publication (design §8). The recipe comes from
+    // the configured primary model, so matching artifacts stay reusable without a provider key.
+    snapshot = await resolveTask('translate');
+    contract = translationContract(snapshot.primary);
     sb = getServiceSupabase();
-    source = await translationPreflight(sb, userId, id);
+    source = await translationPreflight(sb, userId, id, contract);
     if (!source.body.trim()) throw translationError('NOTHING_TO_TRANSLATE', 422);
     if (byteLength(source.body) > MAX_SOURCE_BYTES) throw translationError('TRANSLATION_SOURCE_TOO_LARGE', 413);
   } catch (err) {
@@ -80,26 +86,27 @@ export async function POST(request) {
   if (translatableBlocks.length > 500) return Response.json({ error: 'TRANSLATION_TOO_MANY_PARAGRAPHS' }, { status: 413 });
 
   if (!translatableBlocks.length) return Response.json({ error: 'NOTHING_TO_TRANSLATE' }, { status: 422 });
-  const systemPrompt = TRANSLATION_CONTRACT.prompts[toLang];
-  const promptHash = translationPromptHash(toLang);
-  const existing = source.artifacts.find(a => artifactMatches(a, source, toLang));
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!existing && translatableBlocks.length && !apiKey) return Response.json({ error: "OPENAI_API_KEY not configured" }, { status: 503 });
+  const recipe = recipeForContract(contract);
+  const systemPrompt = contract.prompts[toLang];   // already adapted for the snapshot model
+  const promptHash = translationPromptHash(contract, toLang);
+  const existing = source.artifacts.find(a => artifactMatches(a, source, contract, toLang));
+  if (!existing && snapshot.attempts[0]?.model_id !== snapshot.primary.model_id) return Response.json({ error: 'LLM_NOT_CONFIGURED' }, { status: 503 });
+  const usage = usageRecorder();
   const publish = async body => {
     if (byteLength(body) > MAX_ARTIFACT_BYTES) throw new Error('TRANSLATION_TOO_LARGE');
     const { data, error } = await sb.rpc('knowledge_translation_publish', {
       p_user: userId, p_saved_id: id, p_item_id: source.item_id, p_revision_id: source.revision_id,
       p_body_hash: source.body_hash, p_capture_epoch: source.capture_epoch,
-      p_target: toLang, p_recipe: TRANSLATION_RECIPE, p_provider: TRANSLATION_CONTRACT.provider, p_model: TRANSLATION_MODEL,
+      p_target: toLang, p_recipe: recipe, p_provider: contract.provider, p_model: contract.model,
       p_prompt_hash: promptHash, p_body: body,
     });
     if (error) throw rpcFailure(error);
     if (!data) throw new Error('TRANSLATION_SAVE_FAILED');
     if (!data.ok) throw new Error(data.code || 'TRANSLATION_SOURCE_CONFLICT');
-    if (!data.artifact?.id || !artifactMatches(data.artifact, source, toLang)) throw new Error('TRANSLATION_SAVE_FAILED');
+    if (!data.artifact?.id || !artifactMatches(data.artifact, source, contract, toLang)) throw new Error('TRANSLATION_SAVE_FAILED');
     return { ok: true, direction: `${fromLang}→${toLang}`, content: data.artifact.bilingual_body,
       artifact: data.artifact, source_revision: { item_id: source.item_id, revision_id: source.revision_id,
-        body_hash: source.body_hash, capture_epoch: source.capture_epoch, target_language: toLang, recipe_version: TRANSLATION_RECIPE }, materialization: 'not_implemented' };
+        body_hash: source.body_hash, capture_epoch: source.capture_epoch, target_language: toLang, recipe_version: recipe }, materialization: 'not_implemented' };
   };
 
   // SSE progress does not extend the platform duration limit.
@@ -121,33 +128,28 @@ export async function POST(request) {
         let outputBytes = byteLength(blocks.map(b => b.text).join('\n\n'));
 
         for (const { batch, numbered } of batches) {
-          const openaiRes = await fetch("https://api.openai.com/v1/chat/completions", {
-            method: "POST",
-            signal: request.signal,
-            headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-            body: JSON.stringify({
-              model: TRANSLATION_MODEL,
-              ...TRANSLATION_CONTRACT.parameters,
-              messages: [
-                { role: "system", content: systemPrompt },
-                { role: "user", content: numbered },
-              ],
-            }),
-          });
-
-          if (!openaiRes.ok) {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: `OpenAI ${openaiRes.status}` })}\n\n`));
-            controller.close();
-            return;
-          }
+          const call = await complete({ snapshot, usage, signal: request.signal,
+            messages: [{ role: "system", content: systemPrompt }, { role: "user", content: numbered }] })
+            .catch(error => { throw new Error(error.code || 'TRANSLATION_PROVIDER_ERROR'); });
 
           const completedChars = translatedChars;
-          const rawTranslation = await readTranslationStream(openaiRes.body, (batchChars) => {
-            controller.enqueue(encoder.encode(`data: ${JSON.stringify({ progress: completedChars + batchChars })}\n\n`));
-          });
+          let rawTranslation, translations;
+          // Stream phase: termination/provider/caller errors. Validation phase: paragraph numbering.
+          try {
+            rawTranslation = await readTranslationStream(call.body, (batchChars) => {
+              controller.enqueue(encoder.encode(`data: ${JSON.stringify({ progress: completedChars + batchChars })}\n\n`));
+            });
+          } catch (error) {
+            call.finish(false, request.signal.aborted ? 'aborted' : error.message === 'TRANSLATION_INCOMPLETE' ? 'truncated'
+              : error.message === 'TRANSLATION_PROVIDER_ERROR' ? 'server_error' : error.name === 'TimeoutError' ? 'timeout'
+              : error.name === 'TypeError' || error.name === 'AbortError' ? 'network' : 'invalid_output');
+            throw error;
+          }
+          try { translations = parseNumberedTranslations(rawTranslation, batch.length); }
+          catch (error) { call.finish(false, 'invalid_output'); throw error; }
+          call.finish(true);   // recorded as success only after the paragraphs validate
           translatedChars = completedChars + rawTranslation.length;
 
-          const translations = parseNumberedTranslations(rawTranslation, batch.length);
           outputBytes += translations.reduce((sum, value) => sum + byteLength(value) + 4, 0);
           if (outputBytes > MAX_ARTIFACT_BYTES) throw new Error('TRANSLATION_TOO_LARGE');
           batch.forEach((b, j) => { allTranslations.set(b.idx, translations[j]); });

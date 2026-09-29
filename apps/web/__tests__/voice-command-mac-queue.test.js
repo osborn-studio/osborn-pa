@@ -17,7 +17,7 @@ beforeEach(() => {
   vi.stubEnv('OPENAI_API_KEY', 'test-key');
   vi.stubEnv('SUPABASE_ANON_KEY', 'anon-must-not-be-used');
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({
-    choices: [{ message: { content: JSON.stringify({ action: 'mac_command', params: { text: '深度分析这篇文章' }, response: '已转交后台。' }) } }],
+    model: 'gpt-4o-mini', choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ action: 'mac_command', params: { text: '深度分析这篇文章' }, response: '已转交后台。' }) } }],
   })));
 });
 

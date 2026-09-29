@@ -7,7 +7,8 @@ import { hash, validatePins } from '../lib/brain-cloud/contract.js';
 import { NextResponse } from "next/server";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
-import { UUID, translationPreflight } from "../lib/knowledge/translation-artifacts.js";
+import { UUID, translationPreflight, translationContract } from "../lib/knowledge/translation-artifacts.js";
+import { resolveTask } from "../lib/llm/client.js";
 
 export async function GET(request) {
   const { userId } = await resolveAuthorizedUser(request);
@@ -30,7 +31,9 @@ export async function GET(request) {
     let source = null;
     let translationStatus = 'available';
     try {
-      source = await translationPreflight(sb, userId, id);
+      // Readers use the configured primary model's recipe: stored translations stay visible without a key.
+      const snapshot = await resolveTask('translate');
+      source = await translationPreflight(sb, userId, id, translationContract(snapshot.primary));
       // Original and artifacts share the final locked source snapshot.
       article = source.original;
       if (!article || article.id !== id || article.user_id !== userId || article.content !== source.body) throw new Error('Invalid source snapshot');

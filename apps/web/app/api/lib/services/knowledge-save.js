@@ -204,6 +204,8 @@ export async function saveKnowledge(payload, deps = {}) {
   const classify = deps.classifyContent || classifyContent;
   const { type, content, channel, extracted: sharedExtracted, external } = payload;
   const userId = deps.userId || null;
+  // Request cancellation reaches the paid title/classification calls (not background grains).
+  const signal = deps.signal;
   // Best-effort canonical-layer persistence (content_item / source_asset).
   // Optional dep: when absent (e.g. unit tests with a mock repo) it is skipped,
   // so the canonical write never runs unmocked against a real client in tests.
@@ -322,7 +324,7 @@ export async function saveKnowledge(payload, deps = {}) {
       extracted = await extract(content);
     }
 
-    const classification = await classify({ title: extracted.title, content: extracted.content });
+    const classification = await classify({ title: extracted.title, content: extracted.content }, { signal });
     const proposedFolder = extracted.source_type === "bookmark" && classification.folder !== "00-inbox"
       ? "00-inbox"
       : classification.folder;
@@ -414,8 +416,8 @@ export async function saveKnowledge(payload, deps = {}) {
     };
   }
 
-  const title = await generateTitle(content);
-  const classification = await classify({ title, content });
+  const title = await generateTitle(content, { signal });
+  const classification = await classify({ title, content }, { signal });
   const proposedFolder = classification.folder;
   const tags = classification.tags;
   const summary = classification.one_line_summary;

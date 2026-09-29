@@ -97,7 +97,7 @@ export async function POST(request) {
     const db = imaConnector ? getServiceSupabase() : null;
     const { result, error, code, statusCode = 500 } = imaConnector
       ? await importImaArticle(payload, { db, userId })
-      : await createKnowledgeService(buildScope({ userId })).save(payload, { userId });
+      : await createKnowledgeService(buildScope({ userId })).save(payload, { userId, signal: request.signal });
     if (error) {
       return withCors(NextResponse.json({ error, ...(code ? { code } : {}) }, { status: statusCode }));
     }

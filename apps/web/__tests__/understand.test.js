@@ -159,3 +159,14 @@ describe("POST /api/understand", () => {
     expect(json.details.category).toBe("Family");
   });
 });
+
+describe("task binding (PA configurable LLM, L2)", () => {
+  it("classification uses the understand task with the request signal and one usage recorder", async () => {
+    callLLM.mockResolvedValueOnce({ ok: true, data: { type: "schedule", data: { title: "开会", date: "2026-03-25", timeStart: "15:00", category: "Work" } } });
+    const req = makeRequest({ input: "明天下午三点开会" });
+    await POST(req);
+    const args = callLLM.mock.calls[0][0];
+    expect(args).toMatchObject({ task: "understand", signal: req.signal });
+    expect(typeof args.usage?.add).toBe("function");
+  });
+});

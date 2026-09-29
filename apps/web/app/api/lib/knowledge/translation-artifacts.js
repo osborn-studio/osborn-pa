@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { adaptedSystemPrompt, requestParameters } from '../llm/adapt.js';
 const hash = value => createHash('sha256').update(value).digest('hex');
 const prompt = (from, to) => [
   `You are a professional translator. Translate from ${from} to ${to}.`,
@@ -8,23 +9,25 @@ const prompt = (from, to) => [
   'Do NOT translate proper nouns, brand names, URLs, or code snippets.',
   'Output ONLY the translations with their numbers, nothing else.',
 ].join('\n');
-export const TRANSLATION_CONTRACT = Object.freeze({
-  version: 'bilingual-v1',
+const BASE = Object.freeze({ version: 'bilingual-v1',
   rules: 'split-v1: fenced-code/frontmatter/image/heading preserved; prose length>5; zh ratio>0.3; original then empty block then translation joined with double newline',
-  provider: 'openai', model: 'gpt-4o-mini', batchSize: 25,
-  parameters: Object.freeze({ max_tokens: 16384, temperature: 0.3, stream: true }),
-  prompts: Object.freeze({ zh: prompt('English', 'Chinese'), en: prompt('Chinese', 'English') }),
-});
+  batchSize: 25 });
 export const recipeForContract = contract => `${contract.version}:${hash(JSON.stringify(contract))}`;
-export const TRANSLATION_RECIPE = recipeForContract(TRANSLATION_CONTRACT);
-export const TRANSLATION_MODEL = TRANSLATION_CONTRACT.model;
+// Contract = what is actually sent for one snapshot attempt (design §8). Key order preserved so
+// the seed configuration yields the historical recipe byte-for-byte.
+export function translationContract(attempt) {
+  return Object.freeze({ version: BASE.version, rules: BASE.rules, provider: attempt.provider, model: attempt.name, batchSize: BASE.batchSize,
+    parameters: Object.freeze(requestParameters(attempt, 'stream')),
+    prompts: Object.freeze({ zh: adaptedSystemPrompt(attempt, 'stream', prompt('English', 'Chinese')), en: adaptedSystemPrompt(attempt, 'stream', prompt('Chinese', 'English')) }) });
+}
+export const TRANSLATION_BATCH_SIZE = BASE.batchSize;
 export const translationTarget = text => (text.match(/[\u4e00-\u9fff]/g) || []).length / (text.replace(/\s/g, '').length || 1) > 0.3 ? 'en' : 'zh';
-export const translationPromptHash = target => hash(TRANSLATION_CONTRACT.prompts[target]);
-export function artifactMatches(a, source, target = translationTarget(source.body)) {
+export const translationPromptHash = (contract, target) => hash(contract.prompts[target]);
+export function artifactMatches(a, source, contract, target = translationTarget(source.body)) {
   return !!a && a.item_id === source.item_id && a.revision_id === source.revision_id
-    && a.body_hash === source.body_hash && a.target_language === target && a.recipe_version === TRANSLATION_RECIPE
-    && a.provider === TRANSLATION_CONTRACT.provider && a.model === TRANSLATION_MODEL
-    && a.prompt_hash === translationPromptHash(target) && typeof a.bilingual_body === 'string';
+    && a.body_hash === source.body_hash && a.target_language === target && a.recipe_version === recipeForContract(contract)
+    && a.provider === contract.provider && a.model === contract.model
+    && a.prompt_hash === translationPromptHash(contract, target) && typeof a.bilingual_body === 'string';
 }
 export function rpcFailure(error) {
   const code = /^[A-Z0-9]{5,12}$/.test(error?.code || '') ? error.code : 'UNKNOWN';
@@ -39,9 +42,10 @@ export const byteLength = value => new TextEncoder().encode(value).byteLength;
 export function translationError(code, status = 503) {
   return Object.assign(new Error(code), { status });
 }
-export async function translationPreflight(sb, userId, id) {
+export async function translationPreflight(sb, userId, id, contract) {
+  const recipe = recipeForContract(contract);
   const { data, error } = await sb.rpc('knowledge_translation_preflight', {
-    p_user: userId, p_saved_id: id, p_recipe: TRANSLATION_RECIPE,
+    p_user: userId, p_saved_id: id, p_recipe: recipe,
   });
   if (error || !data) throw rpcFailure(error);
   if (!data.ok) throw translationError(data.code || 'TRANSLATION_SOURCE_CONFLICT', data.code === 'TRANSLATION_NOT_FOUND' ? 404 : 409);
@@ -49,8 +53,8 @@ export async function translationPreflight(sb, userId, id) {
     || !Number.isSafeInteger(data.capture_epoch) || data.capture_epoch < 0 || typeof data.body !== 'string'
     || !Array.isArray(data.artifacts)) throw rpcFailure();
   data.target_language = translationTarget(data.body);
-  data.recipe_version = TRANSLATION_RECIPE;
-  data.artifacts = data.artifacts.filter(a => artifactMatches(a, data));
+  data.recipe_version = recipe;
+  data.artifacts = data.artifacts.filter(a => artifactMatches(a, data, contract));
   return data;
 }
 

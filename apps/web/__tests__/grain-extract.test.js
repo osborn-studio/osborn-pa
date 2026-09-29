@@ -105,3 +105,12 @@ describe("extractGrains — guards", () => {
     expect(grains).toEqual([]);
   });
 });
+
+describe("grain task binding", () => {
+  it("calls chatCompletion with the grain task and forwards the signal", async () => {
+    const chatCompletion = vi.fn().mockResolvedValue(JSON.stringify({ grains: [] }));
+    const signal = new AbortController().signal;
+    await extractGrains({ title: "t", content: "x".repeat(2000) }, { chatCompletion, signal });
+    expect(chatCompletion.mock.calls[0][0]).toMatchObject({ task: "grain", signal });
+  });
+});

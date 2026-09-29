@@ -4,6 +4,7 @@
 import { NextResponse } from "next/server";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
+import { complete } from "../lib/llm/client.js";
 
 const SYSTEM_PROMPT = `你是 OSBORN，一个 JARVIS 风格的个人AI助理。用户会用中文语音跟你说话，你需要：
 
@@ -39,44 +40,16 @@ export async function POST(request) {
       return NextResponse.json({ error: "Empty transcript" }, { status: 400 });
     }
 
-    const apiKey = process.env.OPENAI_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ error: "OPENAI_API_KEY not configured" }, { status: 500 });
-    }
-
-    // Step 1: Parse intent via GPT-4o-mini
-    const gptRes = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        max_tokens: 500,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: transcript },
-        ],
-      }),
-    });
-
-    if (!gptRes.ok) {
-      const err = await gptRes.text();
-      return NextResponse.json({ error: `AI service error: ${err}` }, { status: 502 });
-    }
-
-    const gptData = await gptRes.json();
-    const rawContent = gptData.choices?.[0]?.message?.content || "{}";
-
+    // Step 1: Parse intent via the voice_command task (unified client, JSON mode)
     let intent;
     try {
-      intent = JSON.parse(rawContent);
-    } catch {
-      return NextResponse.json({
-        action: "unknown",
-        params: {},
-        response: "抱歉，我没能理解您的指令。您可以说：加目标、记日记、查日程。",
-        raw: rawContent,
-      });
+      intent = (await complete({ task: "voice_command", signal: request.signal, messages: [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: transcript }] })).json;
+    } catch (error) {
+      if (error.code === "LLM_NOT_CONFIGURED") return NextResponse.json({ error: "LLM_NOT_CONFIGURED" }, { status: 503 });
+      if (error.cls === "invalid_output") {
+        return NextResponse.json({ action: "unknown", params: {}, response: "抱歉，我没能理解您的指令。您可以说：加目标、记日记、查日程。" });
+      }
+      return NextResponse.json({ error: error.code || "LLM_FAILED" }, { status: 502 });
     }
 
     const { action, params = {}, response: jarvisResponse } = intent;
@@ -198,6 +171,6 @@ export async function POST(request) {
       result,
     });
   } catch (err) {
-    return NextResponse.json({ error: String(err) }, { status: 500 });
+    return NextResponse.json({ error: "VOICE_COMMAND_FAILED" }, { status: 500 });
   }
 }
