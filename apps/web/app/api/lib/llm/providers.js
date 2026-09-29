@@ -52,5 +52,5 @@ export function parseResponse(protocol, json) {
   const m = c[0].message;
   return { text: typeof m.content === 'string' ? m.content : '', finish: c[0].finish_reason ?? 'unknown',
     responseModel: typeof json.model === 'string' ? json.model : null,
-    inputTokens: count(json.usage?.prompt_tokens), outputTokens: count(json.usage?.completion_tokens), refusal: !!m.refusal };
+    inputTokens: count(json.usage?.prompt_tokens), outputTokens: count(json.usage?.completion_tokens), refusal: !!m.refusal || c[0].finish_reason === 'content_filter' };
 }
