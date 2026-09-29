@@ -124,6 +124,8 @@ export async function GET(request) {
         const { chatCompletion } = await import("../lib/knowledge/llm.js");
 
         const raw = await chatCompletion({
+          task: "briefing",
+          signal: request.signal,
           messages: [
             { role: "system", content: isZh
               ? `你是一个专业的晨间知识播报员，像播客主持人一样为听众做每日知识简报。
@@ -155,9 +157,6 @@ Output JSON: {"items":[{"idx":0,"brief":"..."},...]}`
             },
             { role: "user", content: items },
           ],
-          max_tokens: 4096,
-          temperature: 0.5,
-          response_format: { type: "json_object" },
         });
 
         const parsed = JSON.parse(raw);
