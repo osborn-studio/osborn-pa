@@ -4,7 +4,8 @@ import { PROVIDERS, providerKey, buildRequest, parseResponse } from '../app/api/
 const env = { OPENAI_API_KEY: 'sk-o', DASHSCOPE_API_KEY: 'ds-a', JINA_API_KEY: 'j' };
 describe('provider catalog', () => {
   it('binds each key variable to one fixed https endpoint', () => {
-    expect(Object.keys(PROVIDERS).sort()).toEqual(['dashscope_cn', 'dashscope_us', 'deepseek', 'gemini', 'openai']);
+    expect(Object.keys(PROVIDERS).sort()).toEqual(['dashscope_cn', 'dashscope_intl', 'dashscope_us', 'deepseek', 'gemini', 'openai']);
+    expect(PROVIDERS.dashscope_intl.base).toBe('https://dashscope-intl.aliyuncs.com/compatible-mode/v1');
     for (const p of Object.values(PROVIDERS)) {
       expect(p.base).toMatch(/^https:\/\/[a-z0-9.-]+(\/[a-z0-9./-]*)?$/);
       for (const k of p.keys) expect(k).toMatch(/_API_KEY$/);

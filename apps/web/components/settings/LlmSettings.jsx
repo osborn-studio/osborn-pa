@@ -14,13 +14,26 @@ const diff = (a, b, base = '') => (JSON.stringify(a) === JSON.stringify(b) ? [] 
   : [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap(k => diff(a[k], b[k], base ? `${base}.${k}` : k)));
 const newModel = (provider, name) => ({ provider, name, enabled: true, context_tokens: 128000, max_output_tokens: 8192, json_mode: false, json_needs_keyword: false, stream: false, expect_response_model: null, price: { version: 1, input: null, output: null } });
 const num = v => (v === '' ? null : Number(v));
+// Suggestions only; any model name the provider accepts can be typed.
+const PRESETS = {
+  deepseek: ['deepseek-chat', 'deepseek-reasoner'],
+  dashscope_cn: ['qwen-flash', 'qwen-turbo', 'qwen-plus', 'qwen-max'],
+  dashscope_intl: ['qwen-flash', 'qwen-turbo', 'qwen-plus', 'qwen-max'],
+  dashscope_us: ['qwen-flash', 'qwen-turbo', 'qwen-plus'],
+  openai: ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4.1'],
+  gemini: ['gemini-2.0-flash', 'gemini-2.5-flash'],
+};
+// Prices are edited in yuan per million tokens and stored as integer micro-yuan per million tokens.
+const PRICE_TEXT = /^\d+(\.\d{0,6})?$/;
+const toMicro = text => (text === '' ? null : PRICE_TEXT.test(text) ? Math.round(parseFloat(text) * 1e6) : undefined);
+const fromMicro = v => (v == null ? '' : String(v / 1e6));
 export default function LlmSettings() {
   const [state, setState] = useState(null), [draft, setDraft] = useState(null), [note, setNote] = useState('');
   const [message, setMessage] = useState(''), [details, setDetails] = useState([]), [tab, setTab] = useState('tasks');
   const [history, setHistory] = useState(null), [usage, setUsage] = useState(null), [tests, setTests] = useState({});
   const [addProvider, setAddProvider] = useState('dashscope_cn'), [addName, setAddName] = useState('');
-  const [busy, setBusy] = useState(false);
-  const load = async () => { const r = await api({ action: 'load' }); if (r.body.ok) { setState(r.body); setDraft(structuredClone(r.body.config)); } else setMessage(explain(r.body.code)); };
+  const [busy, setBusy] = useState(false), [priceText, setPriceText] = useState({});
+  const load = async () => { const r = await api({ action: 'load' }); if (r.body.ok) { setState(r.body); setDraft(structuredClone(r.body.config)); setPriceText({}); } else setMessage(explain(r.body.code)); };
   useEffect(() => { load(); }, []);
   // A failed read is shown as a failure with retry, never as an empty history or zero spending.
   const [sideError, setSideError] = useState('');
@@ -75,21 +88,24 @@ export default function LlmSettings() {
               <td><input aria-label={`${name} 总截止`} type="number" value={t.deadline_ms} onChange={e => setTask(name, { deadline_ms: Number(e.target.value) })} style={{ width: 80 }} /></td></tr>); })}</tbody></table>
       </section>}
       {tab === 'models' && <section style={box}>
-        <table style={{ width: '100%', fontSize: 13 }}><thead><tr><th>模型</th><th>上下文</th><th>输出上限</th><th>返回模型须为</th><th>启用</th><th>JSON 模式</th><th>需 JSON 关键词</th><th>流式</th><th>输入价 微元/百万</th><th>输出价 微元/百万</th><th>价格版本</th><th /></tr></thead>
+        <table style={{ width: '100%', fontSize: 13 }}><thead><tr><th>模型</th><th>上下文</th><th>输出上限</th><th>返回模型须为</th><th>启用</th><th>JSON 模式</th><th>需 JSON 关键词</th><th>流式</th><th>输入价 元/百万 tokens</th><th>输出价 元/百万 tokens</th><th>价格版本</th><th /></tr></thead>
           <tbody>{Object.entries(draft.models).map(([id, m]) => (
             <tr key={id}><td>{id}</td>
               <td><input type="number" aria-label={`${id} 上下文`} value={m.context_tokens} onChange={e => setModel(id, { context_tokens: num(e.target.value) })} style={{ width: 90 }} /></td>
               <td><input type="number" aria-label={`${id} 输出上限`} value={m.max_output_tokens} onChange={e => setModel(id, { max_output_tokens: num(e.target.value) })} style={{ width: 80 }} /></td>
               <td><input aria-label={`${id} 返回模型`} value={m.expect_response_model ?? ''} onChange={e => setModel(id, { expect_response_model: e.target.value.trim() || null })} style={{ width: 150 }} /></td>
               {['enabled', 'json_mode', 'json_needs_keyword', 'stream'].map(k => <td key={k}><input type="checkbox" aria-label={`${id} ${k}`} checked={m[k]} onChange={e => setModel(id, { [k]: e.target.checked })} /></td>)}
-              {['input', 'output'].map(k => <td key={k}><input type="number" aria-label={`${id} ${k} 价格`} value={m.price[k] ?? ''} style={{ width: 110 }}
-                onChange={e => { const v = e.target.value === '' ? null : Number(e.target.value); const base = state.config.models[id]?.price; const changed = v !== base?.[k] || m.price[k === 'input' ? 'output' : 'input'] !== base?.[k === 'input' ? 'output' : 'input'];
-                  setModel(id, { price: { ...m.price, [k]: v, version: (base?.version ?? 0) + (changed ? 1 : 0) || 1 } }); }} /></td>)}
+              {['input', 'output'].map(k => { const key = `${id}|${k}`; return <td key={k}><input inputMode="decimal" aria-label={`${id} ${k} 价格`} placeholder="未知" value={priceText[key] ?? fromMicro(m.price[k])} style={{ width: 110 }}
+                onChange={e => { const text = e.target.value.trim(); setPriceText(t => ({ ...t, [key]: text })); const v = toMicro(text); if (v === undefined) return;
+                  const other = k === 'input' ? 'output' : 'input'; const base = state.config.models[id]?.price;
+                  const changed = v !== base?.[k] || m.price[other] !== base?.[other];
+                  setModel(id, { price: { ...m.price, [k]: v, version: (base?.version ?? 0) + (changed ? 1 : 0) || 1 } }); }} /></td>; })}
               <td>{m.price.version}</td>
               <td><button onClick={() => test(id)} disabled={!m.enabled || !state.config.models[id]}>测试调用</button> <small>{tests[id] || (!state.config.models[id] ? '保存后可测试' : '')}</small></td></tr>))}</tbody></table>
         <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
           <select aria-label="新模型供应商" value={addProvider} onChange={e => setAddProvider(e.target.value)}>{state.providers.map(p => <option key={p.id} value={p.id}>{p.id}</option>)}</select>
-          <input aria-label="新模型名" placeholder="模型名，如 qwen-plus" value={addName} onChange={e => setAddName(e.target.value)} />
+          <input aria-label="新模型名" list={`llm-presets-${addProvider}`} placeholder="模型名，如 deepseek-chat" value={addName} onChange={e => setAddName(e.target.value)} />
+          <datalist id={`llm-presets-${addProvider}`}>{(PRESETS[addProvider] || []).map(n => <option key={n} value={n} />)}</datalist>
           <button onClick={addModel}>添加模型</button>
         </div>
       </section>}
@@ -101,7 +117,7 @@ export default function LlmSettings() {
         {h.version !== state.version && <button onClick={() => restore(h.version)}>恢复到此版本</button>}</li>)}</ul>}</section>}
       {tab === 'usage' && !sideError && <section style={box}>{!usage ? '加载中…' : <table style={{ width: '100%', fontSize: 13 }}><thead><tr><th>任务</th><th>模型</th><th>调用</th><th>尝试</th><th>失败</th><th>回退</th><th>费用</th><th>未知费用</th><th>错误类别</th></tr></thead>
         <tbody>{(usage.rows || []).map(r => <tr key={`${r.task}${r.provider_id}${r.model}`}><td>{r.task}</td><td>{r.provider_id}:{r.model}</td><td>{r.calls}</td><td>{r.attempts}</td><td>{r.failures}</td><td>{r.fallbacks}</td><td>{cny(r.cost_micro_cny)}</td><td>{r.unknown_cost}</td><td>{Object.entries(r.errors || {}).map(([k, v]) => `${k}:${v}`).join(' ')}</td></tr>)}</tbody></table>}<p style={{ fontSize: 12 }}>用量为尽力记录。</p></section>}
-      {['tasks', 'models'].includes(tab) && <div style={{ display: 'flex', gap: 8 }}><input aria-label="备注" placeholder="备注（可选）" value={note} onChange={e => setNote(e.target.value)} maxLength={500} /><button onClick={save}>保存</button><button onClick={() => setDraft(structuredClone(state.config))}>放弃修改</button></div>}
+      {['tasks', 'models'].includes(tab) && <div style={{ display: 'flex', gap: 8 }}><input aria-label="备注" placeholder="备注（可选）" value={note} onChange={e => setNote(e.target.value)} maxLength={500} /><button onClick={save}>保存</button><button onClick={() => { setDraft(structuredClone(state.config)); setPriceText({}); }}>放弃修改</button></div>}
       </fieldset>
     </main>
   );
