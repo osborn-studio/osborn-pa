@@ -1,0 +1,130 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { resolveTask, complete } from '../app/api/lib/llm/client.js';
+import { __setUsageSinkForTests } from '../app/api/lib/llm/usage.js';
+
+// Fresh Response per call: a Response body can be consumed only once.
+const ok = (content, o = {}) => () => Response.json({ model: o.model ?? 'gpt-4o-mini', choices: [{ finish_reason: o.finish ?? 'stop', message: { content } }], usage: { prompt_tokens: 1, completion_tokens: 2 } });
+const status = s => () => new Response('secret upstream text', { status: s });
+const seq = (...fns) => { const f = vi.fn(); for (const x of fns) f.mockImplementationOnce(async (...a) => x(...a)); return f; };
+let rows, queued;
+const drain = async () => { while (queued.length) await queued.shift()(); };
+beforeEach(() => {
+  vi.unstubAllEnvs(); vi.stubEnv('OPENAI_API_KEY', 'sk'); vi.stubEnv('DASHSCOPE_TEXT_API_KEY', 'ds'); vi.stubEnv('DASHSCOPE_API_KEY', 'ds-us'); vi.stubEnv('GEMINI_API_KEY', '');
+  rows = []; queued = []; __setUsageSinkForTests(async r => { rows.push(...r); }, fn => queued.push(fn));
+});
+afterEach(() => { vi.unstubAllGlobals(); __setUsageSinkForTests(async () => {}, () => {}); });
+
+describe('resolveTask', () => {
+  it('freezes a snapshot and skips providers without keys', async () => {
+    const s = await resolveTask('classify');
+    expect(Object.isFrozen(s)).toBe(true);
+    expect(s.attempts.map(a => a.model_id)).toEqual(['openai:gpt-4o-mini', 'dashscope_cn:qwen-turbo']);
+    expect(s.config_version).toBe(1);
+  });
+  it('rejects unknown tasks', async () => { await expect(resolveTask('nope')).rejects.toMatchObject({ code: 'LLM_UNKNOWN_TASK' }); });
+  it('reports LLM_NOT_CONFIGURED when no key is present', async () => {
+    vi.stubEnv('OPENAI_API_KEY', ''); vi.stubEnv('DASHSCOPE_TEXT_API_KEY', ''); vi.stubEnv('DASHSCOPE_API_KEY', '');
+    await expect(complete({ task: 'polish', messages: [] })).rejects.toMatchObject({ code: 'LLM_NOT_CONFIGURED' });
+  });
+});
+describe('complete — error table (design §6)', () => {
+  const hang = () => new Promise(() => {});
+  it.each([
+    ['429', status(429), 'rate_limited'],
+    ['5xx', status(503), 'server_error'],
+    ['401', status(401), 'auth'],
+    ['400', status(400), 'bad_request'],
+    ['network', () => { throw new TypeError('fetch failed'); }, 'network'],
+    ['non-stop finish', ok('x', { finish: 'length' }), 'truncated'],
+    ['empty output', ok('   '), 'invalid_output'],
+  ])('%s falls back and is recorded as its class', async (_, first, cls) => {
+    vi.stubGlobal('fetch', seq(first, ok('draft')));
+    const r = await complete({ task: 'polish', messages: [{ role: 'user', content: 'x' }] });
+    expect(r).toMatchObject({ text: 'draft', provider: 'openai', model: 'gpt-4o-mini', fallback_index: 1 });
+    expect(fetch.mock.calls[0][0]).toBe('https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions');
+    await drain();
+    expect(rows.map(x => [x.attempt, x.ok, x.error_class])).toEqual([[0, false, cls], [1, true, null]]);
+    expect(new Set(rows.map(x => x.call_id)).size).toBe(1);
+    expect(JSON.stringify(rows)).not.toContain('secret upstream text');
+  });
+  it('timeout falls back within the deadline', async () => {
+    const base = await resolveTask('polish');
+    const s = Object.freeze({ ...base, deadline_ms: 5000, attempts: base.attempts.map(a => ({ ...a, attempt_timeout_ms: 1000 })) });
+    vi.stubGlobal('fetch', seq((url, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('t', 'TimeoutError')))), ok('late')));
+    expect((await complete({ snapshot: s, messages: [] })).text).toBe('late');
+    await drain(); expect(rows[0].error_class).toBe('timeout');
+  });
+  it('stops at the total deadline without starting another attempt', async () => {
+    const base = await resolveTask('polish');
+    const s = Object.freeze({ ...base, deadline_ms: 1500, attempts: base.attempts.map(a => ({ ...a, attempt_timeout_ms: 1000 })) });
+    vi.stubGlobal('fetch', vi.fn((url, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new DOMException('t', 'TimeoutError'))))));
+    await expect(complete({ snapshot: s, messages: [] })).rejects.toMatchObject({ code: 'LLM_ALL_FAILED', cls: 'timeout' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it.each([[401], [403], [400]])('HTTP %i skips every model of that provider for the call', async code => {
+    const base = await resolveTask('classify');
+    const other = { ...base.attempts[0], model_id: 'openai:gpt-4o-mini-2024-07-18', name: 'gpt-4o-mini-2024-07-18' };
+    const s = Object.freeze({ ...base, attempts: [base.attempts[0], other, base.attempts[1]] });
+    vi.stubGlobal('fetch', seq(status(code), ok('{"a":1}')));
+    const r = await complete({ snapshot: s, messages: [] });
+    expect(r.provider).toBe('dashscope_cn'); expect(r.fallback_index).toBe(1);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it('never makes another paid call after the caller aborts', async () => {
+    const c = new AbortController();
+    vi.stubGlobal('fetch', vi.fn(async () => { c.abort(); throw new DOMException('aborted', 'AbortError'); }));
+    await expect(complete({ task: 'polish', messages: [], signal: c.signal })).rejects.toMatchObject({ cls: 'aborted' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('fails immediately on a substring refusal for tasks that use it, and only those', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ok('I cannot help with that')()));
+    await expect(complete({ task: 'title', messages: [] })).rejects.toMatchObject({ cls: 'refused' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect((await complete({ task: 'polish', messages: [] })).text).toBe('I cannot help with that');
+  });
+  it('mismatched response model is invalid output', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ok('{}', { model: 'gpt-4o-mini' })()));
+    await expect(complete({ task: 'digest', messages: [] })).rejects.toMatchObject({ code: 'LLM_ALL_FAILED', cls: 'invalid_output', lastCode: 'LLM_MODEL_MISMATCH' });
+  });
+});
+describe('complete — output modes', () => {
+  it('parses json strictly, json_loose via extractJSON, and runs the task validator', async () => {
+    vi.stubGlobal('fetch', seq(ok('not json'), ok('{"a":1}')));
+    expect((await complete({ task: 'grain', messages: [] })).json).toEqual({ a: 1 });
+    expect(fetch.mock.calls[1][0]).toBe('https://dashscope-us.aliyuncs.com/compatible-mode/v1/chat/completions');
+    vi.stubGlobal('fetch', vi.fn(async () => ok('```json\n{"b":2}\n```')()));
+    expect((await complete({ task: 'classify', messages: [] })).json).toEqual({ b: 2 });
+    vi.stubGlobal('fetch', seq(ok('{"a":1}'), ok('{"a":2}')));
+    expect((await complete({ task: 'grain', messages: [], validate: v => { if (v.a !== 2) throw new Error('bad'); return v; } })).json).toEqual({ a: 2 });
+  });
+  it('sends response_format only in json mode on json-capable models', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ok('{"a":1}')()));
+    await complete({ task: 'voice_command', messages: [{ role: 'system', content: 's' }] });
+    expect(JSON.parse(fetch.mock.calls[0][1].body).response_format).toEqual({ type: 'json_object' });
+    await complete({ task: 'classify', messages: [{ role: 'system', content: 's' }] });
+    expect(JSON.parse(fetch.mock.calls[1][1].body).response_format).toBeUndefined();
+  });
+  it('uses a passed snapshot without re-reading configuration', async () => {
+    const s = await resolveTask('polish');
+    vi.stubGlobal('fetch', vi.fn(async () => ok('x')()));
+    expect((await complete({ snapshot: s, messages: [] })).config_version).toBe(s.config_version);
+  });
+  it('shares one recorder across calls of one operation', async () => {
+    const { usageRecorder } = await import('../app/api/lib/llm/usage.js');
+    const usage = usageRecorder();
+    vi.stubGlobal('fetch', vi.fn(async () => ok('x')()));
+    await complete({ task: 'polish', messages: [], usage }); await complete({ task: 'polish', messages: [], usage });
+    expect(queued).toHaveLength(1); await drain(); expect(rows).toHaveLength(2);
+  });
+  it('returns the stream body and records success or failure once via finish()', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('data: [DONE]\n\n', { status: 200 })));
+    const r = await complete({ task: 'translate', messages: [] });
+    expect(r.body).toBeInstanceOf(ReadableStream);
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toMatchObject({ stream: true, max_tokens: 16384, temperature: 0.3 });
+    r.finish(true); r.finish(false);
+    const f = await complete({ task: 'translate', messages: [] });
+    f.finish(false, 'aborted');
+    await drain();
+    expect(rows.map(x => [x.ok, x.error_class, x.input_tokens, x.cost_micro_cny])).toEqual([[true, null, null, null], [false, 'aborted', null, null]]);
+  });
+});
