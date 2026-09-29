@@ -1,4 +1,5 @@
-import { TRANSLATION_RECIPE, TRANSLATION_CONTRACT, translationPromptHash, recipeForContract } from '../app/api/lib/knowledge/translation-artifacts.js';
+import { recipeForContract } from '../app/api/lib/knowledge/translation-artifacts.js';
+import { SEED_TRANSLATION_RECIPE as TRANSLATION_RECIPE, SEED_TRANSLATION_CONTRACT as TRANSLATION_CONTRACT, seedTranslationPromptHash as translationPromptHash } from './helpers/seed-contracts.js';
 import { readTranslationStream } from "../app/api/lib/knowledge/translation-stream.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -315,5 +316,57 @@ describe('bounded contract regressions',()=>{
     const sb=makeSupabase({content:'Original paragraph'});getServiceSupabase.mockReturnValue(sb);
     vi.stubGlobal('fetch',vi.fn(async()=>new Response(new ReadableStream({start(c){c.error(new Error('aborted'));}}))));
     expect(await (await POST(req())).text()).not.toContain('"ok":true');expect(sb.publish).not.toHaveBeenCalled();
+  });
+});
+
+describe("translate snapshot and usage (PA configurable LLM, L2)", () => {
+  afterEach(async () => {
+    vi.unstubAllGlobals(); vi.unstubAllEnvs();
+    const { __setConfigLoaderForTests } = await import('../app/api/lib/llm/config.js');
+    const { SEED } = await import('../app/api/lib/llm/seed.js');
+    const { __setUsageSinkForTests } = await import('../app/api/lib/llm/usage.js');
+    __setConfigLoaderForTests(async () => ({ version: 1, config: structuredClone(SEED) }));
+    __setUsageSinkForTests(async () => {}, () => {});
+  });
+  beforeEach(() => {
+    vi.clearAllMocks(); vi.stubEnv("OWNER_USER_ID", USER); resolveAuthorizedUser.mockResolvedValue({ userId: USER });
+    vi.stubEnv("OPENAI_API_KEY", "openai-test"); vi.stubEnv("DEEPSEEK_API_KEY", "ds-test");
+  });
+  const longArticle = n => ({ content: Array.from({ length: n }, (_, i) => `Paragraph ${i + 1} original text with enough words.`).join("\n\n") });
+  const post = () => POST(new Request("http://localhost/api/knowledge-translate", { method: "POST", body: JSON.stringify({ id: ID }) }));
+
+  it("keeps one snapshot across batches when the configuration changes mid-request", async () => {
+    const { __setConfigLoaderForTests, invalidateConfigCache } = await import('../app/api/lib/llm/config.js');
+    const { SEED } = await import('../app/api/lib/llm/seed.js');
+    const sb = makeSupabase(longArticle(30)); getServiceSupabase.mockReturnValue(sb);
+    const other = structuredClone(SEED);
+    other.models['deepseek:deepseek-chat'] = { ...other.models['openai:gpt-4o-mini'], provider: 'deepseek', name: 'deepseek-chat' };
+    other.tasks.translate.models = ['deepseek:deepseek-chat'];
+    const mockFetch = vi.fn()
+      .mockImplementationOnce(async () => { __setConfigLoaderForTests(async () => ({ version: 2, config: other })); invalidateConfigCache(); return sseResponse(buildNumberedTranslation(0, 25)); })
+      .mockImplementationOnce(async () => sseResponse(buildNumberedTranslation(25, 5)));
+    vi.stubGlobal("fetch", mockFetch);
+    await (await post()).text();
+    expect(mockFetch.mock.calls.map(c => c[0])).toEqual(['https://api.openai.com/v1/chat/completions', 'https://api.openai.com/v1/chat/completions']);
+    expect(sb.rpc).toHaveBeenCalledWith('knowledge_translation_preflight', { p_user: USER, p_saved_id: ID, p_recipe: TRANSLATION_RECIPE });
+    expect(sb.publish).toHaveBeenCalledWith(expect.objectContaining({ p_recipe: TRANSLATION_RECIPE, p_model: 'gpt-4o-mini' }));
+  });
+  it("without a key: 503 when there is nothing cached, reuse when a matching artifact exists", async () => {
+    vi.stubEnv("OPENAI_API_KEY", "");
+    const sb = makeSupabase({ content: 'Original paragraph' }); getServiceSupabase.mockReturnValue(sb); vi.stubGlobal('fetch', vi.fn());
+    const res = await post(); expect(res.status).toBe(503); expect((await res.json()).error).toBe('LLM_NOT_CONFIGURED');
+    const artifact = { id: ID, item_id: ID, capture_epoch: 1, revision_id: ID, body_hash: 'a'.repeat(64), target_language: 'zh', provider: 'openai', model: 'gpt-4o-mini', prompt_hash: translationPromptHash('zh'), recipe_version: TRANSLATION_RECIPE, bilingual_body: 'Stored bilingual' };
+    const sb2 = makeSupabase({ content: 'Original paragraph' }); sb2.source.artifacts = [artifact]; sb2.publish.mockResolvedValue({ data: { ok: true, artifact } }); getServiceSupabase.mockReturnValue(sb2);
+    expect(await (await post()).text()).toContain('Stored bilingual'); expect(fetch).not.toHaveBeenCalled();
+  });
+  it("records a batch with incomplete paragraph numbering as invalid_output, never success", async () => {
+    const { __setUsageSinkForTests } = await import('../app/api/lib/llm/usage.js');
+    const rows = []; const queued = [];
+    __setUsageSinkForTests(async r => { rows.push(...r); }, fn => queued.push(fn));
+    getServiceSupabase.mockReturnValue(makeSupabase(longArticle(3)));
+    vi.stubGlobal("fetch", vi.fn(async () => sseResponse("[0] 只有一段")));
+    await (await post()).text();
+    for (const f of queued) await f();
+    expect(rows.map(r => [r.ok, r.error_class])).toEqual([[false, 'invalid_output']]);
   });
 });
