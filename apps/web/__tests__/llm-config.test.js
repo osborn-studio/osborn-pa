@@ -29,11 +29,13 @@ describe('llm config loading', () => {
     expect((await currentConfig(15 * 60000 - 1)).version).toBe(4);
     await expect(currentConfig(15 * 60000 + 1)).rejects.toMatchObject({ code: 'LLM_CONFIG_UNAVAILABLE', status: 503 });
   });
-  it('bounds a cold-start read to 3 s', async () => {
+  it('bounds a cold-start read to 3 s and aborts the underlying request', async () => {
     vi.useFakeTimers();
-    __setConfigLoaderForTests(() => new Promise(() => {}));
+    let seen;
+    __setConfigLoaderForTests(({ signal }) => { seen = signal; return new Promise(() => {}); });
     const p = expect(currentConfig(0)).rejects.toMatchObject({ code: 'LLM_CONFIG_UNAVAILABLE' });
     await vi.advanceTimersByTimeAsync(3001); await p;
+    expect(seen.aborted).toBe(true);
     vi.useRealTimers();
   });
   it('fails closed on a cold start unless the deployment opts into builtin', async () => {

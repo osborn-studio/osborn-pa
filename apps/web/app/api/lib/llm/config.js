@@ -3,9 +3,9 @@ import { SEED } from './seed.js';
 import { validateConfig } from './validate.js';
 const FRESH_MS = 30_000, STALE_MS = 15 * 60_000, READ_TIMEOUT_MS = 3000;
 let cache = null, inflight = null, generation = 0;
-async function defaultLoader() {
+async function defaultLoader({ signal }) {
   const { getServiceSupabase } = await import('../knowledge/supabase.js');
-  const { data, error } = await getServiceSupabase().rpc('llm_config_current');
+  const { data, error } = await getServiceSupabase().rpc('llm_config_current').abortSignal(signal);
   if (error || !data || !Number.isSafeInteger(data.version)) throw new Error('LLM_CONFIG_READ_FAILED');
   return data;
 }
@@ -18,8 +18,10 @@ function refresh(now) {
   if (!inflight) {
     let timer;
     const mine = generation;
-    const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('LLM_CONFIG_READ_TIMEOUT')), READ_TIMEOUT_MS); });
-    const run = inflight = Promise.race([Promise.resolve().then(() => loader()), timeout])
+    const controller = new AbortController();
+    // On timeout the underlying request is aborted too, so a stalled database cannot accumulate reads.
+    const timeout = new Promise((_, reject) => { timer = setTimeout(() => { controller.abort(); reject(new Error('LLM_CONFIG_READ_TIMEOUT')); }, READ_TIMEOUT_MS); });
+    const run = inflight = Promise.race([Promise.resolve().then(() => loader({ signal: controller.signal })), timeout])
       .then(row => {
         const next = Object.freeze({ version: row.version, config: validateConfig(row.config), at: now, builtin: false });
         if (mine === generation && (!cache || next.version >= cache.version)) cache = next;

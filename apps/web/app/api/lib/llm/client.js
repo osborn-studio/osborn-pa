@@ -3,7 +3,7 @@ import { LLMError, httpClass, FALLBACK_CLASSES } from './errors.js';
 import { PROVIDERS, providerKey, buildRequest, parseResponse } from './providers.js';
 import { TASKS } from './tasks.js';
 import { currentConfig } from './config.js';
-import { adaptedSystemPrompt, requestParameters } from './adapt.js';
+import { JSON_KEYWORD_SENTENCE, adaptedSystemPrompt, requestParameters } from './adapt.js';
 import { usageRecorder, costMicroCny } from './usage.js';
 
 const REFUSALS = ['i cannot', "i can't", "i'm unable", 'i am unable', 'as an ai', 'as a language model', '无法完成', '不能帮助', '抱歉，我无法', '很抱歉，我不能'];
@@ -103,7 +103,9 @@ export async function complete({ snapshot, task, messages, signal, validate, usa
       latency_ms: Date.now() - t0 });
     const timeout = AbortSignal.timeout(Math.min(a.attempt_timeout_ms, remaining));
     const attemptSignal = AbortSignal.any([caller, timeout]);
-    const adapted = messages.map(m => (m.role === 'system' ? { ...m, content: adaptedSystemPrompt(a, s.output, m.content) } : m));
+    let adapted = messages.map(m => (m.role === 'system' ? { ...m, content: adaptedSystemPrompt(a, s.output, m.content) } : m));
+    // Keyword-enforcing providers need the JSON instruction even when the caller sent no system message.
+    if (s.output === 'json' && a.json_needs_keyword && !messages.some(m => m.role === 'system')) adapted = [{ role: 'system', content: JSON_KEYWORD_SENTENCE }, ...adapted];
     try {
       const key = providerKey(a.provider);
       if (!key) throw new LLMError('LLM_KEY_MISSING', 'auth', 503);
