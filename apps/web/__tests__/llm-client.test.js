@@ -115,6 +115,17 @@ describe('complete — output modes', () => {
     vi.stubGlobal('fetch', seq(ok('{"a":1}'), ok('{"a":2}')));
     expect((await complete({ task: 'grain', messages: [], validate: v => { if (v.a !== 2) throw new Error('bad'); return v; } })).json).toEqual({ a: 2 });
   });
+  it('adds the JSON instruction as a system message when a keyword model gets user-only messages', async () => {
+    const base = await resolveTask('grain');
+    const s1 = Object.freeze({ ...base, attempts: [{ ...base.attempts[0], json_needs_keyword: true }] });
+    vi.stubGlobal('fetch', vi.fn(async () => ok('{"a":1}')()));
+    await complete({ snapshot: s1, messages: [{ role: 'user', content: 'u' }] });
+    const sent = JSON.parse(fetch.mock.calls[0][1].body).messages;
+    expect(sent[0]).toEqual({ role: 'system', content: 'Respond with a single JSON object.' });
+    expect(sent[1]).toEqual({ role: 'user', content: 'u' });
+    await complete({ snapshot: s1, messages: [{ role: 'system', content: 'S' }, { role: 'user', content: 'u' }] });
+    expect(JSON.parse(fetch.mock.calls[1][1].body).messages[0].content).toBe('S\n\nRespond with a single JSON object.');
+  });
   it('sends response_format only in json mode on json-capable models', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ok('{"a":1}')()));
     await complete({ task: 'voice_command', messages: [{ role: 'system', content: 's' }] });
