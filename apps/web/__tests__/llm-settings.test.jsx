@@ -6,7 +6,7 @@ import LlmSettings from '../components/settings/LlmSettings.jsx';
 import { SEED } from '../app/api/lib/llm/seed.js';
 import { TASKS } from '../app/api/lib/llm/tasks.js';
 
-const loadBody = { ok: true, version: 7, config: structuredClone(SEED), tasks: TASKS, providers: [{ id: 'openai', base: 'https://api.openai.com/v1', key_names: ['OPENAI_API_KEY'], configured: true }] };
+const loadBody = { ok: true, version: 7, config: structuredClone(SEED), tasks: TASKS, providers: [{ id: 'openai', base: 'https://api.openai.com/v1', key_names: ['OPENAI_API_KEY'], configured: true }, { id: 'dashscope_cn', base: 'https://dashscope.aliyuncs.com/compatible-mode/v1', key_names: ['DASHSCOPE_TEXT_API_KEY'], configured: true }, { id: 'deepseek', base: 'https://api.deepseek.com', key_names: ['DEEPSEEK_API_KEY'], configured: false }] };
 let calls, root, host;
 const flush = () => act(async () => { await new Promise(r => setTimeout(r, 0)); });
 beforeEach(() => {
@@ -79,5 +79,22 @@ describe('LlmSettings', () => {
     expect(host.textContent).toContain('加载失败');
     expect(host.querySelector('table')).toBeNull();
     expect([...host.querySelectorAll('button')].some(b => b.textContent === '重试')).toBe(true);
+  });
+  it('takes prices in yuan per million tokens and stores integer micro-yuan', async () => {
+    await act(async () => root.render(<LlmSettings />)); await flush();
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '模型').click());
+    await setValue(host.querySelector('input[aria-label="dashscope_cn:qwen-flash input 价格"]'), '0.2');
+    await setValue(host.querySelector('input[aria-label="dashscope_cn:qwen-flash output 价格"]'), '2');
+    expect(host.textContent).toContain('元/百万');
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '保存').click()); await flush();
+    expect(calls.find(c => c.action === 'save').config.models['dashscope_cn:qwen-flash'].price).toEqual({ version: 2, input: 200000, output: 2000000 });
+  });
+  it('suggests known model names for the selected provider, including DeepSeek', async () => {
+    await act(async () => root.render(<LlmSettings />)); await flush();
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '模型').click());
+    const select = host.querySelector('select[aria-label="新模型供应商"]');
+    await act(async () => { select.value = 'deepseek'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    const list = host.querySelector(`datalist#${host.querySelector('input[aria-label="新模型名"]').getAttribute('list')}`);
+    expect([...list.querySelectorAll('option')].map(o => o.value)).toEqual(expect.arrayContaining(['deepseek-chat', 'deepseek-reasoner']));
   });
 });
