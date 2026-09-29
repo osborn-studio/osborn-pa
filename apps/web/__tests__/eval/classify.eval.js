@@ -93,10 +93,9 @@ describe.skipIf(SKIP)("分类准确率评估", () => {
   CASES.forEach(({ input, expected, ambiguous }) => {
     it(`"${input}" → ${Array.isArray(expected) ? expected.join("|") : expected}`, async () => {
       const result = await callLLM({
+        task: "understand",
         system: buildSystemPrompt(),
         user: input,
-        temperature: 0,
-        maxTokens: 50,
       });
 
       expect(result.ok).toBe(true);

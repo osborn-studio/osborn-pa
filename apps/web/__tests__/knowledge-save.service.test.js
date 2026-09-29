@@ -236,6 +236,19 @@ describe("saveKnowledge service", () => {
     expect(digestGenerator).not.toHaveBeenCalled();
   });
 
+  it("forwards the request signal to title generation and classification", async () => {
+    const repo = makeRepo();
+    const signal = new AbortController().signal;
+    generateTitle.mockResolvedValueOnce("Generated Title");
+    classifyContent.mockResolvedValueOnce({ folder: "00-inbox", tags: [], one_line_summary: "quick note" });
+    mockFetch.mockResolvedValueOnce({ ok: false });
+    repo.enqueue.mockResolvedValueOnce({ id: "queue-1" });
+    repo.create.mockResolvedValueOnce({ id: "saved-1", url: "note://x", obsidian_path: "00-inbox/x.md", created_at: "2026-04-20T12:05:00.000Z" });
+    await saveKnowledge({ type: "text", content: "A long enough note to be saved into the knowledge pipeline.", channel: "mobile_clip" }, { repo, signal });
+    expect(generateTitle.mock.calls.at(-1)[1]).toEqual({ signal });
+    expect(classifyContent.mock.calls.at(-1)[1]).toEqual({ signal });
+  });
+
   it("refetches content when only extracted title is present", async () => {
     const repo = makeRepo();
     isInternalUrl.mockReturnValueOnce(false);

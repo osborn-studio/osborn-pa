@@ -1,4 +1,4 @@
-import { TRANSLATION_RECIPE } from '../app/api/lib/knowledge/translation-artifacts.js';
+import { SEED_TRANSLATION_RECIPE as TRANSLATION_RECIPE } from '../__tests__/helpers/seed-contracts.js';
 import { createServer } from 'node:http';
 import { mkdtemp, readFile, writeFile, mkdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
