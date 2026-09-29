@@ -48,4 +48,28 @@ describe('LlmSettings', () => {
     expect(cfg.models['dashscope_cn:qwen-plus']).toMatchObject({ provider: 'dashscope_cn', name: 'qwen-plus', max_output_tokens: 4096, enabled: true });
     expect(cfg.models['dashscope_cn:qwen-flash'].expect_response_model).toBe('qwen-flash');
   });
+  it('shows a retryable error when loading fails at the transport level', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('network down'); }));
+    await act(async () => root.render(<LlmSettings />)); await flush();
+    expect(host.textContent).toContain('网络错误');
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => Response.json(loadBody)));
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '重试').click()); await flush();
+    expect(host.textContent).toContain('polish');
+  });
+  it('locks editing while a save is in flight so later edits cannot be discarded', async () => {
+    await act(async () => root.render(<LlmSettings />)); await flush();
+    let release; const pending = new Promise(r => { release = r; });
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => { const b = JSON.parse(init.body); if (b.action === 'save') { await pending; return Response.json({ ok: true, version: 8 }); } return Response.json(loadBody); }));
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '保存').click());
+    expect(host.querySelector('fieldset').disabled).toBe(true);
+    release(); await flush();
+    expect(host.querySelector('fieldset').disabled).toBe(false);
+  });
+  it('reports a failed save that returns non-JSON instead of hanging', async () => {
+    await act(async () => root.render(<LlmSettings />)); await flush();
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>504</html>', { status: 504 })));
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '保存').click()); await flush();
+    expect(host.textContent).toContain('网络错误');
+    expect(host.querySelector('fieldset').disabled).toBe(false);
+  });
 });
