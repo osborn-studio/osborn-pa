@@ -97,4 +97,21 @@ describe('LlmSettings', () => {
     const list = host.querySelector(`datalist#${host.querySelector('input[aria-label="新模型名"]').getAttribute('list')}`);
     expect([...list.querySelectorAll('option')].map(o => o.value)).toEqual(expect.arrayContaining(['deepseek-chat', 'deepseek-reasoner']));
   });
+  it.each(['-1', '0.1234567', 'abc'])('blocks saving while a price field holds invalid text (%s)', async text => {
+    await act(async () => root.render(<LlmSettings />)); await flush();
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '模型').click());
+    const input = host.querySelector('input[aria-label="dashscope_cn:qwen-flash input 价格"]');
+    await setValue(input, text);
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '保存').click()); await flush();
+    expect(calls.some(c => c.action === 'save')).toBe(false);
+    expect(host.textContent).toContain('价格格式无效');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+  });
+  it('accepts a leading-dot price like .2', async () => {
+    await act(async () => root.render(<LlmSettings />)); await flush();
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '模型').click());
+    await setValue(host.querySelector('input[aria-label="dashscope_cn:qwen-flash input 价格"]'), '.2');
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '保存').click()); await flush();
+    expect(calls.find(c => c.action === 'save').config.models['dashscope_cn:qwen-flash'].price.input).toBe(200000);
+  });
 });
