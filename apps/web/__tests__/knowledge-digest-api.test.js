@@ -4,7 +4,11 @@ vi.mock('../app/api/lib/knowledge/supabase.js', () => ({ getServiceSupabase: vi.
 import { resolveAuthorizedUser } from '../app/api/lib/auth/resolve-user.js';
 import { getServiceSupabase } from '../app/api/lib/knowledge/supabase.js';
 import { POST } from '../app/api/knowledge-digest-article/route.js';
-import { CONTRACT, RECIPE, PROVENANCE, metadata, validateDigest, boundedJSON, generateDigest } from '../app/api/lib/knowledge/digest-artifacts.js';
+import { metadata, validateDigest, boundedJSON, generateDigest } from '../app/api/lib/knowledge/digest-artifacts.js';
+import { resolveTask } from '../app/api/lib/llm/client.js';
+import { SEED_DIGEST_CONTRACT as CONTRACT, SEED_DIGEST_PROVENANCE as PROVENANCE } from './helpers/seed-contracts.js';
+const RECIPE = PROVENANCE.recipe_version;
+const digestSnapshot = async (o = {}) => { const s = await resolveTask('digest'); return Object.freeze({ ...s, ...o, attempts: s.attempts.map(a => ({ ...a, ...(o.attempt || {}) })) }); };
 const user='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const pins={item_id:id,revision_id:user,body_hash:'a'.repeat(64),capture_epoch:1};
 const raw={oneLiner:'Core',summary:'Summary',keyPoints:['a','b','c'],outline:['a'],takeaway:'Takeaway',oneLinerCn:'核心',summaryCn:'概要',keyPointsCn:['甲','乙','丙'],outlineCn:['甲'],takeawayCn:'收获'};
@@ -60,14 +64,17 @@ it('rejects malformed/blank/oversized/extra/missing/bilingual mismatched output'
 it('timeout/abort covers a stalled body, and chunked provider envelope is bounded',async()=>{
  const controller=new AbortController();const stream=new ReadableStream({start(){}});
  const pending=boundedJSON(stream,100,controller.signal);controller.abort();await expect(pending).rejects.toThrow('DIGEST_CANCELLED');
- vi.useFakeTimers();const stalled=generateDigest('original',null,async()=>new Response(new ReadableStream({start(){}})));
- const assertion=expect(stalled).rejects.toMatchObject({status:504});await vi.advanceTimersByTimeAsync(45001);await assertion;vi.useRealTimers();
+ // Real 1 s attempt timeout: AbortSignal.timeout is not driven by fake timers.
+ vi.stubGlobal('fetch',async()=>new Response(new ReadableStream({start(){}})));
+ await expect(generateDigest('original',null,await digestSnapshot({deadline_ms:1500,attempt:{attempt_timeout_ms:1000}}))).rejects.toMatchObject({status:504});
  const chunks=new ReadableStream({start(c){c.enqueue(new Uint8Array(70000));c.enqueue(new Uint8Array(70000));c.close();}});
- await expect(generateDigest('original',null,async()=>new Response(chunks))).rejects.toThrow('DIGEST_TOO_LARGE');
+ vi.stubGlobal('fetch',async()=>new Response(chunks));
+ await expect(generateDigest('original',null,await digestSnapshot())).rejects.toThrow('DIGEST_TOO_LARGE');
 });
 it('rejects actual model drift and truncated provider completion',async()=>{
  for(const patch of [{model:'different'},{choices:[{finish_reason:'length',message:{content:JSON.stringify(raw)}}]}]) {
- await expect(generateDigest('original',null,async()=>Response.json({model:CONTRACT.model,choices:[{finish_reason:'stop',message:{content:JSON.stringify(raw)}}],...patch}))).rejects.toThrow();
+ vi.stubGlobal('fetch',async()=>Response.json({model:CONTRACT.model,choices:[{finish_reason:'stop',message:{content:JSON.stringify(raw)}}],...patch}));
+ await expect(generateDigest('original',null,await digestSnapshot())).rejects.toThrow();
  }
 });
 
@@ -93,4 +100,27 @@ it('rejects cross-site/simple paid requests before database or provider work',as
  const result=await POST(new Request('http://localhost/api/knowledge-digest-article',{method:'POST',headers,body:JSON.stringify({id})}));expect([403,415]).toContain(result.status);
  }
  expect(rpc).not.toHaveBeenCalled();expect(provider).not.toHaveBeenCalled();
+});
+
+it('keeps the claim-time provenance for publication even if the configuration changes mid-request',async()=>{
+ const { __setConfigLoaderForTests, invalidateConfigCache } = await import('../app/api/lib/llm/config.js');
+ const { SEED } = await import('../app/api/lib/llm/seed.js');
+ const changed = structuredClone(SEED); changed.tasks.digest.temperature = 0.1;
+ rpc.mockResolvedValueOnce({data:source}).mockImplementationOnce(async()=>{ __setConfigLoaderForTests(async()=>({version:2,config:changed})); invalidateConfigCache(); return {data:{ok:true,token:user,pins}}; })
+  .mockResolvedValueOnce({data:{ok:true,pins,artifact:{id,user_id:user,...pins,recipe:PROVENANCE,digest:{...raw,...metadata(source.body)}}}});
+ try {
+  expect((await run({id})).state).toBe('current');
+  expect(rpc.mock.calls.map(c=>c[1].p_recipe)).toEqual([PROVENANCE,PROVENANCE,PROVENANCE]);
+  expect(JSON.parse(provider.mock.calls[0][1].body).temperature).toBe(0.3);
+ } finally { __setConfigLoaderForTests(async()=>({version:1,config:structuredClone(SEED)})); }
+});
+it('a different response model is DIGEST_PROVIDER_INVALID (502) and nothing is published',async()=>{
+ rpc.mockResolvedValueOnce({data:source}).mockResolvedValueOnce({data:{ok:true,token:user,pins}});
+ provider.mockImplementation(async()=>Response.json({model:'gpt-4o-mini',choices:[{finish_reason:'stop',message:{content:JSON.stringify(raw)}}]}));
+ const r=await run({id});expect([r.status,r.error]).toEqual([502,'DIGEST_PROVIDER_INVALID']);expect(rpc).toHaveBeenCalledTimes(2);
+});
+it('without a provider key generation is 503 after one cache-only load',async()=>{
+ vi.stubEnv('OPENAI_API_KEY','');
+ const r=await run({id});expect([r.status,r.error]).toEqual([503,'DIGEST_PROVIDER_UNAVAILABLE']);
+ expect(rpc.mock.calls.map(c=>c[1].p_action)).toEqual(['load']);expect(provider).not.toHaveBeenCalled();
 });

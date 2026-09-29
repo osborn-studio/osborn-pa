@@ -11,3 +11,6 @@ export function seedAttempt(task) {
 export const SEED_TRANSLATION_CONTRACT = translationContract(seedAttempt('translate'));
 export const SEED_TRANSLATION_RECIPE = recipeForContract(SEED_TRANSLATION_CONTRACT);
 export const seedTranslationPromptHash = target => translationPromptHash(SEED_TRANSLATION_CONTRACT, target);
+import { digestContract, digestProvenance } from '../../app/api/lib/knowledge/digest-artifacts.js';
+export const SEED_DIGEST_CONTRACT = digestContract(seedAttempt('digest'));
+export const SEED_DIGEST_PROVENANCE = digestProvenance(SEED_DIGEST_CONTRACT);
