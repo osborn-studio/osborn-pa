@@ -1,6 +1,13 @@
 'use client';
 import React, { useEffect, useState } from 'react';
-const api = async body => { const r = await fetch('/api/llm-config', { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+// Transport failures and non-JSON responses (e.g. a gateway 504 page) become a retryable error.
+const api = async body => {
+  try {
+    const r = await fetch('/api/llm-config', { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  } catch { return { status: 0, body: { ok: false, code: 'NETWORK_ERROR' } }; }
+};
+const explain = code => (code === 'NETWORK_ERROR' ? '网络错误，请重试' : code === 'LLM_CONFIG_CONFLICT' ? '配置已被其他地方修改，请重新加载' : code);
 const box = { padding: 16, border: '1px solid var(--border, rgba(100,210,255,0.12))', borderRadius: 12, background: 'var(--bg-2, #111a2b)', marginBottom: 16 };
 const cny = v => (v == null ? '—' : `¥${(v / 1e6).toFixed(4)}`);
 const diff = (a, b, base = '') => (JSON.stringify(a) === JSON.stringify(b) ? [] : (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || Array.isArray(b)) ? [base]
@@ -12,23 +19,32 @@ export default function LlmSettings() {
   const [message, setMessage] = useState(''), [details, setDetails] = useState([]), [tab, setTab] = useState('tasks');
   const [history, setHistory] = useState([]), [usage, setUsage] = useState(null), [tests, setTests] = useState({});
   const [addProvider, setAddProvider] = useState('dashscope_cn'), [addName, setAddName] = useState('');
-  const load = async () => { const r = await api({ action: 'load' }); if (r.body.ok) { setState(r.body); setDraft(structuredClone(r.body.config)); } else setMessage(r.body.code); };
+  const [busy, setBusy] = useState(false);
+  const load = async () => { const r = await api({ action: 'load' }); if (r.body.ok) { setState(r.body); setDraft(structuredClone(r.body.config)); } else setMessage(explain(r.body.code)); };
   useEffect(() => { load(); }, []);
   useEffect(() => { if (tab === 'history') api({ action: 'history' }).then(r => setHistory(r.body.versions || [])); if (tab === 'usage') api({ action: 'usage', days: 7 }).then(r => setUsage(r.body)); }, [tab]);
-  if (!state || !draft) return <main style={{ padding: 24 }}>{message || '加载中…'}</main>;
+  if (!state || !draft) return <main style={{ padding: 24 }}>{message ? <>{message} <button onClick={() => { setMessage(''); load(); }}>重试</button></> : '加载中…'}</main>;
   const modelIds = Object.keys(draft.models).filter(id => draft.models[id].enabled);
   const setTask = (name, patch) => setDraft(d => ({ ...d, tasks: { ...d.tasks, [name]: { ...d.tasks[name], ...patch } } }));
   const setModel = (id, patch) => setDraft(d => ({ ...d, models: { ...d.models, [id]: { ...d.models[id], ...patch } } }));
+  // Editing is locked (fieldset disabled) from submit until the reload finishes, so no edit made
+  // after the request was sent can be overwritten by the reloaded configuration.
   const save = async () => {
-    setMessage(''); setDetails([]);
-    const r = await api({ action: 'save', expected_version: state.version, config: draft, note });
-    if (r.body.ok) { setMessage(`已保存为版本 ${r.body.version}`); setNote(''); await load(); }
-    else { setMessage(r.body.code === 'LLM_CONFIG_CONFLICT' ? '配置已被其他地方修改，请重新加载' : r.body.code); setDetails(r.body.details || []); }
+    setMessage(''); setDetails([]); setBusy(true);
+    try {
+      const r = await api({ action: 'save', expected_version: state.version, config: draft, note });
+      if (r.body.ok) { setMessage(`已保存为版本 ${r.body.version}`); setNote(''); await load(); }
+      else { setMessage(explain(r.body.code)); setDetails(r.body.details || []); }
+    } finally { setBusy(false); }
   };
   const test = async id => { setTests(t => ({ ...t, [id]: '测试中…' })); const r = await api({ action: 'test', model_id: id });
-    setTests(t => ({ ...t, [id]: r.body.ok ? `${r.body.model} · ${r.body.latency_ms} ms · ${r.body.usage?.input ?? '?'}/${r.body.usage?.output ?? '?'} tokens · ${cny(r.body.cost_micro_cny)}` : `失败：${r.body.code}` })); };
+    setTests(t => ({ ...t, [id]: r.body.ok ? `${r.body.model} · ${r.body.latency_ms} ms · ${r.body.usage?.input ?? '?'}/${r.body.usage?.output ?? '?'} tokens · ${cny(r.body.cost_micro_cny)}` : `失败：${explain(r.body.code)}` })); };
   const addModel = () => { const id = `${addProvider}:${addName.trim()}`; if (!addName.trim() || draft.models[id]) return; setDraft(d => ({ ...d, models: { ...d.models, [id]: newModel(addProvider, addName.trim()) } })); setAddName(''); };
-  const restore = async v => { const r = await api({ action: 'restore', expected_version: state.version, from_version: v, note: '' }); setMessage(r.body.ok ? `已恢复为新版本 ${r.body.version}` : r.body.code); if (r.body.ok) await load(); };
+  const restore = async v => {
+    setBusy(true);
+    try { const r = await api({ action: 'restore', expected_version: state.version, from_version: v, note: '' }); setMessage(r.body.ok ? `已恢复为新版本 ${r.body.version}` : explain(r.body.code)); if (r.body.ok) await load(); }
+    finally { setBusy(false); }
+  };
   const tabs = [['tasks', '任务'], ['models', '模型'], ['providers', '供应商'], ['history', '历史'], ['usage', '用量']];
   return (
     <main style={{ padding: 24, maxWidth: 1080, margin: '0 auto' }}>
@@ -36,6 +52,7 @@ export default function LlmSettings() {
       <nav style={{ display: 'flex', gap: 8, margin: '12px 0' }}>{tabs.map(([k, l]) => <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k}>{l}</button>)}</nav>
       {message && <p role="status">{message}</p>}
       {details.length > 0 && <ul role="alert">{details.map(d => <li key={d}>{d}</li>)}</ul>}
+      <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       {tab === 'tasks' && <section style={box}>
         <p style={{ fontSize: 13, color: 'var(--text-muted, #8a97a8)' }}>修改 translate / digest 的模型或参数后，已有译文与摘要不再显示，直到重新生成；改回原设置即恢复。修改 polish / grain 会影响之后写入的日记与颗粒。</p>
         <table style={{ width: '100%', fontSize: 13 }}><thead><tr><th>任务</th><th>模型（首选 → 回退）</th><th>温度</th><th>输出上限</th><th>单次超时 ms</th><th>总截止 ms</th></tr></thead>
@@ -77,6 +94,7 @@ export default function LlmSettings() {
       {tab === 'usage' && <section style={box}>{!usage ? '加载中…' : <table style={{ width: '100%', fontSize: 13 }}><thead><tr><th>任务</th><th>模型</th><th>调用</th><th>尝试</th><th>失败</th><th>回退</th><th>费用</th><th>未知费用</th><th>错误类别</th></tr></thead>
         <tbody>{(usage.rows || []).map(r => <tr key={`${r.task}${r.provider_id}${r.model}`}><td>{r.task}</td><td>{r.provider_id}:{r.model}</td><td>{r.calls}</td><td>{r.attempts}</td><td>{r.failures}</td><td>{r.fallbacks}</td><td>{cny(r.cost_micro_cny)}</td><td>{r.unknown_cost}</td><td>{Object.entries(r.errors || {}).map(([k, v]) => `${k}:${v}`).join(' ')}</td></tr>)}</tbody></table>}<p style={{ fontSize: 12 }}>用量为尽力记录。</p></section>}
       {['tasks', 'models'].includes(tab) && <div style={{ display: 'flex', gap: 8 }}><input aria-label="备注" placeholder="备注（可选）" value={note} onChange={e => setNote(e.target.value)} maxLength={500} /><button onClick={save}>保存</button><button onClick={() => setDraft(structuredClone(state.config))}>放弃修改</button></div>}
+      </fieldset>
     </main>
   );
 }
