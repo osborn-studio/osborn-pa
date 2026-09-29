@@ -89,6 +89,11 @@ describe('complete — error table (design §6)', () => {
     await expect(complete({ task: 'digest', messages: [] })).rejects.toMatchObject({ lastCode: 'LLM_RESPONSE_TOO_LARGE' });
     expect(cancelled).toHaveBeenCalledTimes(1);
   });
+  it('does not fall back after an OpenAI-compatible content_filter finish', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ok('', { finish: 'content_filter' })()));
+    await expect(complete({ task: 'polish', messages: [] })).rejects.toMatchObject({ cls: 'refused' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
   it('does not fall back after a Gemini safety block', async () => {
     vi.stubEnv('OPENAI_API_KEY', ''); vi.stubEnv('DASHSCOPE_TEXT_API_KEY', ''); vi.stubEnv('DASHSCOPE_API_KEY', ''); vi.stubEnv('GEMINI_API_KEY', 'g');
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ promptFeedback: { blockReason: 'SAFETY' } })));
