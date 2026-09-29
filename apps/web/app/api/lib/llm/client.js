@@ -7,7 +7,7 @@ import { JSON_KEYWORD_SENTENCE, adaptedSystemPrompt, requestParameters } from '.
 import { usageRecorder, costMicroCny } from './usage.js';
 
 const REFUSALS = ['i cannot', "i can't", "i'm unable", 'i am unable', 'as an ai', 'as a language model', '无法完成', '不能帮助', '抱歉，我无法', '很抱歉，我不能'];
-const refused = text => REFUSALS.some(p => text.toLowerCase().includes(p));
+export const isRefusal = text => !!text && REFUSALS.some(p => text.toLowerCase().includes(p));
 export function extractJSON(raw) {
   if (!raw) return null;
   try { return JSON.parse(raw); } catch { /* continue */ }
@@ -63,7 +63,7 @@ async function readBounded(response, limit, signal) {
   }
 }
 function interpret(snapshot, attempt, parsed, validate) {
-  if (parsed.refusal || (snapshot.refusal === 'substring' && refused(parsed.text))) throw new LLMError('LLM_REFUSED', 'refused', 422);
+  if (parsed.refusal || (snapshot.refusal === 'substring' && isRefusal(parsed.text))) throw new LLMError('LLM_REFUSED', 'refused', 422);
   if (parsed.finish !== 'stop') throw new LLMError('LLM_TRUNCATED', 'truncated', 502);
   if (attempt.expect_response_model && parsed.responseModel !== attempt.expect_response_model) throw new LLMError('LLM_MODEL_MISMATCH', 'invalid_output', 502);
   const text = parsed.text.trim();
