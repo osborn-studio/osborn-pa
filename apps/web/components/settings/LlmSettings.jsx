@@ -24,7 +24,7 @@ const PRESETS = {
   gemini: ['gemini-2.0-flash', 'gemini-2.5-flash'],
 };
 // Prices are edited in yuan per million tokens and stored as integer micro-yuan per million tokens.
-const PRICE_TEXT = /^\d+(\.\d{0,6})?$/;
+const PRICE_TEXT = /^(\d+(\.\d{0,6})?|\.\d{1,6})$/;
 const toMicro = text => (text === '' ? null : PRICE_TEXT.test(text) ? Math.round(parseFloat(text) * 1e6) : undefined);
 const fromMicro = v => (v == null ? '' : String(v / 1e6));
 export default function LlmSettings() {
@@ -50,7 +50,11 @@ export default function LlmSettings() {
   // Editing is locked (fieldset disabled) from submit until the reload finishes, so no edit made
   // after the request was sent can be overwritten by the reloaded configuration.
   const save = async () => {
-    setMessage(''); setDetails([]); setBusy(true);
+    setMessage(''); setDetails([]);
+    // Never save a draft that differs from what a price field displays.
+    const invalid = Object.entries(priceText).filter(([, text]) => toMicro(text) === undefined).map(([key]) => key.replace('|', ' '));
+    if (invalid.length) { setMessage('价格格式无效（元/百万 tokens，最多 6 位小数，不能为负）'); setDetails(invalid); return; }
+    setBusy(true);
     try {
       const r = await api({ action: 'save', expected_version: state.version, config: draft, note });
       if (r.body.ok) { setMessage(`已保存为版本 ${r.body.version}`); setNote(''); await load(); }
@@ -95,7 +99,7 @@ export default function LlmSettings() {
               <td><input type="number" aria-label={`${id} 输出上限`} value={m.max_output_tokens} onChange={e => setModel(id, { max_output_tokens: num(e.target.value) })} style={{ width: 80 }} /></td>
               <td><input aria-label={`${id} 返回模型`} value={m.expect_response_model ?? ''} onChange={e => setModel(id, { expect_response_model: e.target.value.trim() || null })} style={{ width: 150 }} /></td>
               {['enabled', 'json_mode', 'json_needs_keyword', 'stream'].map(k => <td key={k}><input type="checkbox" aria-label={`${id} ${k}`} checked={m[k]} onChange={e => setModel(id, { [k]: e.target.checked })} /></td>)}
-              {['input', 'output'].map(k => { const key = `${id}|${k}`; return <td key={k}><input inputMode="decimal" aria-label={`${id} ${k} 价格`} placeholder="未知" value={priceText[key] ?? fromMicro(m.price[k])} style={{ width: 110 }}
+              {['input', 'output'].map(k => { const key = `${id}|${k}`; return <td key={k}><input inputMode="decimal" aria-label={`${id} ${k} 价格`} aria-invalid={priceText[key] !== undefined && toMicro(priceText[key]) === undefined} placeholder="未知" value={priceText[key] ?? fromMicro(m.price[k])} style={{ width: 110 }}
                 onChange={e => { const text = e.target.value.trim(); setPriceText(t => ({ ...t, [key]: text })); const v = toMicro(text); if (v === undefined) return;
                   const other = k === 'input' ? 'output' : 'input'; const base = state.config.models[id]?.price;
                   const changed = v !== base?.[k] || m.price[other] !== base?.[other];
