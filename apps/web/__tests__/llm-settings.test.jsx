@@ -72,4 +72,12 @@ describe('LlmSettings', () => {
     expect(host.textContent).toContain('网络错误');
     expect(host.querySelector('fieldset').disabled).toBe(false);
   });
+  it.each([['用量', 'usage'], ['历史', 'history']])('shows an error with retry when %s cannot be loaded, never an empty result', async (label, action) => {
+    await act(async () => root.render(<LlmSettings />)); await flush();
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => { const b = JSON.parse(init.body); return b.action === action ? Response.json({ ok: false, code: 'LLM_ADMIN_UNAVAILABLE' }, { status: 503 }) : Response.json(loadBody); }));
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === label).click()); await flush();
+    expect(host.textContent).toContain('加载失败');
+    expect(host.querySelector('table')).toBeNull();
+    expect([...host.querySelectorAll('button')].some(b => b.textContent === '重试')).toBe(true);
+  });
 });

@@ -17,12 +17,19 @@ const num = v => (v === '' ? null : Number(v));
 export default function LlmSettings() {
   const [state, setState] = useState(null), [draft, setDraft] = useState(null), [note, setNote] = useState('');
   const [message, setMessage] = useState(''), [details, setDetails] = useState([]), [tab, setTab] = useState('tasks');
-  const [history, setHistory] = useState([]), [usage, setUsage] = useState(null), [tests, setTests] = useState({});
+  const [history, setHistory] = useState(null), [usage, setUsage] = useState(null), [tests, setTests] = useState({});
   const [addProvider, setAddProvider] = useState('dashscope_cn'), [addName, setAddName] = useState('');
   const [busy, setBusy] = useState(false);
   const load = async () => { const r = await api({ action: 'load' }); if (r.body.ok) { setState(r.body); setDraft(structuredClone(r.body.config)); } else setMessage(explain(r.body.code)); };
   useEffect(() => { load(); }, []);
-  useEffect(() => { if (tab === 'history') api({ action: 'history' }).then(r => setHistory(r.body.versions || [])); if (tab === 'usage') api({ action: 'usage', days: 7 }).then(r => setUsage(r.body)); }, [tab]);
+  // A failed read is shown as a failure with retry, never as an empty history or zero spending.
+  const [sideError, setSideError] = useState('');
+  const loadSide = async which => {
+    setSideError('');
+    if (which === 'history') { setHistory(null); const r = await api({ action: 'history' }); if (r.body.ok) setHistory(r.body.versions); else setSideError(explain(r.body.code)); }
+    if (which === 'usage') { setUsage(null); const r = await api({ action: 'usage', days: 7 }); if (r.body.ok) setUsage(r.body); else setSideError(explain(r.body.code)); }
+  };
+  useEffect(() => { if (tab === 'history' || tab === 'usage') loadSide(tab); }, [tab]);
   if (!state || !draft) return <main style={{ padding: 24 }}>{message ? <>{message} <button onClick={() => { setMessage(''); load(); }}>重试</button></> : '加载中…'}</main>;
   const modelIds = Object.keys(draft.models).filter(id => draft.models[id].enabled);
   const setTask = (name, patch) => setDraft(d => ({ ...d, tasks: { ...d.tasks, [name]: { ...d.tasks[name], ...patch } } }));
@@ -87,11 +94,12 @@ export default function LlmSettings() {
         </div>
       </section>}
       {tab === 'providers' && <section style={box}><ul>{state.providers.map(p => <li key={p.id}><b>{p.id}</b> {p.base} · 可用变量 {p.key_names.join(' / ')} · {p.configured ? `已配置（使用 ${p.key_in_use}）` : '未配置'}</li>)}</ul></section>}
-      {tab === 'history' && <section style={box}><ul>{history.map((h, i) => <li key={h.version} style={{ marginBottom: 8 }}>
+      {['history', 'usage'].includes(tab) && sideError && <section style={box} role="alert">加载失败：{sideError} <button onClick={() => loadSide(tab)}>重试</button></section>}
+      {tab === 'history' && !sideError && <section style={box}>{!history ? '加载中…' : <ul>{history.map((h, i) => <li key={h.version} style={{ marginBottom: 8 }}>
         v{h.version} · {new Date(h.created_at).toLocaleString('zh-CN')} · {h.created_by ? h.created_by.slice(0, 8) : '迁移'} · {h.note || '（无备注）'}
         {history[i + 1] && <div style={{ fontSize: 12, color: 'var(--text-muted, #8a97a8)' }}>变更：{diff(history[i + 1].config, h.config).join('，') || '无'}</div>}
-        {h.version !== state.version && <button onClick={() => restore(h.version)}>恢复到此版本</button>}</li>)}</ul></section>}
-      {tab === 'usage' && <section style={box}>{!usage ? '加载中…' : <table style={{ width: '100%', fontSize: 13 }}><thead><tr><th>任务</th><th>模型</th><th>调用</th><th>尝试</th><th>失败</th><th>回退</th><th>费用</th><th>未知费用</th><th>错误类别</th></tr></thead>
+        {h.version !== state.version && <button onClick={() => restore(h.version)}>恢复到此版本</button>}</li>)}</ul>}</section>}
+      {tab === 'usage' && !sideError && <section style={box}>{!usage ? '加载中…' : <table style={{ width: '100%', fontSize: 13 }}><thead><tr><th>任务</th><th>模型</th><th>调用</th><th>尝试</th><th>失败</th><th>回退</th><th>费用</th><th>未知费用</th><th>错误类别</th></tr></thead>
         <tbody>{(usage.rows || []).map(r => <tr key={`${r.task}${r.provider_id}${r.model}`}><td>{r.task}</td><td>{r.provider_id}:{r.model}</td><td>{r.calls}</td><td>{r.attempts}</td><td>{r.failures}</td><td>{r.fallbacks}</td><td>{cny(r.cost_micro_cny)}</td><td>{r.unknown_cost}</td><td>{Object.entries(r.errors || {}).map(([k, v]) => `${k}:${v}`).join(' ')}</td></tr>)}</tbody></table>}<p style={{ fontSize: 12 }}>用量为尽力记录。</p></section>}
       {['tasks', 'models'].includes(tab) && <div style={{ display: 'flex', gap: 8 }}><input aria-label="备注" placeholder="备注（可选）" value={note} onChange={e => setNote(e.target.value)} maxLength={500} /><button onClick={save}>保存</button><button onClick={() => setDraft(structuredClone(state.config))}>放弃修改</button></div>}
       </fieldset>
