@@ -39,14 +39,14 @@ async function readBounded(response, limit, signal) {
   const reader = response.body?.getReader();
   if (!reader) throw new LLMError('LLM_EMPTY_BODY', 'invalid_output', 502);
   const decoder = new TextDecoder('utf-8', { fatal: true });
-  let text = '', size = 0;
+  let text = '', size = 0, finished = false;
   const onAbort = () => reader.cancel().catch(() => {});
   signal.addEventListener('abort', onAbort, { once: true });
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (signal.aborted) throw signal.reason;
-      if (done) break;
+      if (done) { finished = true; break; }
       size += value.byteLength;
       if (size > limit) throw new LLMError('LLM_RESPONSE_TOO_LARGE', 'invalid_output', 502);
       text += decoder.decode(value, { stream: true });
@@ -55,7 +55,12 @@ async function readBounded(response, limit, signal) {
   } catch (error) {
     if (error instanceof LLMError || signal.aborted) throw error;
     throw new LLMError('LLM_INVALID_ENVELOPE', 'invalid_output', 502);
-  } finally { signal.removeEventListener('abort', onAbort); reader.releaseLock(); }
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+    // Stop an unfinished body (oversize, invalid bytes, abort) before the next paid attempt.
+    if (!finished) await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
 }
 function interpret(snapshot, attempt, parsed, validate) {
   if (parsed.refusal || (snapshot.refusal === 'substring' && refused(parsed.text))) throw new LLMError('LLM_REFUSED', 'refused', 422);

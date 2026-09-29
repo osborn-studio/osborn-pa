@@ -82,6 +82,19 @@ describe('complete — error table (design §6)', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect((await complete({ task: 'polish', messages: [] })).text).toBe('I cannot help with that');
   });
+  it('cancels an oversized response body before falling back', async () => {
+    const cancelled = vi.fn();
+    const big = () => new Response(new ReadableStream({ pull(c) { c.enqueue(new Uint8Array(70000)); }, cancel: cancelled }), { status: 200 });
+    vi.stubGlobal('fetch', vi.fn(async () => big()));
+    await expect(complete({ task: 'digest', messages: [] })).rejects.toMatchObject({ lastCode: 'LLM_RESPONSE_TOO_LARGE' });
+    expect(cancelled).toHaveBeenCalledTimes(1);
+  });
+  it('does not fall back after a Gemini safety block', async () => {
+    vi.stubEnv('OPENAI_API_KEY', ''); vi.stubEnv('DASHSCOPE_TEXT_API_KEY', ''); vi.stubEnv('DASHSCOPE_API_KEY', ''); vi.stubEnv('GEMINI_API_KEY', 'g');
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ promptFeedback: { blockReason: 'SAFETY' } })));
+    await expect(complete({ task: 'classify', messages: [] })).rejects.toMatchObject({ cls: 'refused' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
   it('mismatched response model is invalid output', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ok('{}', { model: 'gpt-4o-mini' })()));
     await expect(complete({ task: 'digest', messages: [] })).rejects.toMatchObject({ code: 'LLM_ALL_FAILED', cls: 'invalid_output', lastCode: 'LLM_MODEL_MISMATCH' });
