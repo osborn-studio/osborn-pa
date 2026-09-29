@@ -63,7 +63,7 @@ export default async function RootLayout({ children }) {
         <NextIntlClientProvider locale={locale} messages={messages}>
           {shellEnabled ? (
             <Suspense fallback={legacy}>
-              <AppShell enabled={shellEnabled} serverIdentity={shellIdentity} capabilities={{ 'knowledge-source-settings': knowledgeSourceSettingsEnabled(shellIdentity) }} controls={controls}>{children}</AppShell>
+              <AppShell enabled={shellEnabled} serverIdentity={shellIdentity} capabilities={{ 'knowledge-source-settings': knowledgeSourceSettingsEnabled(shellIdentity), 'llm-settings': !!shellIdentity && shellIdentity === process.env.OWNER_USER_ID }} controls={controls}>{children}</AppShell>
             </Suspense>
           ) : legacy}
           <SwRegister />

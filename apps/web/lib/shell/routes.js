@@ -33,6 +33,8 @@ export const NAVIGATION_GROUPS = Object.freeze([
     item('account', '账户设置', '/settings/account'),
     item('sources', '来源授权与费用', '/settings/sources', [], { requiresCapability: 'knowledge-source-settings' }),
     item('clipper', '剪藏设置', '/settings/clipper'),
+    // Owner-only; the page and /api/llm-config recheck the owner session server-side.
+    item('llm', '大语言模型', '/settings/llm', [], { requiresCapability: 'llm-settings' }),
     item('portal', 'Agent 文档门户', '/portal'),
     item('clip', '快速剪藏', '/clip'),
   ]),

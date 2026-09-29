@@ -1,0 +1,82 @@
+'use client';
+import React, { useEffect, useState } from 'react';
+const api = async body => { const r = await fetch('/api/llm-config', { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); return { status: r.status, body: await r.json() }; };
+const box = { padding: 16, border: '1px solid var(--border, rgba(100,210,255,0.12))', borderRadius: 12, background: 'var(--bg-2, #111a2b)', marginBottom: 16 };
+const cny = v => (v == null ? '—' : `¥${(v / 1e6).toFixed(4)}`);
+const diff = (a, b, base = '') => (JSON.stringify(a) === JSON.stringify(b) ? [] : (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || Array.isArray(b)) ? [base]
+  : [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap(k => diff(a[k], b[k], base ? `${base}.${k}` : k)));
+const newModel = (provider, name) => ({ provider, name, enabled: true, context_tokens: 128000, max_output_tokens: 8192, json_mode: false, json_needs_keyword: false, stream: false, expect_response_model: null, price: { version: 1, input: null, output: null } });
+const num = v => (v === '' ? null : Number(v));
+export default function LlmSettings() {
+  const [state, setState] = useState(null), [draft, setDraft] = useState(null), [note, setNote] = useState('');
+  const [message, setMessage] = useState(''), [details, setDetails] = useState([]), [tab, setTab] = useState('tasks');
+  const [history, setHistory] = useState([]), [usage, setUsage] = useState(null), [tests, setTests] = useState({});
+  const [addProvider, setAddProvider] = useState('dashscope_cn'), [addName, setAddName] = useState('');
+  const load = async () => { const r = await api({ action: 'load' }); if (r.body.ok) { setState(r.body); setDraft(structuredClone(r.body.config)); } else setMessage(r.body.code); };
+  useEffect(() => { load(); }, []);
+  useEffect(() => { if (tab === 'history') api({ action: 'history' }).then(r => setHistory(r.body.versions || [])); if (tab === 'usage') api({ action: 'usage', days: 7 }).then(r => setUsage(r.body)); }, [tab]);
+  if (!state || !draft) return <main style={{ padding: 24 }}>{message || '加载中…'}</main>;
+  const modelIds = Object.keys(draft.models).filter(id => draft.models[id].enabled);
+  const setTask = (name, patch) => setDraft(d => ({ ...d, tasks: { ...d.tasks, [name]: { ...d.tasks[name], ...patch } } }));
+  const setModel = (id, patch) => setDraft(d => ({ ...d, models: { ...d.models, [id]: { ...d.models[id], ...patch } } }));
+  const save = async () => {
+    setMessage(''); setDetails([]);
+    const r = await api({ action: 'save', expected_version: state.version, config: draft, note });
+    if (r.body.ok) { setMessage(`已保存为版本 ${r.body.version}`); setNote(''); await load(); }
+    else { setMessage(r.body.code === 'LLM_CONFIG_CONFLICT' ? '配置已被其他地方修改，请重新加载' : r.body.code); setDetails(r.body.details || []); }
+  };
+  const test = async id => { setTests(t => ({ ...t, [id]: '测试中…' })); const r = await api({ action: 'test', model_id: id });
+    setTests(t => ({ ...t, [id]: r.body.ok ? `${r.body.model} · ${r.body.latency_ms} ms · ${r.body.usage?.input ?? '?'}/${r.body.usage?.output ?? '?'} tokens · ${cny(r.body.cost_micro_cny)}` : `失败：${r.body.code}` })); };
+  const addModel = () => { const id = `${addProvider}:${addName.trim()}`; if (!addName.trim() || draft.models[id]) return; setDraft(d => ({ ...d, models: { ...d.models, [id]: newModel(addProvider, addName.trim()) } })); setAddName(''); };
+  const restore = async v => { const r = await api({ action: 'restore', expected_version: state.version, from_version: v, note: '' }); setMessage(r.body.ok ? `已恢复为新版本 ${r.body.version}` : r.body.code); if (r.body.ok) await load(); };
+  const tabs = [['tasks', '任务'], ['models', '模型'], ['providers', '供应商'], ['history', '历史'], ['usage', '用量']];
+  return (
+    <main style={{ padding: 24, maxWidth: 1080, margin: '0 auto' }}>
+      <h1 style={{ fontSize: 20 }}>大语言模型配置 <small style={{ color: 'var(--text-muted, #8a97a8)' }}>当前版本 {state.version}</small></h1>
+      <nav style={{ display: 'flex', gap: 8, margin: '12px 0' }}>{tabs.map(([k, l]) => <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k}>{l}</button>)}</nav>
+      {message && <p role="status">{message}</p>}
+      {details.length > 0 && <ul role="alert">{details.map(d => <li key={d}>{d}</li>)}</ul>}
+      {tab === 'tasks' && <section style={box}>
+        <p style={{ fontSize: 13, color: 'var(--text-muted, #8a97a8)' }}>修改 translate / digest 的模型或参数后，已有译文与摘要不再显示，直到重新生成；改回原设置即恢复。修改 polish / grain 会影响之后写入的日记与颗粒。</p>
+        <table style={{ width: '100%', fontSize: 13 }}><thead><tr><th>任务</th><th>模型（首选 → 回退）</th><th>温度</th><th>输出上限</th><th>单次超时 ms</th><th>总截止 ms</th></tr></thead>
+          <tbody>{Object.keys(state.tasks).map(name => { const t = draft.tasks[name]; const artifact = state.tasks[name].artifact; return (
+            <tr key={name}><td>{name}{artifact ? '（产物）' : ''}</td>
+              <td>{[0, 1, 2].slice(0, artifact ? 1 : 3).map(i => (
+                <select key={i} aria-label={`${name} 模型 ${i + 1}`} value={t.models[i] || ''} onChange={e => { const list = [...t.models]; if (e.target.value) list[i] = e.target.value; else list.splice(i); setTask(name, { models: list.filter(Boolean) }); }}>
+                  {i > 0 && <option value="">（无）</option>}{modelIds.map(id => <option key={id} value={id}>{id}</option>)}
+                </select>))}</td>
+              <td><input aria-label={`${name} 温度`} type="number" step="0.1" min="0" max="2" value={t.temperature ?? ''} onChange={e => setTask(name, { temperature: e.target.value === '' ? null : Number(e.target.value) })} style={{ width: 64 }} /></td>
+              <td><input aria-label={`${name} 输出上限`} type="number" value={t.max_tokens} onChange={e => setTask(name, { max_tokens: Number(e.target.value) })} style={{ width: 80 }} /></td>
+              <td><input aria-label={`${name} 单次超时`} type="number" value={t.attempt_timeout_ms} onChange={e => setTask(name, { attempt_timeout_ms: Number(e.target.value) })} style={{ width: 80 }} /></td>
+              <td><input aria-label={`${name} 总截止`} type="number" value={t.deadline_ms} onChange={e => setTask(name, { deadline_ms: Number(e.target.value) })} style={{ width: 80 }} /></td></tr>); })}</tbody></table>
+      </section>}
+      {tab === 'models' && <section style={box}>
+        <table style={{ width: '100%', fontSize: 13 }}><thead><tr><th>模型</th><th>上下文</th><th>输出上限</th><th>返回模型须为</th><th>启用</th><th>JSON 模式</th><th>需 JSON 关键词</th><th>流式</th><th>输入价 微元/百万</th><th>输出价 微元/百万</th><th>价格版本</th><th /></tr></thead>
+          <tbody>{Object.entries(draft.models).map(([id, m]) => (
+            <tr key={id}><td>{id}</td>
+              <td><input type="number" aria-label={`${id} 上下文`} value={m.context_tokens} onChange={e => setModel(id, { context_tokens: num(e.target.value) })} style={{ width: 90 }} /></td>
+              <td><input type="number" aria-label={`${id} 输出上限`} value={m.max_output_tokens} onChange={e => setModel(id, { max_output_tokens: num(e.target.value) })} style={{ width: 80 }} /></td>
+              <td><input aria-label={`${id} 返回模型`} value={m.expect_response_model ?? ''} onChange={e => setModel(id, { expect_response_model: e.target.value.trim() || null })} style={{ width: 150 }} /></td>
+              {['enabled', 'json_mode', 'json_needs_keyword', 'stream'].map(k => <td key={k}><input type="checkbox" aria-label={`${id} ${k}`} checked={m[k]} onChange={e => setModel(id, { [k]: e.target.checked })} /></td>)}
+              {['input', 'output'].map(k => <td key={k}><input type="number" aria-label={`${id} ${k} 价格`} value={m.price[k] ?? ''} style={{ width: 110 }}
+                onChange={e => { const v = e.target.value === '' ? null : Number(e.target.value); const base = state.config.models[id]?.price; const changed = v !== base?.[k] || m.price[k === 'input' ? 'output' : 'input'] !== base?.[k === 'input' ? 'output' : 'input'];
+                  setModel(id, { price: { ...m.price, [k]: v, version: (base?.version ?? 0) + (changed ? 1 : 0) || 1 } }); }} /></td>)}
+              <td>{m.price.version}</td>
+              <td><button onClick={() => test(id)} disabled={!m.enabled || !state.config.models[id]}>测试调用</button> <small>{tests[id] || (!state.config.models[id] ? '保存后可测试' : '')}</small></td></tr>))}</tbody></table>
+        <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+          <select aria-label="新模型供应商" value={addProvider} onChange={e => setAddProvider(e.target.value)}>{state.providers.map(p => <option key={p.id} value={p.id}>{p.id}</option>)}</select>
+          <input aria-label="新模型名" placeholder="模型名，如 qwen-plus" value={addName} onChange={e => setAddName(e.target.value)} />
+          <button onClick={addModel}>添加模型</button>
+        </div>
+      </section>}
+      {tab === 'providers' && <section style={box}><ul>{state.providers.map(p => <li key={p.id}><b>{p.id}</b> {p.base} · 可用变量 {p.key_names.join(' / ')} · {p.configured ? `已配置（使用 ${p.key_in_use}）` : '未配置'}</li>)}</ul></section>}
+      {tab === 'history' && <section style={box}><ul>{history.map((h, i) => <li key={h.version} style={{ marginBottom: 8 }}>
+        v{h.version} · {new Date(h.created_at).toLocaleString('zh-CN')} · {h.created_by ? h.created_by.slice(0, 8) : '迁移'} · {h.note || '（无备注）'}
+        {history[i + 1] && <div style={{ fontSize: 12, color: 'var(--text-muted, #8a97a8)' }}>变更：{diff(history[i + 1].config, h.config).join('，') || '无'}</div>}
+        {h.version !== state.version && <button onClick={() => restore(h.version)}>恢复到此版本</button>}</li>)}</ul></section>}
+      {tab === 'usage' && <section style={box}>{!usage ? '加载中…' : <table style={{ width: '100%', fontSize: 13 }}><thead><tr><th>任务</th><th>模型</th><th>调用</th><th>尝试</th><th>失败</th><th>回退</th><th>费用</th><th>未知费用</th><th>错误类别</th></tr></thead>
+        <tbody>{(usage.rows || []).map(r => <tr key={`${r.task}${r.provider_id}${r.model}`}><td>{r.task}</td><td>{r.provider_id}:{r.model}</td><td>{r.calls}</td><td>{r.attempts}</td><td>{r.failures}</td><td>{r.fallbacks}</td><td>{cny(r.cost_micro_cny)}</td><td>{r.unknown_cost}</td><td>{Object.entries(r.errors || {}).map(([k, v]) => `${k}:${v}`).join(' ')}</td></tr>)}</tbody></table>}<p style={{ fontSize: 12 }}>用量为尽力记录。</p></section>}
+      {['tasks', 'models'].includes(tab) && <div style={{ display: 'flex', gap: 8 }}><input aria-label="备注" placeholder="备注（可选）" value={note} onChange={e => setNote(e.target.value)} maxLength={500} /><button onClick={save}>保存</button><button onClick={() => setDraft(structuredClone(state.config))}>放弃修改</button></div>}
+    </main>
+  );
+}
