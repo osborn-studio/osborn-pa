@@ -9,14 +9,10 @@
 
 import { NextResponse } from "next/server";
 import { auth, unauthorized } from "../lib/notion";
+import { complete } from "../lib/llm/client.js";
 
 export async function POST(request) {
   if (!(await auth(request))) return unauthorized();
-
-  const apiKey = process.env.OPENAI_API_KEY;
-  if (!apiKey) {
-    return NextResponse.json({ error: "OPENAI_API_KEY 未配置" }, { status: 503 });
-  }
 
   let body;
   try { body = await request.json(); } catch {
@@ -44,41 +40,26 @@ export async function POST(request) {
 - 如果用户说"取消"或"删除"则返回 {"action":"delete"}`;
 
   try {
-    const res = await fetch("https://api.openai.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: "gpt-4o-mini",
-        max_tokens: 120,
-        temperature: 0,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user",   content: transcript.trim() },
-        ],
-      }),
-    });
-
-    if (!res.ok) {
-      const err = await res.text();
-      console.error("[reschedule] OpenAI error:", err);
-      return NextResponse.json({ error: "OpenAI 调用失败", detail: err }, { status: 502 });
+    // Text mode keeps the seed request (no response_format); the validator makes malformed JSON
+    // a fallback-eligible invalid_output inside the client instead of a success.
+    let raw;
+    try {
+      raw = (await complete({ task: "reschedule", signal: request.signal, validate: t => JSON.parse(t),
+        messages: [{ role: "system", content: systemPrompt }, { role: "user", content: transcript.trim() }] })).text;
+    } catch (error) {
+      console.error("[reschedule] LLM failed:", error.code);
+      return NextResponse.json({ error: "LLM 调用失败", code: error.code }, { status: error.code === "LLM_NOT_CONFIGURED" ? 503 : 502 });
     }
 
-    const data = await res.json();
-    const raw = data.choices?.[0]?.message?.content?.trim();
-    if (!raw) return NextResponse.json({ error: "空响应" }, { status: 502 });
-
-    const parsed = JSON.parse(raw);
+    let parsed;
+    try { parsed = JSON.parse(raw); } catch { return NextResponse.json({ error: "LLM_INVALID_OUTPUT" }, { status: 502 }); }
     // sanitize: GPT sometimes returns "null" string instead of null
     for (const k of ["date", "timeStart", "timeEnd", "title"]) {
       if (parsed[k] === "null" || parsed[k] === "") parsed[k] = null;
     }
     return NextResponse.json(parsed);
   } catch (err) {
-    console.error("[reschedule] error:", err.message);
-    return NextResponse.json({ error: "解析失败", detail: err.message }, { status: 500 });
+    console.error("[reschedule] error:", err.name);
+    return NextResponse.json({ error: "RESCHEDULE_FAILED" }, { status: 500 });
   }
 }
