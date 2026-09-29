@@ -216,7 +216,7 @@ it('sends only the approved boolean, opaque server identity and React slots', as
     if (enabled) {
       expect(Object.keys(shellNode.props).sort()).toEqual(['capabilities', 'children', 'controls', 'enabled', 'serverIdentity']);
       expect(shellNode.props.enabled).toBe(true);
-      expect(shellNode.props.capabilities).toEqual({ 'knowledge-source-settings': false });
+      expect(shellNode.props.capabilities).toEqual({ 'knowledge-source-settings': false, 'llm-settings': true });
       expect(shellNode.props.serverIdentity).toBe(id);
     }
   }
@@ -435,11 +435,17 @@ it('shows source settings only when the server capability is enabled', async () 
   await render(shell({ capabilities: { 'knowledge-source-settings': false } }));
   expect(host.querySelector('a[href="/settings/sources"]')).toBeNull();
 });
+it('shows LLM settings only with the owner capability', async () => {
+  await render(shell()); await act(async () => resize(1024));
+  expect(host.querySelector('a[href="/settings/llm"]')).toBeNull();
+  await render(shell({ capabilities: { 'llm-settings': true } }));
+  expect(host.querySelector('a[href="/settings/llm"]')).not.toBeNull();
+});
 it('derives source-settings navigation capability from the verified server identity', async () => {
   vi.stubEnv('PA_SHELL_V3', 'owner'); vi.stubEnv('OWNER_USER_ID', OWNER);
   vi.stubEnv('KNOWLEDGE_SOURCE_SETTINGS', 'allowlist'); vi.stubEnv('KNOWLEDGE_SOURCE_SETTINGS_ALLOWLIST', OWNER);
   serverAuth.getUser.mockResolvedValue({ data: { user: { id: OWNER } }, error: null });
-  expect(findShell(await RootLayout({ children: '内容' })).props.capabilities).toEqual({ 'knowledge-source-settings': true });
+  expect(findShell(await RootLayout({ children: '内容' })).props.capabilities).toEqual({ 'knowledge-source-settings': true, 'llm-settings': true });
   vi.stubEnv('KNOWLEDGE_SOURCE_SETTINGS_ALLOWLIST', OTHER);
-  expect(findShell(await RootLayout({ children: '内容' })).props.capabilities).toEqual({ 'knowledge-source-settings': false });
+  expect(findShell(await RootLayout({ children: '内容' })).props.capabilities).toEqual({ 'knowledge-source-settings': false, 'llm-settings': true });
 });
