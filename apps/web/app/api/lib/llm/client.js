@@ -143,7 +143,8 @@ export async function testModel(modelId, usage, signal) {
   const { version, config } = await currentConfig();
   const m = config.models[modelId];
   if (!m || !m.enabled) throw new LLMError('LLM_UNKNOWN_MODEL', 'config', 422);
-  const tc = { models: [modelId], temperature: 0, max_tokens: 16, attempt_timeout_ms: 20000, deadline_ms: 20000 };
+  // Room for reasoning models to finish a one-word answer; the prompt keeps real output tiny.
+  const tc = { models: [modelId], temperature: 0, max_tokens: Math.min(512, m.max_output_tokens), attempt_timeout_ms: 20000, deadline_ms: 20000 };
   const snapshot = Object.freeze({ task: 'test', config_version: version, output: 'text', refusal: 'none', maxResponseBytes: 65536,
     deadline_ms: 20000, attempts: providerKey(m.provider) ? [attemptOf(modelId, config, tc)] : [] });
   return complete({ snapshot, signal, messages: [{ role: 'user', content: 'Reply with the single word: ok' }], usage, testTask: 'test' });
