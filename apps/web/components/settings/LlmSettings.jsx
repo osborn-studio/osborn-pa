@@ -82,13 +82,14 @@ export default function LlmSettings() {
       <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       {tab === 'tasks' && <section style={box}>
         <p style={{ fontSize: 13, color: 'var(--text-muted, #8a97a8)' }}>修改 translate / digest 的模型或参数后，已有译文与摘要不再显示，直到重新生成；改回原设置即恢复。修改 polish / grain 会影响之后写入的日记与颗粒。</p>
-        <table style={{ width: '100%', fontSize: 13 }}><thead><tr><th>任务</th><th>模型（首选 → 回退）</th><th>温度</th><th>输出上限</th><th>单次超时 ms</th><th>总截止 ms</th></tr></thead>
+        <table style={{ width: '100%', fontSize: 13 }}><thead><tr><th>任务</th><th>模型（按顺序尝试：首选 → 回退1 → 回退2）</th><th>温度</th><th>输出上限</th><th>单次超时 ms</th><th>总截止 ms</th></tr></thead>
           <tbody>{Object.keys(state.tasks).map(name => { const t = draft.tasks[name]; const artifact = state.tasks[name].artifact; return (
             <tr key={name}><td>{name}{artifact ? '（产物）' : ''}</td>
-              <td>{[0, 1, 2].slice(0, artifact ? 1 : 3).map(i => (
-                <select key={i} aria-label={`${name} 模型 ${i + 1}`} value={t.models[i] || ''} onChange={e => { const list = [...t.models]; if (e.target.value) list[i] = e.target.value; else list.splice(i); setTask(name, { models: list.filter(Boolean) }); }}>
+              <td><div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{[0, 1, 2].slice(0, artifact ? 1 : 3).map(i => (
+                <label key={i} style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, color: 'var(--text-muted, #8a97a8)' }}>{artifact ? '唯一模型' : ['首选', '回退1', '回退2'][i]}
+                <select aria-label={`${name} 模型 ${i + 1}`} value={t.models[i] || ''} onChange={e => { const list = [...t.models]; if (e.target.value) list[i] = e.target.value; else list.splice(i); setTask(name, { models: list.filter(Boolean) }); }}>
                   {i > 0 && <option value="">（无）</option>}{modelIds.map(id => <option key={id} value={id}>{id}</option>)}
-                </select>))}</td>
+                </select></label>))}</div></td>
               <td><input aria-label={`${name} 温度`} type="number" step="0.1" min="0" max="2" value={t.temperature ?? ''} onChange={e => setTask(name, { temperature: e.target.value === '' ? null : Number(e.target.value) })} style={{ width: 64 }} /></td>
               <td><input aria-label={`${name} 输出上限`} type="number" value={t.max_tokens} onChange={e => setTask(name, { max_tokens: Number(e.target.value) })} style={{ width: 80 }} /></td>
               <td><input aria-label={`${name} 单次超时`} type="number" value={t.attempt_timeout_ms} onChange={e => setTask(name, { attempt_timeout_ms: Number(e.target.value) })} style={{ width: 80 }} /></td>
