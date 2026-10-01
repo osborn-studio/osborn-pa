@@ -46,4 +46,11 @@ describe('llm admin api', () => {
     expect((await handler(req({ action: 'test', model_id: 'openai:gpt-4o-mini' }))).status).toBe(429);
     expect(testModel).toHaveBeenCalledTimes(1);
   });
+  it('returns the sanitized last HTTP status of a failed test call', async () => {
+    testModel.mockRejectedValueOnce(Object.assign(new Error('LLM_ALL_FAILED'), { code: 'LLM_ALL_FAILED', cls: 'auth', lastCode: 'LLM_HTTP_401' }));
+    const res = await handler(req({ action: 'test', model_id: 'openai:gpt-4o-mini' }));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ ok: false, code: 'LLM_ALL_FAILED', class: 'auth', last_code: 'LLM_HTTP_401' });
+  });
 });
+
