@@ -122,5 +122,12 @@ describe('LlmSettings', () => {
     expect(host.textContent).toContain('密钥被拒绝');
     expect(host.textContent).toContain('HTTP 401');
   });
+  it('labels the three model slots as primary, fallback 1 and fallback 2', async () => {
+    await act(async () => root.render(<LlmSettings />)); await flush();
+    const cell = host.querySelector('select[aria-label="polish 模型 1"]').closest('td');
+    expect([...cell.querySelectorAll('label')].map(l => l.firstChild.textContent)).toEqual(['首选', '回退1', '回退2']);
+    const artifactCell = host.querySelector('select[aria-label="digest 模型 1"]').closest('td');
+    expect([...artifactCell.querySelectorAll('label')].map(l => l.firstChild.textContent)).toEqual(['唯一模型']);
+  });
 });
 
