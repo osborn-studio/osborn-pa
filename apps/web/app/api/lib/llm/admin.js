@@ -76,7 +76,7 @@ export function createLlmAdminHandler({ env, authenticate, supabase, testModel }
             const price = current.config.models[input.model_id]?.price;
             const cost = price ? costMicroCny({ input: r.usage?.input ?? null, output: r.usage?.output ?? null }, price.input, price.output) : null;
             return reply({ ok: true, provider: r.provider, model: r.model, response_model: r.response_model ?? null, latency_ms: Date.now() - started, usage: r.usage, cost_micro_cny: cost, text: r.text.slice(0, 40) });
-          } catch (e) { return reply({ ok: false, code: e.code || 'LLM_FAILED', class: e.cls || null, latency_ms: Date.now() - started }, 502); }
+          } catch (e) { return reply({ ok: false, code: e.code || 'LLM_FAILED', class: e.cls || null, last_code: /^LLM_[A-Z0-9_]{1,40}$/.test(e.lastCode || '') ? e.lastCode : null, latency_ms: Date.now() - started }, 502); }
         }
         default: throw fail('INVALID_INPUT', 422);
       }
