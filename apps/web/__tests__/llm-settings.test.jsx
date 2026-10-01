@@ -114,4 +114,13 @@ describe('LlmSettings', () => {
     await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '保存').click()); await flush();
     expect(calls.find(c => c.action === 'save').config.models['dashscope_cn:qwen-flash'].price.input).toBe(200000);
   });
+  it('shows the class and HTTP status of a failed test call', async () => {
+    await act(async () => root.render(<LlmSettings />)); await flush();
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '模型').click());
+    vi.stubGlobal('fetch', vi.fn(async (url, init) => (JSON.parse(init.body).action === 'test' ? Response.json({ ok: false, code: 'LLM_ALL_FAILED', class: 'auth', last_code: 'LLM_HTTP_401' }, { status: 502 }) : Response.json(loadBody))));
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '测试调用').click()); await flush();
+    expect(host.textContent).toContain('密钥被拒绝');
+    expect(host.textContent).toContain('HTTP 401');
+  });
 });
+

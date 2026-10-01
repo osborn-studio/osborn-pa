@@ -7,6 +7,9 @@ const api = async body => {
     return { status: r.status, body: await r.json() };
   } catch { return { status: 0, body: { ok: false, code: 'NETWORK_ERROR' } }; }
 };
+const CLASS_TEXT = { auth: '密钥被拒绝或无权限', bad_request: '请求被拒绝（模型名或参数）', rate_limited: '限流', server_error: '供应商服务错误', timeout: '超时', network: '网络错误', truncated: '输出被截断', invalid_output: '输出无效', refused: '模型拒答', config: '配置问题', aborted: '已取消' };
+// Failure summary for a test call: class in words plus the sanitized HTTP status, never upstream text.
+const testFailure = b => [CLASS_TEXT[b.class] || explain(b.code), /^LLM_HTTP_(\d{3})$/.test(b.last_code || '') ? `HTTP ${b.last_code.slice(9)}` : null].filter(Boolean).join(' · ');
 const explain = code => (code === 'NETWORK_ERROR' ? '网络错误，请重试' : code === 'LLM_CONFIG_CONFLICT' ? '配置已被其他地方修改，请重新加载' : code);
 const box = { padding: 16, border: '1px solid var(--border, rgba(100,210,255,0.12))', borderRadius: 12, background: 'var(--bg-2, #111a2b)', marginBottom: 16 };
 const cny = v => (v == null ? '—' : `¥${(v / 1e6).toFixed(4)}`);
@@ -62,7 +65,7 @@ export default function LlmSettings() {
     } finally { setBusy(false); }
   };
   const test = async id => { setTests(t => ({ ...t, [id]: '测试中…' })); const r = await api({ action: 'test', model_id: id });
-    setTests(t => ({ ...t, [id]: r.body.ok ? `${r.body.model} · ${r.body.latency_ms} ms · ${r.body.usage?.input ?? '?'}/${r.body.usage?.output ?? '?'} tokens · ${cny(r.body.cost_micro_cny)}` : `失败：${explain(r.body.code)}` })); };
+    setTests(t => ({ ...t, [id]: r.body.ok ? `${r.body.model} · ${r.body.latency_ms} ms · ${r.body.usage?.input ?? '?'}/${r.body.usage?.output ?? '?'} tokens · ${cny(r.body.cost_micro_cny)}` : `失败：${testFailure(r.body)}` })); };
   const addModel = () => { const id = `${addProvider}:${addName.trim()}`; if (!addName.trim() || draft.models[id]) return; setDraft(d => ({ ...d, models: { ...d.models, [id]: newModel(addProvider, addName.trim()) } })); setAddName(''); };
   const restore = async v => {
     setBusy(true);

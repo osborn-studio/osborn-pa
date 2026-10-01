@@ -157,3 +157,15 @@ describe('complete — output modes', () => {
     expect(rows.map(x => [x.ok, x.error_class, x.input_tokens, x.cost_micro_cny])).toEqual([[true, null, null, null], [false, 'aborted', null, null]]);
   });
 });
+
+describe('testModel', () => {
+  it('gives reasoning models room to finish and reports the sanitized HTTP status on failure', async () => {
+    const { testModel } = await import('../app/api/lib/llm/client.js');
+    vi.stubGlobal('fetch', vi.fn(async () => ok('ok')()));
+    await testModel('openai:gpt-4o-mini');
+    expect(JSON.parse(fetch.mock.calls[0][1].body).max_tokens).toBe(512);
+    vi.stubGlobal('fetch', vi.fn(async () => status(401)()));
+    await expect(testModel('openai:gpt-4o-mini')).rejects.toMatchObject({ code: 'LLM_ALL_FAILED', cls: 'auth', lastCode: 'LLM_HTTP_401' });
+  });
+});
+
