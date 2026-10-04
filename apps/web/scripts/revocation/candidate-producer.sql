@@ -82,7 +82,7 @@ begin
  return new;
 end $$;
 create trigger capture_source_withdrawal after update of bridge_withdrawn_at on public.content_item for each row execute function pa_revocation_candidate.capture_withdrawal();
-create trigger capture_scope_revocation after update of revoked_at on public.pa_bridge_scope for each row execute function pa_revocation_candidate.capture_withdrawal();
+create trigger capture_scope_revocation after insert or update of revoked_at on public.pa_bridge_scope for each row execute function pa_revocation_candidate.capture_withdrawal();
 -- One SQL snapshot supplies both committed head and bounded events. Never filtered reader-outbox sequence numbers.
 create function pa_revocation_candidate.page(u uuid,ws uuid,after_seq bigint,page_size integer default 100) returns jsonb language sql volatile set search_path='' as $$
  select jsonb_build_object('protocol_version','pa-revocation/v1','feed_id',f.feed_id,
