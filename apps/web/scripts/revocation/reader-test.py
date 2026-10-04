@@ -24,7 +24,7 @@ and has_function_privilege('synthetic_feed_reader',p.oid,'EXECUTE')
 and p.oid<>'pa_revocation_candidate.read_page(bigint,integer)'::regprocedure
 union all select 'relation:'||c.oid::regclass::text from pg_class c join pg_namespace n on n.oid=c.relnamespace
 where n.nspname not in ('pg_catalog','information_schema') and n.nspname not like 'pg_toast%'
-and c.relkind in ('r','p','v','m','f') and has_table_privilege('synthetic_feed_reader',c.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+and c.relkind in ('r','p','v','m','f') and (has_any_column_privilege('synthetic_feed_reader',c.oid,'SELECT,INSERT,UPDATE,REFERENCES') or has_table_privilege('synthetic_feed_reader',c.oid,'DELETE,TRUNCATE,TRIGGER'))
 union all select 'sequence:'||c.oid::regclass::text from pg_class c join pg_namespace n on n.oid=c.relnamespace
 where c.relkind='S' and n.nspname not in ('pg_catalog','information_schema')
 and case when c.relkind='S' then has_sequence_privilege('synthetic_feed_reader',c.oid,'SELECT,UPDATE,USAGE') else false end
@@ -54,6 +54,43 @@ ok("create role synthetic_workspace_reader login; grant usage on schema pa_revoc
 workspace_page=json.loads(ok('select pa_revocation_candidate.read_page(0)','synthetic_workspace_reader'))
 if workspace_page['owner_scope']!=expected or workspace_page['latest_seq']!='1':raise RuntimeError('wrong workspace feed')
 if {e['revocation_id'] for e in workspace_page['events']} & {e['revocation_id'] for e in p['events']}:raise RuntimeError('cross-scope events')
+# Reusable catalog-only preflight: deliberately not a production readiness verdict.
+from pathlib import Path
+def preflight(expected_code=None,reader='synthetic_feed_reader'):
+ r=subprocess.run(args+['-v','reader_role='+reader,'-f',str(Path(__file__).with_name('reader-preflight.sql'))],capture_output=True,text=True,timeout=10)
+ if r.returncode: raise RuntimeError('preflight failed: '+r.stderr[-300:])
+ report=json.loads(r.stdout)
+ if any(report[k] is not False for k in ['production_ready','function_logic_verified','system_public_acl_verified']) or report['database_scope']!='current_database_only': raise RuntimeError('preflight overclaims readiness')
+ if expected_code is None:
+  if report['current_inventory_ok'] is not True or report['violations']: raise RuntimeError('unexpected preflight rejection: '+str(report))
+ elif report['current_inventory_ok'] is not False or expected_code not in report['violations']:raise RuntimeError('preflight missed '+expected_code)
+preflight()
+preflight('missing_or_ambiguous_roles',reader='missing_reader')
+for setup,cleanup,code in [
+ ("grant select(url) on public.saved_urls to synthetic_feed_reader","revoke select(url) on public.saved_urls from synthetic_feed_reader","unexpected_relation_access"),
+ ("grant update(workspace_id) on pa_revocation_candidate.feed to pa_revocation_reader_owner","revoke update(workspace_id) on pa_revocation_candidate.feed from pa_revocation_reader_owner","unexpected_relation_access"),
+ ("grant select on pg_catalog.pg_authid to synthetic_feed_reader","revoke select on pg_catalog.pg_authid from synthetic_feed_reader","explicit_system_acl"),
+ ("grant execute on function pg_catalog.pg_read_file(text) to synthetic_feed_reader","revoke execute on function pg_catalog.pg_read_file(text) from synthetic_feed_reader","explicit_system_acl"),
+ ("alter function pa_revocation_candidate.page(uuid,uuid,bigint,integer) security definer","alter function pa_revocation_candidate.page(uuid,uuid,bigint,integer) security invoker","unsafe_page_definer"),
+ ("grant select on public.saved_urls to public","revoke select on public.saved_urls from public","unexpected_relation_access"),
+ ("grant execute on function public.pa_reader_context(uuid,uuid) to public","revoke execute on function public.pa_reader_context(uuid,uuid) from public","unexpected_routine_execute"),
+ ("grant update on pa_revocation_candidate.feed to pa_revocation_reader_owner","revoke update on pa_revocation_candidate.feed from pa_revocation_reader_owner","unexpected_relation_access"),
+ ("grant create on schema public to synthetic_feed_reader","revoke create on schema public from synthetic_feed_reader","schema_create"),
+ ("alter role synthetic_feed_reader bypassrls","alter role synthetic_feed_reader nobypassrls","unsafe_role_attributes"),
+ ("grant synthetic_feed_reader to synthetic_unbound_reader","revoke synthetic_feed_reader from synthetic_unbound_reader","role_membership"),
+ ("revoke execute on function pa_revocation_candidate.read_page(bigint,integer) from synthetic_feed_reader","grant execute on function pa_revocation_candidate.read_page(bigint,integer) to synthetic_feed_reader","missing_required_access"),
+]:
+ ok(setup)
+ try:preflight(code)
+ finally:ok(cleanup)
+preflight()
+# Catalog-only report explicitly does not certify stored function bodies or system PUBLIC defaults.
+lo=ok('select lo_create(0)')
+try:
+ ok(f'grant select on large object {int(lo)} to synthetic_feed_reader')
+ preflight('large_object_access')
+finally:ok(f'select lo_unlink({int(lo)})')
+preflight()
 # SET ROLE does not change the authenticated identity used by the definer wrapper.
 ok('grant synthetic_feed_reader to synthetic_unbound_reader')
 denied('set role synthetic_feed_reader; select pa_revocation_candidate.read_page(0)','synthetic_unbound_reader','revocation_scope_denied')
