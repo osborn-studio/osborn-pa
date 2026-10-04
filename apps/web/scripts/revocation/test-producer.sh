@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 repo_root=$(git rev-parse --show-toplevel)
-pg_bin=${PA_TEST_PG_BIN:-/opt/homebrew/opt/postgresql@17/bin}
+pg_bin=${PA_TEST_PG_BIN:-}
+if [[ -z "$pg_bin" ]]; then
+ if command -v pg_config >/dev/null 2>&1; then pg_bin=$(pg_config --bindir); fi
+ if [[ ! -x "$pg_bin/postgres" ]]; then pg_bin=/opt/homebrew/opt/postgresql@17/bin; fi
+fi
 # Reject ambient DB configuration; this harness owns a socket-only temporary cluster.
 for name in $(compgen -e); do case "$name" in PG*|SUPABASE*|DATABASE_URL) echo 'Refusing inherited database configuration' >&2; exit 1;; esac; done
 run_dir=$(mktemp -d /tmp/pa-revocation.XXXXXX)
