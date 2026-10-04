@@ -9,6 +9,7 @@ fi
 # Reject ambient DB configuration; this harness owns a socket-only temporary cluster.
 for name in $(compgen -e); do case "$name" in PG*|SUPABASE*|DATABASE_URL) echo 'Refusing inherited database configuration' >&2; exit 1;; esac; done
 run_dir=$(mktemp -d /tmp/pa-revocation.XXXXXX)
+echo "Owned temporary PA database: $run_dir" >&2
 cleanup() {
  original_status=$?
  if [[ -f "$run_dir/data/postmaster.pid" ]]; then
@@ -46,4 +47,5 @@ python3 -I "$repo_root/apps/web/scripts/revocation/concurrency-test.py" "$pg_bin
 python3 -I "$repo_root/apps/web/scripts/revocation/reader-test.py" "$pg_bin/psql" "$run_dir/socket" > "$run_dir/reader-test.log"
 "${psql_cmd[@]}" -f "$repo_root/apps/web/scripts/revocation/candidate-export.sql" > "$run_dir/export-schema.log"
 "${psql_cmd[@]}" -f "$repo_root/apps/web/scripts/revocation/export-test.sql" > "$run_dir/export-test.log"
+"${psql_cmd[@]}" -qAt -f "$repo_root/apps/web/scripts/revocation/export-wire-fixture.sql" > "$run_dir/export-wire.json"
 echo "PASS: candidate producer snapshots, atomic sequence, rollback, replay, withdrawal, pagination and scoped reader. Evidence: $run_dir"
