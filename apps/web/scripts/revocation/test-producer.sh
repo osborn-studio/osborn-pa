@@ -42,4 +42,6 @@ SQL
 "${psql_cmd[@]}" -f "$repo_root/apps/web/scripts/revocation/producer-test.sql" > "$run_dir/tests.log"
 python3 -I "$repo_root/apps/web/scripts/revocation/concurrency-test.py" "$pg_bin/psql" "$run_dir/socket" > "$run_dir/concurrency.log"
 "${psql_cmd[@]}" -Atc "select pa_revocation_candidate.page('11111111-1111-4111-8111-111111111111',null,0,100)" > "$run_dir/page.json"
-echo "PASS: candidate producer snapshots, atomic sequence, rollback, replay, withdrawal and pagination. Evidence: $run_dir"
+"${psql_cmd[@]}" -f "$repo_root/apps/web/scripts/revocation/candidate-reader.sql" > "$run_dir/reader-schema.log"
+python3 -I "$repo_root/apps/web/scripts/revocation/reader-test.py" "$pg_bin/psql" "$run_dir/socket" > "$run_dir/reader-test.log"
+echo "PASS: candidate producer snapshots, atomic sequence, rollback, replay, withdrawal, pagination and scoped reader. Evidence: $run_dir"
