@@ -96,9 +96,11 @@ export function createKnowledgeService(scope = {}) {
       // so Brain, translation and scoring can use them. Bookmarks, overwrite/ask and a database
       // without the migration fall back to the legacy path below. A retired legacy
       // consumer pauses both, before any database access (checked above).
+      let preExtracted;
       if (userId && channelImportEligible(payload)) {
         const imported = await importChannelArticle(payload, { db: getServiceSupabase(), userId });
         if (!imported.fallback) return imported;
+        preExtracted = imported.extracted;
       }
       const sb = userId ? getServiceSupabase() : null;
       const effScope = userId ? { userId, scopeReads: true } : scope;
@@ -113,6 +115,7 @@ export function createKnowledgeService(scope = {}) {
         enrichGrains: (args) => extractAndStoreGrains(args, effScope),
         userId,
         signal: context.signal,
+        preExtracted,
       });
     },
   };

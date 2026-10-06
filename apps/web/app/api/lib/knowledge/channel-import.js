@@ -40,13 +40,16 @@ export async function importChannelArticle(payload, { db, userId, extract = extr
     }
     if (isInternalUrl(url)) return { fallback: true };
     if (!body?.trim()) {
+      let extracted;
       try {
-        const extracted = await extract(url);
-        body = text(extracted?.content);
-        title = title ?? text(extracted?.title);
+        extracted = await extract(url);
       } catch {
         return { fallback: true };
       }
+      body = text(extracted?.content);
+      title = title ?? text(extracted?.title);
+      // Hand the finished extraction to the legacy path so a bookmark is not fetched twice.
+      if (!body?.trim()) return { fallback: true, extracted };
     }
   } else {
     body = body ?? text(payload.content);

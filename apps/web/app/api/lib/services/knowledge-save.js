@@ -318,10 +318,11 @@ export async function saveKnowledge(payload, deps = {}) {
         source_type: "webpage",
       };
     } else if (sharedExtracted?.title && sharedExtracted.title !== content) {
-      extracted = await extract(content);
+      extracted = deps.preExtracted ?? await extract(content);
       if (extracted.source_type === "bookmark") extracted.title = sharedExtracted.title;
     } else {
-      extracted = await extract(content);
+      // preExtracted: the channel import already ran this extraction and found no body.
+      extracted = deps.preExtracted ?? await extract(content);
     }
 
     const classification = await classify({ title: extracted.title, content: extracted.content }, { signal });

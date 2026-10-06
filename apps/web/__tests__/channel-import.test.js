@@ -46,7 +46,8 @@ describe("importChannelArticle", () => {
   it("falls back to the legacy path when no body can be obtained (bookmark)", async () => {
     const client = db(queued);
     const out = await importChannelArticle(url(), { db: client, userId: OWNER, extract: async () => ({ title: "x", content: "", source_type: "bookmark" }) });
-    expect(out).toEqual({ fallback: true }); expect(client.rpc).not.toHaveBeenCalled();
+    // The finished extraction is handed over so the legacy path does not fetch again.
+    expect(out).toEqual({ fallback: true, extracted: { title: "x", content: "", source_type: "bookmark" } }); expect(client.rpc).not.toHaveBeenCalled();
   });
   it("falls back when extraction throws, or the URL is invalid or internal", async () => {
     const client = db(queued);
