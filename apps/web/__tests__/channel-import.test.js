@@ -89,7 +89,7 @@ describe("importChannelArticle", () => {
   });
   it("falls back when the migration is not applied yet, and is unavailable on other database errors", async () => {
     expect(await importChannelArticle(url({ extracted: { content: "b" } }), { db: db(null, { code: "PGRST202" }), userId: OWNER })).toEqual({ fallback: true });
-    expect(await importChannelArticle(url({ extracted: { content: "b" } }), { db: db(null, { code: "42883" }), userId: OWNER })).toEqual({ fallback: true });
+    expect(await importChannelArticle(url({ extracted: { content: "b" } }), { db: db(null, { code: "42883", message: "function public.knowledge_channel_import(uuid, text, jsonb) does not exist" }), userId: OWNER })).toEqual({ fallback: true });
     expect(await importChannelArticle(url({ extracted: { content: "b" } }), { db: db(null, { code: "57014" }), userId: OWNER })).toMatchObject({ code: "CAPTURE_UNAVAILABLE", statusCode: 503 });
   });
 
