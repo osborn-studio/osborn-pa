@@ -39,3 +39,17 @@
 - DB（本地 PostgreSQL）：URL 与文字新保存得到修订和映射且 Brain `source` 接受；外部 id / URL / 正文去重；
   已删除条目拒绝；同网址未导入的旧行要求复核；渠道白名单与输入校验；权限仅 service_role；回滚。
 - 单元：分流条件（渠道、策略、正文来源、抽取失败回退旧路径）、返回字段、IMA 路径不变。
+
+## 上线后加固（2026-10-06，Codex gpt-6.1-sol 审计 #96：1 P1 + 4 P2）
+
+1. **旧路径不得改写已导入条目（P1）**：`/api/knowledge-save` 的旧路径写入前先过 `guardLegacySave`：
+   按规范 URL、URL 别名、原始网址行或笔记正文别名找到**带修订**的条目时，`overwrite` 返回 409
+   `CANONICAL_OVERWRITE_UNSUPPORTED`，`skip`/`ask`/`auto` 返回对应的重复结果（不写库）；已删除条目 409；
+   查询失败 503。纵深防御：`replaceOwned` 拒绝改写带修订条目的旧行，`persistCanonical` 不再改指或刷新带修订的条目；
+   写围栏拒绝（`PAK01`）映射为 409，不再是 500。无修订的旧条目保持今天的行为。
+2. **预查不谎报（P2）**：预查任一查询失败即继续抽取并交给事务复查；外部 id 命中但没有规范条目、或条目没有修订时，
+   `bridge_state` 为 `snapshot_required`，不再声称 `imported`。RPC 的重复结果带 `imported` 标志。
+3. **规范等价旧行（P2）**：迁移 `20261006140000` 用 `knowledge_legacy_url_norm`（`normalizeCaptureUrl` 的 SQL 近似：
+   大小写、默认端口、片段、UTM）比对未被身份检查解析的旧行，等价即要求复核；保留的查询或路径字节不同则不等价。
+4. **只有入口函数缺失才回退（P2）**：`PGRST202`，或消息指向 `knowledge_channel_import(` 本身的 `42883`；内部依赖缺失为 503。
+5. **输入（P2）**：URL 协议大小写不敏感；NUL / 孤立代理项在 RPC 前返回 400，数据库 `22P05`/`22021` 也映射为 400。

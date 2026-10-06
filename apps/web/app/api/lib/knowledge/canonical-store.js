@@ -197,6 +197,17 @@ export async function persistCanonical(args, scope = {}) {
       }
       stableIdentity = data?.canonical_id || stableIdentity;
     }
+    // An item that already carries a canonical body (revision) belongs to the canonical import:
+    // a legacy save must neither re-point its saved_url_id nor refresh its metadata.
+    if (scope.userId) {
+      const { data: target, error } = await getServiceSupabase().from("content_item").select("id, current_revision_id")
+        .eq("user_id", scope.userId).eq("canonical_id", stableIdentity).maybeSingle();
+      if (error) throw error;
+      if (target?.current_revision_id) {
+        console.warn("[canonical] legacy save left an imported item unchanged");
+        return null;
+      }
+    }
     const item = await upsertContentItem(
       {
         canonicalId: stableIdentity,

@@ -30,6 +30,12 @@ export function createKnowledgeRepository(scope = {}, { supabase = null } = {}) 
     replaceOwned: async (id, input) => {
       if (!scope.userId) throw new Error("user_scope_required");
       const sb = supabase || getSupabase();
+      // A row imported into the canonical layer keeps its body: Brain requires the revision body
+      // to equal saved_urls.content, so a legacy overwrite would orphan the analysis source.
+      const imported = await sb.from("content_item").select("id").eq("user_id", scope.userId).eq("saved_url_id", id)
+        .not("current_revision_id", "is", null).limit(1).maybeSingle();
+      if (imported.error) throw imported.error;
+      if (imported.data) throw Object.assign(new Error("CANONICAL_OVERWRITE_UNSUPPORTED"), { code: "CANONICAL_OVERWRITE_UNSUPPORTED" });
       const { data, error } = await sb.from("saved_urls").update({
         title: input.title, tags: input.tags || [], obsidian_path: input.obsidianPath,
         summary: input.summary || null, content: input.content || null, source_type: input.sourceType || null,
