@@ -229,6 +229,12 @@ export async function guardLegacySave(payload, { db, userId }) {
   const strategy = payload?.strategy ?? 'auto';
   const content = typeof payload?.content === 'string' ? payload.content : '';
   try {
+    // The legacy service resolves owner/channel/external id first and answers with that record
+    // without writing; keep that precedence (and its stable identity) for retries.
+    const externalId = payload.external?.id;
+    if (externalId != null && await readOne(db, 'saved_urls', 'id', [['user_id', userId], ['channel', payload.channel], ['external_id', externalId]])) {
+      return null;
+    }
     const found = [];
     if (payload.type === 'url') {
       const raw = content.trim();
