@@ -89,7 +89,7 @@ export async function importChannelArticle(payload, { db, userId, extract = extr
   let existing = null;
   if (data.status === 'duplicate' && data.saved_id) {
     try {
-      const read = await db.from('saved_urls').select('id,title,url,obsidian_path,tags,created_at,external_id')
+      const read = await db.from('saved_urls').select('id,title,url,obsidian_path,tags,created_at,external_id,corpus_state,action_state')
         .eq('id', data.saved_id).eq('user_id', userId).maybeSingle();
       existing = read.error ? null : read.data;
     } catch {
@@ -125,14 +125,26 @@ function legacyResult(data, article, payload, existing = null) {
       bridge_state: 'imported',
       source_url: sourceUrl,
       obsidian_path: obsidianPath,
-      canonical_path: obsidianPath,
-      saved_at: existing?.created_at ?? null,
+      // PA's canonical path, separate from any local Obsidian materialization.
+      canonical_path: data.canonical_path ?? null,
+      saved_at: existing?.created_at ?? data.saved_at ?? null,
       external_id: existing ? (existing.external_id ?? null) : article.external_id,
       // Same shape as the legacy builder; the Reader opens the saved row (no vault needed).
       deep_link_candidates: { web_reader: data.saved_id ? `/knowledge?open=${data.saved_id}` : null, source_url: sourceUrl, obsidian_path: obsidianPath },
     },
+    lifecycle: {
+      corpus_state: existing?.corpus_state || 'pending',
+      action_state: existing?.action_state || 'pending',
+      review_status: 'pending',
+    },
+    // Same fields as the legacy builder: a new import awaits local materialization; no vault queue row.
+    materialization: data.status === 'duplicate'
+      ? { status: 'duplicate', sync_status: 'already_exists', queue_id: null }
+      : { status: 'queued', sync_status: 'pending_sync', queue_id: null },
     materialization_state: 'pending',
-    duplicate: data.status === 'duplicate' ? { reason: data.reason ?? null } : null,
+    duplicate: data.status === 'duplicate'
+      ? { behavior: 'reuse_existing', existing_id: data.saved_id ?? null, existing_obsidian_path: obsidianPath, saved_at: existing?.created_at ?? null, reason: data.reason ?? null }
+      : null,
     ...(data.status === 'duplicate' ? { duplicate_reason: data.reason ?? null } : {}),
   };
 }

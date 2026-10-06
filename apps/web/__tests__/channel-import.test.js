@@ -7,7 +7,7 @@ import { channelImportEligible, importChannelArticle } from "../app/api/lib/know
 const OWNER = "00000000-0000-4000-8000-00000000000a";
 const url = (o = {}) => ({ type: "url", content: "https://example.org/a?utm_source=x#top", channel: "telegram", ...o });
 const db = (data, error = null) => ({ rpc: vi.fn(async () => ({ data, error })) });
-const queued = { ok: true, status: "queued", saved_id: "s1", item_id: "i1", canonical_id: "c1", revision_id: "r1" };
+const queued = { ok: true, status: "queued", saved_id: "s1", item_id: "i1", canonical_id: "c1", revision_id: "r1", canonical_path: "00-inbox/c1.md", saved_at: "2026-10-06T10:00:00Z" };
 
 describe("channelImportEligible", () => {
   it.each([
@@ -34,7 +34,9 @@ describe("importChannelArticle", () => {
     // The existing knowledge-save response contract.
     expect(out.result).toMatchObject({ ok: true, id: "s1", status: "queued", title: "标题", folder: "00-inbox", tags: ["source/chrome_clipper"],
       obsidian_path: null, duplicate: null, materialization_state: "pending",
-      canonical: { id: "s1", canonical_id: "c1", content_item_id: "i1", revision_id: "r1", source_url: "https://example.org/a?utm_source=x#top", identity_signal: "url", deep_link_candidates: { web_reader: "/knowledge?open=s1", source_url: "https://example.org/a?utm_source=x#top", obsidian_path: null } } });
+      materialization: { status: "queued", sync_status: "pending_sync", queue_id: null },
+      lifecycle: { corpus_state: "pending", action_state: "pending", review_status: "pending" },
+      canonical: { id: "s1", canonical_id: "c1", content_item_id: "i1", revision_id: "r1", source_url: "https://example.org/a?utm_source=x#top", identity_signal: "url", canonical_path: "00-inbox/c1.md", saved_at: "2026-10-06T10:00:00Z", deep_link_candidates: { web_reader: "/knowledge?open=s1", source_url: "https://example.org/a?utm_source=x#top", obsidian_path: null } } });
   });
   it("extracts on the server when the client sent only a URL", async () => {
     const extract = vi.fn(async () => ({ title: "抽取标题", content: "抽取正文", source_type: "webpage" }));
@@ -72,11 +74,12 @@ describe("importChannelArticle", () => {
     const row = { id: "s0", title: "已有标题", url: "https://example.org/original", obsidian_path: "05-knowledge/a.md", tags: ["ai"], created_at: "2026-09-01T00:00:00Z", external_id: null };
     const reads = [];
     const chain = { select: () => chain, eq: (k, v) => { reads.push([k, v]); return chain; }, maybeSingle: async () => ({ data: row, error: null }) };
-    const dupDb = { rpc: vi.fn(async () => ({ data: { ok: true, status: "duplicate", reason: "url", saved_id: "s0", item_id: "i0", canonical_id: "c0" }, error: null })), from: vi.fn(() => chain) };
+    const dupDb = { rpc: vi.fn(async () => ({ data: { ok: true, status: "duplicate", reason: "url", saved_id: "s0", item_id: "i0", canonical_id: "c0", canonical_path: "05-knowledge/a.md" }, error: null })), from: vi.fn(() => chain) };
     const dup = await importChannelArticle(url({ extracted: { title: "新标题", content: "b" } }), { db: dupDb, userId: OWNER });
     expect(dupDb.from).toHaveBeenCalledWith("saved_urls"); expect(reads).toEqual([["id", "s0"], ["user_id", OWNER]]);
     // Describes the record actually reused, not the incoming request.
-    expect(dup.result).toMatchObject({ ok: true, status: "duplicate", duplicate_reason: "url", duplicate: { reason: "url" }, id: "s0", title: "已有标题",
+    expect(dup.result).toMatchObject({ ok: true, status: "duplicate", duplicate_reason: "url", duplicate: { behavior: "reuse_existing", existing_id: "s0", existing_obsidian_path: "05-knowledge/a.md", saved_at: "2026-09-01T00:00:00Z", reason: "url" },
+      materialization: { status: "duplicate", sync_status: "already_exists", queue_id: null }, id: "s0", title: "已有标题",
       folder: "", tags: ["ai"], obsidian_path: "05-knowledge/a.md",
       canonical: { id: "s0", canonical_id: "c0", content_item_id: "i0", source_url: "https://example.org/original", obsidian_path: "05-knowledge/a.md", saved_at: "2026-09-01T00:00:00Z",
         deep_link_candidates: { web_reader: "/knowledge?open=s0", source_url: "https://example.org/original", obsidian_path: "05-knowledge/a.md" } } });
