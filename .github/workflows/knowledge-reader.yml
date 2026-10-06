@@ -127,6 +127,8 @@ jobs:
         run: node apps/web/scripts/test-brain-machine-db.mjs
       - name: PostgreSQL IMA connector import (historical-import shape, Brain source)
         run: node apps/web/scripts/test-knowledge-ima-import-db.mjs
+      - name: PostgreSQL legacy-channel canonical import (Telegram/clipper saves Brain-ready)
+        run: node apps/web/scripts/test-knowledge-channel-import-db.mjs
       - name: PostgreSQL Reader list badges (article status mirrors load visibility)
         run: node apps/web/scripts/test-brain-machine-status-db.mjs
       - name: Brain machine health (stall alert) PostgreSQL contract

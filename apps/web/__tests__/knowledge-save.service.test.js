@@ -249,6 +249,20 @@ describe("saveKnowledge service", () => {
     expect(classifyContent.mock.calls.at(-1)[1]).toEqual({ signal });
   });
 
+  it("uses a finished preExtracted bookmark instead of fetching again", async () => {
+    const repo = makeRepo();
+    isInternalUrl.mockReturnValueOnce(false);
+    repo.getByUrl.mockResolvedValueOnce(null);
+    classifyContent.mockResolvedValueOnce({ folder: "00-inbox", tags: [], one_line_summary: "s" });
+    mockFetch.mockResolvedValueOnce({ ok: true }).mockResolvedValueOnce({ ok: true });
+    repo.create.mockResolvedValueOnce({ id: "saved-pre", url: "https://example.com/pre", obsidian_path: "00-inbox/x.md", created_at: "2026-04-20T12:10:00.000Z" });
+    const extractCallsBefore = extractContent.mock.calls.length;
+    await saveKnowledge({ type: "url", content: "https://example.com/pre", channel: "telegram" },
+      { repo, preExtracted: { title: "https://example.com/pre", content: "", source_type: "bookmark" } });
+    expect(extractContent.mock.calls.length).toBe(extractCallsBefore);
+    expect(repo.create).toHaveBeenCalledOnce();
+  });
+
   it("refetches content when only extracted title is present", async () => {
     const repo = makeRepo();
     isInternalUrl.mockReturnValueOnce(false);

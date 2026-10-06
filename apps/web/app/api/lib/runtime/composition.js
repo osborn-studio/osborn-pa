@@ -1,6 +1,7 @@
 import { legacyKnowledgeConsumerState } from "../../../../lib/local/legacy-knowledge-consumer-policy.js";
 import { legacyCanonicalIngestEnabled, saveLegacyCapture } from "../knowledge/legacy-capture-adapter.js";
 import { getServiceSupabase } from "../knowledge/supabase.js";
+import { channelImportEligible, importChannelArticle } from "../knowledge/channel-import.js";
 import { createActivityRepository } from "../repositories/activity-supabase.js";
 import { persistCanonical } from "../knowledge/canonical-store.js";
 import { extractAndStoreGrains } from "../knowledge/grain-store.js";
@@ -74,7 +75,7 @@ export function createLifeLinkService() {
 
 export function createKnowledgeService(scope = {}) {
   return {
-    save: (payload, context = {}) => {
+    save: async (payload, context = {}) => {
       // Production enables owner-only RLS on saved_urls and articles_queue,
       // so a user-scoped save must go through the service client; the
       // repository still stamps user_id and applies scope on every write.
@@ -91,6 +92,16 @@ export function createKnowledgeService(scope = {}) {
           ? "KNOWLEDGE_INGEST_PAUSED" : consumer.code;
         return { error: code, code, statusCode: 503 };
       }
+      // Legacy-channel saves with a body take the canonical channel import (same shape as IMA),
+      // so Brain, translation and scoring can use them. Bookmarks, overwrite/ask and a database
+      // without the migration fall back to the legacy path below. A retired legacy
+      // consumer pauses both, before any database access (checked above).
+      let preExtracted;
+      if (userId && channelImportEligible(payload)) {
+        const imported = await importChannelArticle(payload, { db: getServiceSupabase(), userId });
+        if (!imported.fallback) return imported;
+        preExtracted = imported.extracted;
+      }
       const sb = userId ? getServiceSupabase() : null;
       const effScope = userId ? { userId, scopeReads: true } : scope;
       const repo = createKnowledgeRepository(effScope, { supabase: sb });
@@ -104,6 +115,7 @@ export function createKnowledgeService(scope = {}) {
         enrichGrains: (args) => extractAndStoreGrains(args, effScope),
         userId,
         signal: context.signal,
+        preExtracted,
       });
     },
   };
