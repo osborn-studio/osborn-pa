@@ -60,15 +60,25 @@ describe("importChannelArticle", () => {
     await importChannelArticle({ type: "text", content: "一条笔记", channel: "mobile_clip" }, { db: client, userId: OWNER, extract: vi.fn() });
     expect(client.rpc.mock.calls[0][1].p_article).toMatchObject({ url: null, url_norm: null, body: "一条笔记" });
   });
-  it("passes only well-formed external ids", async () => {
+  it("passes well-formed external ids and keeps the legacy path for others", async () => {
     const client = db(queued);
     await importChannelArticle(url({ extracted: { content: "b" }, external: { id: "msg_42" } }), { db: client, userId: OWNER });
-    await importChannelArticle(url({ extracted: { content: "b" }, external: { id: "bad id/..", source_name: "x" } }), { db: client, userId: OWNER });
-    expect(client.rpc.mock.calls.map(c => c[1].p_article.external_id)).toEqual(["msg_42", null]);
+    expect(client.rpc.mock.calls.map(c => c[1].p_article.external_id)).toEqual(["msg_42"]);
+    expect(await importChannelArticle(url({ extracted: { content: "b" }, external: { id: "chat:123" } }), { db: client, userId: OWNER })).toEqual({ fallback: true });
+    expect(client.rpc).toHaveBeenCalledTimes(1);
   });
   it("maps duplicates and refusals", async () => {
-    const dup = await importChannelArticle(url({ extracted: { content: "b" } }), { db: db({ ok: true, status: "duplicate", reason: "url", saved_id: "s0", item_id: "i0", canonical_id: "c0" }), userId: OWNER });
-    expect(dup.result).toMatchObject({ ok: true, status: "duplicate", duplicate_reason: "url", duplicate: { reason: "url" }, id: "s0", folder: "00-inbox", canonical: { id: "s0", canonical_id: "c0", content_item_id: "i0" } });
+    const row = { id: "s0", title: "已有标题", url: "https://example.org/original", obsidian_path: "05-knowledge/a.md", tags: ["ai"], created_at: "2026-09-01T00:00:00Z", external_id: null };
+    const reads = [];
+    const chain = { select: () => chain, eq: (k, v) => { reads.push([k, v]); return chain; }, maybeSingle: async () => ({ data: row, error: null }) };
+    const dupDb = { rpc: vi.fn(async () => ({ data: { ok: true, status: "duplicate", reason: "url", saved_id: "s0", item_id: "i0", canonical_id: "c0" }, error: null })), from: vi.fn(() => chain) };
+    const dup = await importChannelArticle(url({ extracted: { title: "新标题", content: "b" } }), { db: dupDb, userId: OWNER });
+    expect(dupDb.from).toHaveBeenCalledWith("saved_urls"); expect(reads).toEqual([["id", "s0"], ["user_id", OWNER]]);
+    // Describes the record actually reused, not the incoming request.
+    expect(dup.result).toMatchObject({ ok: true, status: "duplicate", duplicate_reason: "url", duplicate: { reason: "url" }, id: "s0", title: "已有标题",
+      folder: "", tags: ["ai"], obsidian_path: "05-knowledge/a.md",
+      canonical: { id: "s0", canonical_id: "c0", content_item_id: "i0", source_url: "https://example.org/original", obsidian_path: "05-knowledge/a.md", saved_at: "2026-09-01T00:00:00Z",
+        deep_link_candidates: { web_reader: "/knowledge?open=s0", source_url: "https://example.org/original", obsidian_path: "05-knowledge/a.md" } } });
     expect(await importChannelArticle(url({ extracted: { content: "b" } }), { db: db({ ok: false, code: "LEGACY_IDENTITY_REVIEW_REQUIRED" }), userId: OWNER })).toMatchObject({ code: "IDENTITY_REVIEW_REQUIRED", statusCode: 409 });
     expect(await importChannelArticle(url({ extracted: { content: "b" } }), { db: db({ ok: false, code: "ITEM_REMOVED" }), userId: OWNER })).toMatchObject({ code: "ITEM_REMOVED", statusCode: 409 });
     expect(await importChannelArticle(url({ extracted: { content: "b" } }), { db: db({ ok: false, code: "LEGACY_BODY_TOO_LARGE" }), userId: OWNER })).toMatchObject({ code: "CAPTURE_TOO_LARGE", statusCode: 413 });

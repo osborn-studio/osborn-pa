@@ -53,8 +53,10 @@ export async function importChannelArticle(payload, { db, userId, extract = extr
   }
   if (!body?.trim()) return { fallback: true };
   const external = payload.external ?? {};
+  // An external id the RPC cannot represent keeps the legacy path, which dedupes it as before.
+  if (external.id != null && !EXTERNAL_ID.test(String(external.id))) return { fallback: true };
   const article = {
-    external_id: EXTERNAL_ID.test(external.id ?? '') ? external.id : null,
+    external_id: external.id ?? null,
     url,
     url_norm: urlNorm,
     title: title && title.length <= 1024 ? title : null,
@@ -80,39 +82,51 @@ export async function importChannelArticle(payload, { db, userId, extract = extr
     return refusal(code, status);
   }
   if (data.status !== 'queued' && data.status !== 'duplicate') return refusal('CAPTURE_UNAVAILABLE', 503);
-  return { result: legacyResult(data, article, payload) };
+  // A duplicate describes the record actually reused, as the legacy buildDuplicateResult did.
+  let existing = null;
+  if (data.status === 'duplicate' && data.saved_id) {
+    try {
+      const read = await db.from('saved_urls').select('id,title,url,obsidian_path,tags,created_at,external_id')
+        .eq('id', data.saved_id).eq('user_id', userId).maybeSingle();
+      existing = read.error ? null : read.data;
+    } catch {
+      existing = null;
+    }
+  }
+  return { result: legacyResult(data, article, payload, existing) };
 }
 
 // The existing /api/knowledge-save response contract (services/knowledge-save.js), so current
 // clients (clippers, Discord, Feishu, knowledge-mcp) keep working: canonical.id is the saved row,
 // canonical.canonical_id / content_item_id carry canonical identity. PA owns the canonical path.
-function legacyResult(data, article, payload) {
-  const tags = [`source/${payload.channel}`];
+function legacyResult(data, article, payload, existing = null) {
+  const sourceUrl = existing ? (existing.url?.startsWith('note://') ? null : existing.url ?? null) : article.url;
+  const obsidianPath = existing?.obsidian_path ?? null;
   return {
     ok: true,
     id: data.saved_id ?? null,
-    title: article.title || article.url || 'Untitled',
-    folder: '00-inbox',
-    tags,
+    title: (existing ? existing.title : article.title) || sourceUrl || 'Untitled',
+    folder: existing ? '' : '00-inbox',
+    tags: existing ? (existing.tags ?? []) : [`source/${payload.channel}`],
     status: data.status,
-    obsidian_path: null,
+    obsidian_path: obsidianPath,
     canonical: {
       id: data.saved_id ?? null,
       canonical_id: data.canonical_id ?? null,
       canonical_key: null,
-      identity_signal: article.url ? 'url' : 'body',
+      identity_signal: data.reason ?? (article.url ? 'url' : 'body'),
       content_item_id: data.item_id ?? null,
       source_asset_id: null,
       version_id: null,
       revision_id: data.revision_id ?? null,
       bridge_state: 'imported',
-      source_url: article.url,
-      obsidian_path: null,
-      canonical_path: null,
-      saved_at: null,
-      external_id: article.external_id,
+      source_url: sourceUrl,
+      obsidian_path: obsidianPath,
+      canonical_path: obsidianPath,
+      saved_at: existing?.created_at ?? null,
+      external_id: existing ? (existing.external_id ?? null) : article.external_id,
       // Same shape as the legacy builder; the Reader opens the saved row (no vault needed).
-      deep_link_candidates: { web_reader: data.saved_id ? `/knowledge?open=${data.saved_id}` : null, source_url: article.url, obsidian_path: null },
+      deep_link_candidates: { web_reader: data.saved_id ? `/knowledge?open=${data.saved_id}` : null, source_url: sourceUrl, obsidian_path: obsidianPath },
     },
     materialization_state: 'pending',
     duplicate: data.status === 'duplicate' ? { reason: data.reason ?? null } : null,
