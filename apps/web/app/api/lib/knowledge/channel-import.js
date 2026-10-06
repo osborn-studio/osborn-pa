@@ -25,6 +25,39 @@ export function channelImportEligible(payload) {
 }
 
 /** payload is SDK-normalized; returns { result } | { error, code, statusCode } | { fallback: true }. */
+// External id (same channel) or canonical URL already known → the duplicate (or removed) result,
+// without fetching the page. Any lookup failure simply continues to extraction.
+async function probeKnown(db, userId, payload, urlNorm) {
+  try {
+    let savedId = null;
+    let reason = null;
+    const externalId = payload.external?.id;
+    if (externalId != null && EXTERNAL_ID.test(String(externalId))) {
+      const row = await db.from('saved_urls').select('id').eq('user_id', userId).eq('channel', payload.channel)
+        .eq('external_id', externalId).maybeSingle();
+      if (row.data?.id) { savedId = row.data.id; reason = 'external_id'; }
+    }
+    let item = null;
+    if (savedId) {
+      const read = await db.from('content_item').select('id,canonical_id,canonical_path,removed_at').eq('user_id', userId)
+        .eq('saved_url_id', savedId).limit(1).maybeSingle();
+      item = read.data ?? null;
+    } else {
+      const read = await db.from('content_item').select('id,canonical_id,canonical_path,removed_at,saved_url_id').eq('user_id', userId)
+        .eq('url_norm', urlNorm).limit(1).maybeSingle();
+      item = read.data ?? null;
+      if (item) { savedId = item.saved_url_id ?? null; reason = 'url'; }
+    }
+    if (!reason) return null;
+    if (item?.removed_at) return refusal('ITEM_REMOVED', 409);
+    const article = { title: null, url: payload.content.trim(), external_id: externalId ?? null };
+    return finish(db, userId, { ok: true, status: 'duplicate', reason, saved_id: savedId, item_id: item?.id ?? null,
+      canonical_id: item?.canonical_id ?? null, canonical_path: item?.canonical_path ?? null }, article, payload);
+  } catch {
+    return null;
+  }
+}
+
 export async function importChannelArticle(payload, { db, userId, extract = extractContent }) {
   const isUrl = payload.type === 'url';
   let url = null;
@@ -40,6 +73,10 @@ export async function importChannelArticle(payload, { db, userId, extract = extr
     }
     if (isInternalUrl(url)) return { fallback: true };
     if (!body?.trim()) {
+      // Cheap identity probe before any network fetch, so a retried or already-saved link
+      // returns at once (the RPC still re-checks transactionally for concurrent saves).
+      const known = await probeKnown(db, userId, payload, urlNorm);
+      if (known) return known;
       let extracted;
       try {
         extracted = await extract(url);
@@ -85,6 +122,10 @@ export async function importChannelArticle(payload, { db, userId, extract = extr
     return refusal(code, status);
   }
   if (data.status !== 'queued' && data.status !== 'duplicate') return refusal('CAPTURE_UNAVAILABLE', 503);
+  return finish(db, userId, data, article, payload);
+}
+
+async function finish(db, userId, data, article, payload) {
   // A duplicate describes the record actually reused, as the legacy buildDuplicateResult did.
   let existing = null;
   if (data.status === 'duplicate' && data.saved_id) {
