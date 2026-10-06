@@ -137,6 +137,12 @@ describe("guardLegacySave", () => {
     expect(await guardLegacySave(url({ strategy: "overwrite" }), { db: byUrlNorm({ ...importedItem, current_revision_id: null }), userId: OWNER })).toBeNull();
     expect(await guardLegacySave(url({ content: "not a url" }), { db: fakeDb(), userId: OWNER })).toBeNull();
   });
+  it("leaves a known external identity to the legacy path, which answers with that record first", async () => {
+    const client = fakeDb({ rows: { saved_urls: (f) => (f.external_id === "chat:1" && f.channel === "telegram" ? { id: "sA" } : f.id ? savedRow : null),
+      content_item: (f) => (f.url_norm ? importedItem : null) } });
+    expect(await guardLegacySave(url({ strategy: "overwrite", external: { id: "chat:1" } }), { db: client, userId: OWNER })).toBeNull();
+    expect(client.filters).not.toContainEqual(["content_item", "url_norm", "https://example.org/a"]);
+  });
   it("fails closed when it cannot tell", async () => {
     expect(await guardLegacySave(url({ strategy: "overwrite" }), { db: fakeDb({ errors: { content_item: true } }), userId: OWNER }))
       .toMatchObject({ code: "CAPTURE_UNAVAILABLE", statusCode: 503 });
