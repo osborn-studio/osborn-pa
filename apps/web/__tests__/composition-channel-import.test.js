@@ -32,6 +32,12 @@ describe('knowledge save routing', () => {
     expect(await createKnowledgeService({}).save(payload(), { userId: OWNER })).toEqual({ result: { ok: true, status: 'saved' } });
     expect(m.saveKnowledge).toHaveBeenCalledTimes(1);
   });
+  it('passes a finished bookmark extraction to the legacy path instead of fetching again', async () => {
+    const extracted = { title: 'x', content: '', source_type: 'bookmark' };
+    m.importChannelArticle.mockResolvedValue({ fallback: true, extracted });
+    await createKnowledgeService({}).save(payload(), { userId: OWNER });
+    expect(m.saveKnowledge.mock.calls[0][1].preExtracted).toBe(extracted);
+  });
   it('keeps the legacy path for overwrite/ask strategies and unscoped saves', async () => {
     await createKnowledgeService({}).save(payload({ strategy: 'overwrite' }), { userId: OWNER });
     await createKnowledgeService({}).save(payload(), {});
