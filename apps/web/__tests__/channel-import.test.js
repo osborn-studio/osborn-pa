@@ -92,4 +92,48 @@ describe("importChannelArticle", () => {
     expect(await importChannelArticle(url({ extracted: { content: "b" } }), { db: db(null, { code: "42883" }), userId: OWNER })).toEqual({ fallback: true });
     expect(await importChannelArticle(url({ extracted: { content: "b" } }), { db: db(null, { code: "57014" }), userId: OWNER })).toMatchObject({ code: "CAPTURE_UNAVAILABLE", statusCode: 503 });
   });
+
+  describe("duplicate probe before fetching a URL-only save", () => {
+    // Minimal query builder: each table returns its configured row; records the filters used.
+    const fakeDb = (tables, rpcData = queued) => {
+      const filters = [];
+      return {
+        filters,
+        rpc: vi.fn(async () => ({ data: rpcData, error: null })),
+        from: vi.fn((table) => {
+          const chain = { select: () => chain, limit: () => chain, eq: (k, v) => { filters.push([table, k, v]); return chain; },
+            maybeSingle: async () => ({ data: tables[table] ?? null, error: null }) };
+          return chain;
+        }),
+      };
+    };
+    it("returns the duplicate for a known URL without fetching the page", async () => {
+      const extract = vi.fn();
+      const client = fakeDb({ content_item: { id: "i9", canonical_id: "c9", canonical_path: "00-inbox/c9.md", removed_at: null, saved_url_id: "s9" },
+        saved_urls: { id: "s9", title: "已有", url: "https://example.org/a", obsidian_path: null, tags: [], created_at: "2026-09-01T00:00:00Z" } });
+      const out = await importChannelArticle(url(), { db: client, userId: OWNER, extract });
+      expect(extract).not.toHaveBeenCalled(); expect(client.rpc).not.toHaveBeenCalled();
+      expect(out.result).toMatchObject({ status: "duplicate", duplicate_reason: "url", id: "s9", title: "已有", canonical: { canonical_id: "c9", content_item_id: "i9", canonical_path: "00-inbox/c9.md" } });
+      expect(client.filters).toContainEqual(["content_item", "url_norm", "https://example.org/a"]);
+    });
+    it("matches a replayed external id within its channel", async () => {
+      const client = fakeDb({ saved_urls: { id: "s7", title: "t", url: "https://example.org/x" }, content_item: { id: "i7", canonical_id: "c7", canonical_path: "p", removed_at: null } });
+      const out = await importChannelArticle(url({ external: { id: "msg_7" } }), { db: client, userId: OWNER, extract: vi.fn() });
+      expect(out.result).toMatchObject({ status: "duplicate", duplicate_reason: "external_id", id: "s7" });
+      expect(client.filters).toContainEqual(["saved_urls", "channel", "telegram"]);
+    });
+    it("refuses a removed item without fetching", async () => {
+      const extract = vi.fn();
+      const client = fakeDb({ content_item: { id: "i1", canonical_id: "c1", canonical_path: "p", removed_at: "2026-10-01T00:00:00Z", saved_url_id: "s1" } });
+      expect(await importChannelArticle(url(), { db: client, userId: OWNER, extract })).toMatchObject({ code: "ITEM_REMOVED", statusCode: 409 });
+      expect(extract).not.toHaveBeenCalled();
+    });
+    it("unknown links continue to extraction and the transactional import", async () => {
+      const extract = vi.fn(async () => ({ title: "t", content: "正文", source_type: "webpage" }));
+      const client = fakeDb({});
+      const out = await importChannelArticle(url(), { db: client, userId: OWNER, extract });
+      expect(extract).toHaveBeenCalledTimes(1); expect(client.rpc).toHaveBeenCalledTimes(1); expect(out.result.status).toBe("queued");
+    });
+  });
 });
+
