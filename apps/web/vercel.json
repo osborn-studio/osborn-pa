@@ -34,6 +34,22 @@
     {
       "path": "/api/brain-reading-daily",
       "schedule": "10 0 * * *"
+    },
+    {
+      "path": "/api/brain-machine-health?slot=1",
+      "schedule": "20 1 * * *"
+    },
+    {
+      "path": "/api/brain-machine-health?slot=2",
+      "schedule": "20 7 * * *"
+    },
+    {
+      "path": "/api/brain-machine-health?slot=3",
+      "schedule": "20 13 * * *"
+    },
+    {
+      "path": "/api/brain-machine-health?slot=4",
+      "schedule": "20 19 * * *"
     }
   ]
 }
