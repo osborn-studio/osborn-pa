@@ -5,7 +5,7 @@ import { extractContent, isInternalUrl } from './extract.js';
 // other legacy-channel saves that carry a body land through the service-only
 // knowledge_channel_import RPC: one transaction creates the legacy row and the canonical import
 // (identity + unverified revision + receipt), the IMA connector's shape that Brain accepts.
-// Saves without a body (bookmarks), explicit overwrite/ask strategies, and a database without
+// Saves without a body (bookmarks), explicit overwrite/ask strategies (skip, overwrite, ask), and a database without
 // the migration keep the legacy save path. No LLM classification or paid enrichment runs here.
 
 const CHANNELS = new Set(['telegram', 'wechat', 'discord', 'chrome_clipper', 'safari_clipper', 'mobile_clip', 'webhook', 'manual', 'feishu']);
@@ -20,7 +20,8 @@ const refusal = (code, statusCode) => ({ error: code, code, statusCode });
 const text = (value) => (typeof value === 'string' ? value : null);
 
 export function channelImportEligible(payload) {
-  return CHANNELS.has(payload?.channel) && (payload.strategy === undefined || payload.strategy === 'auto' || payload.strategy === 'skip');
+  // skip/overwrite/ask keep their legacy duplicate contract (duplicate_skipped etc.) on the legacy path.
+  return CHANNELS.has(payload?.channel) && (payload.strategy === undefined || payload.strategy === 'auto');
 }
 
 /** payload is SDK-normalized; returns { result } | { error, code, statusCode } | { fallback: true }. */
@@ -110,7 +111,8 @@ function legacyResult(data, article, payload) {
       canonical_path: null,
       saved_at: null,
       external_id: article.external_id,
-      deep_link_candidates: [],
+      // Same shape as the legacy builder; the Reader opens the saved row (no vault needed).
+      deep_link_candidates: { web_reader: data.saved_id ? `/knowledge?open=${data.saved_id}` : null, source_url: article.url, obsidian_path: null },
     },
     materialization_state: 'pending',
     duplicate: data.status === 'duplicate' ? { reason: data.reason ?? null } : null,

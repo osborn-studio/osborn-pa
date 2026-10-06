@@ -13,7 +13,7 @@ describe("channelImportEligible", () => {
   it.each([
     [url(), true],
     [url({ channel: "chrome_clipper", strategy: "auto" }), true],
-    [url({ strategy: "skip" }), true],
+    [url({ strategy: "skip" }), false],
     [url({ strategy: "overwrite" }), false],
     [url({ strategy: "ask" }), false],
     [url({ channel: "ima" }), false],
@@ -34,7 +34,7 @@ describe("importChannelArticle", () => {
     // The existing knowledge-save response contract.
     expect(out.result).toMatchObject({ ok: true, id: "s1", status: "queued", title: "标题", folder: "00-inbox", tags: ["source/chrome_clipper"],
       obsidian_path: null, duplicate: null, materialization_state: "pending",
-      canonical: { id: "s1", canonical_id: "c1", content_item_id: "i1", revision_id: "r1", source_url: "https://example.org/a?utm_source=x#top", identity_signal: "url", deep_link_candidates: [] } });
+      canonical: { id: "s1", canonical_id: "c1", content_item_id: "i1", revision_id: "r1", source_url: "https://example.org/a?utm_source=x#top", identity_signal: "url", deep_link_candidates: { web_reader: "/knowledge?open=s1", source_url: "https://example.org/a?utm_source=x#top", obsidian_path: null } } });
   });
   it("extracts on the server when the client sent only a URL", async () => {
     const extract = vi.fn(async () => ({ title: "抽取标题", content: "抽取正文", source_type: "webpage" }));

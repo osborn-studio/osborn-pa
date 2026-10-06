@@ -22,16 +22,16 @@
      `source_type` 为 `webpage`/`note_clip`，标签 `source/<channel>`），随即调用 `knowledge_legacy_import_apply`，
      同一事务得到身份、别名、未核实修订、来源与导入映射；任何拒绝整体回滚。
 2. **`/api/knowledge-save` 分流**（`composition.createKnowledgeService().save` 之前）：渠道不是 IMA、
-   重复策略为默认 `auto`/`skip`、且有正文时走新导入：
+   重复策略为默认 `auto`、且有正文时走新导入（`skip`/`overwrite`/`ask` 保留旧路径的去重契约）：
    - 文字：正文即内容；URL：用客户端提供的抽取正文，没有则调用现有服务器抽取（`extractContent`，与旧路径相同）；
-   - 抽取不到正文（书签、受限页面）、或策略为 `overwrite`/`ask` → 走旧路径，行为与今天相同。
+   - 抽取不到正文（书签、受限页面）、或策略为 `skip`/`overwrite`/`ask` → 走旧路径，行为与今天相同。
 3. **返回**：`{ ok, id, status: "queued" | "duplicate", title, channel, canonical: {...}, duplicate_reason? }`，
    保持 `saved/queued/duplicate` 语义（新保存为 `queued`）；剪藏只读 `status` 和 `title`，Telegram bot 只看 HTTP 成功。
 
 ## 取舍
 
 - 失去旧路径的同步 LLM 分类/标签/摘要、Vault 直写与队列、颗粒、复核与活动记录——与 IMA 一致；以后由规范层的异步处理补齐。
-- `overwrite`/`ask` 仍走旧路径（极少使用），旧路径的已知风险对这部分不变，留待旧路径退役时处理。
+- `skip`/`overwrite`/`ask` 仍走旧路径（极少使用），旧路径的已知风险对这部分不变，留待旧路径退役时处理。
 - 正文是未核实文本；Brain 还要求身份已解析、正文不超过 256 KiB，超出时与 IMA 一样不可分析。
 
 ## 测试
