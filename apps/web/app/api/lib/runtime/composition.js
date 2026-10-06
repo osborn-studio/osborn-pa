@@ -1,7 +1,7 @@
 import { legacyKnowledgeConsumerState } from "../../../../lib/local/legacy-knowledge-consumer-policy.js";
 import { legacyCanonicalIngestEnabled, saveLegacyCapture } from "../knowledge/legacy-capture-adapter.js";
 import { getServiceSupabase } from "../knowledge/supabase.js";
-import { channelImportEligible, importChannelArticle } from "../knowledge/channel-import.js";
+import { channelImportEligible, guardLegacySave, importChannelArticle } from "../knowledge/channel-import.js";
 import { createActivityRepository } from "../repositories/activity-supabase.js";
 import { persistCanonical } from "../knowledge/canonical-store.js";
 import { extractAndStoreGrains } from "../knowledge/grain-store.js";
@@ -73,6 +73,8 @@ export function createLifeLinkService() {
   };
 }
 
+const refusal = (code) => ({ error: code, code, statusCode: 409 });
+
 export function createKnowledgeService(scope = {}) {
   return {
     save: async (payload, context = {}) => {
@@ -102,21 +104,35 @@ export function createKnowledgeService(scope = {}) {
         if (!imported.fallback) return imported;
         preExtracted = imported.extracted;
       }
+      // The legacy writes below must never rewrite or re-point an item that already carries a
+      // canonical body (overwrite, URL variants): the guard answers those saves instead.
+      if (userId) {
+        const guarded = await guardLegacySave(payload, { db: getServiceSupabase(), userId });
+        if (guarded) return guarded;
+      }
       const sb = userId ? getServiceSupabase() : null;
       const effScope = userId ? { userId, scopeReads: true } : scope;
       const repo = createKnowledgeRepository(effScope, { supabase: sb });
       const reviewRepo = sb ? createReviewRepository(sb) : null;
       const activityRepo = sb ? createActivityRepository(sb) : null;
-      return saveKnowledge(payload, {
-        repo,
-        reviewRepo,
-        activityRepo,
-        persistCanonical: (args) => persistCanonical(args, effScope),
-        enrichGrains: (args) => extractAndStoreGrains(args, effScope),
-        userId,
-        signal: context.signal,
-        preExtracted,
-      });
+      try {
+        return await saveKnowledge(payload, {
+          repo,
+          reviewRepo,
+          activityRepo,
+          persistCanonical: (args) => persistCanonical(args, effScope),
+          enrichGrains: (args) => extractAndStoreGrains(args, effScope),
+          userId,
+          signal: context.signal,
+          preExtracted,
+        });
+      } catch (error) {
+        // An account behind the legacy write fence (PAK01) or a refused overwrite of an imported
+        // item is a conflict for the caller, not a server error.
+        if (error?.code === "PAK01") return refusal("KNOWLEDGE_CANONICAL_WRITE_REQUIRED");
+        if (error?.code === "CANONICAL_OVERWRITE_UNSUPPORTED") return refusal("CANONICAL_OVERWRITE_UNSUPPORTED");
+        throw error;
+      }
     },
   };
 }

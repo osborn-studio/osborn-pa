@@ -4,7 +4,7 @@ vi.mock('../app/api/lib/repositories/knowledge-supabase.js', () => ({ createKnow
 vi.mock('../app/api/lib/repositories/review-supabase.js', () => ({ createReviewRepository: vi.fn() }));
 vi.mock('../app/api/lib/repositories/activity-supabase.js', () => ({ createActivityRepository: vi.fn() }));
 // The canonical channel import has its own tests; here it does not apply, so the legacy contract is exercised.
-vi.mock('../app/api/lib/knowledge/channel-import.js', async importOriginal => ({ ...await importOriginal(), importChannelArticle: vi.fn(async () => ({ fallback: true })) }));
+vi.mock('../app/api/lib/knowledge/channel-import.js', async importOriginal => ({ ...await importOriginal(), importChannelArticle: vi.fn(async () => ({ fallback: true })), guardLegacySave: vi.fn(async () => null) }));
 vi.mock('../app/api/lib/services/knowledge-save.js', () => ({ saveKnowledge: vi.fn(async () => ({ result: { status: 'saved' } })) }));
 vi.mock('../app/api/lib/knowledge/legacy-capture-adapter.js', async importOriginal => ({ ...await importOriginal(), saveLegacyCapture: vi.fn(async () => ({ result: { status: 'queued' } })) }));
 // Keep the real consumer policy, but make this machine's marker deterministic.

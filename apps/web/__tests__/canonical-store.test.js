@@ -199,3 +199,13 @@ it("preserves stored canonical identity across title changes", async () => {
   expect(write.payload.canonical_id).toBe("original-canonical");
   expect(state.calls.find(c => c.op === null).filters.user_id).toBe("owner-1");
 });
+
+it("never touches an item that already carries a canonical body (2026-10-06 audit)", async () => {
+  // A legacy save whose identity resolves to an imported item must not re-point or rewrite it.
+  state.existing = { canonical_id: "imported-canonical", current_revision_id: "rev-1" };
+  state.upsertResult = { id: "ci-1", canonical_id: "imported-canonical" };
+  const result = await persistCanonical({ identity: { canonicalId: "derived", signal: "url" }, title: "T", url: "https://e.com/a", content: "body", savedUrlId: "new-row" }, { userId: "owner-1" });
+  expect(result).toBeNull();
+  expect(state.calls.some(c => c.op === "upsert")).toBe(false);
+  expect(state.calls.some(c => c.op === "insert")).toBe(false);
+});
