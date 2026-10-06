@@ -84,6 +84,8 @@ try {
   assert.equal(saved.content, 'Synthetic 正文 for a 😀'); assert.equal(saved.obsidian_path, null);
   const item = JSON.parse(sql(`SELECT to_jsonb(i) FROM content_item i WHERE id=${q(first.item_id)}`));
   assert.equal(item.saved_url_id, first.saved_id); assert.equal(item.current_revision_id, first.revision_id);
+  assert.equal(first.canonical_path, item.canonical_path); assert.match(first.canonical_path, /^00-inbox\/[0-9a-f-]{36}\.md$/);
+  assert.ok(Date.parse(first.saved_at) > 0, 'save time returned');
   assert.equal(sql(`SELECT count(*) FROM knowledge_legacy_import WHERE saved_url_id=${q(first.saved_id)}`), '1');
   assert.equal(sql("SELECT count(*) FROM knowledge_job"), '0', 'no network, scoring or extraction job is fabricated');
   const source = access('source', { saved_id: first.saved_id });
@@ -93,6 +95,7 @@ try {
   let before = counts();
   const sameUrl = importChannel(page('a2', { url: 'https://example.org/articles/a#frag', url_norm: 'https://example.org/articles/a' }), 'chrome_clipper');
   assert.deepEqual([sameUrl.status, sameUrl.reason, sameUrl.item_id], ['duplicate', 'url', first.item_id]);
+  assert.equal(sameUrl.canonical_path, item.canonical_path, 'duplicate reports the reused canonical path');
   assert.deepEqual(counts(), before);
   assert.equal(importChannel(page('a'), 'telegram', other).status, 'queued', 'identity is scoped by owner');
 

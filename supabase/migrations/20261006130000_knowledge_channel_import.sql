@@ -79,7 +79,8 @@ BEGIN
       ORDER BY (i.removed_at IS NULL) DESC, i.id LIMIT 1;
     IF hit_removed THEN RETURN jsonb_build_object('ok',false,'code','ITEM_REMOVED'); END IF;
     RETURN jsonb_build_object('ok',true,'status','duplicate','reason','external_id','saved_id',hit_saved,
-      'item_id',hit_item,'canonical_id',hit_canonical);
+      'item_id',hit_item,'canonical_id',hit_canonical,
+      'canonical_path',(SELECT i.canonical_path FROM public.content_item i WHERE i.id=hit_item));
   END IF;
 
   IF v_url_norm IS NOT NULL THEN
@@ -104,7 +105,8 @@ BEGIN
   IF hit_item IS NOT NULL THEN
     IF hit_removed THEN RETURN jsonb_build_object('ok',false,'code','ITEM_REMOVED'); END IF;
     RETURN jsonb_build_object('ok',true,'status','duplicate','reason',CASE WHEN v_url_norm IS NULL THEN 'body' ELSE 'url' END,
-      'saved_id',hit_saved,'item_id',hit_item,'canonical_id',hit_canonical);
+      'saved_id',hit_saved,'item_id',hit_item,'canonical_id',hit_canonical,
+      'canonical_path',(SELECT i.canonical_path FROM public.content_item i WHERE i.id=hit_item));
   END IF;
   SELECT s.id INTO hit_saved FROM public.saved_urls s WHERE s.user_id=p_user AND s.url=v_saved_url;
   IF FOUND THEN
@@ -134,7 +136,9 @@ BEGIN
   END;
   RETURN jsonb_build_object('ok',true,'status','queued','saved_id',saved.id,
     'item_id',applied->>'item_id','revision_id',applied->>'revision_id',
-    'canonical_id',(SELECT i.canonical_id FROM public.content_item i WHERE i.id=(applied->>'item_id')::uuid));
+    'canonical_id',(SELECT i.canonical_id FROM public.content_item i WHERE i.id=(applied->>'item_id')::uuid),
+    'canonical_path',(SELECT i.canonical_path FROM public.content_item i WHERE i.id=(applied->>'item_id')::uuid),
+    'saved_at',saved.created_at);
 END $$;
 
 REVOKE ALL ON FUNCTION public.knowledge_channel_import(uuid,text,jsonb) FROM PUBLIC,anon,authenticated;
