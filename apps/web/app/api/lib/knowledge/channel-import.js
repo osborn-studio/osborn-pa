@@ -78,12 +78,42 @@ export async function importChannelArticle(payload, { db, userId, extract = extr
     const [code, status] = REFUSALS[data.code] ?? ['IDENTITY_REVIEW_REQUIRED', 409];
     return refusal(code, status);
   }
-  const base = { ok: true, id: data.saved_id, title: article.title, channel: payload.channel };
-  if (data.status === 'queued') {
-    return { result: { ...base, status: 'queued', canonical: { id: data.canonical_id, item_id: data.item_id, revision_id: data.revision_id }, materialization_state: 'pending' } };
-  }
-  if (data.status === 'duplicate') {
-    return { result: { ...base, status: 'duplicate', duplicate_reason: data.reason, canonical: { id: data.canonical_id ?? null, item_id: data.item_id ?? null } } };
-  }
-  return refusal('CAPTURE_UNAVAILABLE', 503);
+  if (data.status !== 'queued' && data.status !== 'duplicate') return refusal('CAPTURE_UNAVAILABLE', 503);
+  return { result: legacyResult(data, article, payload) };
+}
+
+// The existing /api/knowledge-save response contract (services/knowledge-save.js), so current
+// clients (clippers, Discord, Feishu, knowledge-mcp) keep working: canonical.id is the saved row,
+// canonical.canonical_id / content_item_id carry canonical identity. PA owns the canonical path.
+function legacyResult(data, article, payload) {
+  const tags = [`source/${payload.channel}`];
+  return {
+    ok: true,
+    id: data.saved_id ?? null,
+    title: article.title || article.url || 'Untitled',
+    folder: '00-inbox',
+    tags,
+    status: data.status,
+    obsidian_path: null,
+    canonical: {
+      id: data.saved_id ?? null,
+      canonical_id: data.canonical_id ?? null,
+      canonical_key: null,
+      identity_signal: article.url ? 'url' : 'body',
+      content_item_id: data.item_id ?? null,
+      source_asset_id: null,
+      version_id: null,
+      revision_id: data.revision_id ?? null,
+      bridge_state: 'imported',
+      source_url: article.url,
+      obsidian_path: null,
+      canonical_path: null,
+      saved_at: null,
+      external_id: article.external_id,
+      deep_link_candidates: [],
+    },
+    materialization_state: 'pending',
+    duplicate: data.status === 'duplicate' ? { reason: data.reason ?? null } : null,
+    ...(data.status === 'duplicate' ? { duplicate_reason: data.reason ?? null } : {}),
+  };
 }

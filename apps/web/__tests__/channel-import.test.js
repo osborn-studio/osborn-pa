@@ -31,8 +31,10 @@ describe("importChannelArticle", () => {
       p_user: OWNER, p_channel: "chrome_clipper",
       p_article: { external_id: null, url: "https://example.org/a?utm_source=x#top", url_norm: "https://example.org/a", title: "标题", body: "正文", source_path: null, source_name: null, imported_at: null },
     });
-    expect(out.result).toEqual({ ok: true, id: "s1", status: "queued", title: "标题", channel: "chrome_clipper",
-      canonical: { id: "c1", item_id: "i1", revision_id: "r1" }, materialization_state: "pending" });
+    // The existing knowledge-save response contract.
+    expect(out.result).toMatchObject({ ok: true, id: "s1", status: "queued", title: "标题", folder: "00-inbox", tags: ["source/chrome_clipper"],
+      obsidian_path: null, duplicate: null, materialization_state: "pending",
+      canonical: { id: "s1", canonical_id: "c1", content_item_id: "i1", revision_id: "r1", source_url: "https://example.org/a?utm_source=x#top", identity_signal: "url", deep_link_candidates: [] } });
   });
   it("extracts on the server when the client sent only a URL", async () => {
     const extract = vi.fn(async () => ({ title: "抽取标题", content: "抽取正文", source_type: "webpage" }));
@@ -66,7 +68,7 @@ describe("importChannelArticle", () => {
   });
   it("maps duplicates and refusals", async () => {
     const dup = await importChannelArticle(url({ extracted: { content: "b" } }), { db: db({ ok: true, status: "duplicate", reason: "url", saved_id: "s0", item_id: "i0", canonical_id: "c0" }), userId: OWNER });
-    expect(dup.result).toMatchObject({ ok: true, status: "duplicate", duplicate_reason: "url", id: "s0", canonical: { id: "c0", item_id: "i0" } });
+    expect(dup.result).toMatchObject({ ok: true, status: "duplicate", duplicate_reason: "url", duplicate: { reason: "url" }, id: "s0", folder: "00-inbox", canonical: { id: "s0", canonical_id: "c0", content_item_id: "i0" } });
     expect(await importChannelArticle(url({ extracted: { content: "b" } }), { db: db({ ok: false, code: "LEGACY_IDENTITY_REVIEW_REQUIRED" }), userId: OWNER })).toMatchObject({ code: "IDENTITY_REVIEW_REQUIRED", statusCode: 409 });
     expect(await importChannelArticle(url({ extracted: { content: "b" } }), { db: db({ ok: false, code: "ITEM_REMOVED" }), userId: OWNER })).toMatchObject({ code: "ITEM_REMOVED", statusCode: 409 });
     expect(await importChannelArticle(url({ extracted: { content: "b" } }), { db: db({ ok: false, code: "LEGACY_BODY_TOO_LARGE" }), userId: OWNER })).toMatchObject({ code: "CAPTURE_TOO_LARGE", statusCode: 413 });
