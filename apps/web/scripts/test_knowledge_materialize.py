@@ -34,7 +34,7 @@ class MaterializerTests(unittest.TestCase):
         self.calls.append((name, args))
         self.assertEqual(args['p_user'], self.user)
         self.assertEqual(args['p_epoch'], 1)
-        if name.endswith('_list'):
+        if name.endswith('_list') or name.endswith('_list_pending'):
             return [] if args['p_after'] else [self.item]
         if name.endswith('_snapshot'):
             return self.snapshot
@@ -104,7 +104,7 @@ class MaterializerTests(unittest.TestCase):
         self.assertEqual((Path(self.root) / self.snapshot['canonical_path']).read_bytes(), old)
 
     def test_scope_tamper_and_hash_tamper_before_note_write(self):
-        for key, value in [('user_id', str(uuid.uuid4())), ('capture_epoch', 2), ('capture_epoch', True), ('item_id', str(uuid.uuid4())), ('document_hash', 'f'*64), ('snapshot_token', 'bad'), ('extraction_state', 'partial')]:
+        for key, value in [('user_id', str(uuid.uuid4())), ('capture_epoch', 2), ('capture_epoch', True), ('item_id', str(uuid.uuid4())), ('document_hash', 'f'*64), ('snapshot_token', 'bad'), ('extraction_state', 'blocked')]:
             with self.subTest(key=key):
                 old = self.snapshot[key]
                 self.snapshot[key] = value
@@ -296,6 +296,85 @@ class MaterializerTests(unittest.TestCase):
                     rpc('knowledge_materialization_list', {})
                 self.assertEqual(str(caught.exception), code)
                 self.assertNotIn('secret', str(caught.exception))
+
+    # ── 2026-10-06: imported bodies, pending scan, grant expiry ──────────────
+    def test_partial_import_snapshot_is_written_and_acknowledged(self):
+        self.snapshot['extraction_state'] = 'partial'
+        result = self.run_batch()
+        self.assertEqual((result['created'], result['verified'], result['errors']), (1, 1, []))
+
+    def test_pending_scan_uses_the_device_scoped_list(self):
+        result = self.run_batch(scan='pending')
+        self.assertEqual(result['verified'], 1)
+        lists = [(name, args) for name, args in self.calls if 'list' in name]
+        self.assertEqual({name for name, _ in lists}, {'knowledge_materialization_list_pending'})
+        self.assertEqual(lists[0][1], {'p_user': self.user, 'p_epoch': 1, 'p_device': self.device, 'p_after': None, 'p_limit': 100})
+        self.calls.clear()
+        self.run_batch()
+        self.assertEqual({name for name, _ in self.calls if 'list' in name}, {'knowledge_materialization_list'})
+        with self.assertRaisesRegex(m.MaterializationError, 'CONFIG_INVALID'):
+            self.run_batch(scan='everything')
+
+    def test_a_persistently_conflicting_item_does_not_starve_later_items(self):
+        first, second = sorted([self.item, str(uuid.uuid4())])
+        documents = {}
+        for item in (first, second):
+            body = f'正文 {item}\n'
+            documents[item] = {**self.snapshot, 'item_id': item, 'canonical_path': f'00-inbox/{item}.md', 'markdown': body,
+                               'document_hash': m.digest(body.encode())}
+        def rpc(name, args):
+            if 'list' in name:
+                return [] if args['p_after'] else [first, second]
+            if name.endswith('_snapshot'):
+                return documents[args['p_item']]
+            return {'status': 'verified_at_ack', 'device_id': self.device, 'revision_id': self.snapshot['revision_id']}
+        # Bind the empty vault first, then a user note occupies the first item's path.
+        self.rpc = lambda name, args: []
+        self.run_batch()
+        (Path(self.root) / '00-inbox').mkdir(mode=0o700)
+        (Path(self.root) / '00-inbox' / f'{first}.md').write_bytes(b'user note')
+        self.rpc = rpc
+        report = self.run_batch(scan='pending', max_items=2)
+        self.assertEqual(report['errors'], [{'item_id': first, 'code': 'LOCAL_CONTENT_CONFLICT'}])
+        self.assertEqual((report['created'], report['verified']), (1, 1))
+        self.assertEqual((Path(self.root) / '00-inbox' / f'{first}.md').read_bytes(), b'user note')
+
+    def test_run_size_bounds(self):
+        self.assertEqual(self.run_batch(max_items=5000)['verified'], 1)
+        with self.assertRaisesRegex(m.MaterializationError, 'CONFIG_INVALID'):
+            self.run_batch(max_items=5001)
+
+    def test_revoked_or_expired_grant_has_a_fixed_code_and_stops(self):
+        with patch.object(m.urllib.request, 'build_opener') as make:
+            make.return_value.open.side_effect = urllib.error.HTTPError('https://pa.example', 503, 'x', {}, io.BytesIO(b'{"message":"MATERIALIZATION_GRANT_INACTIVE"}'))
+            rpc = m.rpc_client('https://pa.example', 'a' * 43, scoped=True)
+            with self.assertRaisesRegex(m.MaterializationError, '^MATERIALIZATION_GRANT_INACTIVE$'):
+                rpc('knowledge_materialization_list_pending', {})
+        original = self.rpc
+        def inactive(name, args):
+            if name.endswith('_snapshot'):
+                raise m.MaterializationError('MATERIALIZATION_GRANT_INACTIVE')
+            return original(name, args)
+        self.rpc = inactive
+        report = self.run_batch()
+        self.assertTrue(report['more'])
+        self.assertEqual(report['errors'], [{'item_id': self.item, 'code': 'MATERIALIZATION_GRANT_INACTIVE'}])
+
+    def test_scan_mode_and_size_come_from_the_environment(self):
+        base = {'KNOWLEDGE_MATERIALIZER_V2': 'on', 'KNOWLEDGE_MATERIALIZER_EPOCH': '1', 'KNOWLEDGE_MATERIALIZER_VAULT': self.root,
+                'KNOWLEDGE_MATERIALIZER_USER_ID': self.user, 'KNOWLEDGE_MATERIALIZER_DEVICE_ID': self.device,
+                'PA_MATERIALIZER_ORIGIN': 'https://pa.example', 'PA_MATERIALIZER_TOKEN': 'a' * 43}
+        for extra, expected in [({}, ('full', 2000)), ({'KNOWLEDGE_MATERIALIZER_SCAN': 'pending'}, ('pending', 500)),
+                                ({'KNOWLEDGE_MATERIALIZER_SCAN': 'pending', 'KNOWLEDGE_MATERIALIZER_MAX': '7'}, ('pending', 7))]:
+            with self.subTest(extra=extra), patch.dict(os.environ, {**base, **extra}, clear=True), patch.object(sys, 'argv', ['worker']), \
+                    patch.object(m, 'run_batch', return_value={'errors': [], 'more': False}) as run, patch('builtins.print'):
+                self.assertEqual(m.main(), 0)
+                self.assertEqual((run.call_args.kwargs['scan'], run.call_args.kwargs['max_items']), expected)
+        for extra, code in [({'KNOWLEDGE_MATERIALIZER_SCAN': 'all'}, 'SCAN_INVALID'), ({'KNOWLEDGE_MATERIALIZER_MAX': '0'}, 'MAX_INVALID'),
+                            ({'KNOWLEDGE_MATERIALIZER_MAX': 'x'}, 'MAX_INVALID')]:
+            with self.subTest(extra=extra), patch.dict(os.environ, {**base, **extra}, clear=True), patch.object(sys, 'argv', ['worker']):
+                with self.assertRaisesRegex(m.MaterializationError, code):
+                    m.main()
 
 if __name__ == '__main__':
     unittest.main()
