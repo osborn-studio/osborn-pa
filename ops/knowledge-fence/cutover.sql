@@ -5,7 +5,7 @@
 -- Run as the migration owner (production: SET ROLE postgres first). Under the fence lock it
 -- re-derives every set from plan.sql and refuses on any difference, then:
 --   1. deletes owner-approved duplicate saves (full row kept in knowledge_legacy_cutover_receipt),
---   2. deletes the legacy queue rows that block activation (full rows kept as receipts),
+--   2. deletes the reviewed legacy queue rows that block activation (full rows kept as receipts),
 --   3. re-baselines fingerprints whose only drift is the additive bridge columns or Reader read
 --      state (previous and new hash kept as receipts),
 --   4. activates the fence and proves a direct legacy write is refused.
@@ -102,13 +102,17 @@ BEGIN
   END LOOP;
 
   -- 2. Legacy queue rows blocking activation: exactly the planned set, all without a canonical item.
-  planned := ARRAY(SELECT x::uuid FROM jsonb_array_elements_text(p->'queue') x ORDER BY 1);
+  planned := ARRAY(SELECT (x->>'id')::uuid FROM jsonb_array_elements(p->'queue') x ORDER BY 1);
   actual := ARRAY(SELECT id FROM public.articles_queue WHERE user_id = u
     AND (status IN ('pending','processing','failed') OR (status = 'waiting_for_body' AND canonical_item_id IS NULL)) ORDER BY 1);
   IF planned IS DISTINCT FROM actual THEN RAISE EXCEPTION 'CUTOVER_PLAN_MISMATCH: queue'; END IF;
   FOR q IN SELECT * FROM public.articles_queue WHERE user_id = u AND id = ANY(planned) ORDER BY id FOR UPDATE LOOP
     IF q.canonical_item_id IS NOT NULL OR q.status NOT IN ('pending','failed') THEN
       RAISE EXCEPTION 'CUTOVER_QUEUE_ROW_INVALID: %', q.id; END IF;
+    -- Pinned to the reviewed row: a retry or edit since the plan is not the approved deletion.
+    IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p->'queue') x WHERE (x->>'id')::uuid = q.id
+        AND x->>'hash' = encode(sha256(convert_to(to_jsonb(q)::text, 'UTF8')), 'hex')) THEN
+      RAISE EXCEPTION 'CUTOVER_QUEUE_ROW_CHANGED: %', q.id; END IF;
     INSERT INTO public.knowledge_legacy_cutover_receipt(user_id, subject, subject_id, action, deleted_row)
       VALUES (u, 'articles_queue', q.id, 'delete_legacy_queue', to_jsonb(q));
   END LOOP;

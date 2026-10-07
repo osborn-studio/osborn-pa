@@ -109,7 +109,8 @@ try {
   assert.equal(p.already_active, false);
   assert.equal(p.epoch, 1);
   assert.deepEqual(p.duplicates.map(d => [d.id, d.twin]), [[duplicate, twin]]);
-  assert.deepEqual(p.queue, [...legacyQueue].sort());
+  assert.deepEqual(p.queue.map(row => row.id), [...legacyQueue].sort());
+  assert.ok(p.queue.every(row => /^[0-9a-f]{64}$/.test(row.hash)));
   assert.deepEqual(p.rebaseline_bridge, bridgeRows.filter(id => id !== readRow).sort());
   assert.deepEqual(p.rebaseline_read.map(r => r.id), [readRow]);
   assert.equal(p.counts.fingerprint_same, 1);
@@ -132,6 +133,10 @@ try {
   const late = queue(user, 'pending');
   refuses(p, /CUTOVER_PLAN_MISMATCH: queue/);
   sql(`DELETE FROM articles_queue WHERE id = ${q(late)}`);
+  // A reviewed queue row that changes (e.g. a retry flips pending -> failed) is no longer the approved row.
+  sql(`UPDATE articles_queue SET status = 'failed', retry_count = 1 WHERE id = ${q(legacyQueue[0])}`);
+  refuses(p, /CUTOVER_QUEUE_ROW_CHANGED/);
+  sql(`UPDATE articles_queue SET status = 'pending', retry_count = 0 WHERE id = ${q(legacyQueue[0])}`);
   sql(`UPDATE saved_urls SET tags = '{a,c}' WHERE id = ${q(duplicate)}`);
   refuses(p, /CUTOVER_DUPLICATE_CHANGED/);
   sql(`UPDATE saved_urls SET tags = '{a,b}' WHERE id = ${q(duplicate)}`);
