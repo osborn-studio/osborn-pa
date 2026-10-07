@@ -1,0 +1,32 @@
+// Knowledge search (knowledge loop item 5, 2026-10-07): ranked matches over title, the visible
+// Brain analysis (summary, topics) and the body, from the service-only knowledge_search RPC.
+// Callers keep their own filters and paging; this module only orders and annotates.
+
+const MAX_HITS = 200;
+
+/** Ranked hits, [] for an unusable query, or null when the RPC is not deployed (title fallback). */
+export async function searchKnowledge(db, userId, query) {
+  const q = typeof query === "string" ? query.trim() : "";
+  if (!q || q.length > 200) return [];
+  const { data, error } = await db.rpc("knowledge_search", { p_user: userId, p_query: q, p_limit: MAX_HITS });
+  if (error) {
+    if (error.code === "PGRST202" || (error.code === "42883" && /knowledge_search\s*\(/.test(error.message ?? ""))) return null;
+    if (error.code === "22023") return [];
+    throw Object.assign(new Error("KNOWLEDGE_SEARCH_UNAVAILABLE"), { cause: error });
+  }
+  return Array.isArray(data) ? data : [];
+}
+
+/** Filtered rows (any order) -> one page in search-rank order, each with { fields, snippet }. */
+export function orderSearchPage(rows, hits, { page, limit }) {
+  const position = new Map(hits.map((hit, index) => [hit.saved_id, index]));
+  const ordered = (rows || [])
+    .filter((row) => position.has(row.id))
+    .sort((a, b) => position.get(a.id) - position.get(b.id))
+    .map((row) => {
+      const hit = hits[position.get(row.id)];
+      return { ...row, search: { fields: hit.fields ?? [], snippet: hit.snippet ?? null } };
+    });
+  const from = (page - 1) * limit;
+  return { articles: ordered.slice(from, from + limit), total: ordered.length };
+}

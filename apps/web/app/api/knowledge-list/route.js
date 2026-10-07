@@ -13,6 +13,7 @@ import { privilegedAuth } from "../lib/auth/integration-auth.js";
 import { workspaceSavedUrlIds } from "../lib/knowledge/workspace-store.js";
 import { resolveAuthorizedUser, buildScope } from "../lib/auth/resolve-user.js";
 import { attachMachineBadges } from "../lib/brain-cloud/list-badges.js";
+import { orderSearchPage, searchKnowledge } from "../lib/knowledge/text-search.js";
 
 // A uuid that never matches a real row. An empty workspace must yield an
 // empty list, never fall back to an unfiltered query.
@@ -57,7 +58,7 @@ export async function GET(request) {
     const limit = Math.min(50, Math.max(1, (parseInt(url.searchParams.get("limit") || "20", 10) || 20)));
     const folder = url.searchParams.get("folder");
     const tag = url.searchParams.get("tag");
-    const q = url.searchParams.get("q");
+    const q = url.searchParams.get("q")?.trim() || null;
     const status = url.searchParams.get("status"); // "read" or "unread"
     const corpusState = url.searchParams.get("corpus_state");
     const actionState = url.searchParams.get("action_state");
@@ -83,6 +84,10 @@ export async function GET(request) {
       workspaceIds = member && savedUrlIds.length ? savedUrlIds : [NO_MATCH];
     }
     const readScope = workspaceIds ? { ...scope, scopeReads: false } : scope;
+    // Ranked search (knowledge loop item 5): title > visible Brain analysis > body, for the owner's
+    // own library. Workspace views (rows of other members) and an undeployed RPC keep the title match.
+    const searchHits = q && !workspaceIds ? await searchKnowledge(getServiceSupabase(), userId, q) : null;
+    const searchIds = searchHits ? (searchHits.length ? searchHits.map((hit) => hit.saved_id) : [NO_MATCH]) : null;
     function filteredQuery(selectOptions = {}) {
       let query = sb
         .from("saved_urls")
@@ -102,7 +107,9 @@ export async function GET(request) {
       if (tag) {
         query = query.contains("tags", [tag]);
       }
-      if (q) {
+      if (searchIds) {
+        query = query.in("id", searchIds);
+      } else if (q) {
         query = query.ilike("title", `%${q}%`);
       }
       if (lifecycleReady && corpusState) query = query.eq("corpus_state", corpusState);
@@ -125,21 +132,31 @@ export async function GET(request) {
     const scopeKey = cacheKey([userId, scope.scopeReads, workspace,
       workspaceIds ? [...workspaceIds].sort() : null, lifecycleReady]);
     const totalsKey = cacheKey([scopeKey, folder, tag, q, status, corpusState, actionState]);
-    const totals = await countCache.get(totalsKey, async () => {
+    const totals = searchHits ? null : await countCache.get(totalsKey, async () => {
       const result = await boundedRead(filteredQuery({ count: "exact", head: true }));
       if (result.error || !Number.isFinite(result.count)) throw result.error || Error("COUNT_UNAVAILABLE");
       return { count: result.count, asOf: new Date().toISOString() };
     });
     // Article rows stay fresh; only auxiliary counts/facets have a 30s TTL.
     let query = filteredQuery();
-    // Pagination
-    const from = (page - 1) * limit;
-    query = query
-      .order("created_at", { ascending: false })
-      .range(from, from + limit - 1);
-
-    const { data, error } = await boundedRead(query);
-    if (error) throw error;
+    let data, searchTotal = null;
+    if (searchHits) {
+      // At most 200 ranked ids: filter them all, then page in rank order.
+      const result = await boundedRead(query);
+      if (result.error) throw result.error;
+      const pageResult = orderSearchPage(result.data, searchHits, { page, limit });
+      data = pageResult.articles;
+      searchTotal = pageResult.total;
+    } else {
+      // Pagination
+      const from = (page - 1) * limit;
+      query = query
+        .order("created_at", { ascending: false })
+        .range(from, from + limit - 1);
+      const result = await boundedRead(query);
+      if (result.error) throw result.error;
+      data = result.data;
+    }
 
     // Backfill lifecycle defaults so clients see a stable shape pre-0012.
     const listed = lifecycleReady
@@ -179,7 +196,7 @@ export async function GET(request) {
       for (const tag of row.tags || []) pageTags.add(tag);
       if (row.obsidian_path) pageFolders.add(row.obsidian_path.split("/")[0]);
     }
-    const count = totals.count;
+    const count = searchHits ? searchTotal : totals.count;
     return NextResponse.json({
       articles,
       bridge_status: bridgeReady ? "ready" : "unavailable",
@@ -189,7 +206,8 @@ export async function GET(request) {
       limit,
       pages: Math.ceil((count || 0) / limit),
       pending_review_count: metadata.pendingReviewCount,
-      counts_as_of: totals.asOf,
+      counts_as_of: searchHits ? new Date().toISOString() : totals.asOf,
+      search: searchHits ? { ranked: true, matched: searchHits.length } : (q ? { ranked: false } : null),
       metadata_as_of: metadata.asOf,
       metadata_ttl_seconds: 30,
       filters_complete: false,
