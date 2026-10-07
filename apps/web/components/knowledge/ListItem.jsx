@@ -12,7 +12,20 @@ const VERDICT_TONES = {
   pending: { bg: 'rgba(96,165,250,0.14)', fg: '#9cc4fb' },
   stopped: { bg: 'rgba(122,136,153,0.18)', fg: '#a9b4c2' },
 };
-function VerdictBadge({ machine }) {
+// Ranked search (knowledge loop item 5): which fields matched, and a plain-text snippet.
+const FIELD_LABELS = { title: '标题', analysis: 'Brain 分析', body: '正文' };
+function SearchMatch({ search }) {
+  if (!search?.fields?.length) return null;
+  const fields = search.fields.map((f) => FIELD_LABELS[f]).filter(Boolean).join('、');
+  return (
+    <p data-search-match style={{ ...S.itemSummary, opacity: 0.85 }}>
+      <span style={{ color: 'var(--primary)', fontWeight: 600 }}>命中：{fields}</span>
+      {search.snippet && <span>　{search.snippet}</span>}
+    </p>
+  );
+}
+
+export function VerdictBadge({ machine }) {
   const tone = VERDICT_TONES[machine?.verdict];
   if (!tone || !machine.label) return null;
   const scored = Number.isInteger(machine.score);
@@ -55,6 +68,7 @@ export default function ListItem({ article, active, onClick, onToggleRead, onTog
       {article.summary && (
         <p style={S.itemSummary}>{article.summary}</p>
       )}
+      <SearchMatch search={article.search} />
       <div style={S.itemMeta}>
         <VerdictBadge machine={article.machine} />
         <span style={S.itemFolder}>{fl(article.obsidian_path?.split('/')[0] || '00-inbox')}</span>

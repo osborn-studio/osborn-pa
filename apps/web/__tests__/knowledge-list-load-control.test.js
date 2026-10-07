@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-vi.mock('../app/api/lib/knowledge/supabase.js', () => ({ getSupabase: vi.fn(), applyReadScope: (q,s) => s.scopeReads ? q.eq('user_id', s.userId) : q }));
+// Ranked search RPC not deployed here: the title-match path (and its count cache) is under test.
+vi.mock('../app/api/lib/knowledge/supabase.js', () => ({ getSupabase: vi.fn(), getServiceSupabase: () => ({ rpc: async () => ({ data: null, error: { code: 'PGRST202' } }) }), applyReadScope: (q,s) => s.scopeReads ? q.eq('user_id', s.userId) : q }));
 vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ privilegedAuth: async () => true }));
 vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveAuthorizedUser: vi.fn(), buildScope: ({userId}) => ({ userId, scopeReads: true }) }));
 vi.mock('../app/api/lib/knowledge/workspace-store.js', () => ({ workspaceSavedUrlIds: vi.fn() }));

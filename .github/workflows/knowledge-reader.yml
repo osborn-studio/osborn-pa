@@ -131,6 +131,8 @@ jobs:
         run: node apps/web/scripts/test-knowledge-channel-import-db.mjs
       - name: PostgreSQL Reader list badges (article status mirrors load visibility)
         run: node apps/web/scripts/test-brain-machine-status-db.mjs
+      - name: PostgreSQL knowledge search over title, visible Brain analysis and body
+        run: node apps/web/scripts/test-knowledge-search-db.mjs
       - name: Brain machine health (stall alert) PostgreSQL contract
         run: node apps/web/scripts/test-brain-machine-health-db.mjs
       - name: Machine analysis Reader and feedback in Chromium
