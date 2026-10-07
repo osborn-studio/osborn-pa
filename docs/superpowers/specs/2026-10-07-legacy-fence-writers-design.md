@@ -13,9 +13,9 @@
 
 | 写入者 | 处理 |
 |---|---|
-| `/api/knowledge-actionize` → `updateLifecycle` | 改走新的许可函数 `knowledge_lifecycle_convert`（迁移 `20261007160000`，service-only）。只允许 converted（可选 corpus ready）；保留首次 `actionized_at`；幂等；按 owner 限定，找不到为 404。服务先转换再建目标/链接，未知或他人的行不产生副作用；重试会补齐中断的转换。 |
+| `/api/knowledge-actionize` → `updateLifecycle` | 改走新的许可函数 `knowledge_lifecycle_convert`（迁移 `20261007160000`，service-only）。只允许 converted（可选 corpus ready）；保留首次 `actionized_at`；幂等；按 owner 限定，找不到为 404。服务先做只读归属检查（未知或他人的行 404、无副作用），目标与链接成功后才提交转换；重试会补齐中断的转换。 |
 | `/api/sync/upsert-from-vault`（knowledge） | 410 `KNOWLEDGE_REVERSE_FLOW_RETIRED`，Reader 状态改动走 `/api/knowledge-read`（`knowledge_legacy_reader_status`）。goal/schedule 不变。 |
-| `scripts/extract-article.mjs`、`scripts/import-document.mjs` | 退役：入口即以 `KNOWLEDGE_LEGACY_WRITER_RETIRED`（exit 2）拒绝，无 env/网络/vault 访问；采集改走 `/api/knowledge-save`。无自动调用者。 |
+| `scripts/extract-article.mjs`、`scripts/import-document.mjs` | 退役：以 `KNOWLEDGE_LEGACY_WRITER_RETIRED`（exit 2）拒绝，不依赖凭据、无网络/vault 访问（extract-article 改为存根，原实现见 git 历史）；采集改走 `/api/knowledge-save`。无自动调用者。 |
 | `resolveOrCreateContentItem`（工作区分配）、`persistCanonical`（旧保存） | 保持“每个 saved 行恰好一个 content_item”：已有映射直接复用；不重指已映射其他 saved 行的条目；不刷新已导入（有修订）的条目。 |
 | 旧保存路径（`recordSavedUrl`/`replaceOwned`/`checkDuplicate`） | 不改代码：生产开启 `KNOWLEDGE_LEGACY_INGEST_V2=owner` 后改走 `knowledge_capture_legacy`；PAK01 已映射为 409。 |
 | `sync-queue.mjs` 知识阶段、`/api/knowledge-sync` | 已由 `KNOWLEDGE_LEGACY_CONSUMER_MODE=retired` 关闭。 |

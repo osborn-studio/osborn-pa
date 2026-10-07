@@ -53,6 +53,14 @@ export function createKnowledgeRepository(scope = {}, { supabase = null } = {}) 
       if (error) throw error;
       return { ok: true };
     },
+    ownsSaved: async (id, ownerScope = {}) => {
+      const userId = ownerScope.userId || scope.userId || null;
+      if (!userId) throw new Error("user_scope_required");
+      const sb = supabase || getSupabase();
+      const { data, error } = await sb.from("saved_urls").select("id").eq("id", id).eq("user_id", userId).maybeSingle();
+      if (error) throw error;
+      return !!data;
+    },
     updateLifecycle: async (id, patch, lifecycleScope = {}) => {
       // saved_urls sits behind the legacy write fence; the only lifecycle transition is
       // "converted" (optionally corpus ready), applied by a permitted service RPC.

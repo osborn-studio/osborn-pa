@@ -91,4 +91,25 @@ describe("knowledge ingest provenance", () => {
     // Only the converted transition exists; anything else is a programming error.
     await expect(repo.updateLifecycle("saved-1", { action_state: "archived" }, { userId: "user-1" })).rejects.toThrow("unsupported_lifecycle_patch");
   });
+
+  it("ownsSaved is a read-only, user-scoped existence check", async () => {
+    const calls = [];
+    const query = {
+      select: vi.fn(() => query),
+      eq: vi.fn((col, val) => { calls.push([col, val]); return query; }),
+      maybeSingle: vi.fn(async () => ({ data: calls.length ? { id: "saved-1" } : null, error: null })),
+    };
+    const from = vi.fn(() => query);
+    supabase.getSupabase.mockReturnValue({ from });
+    const repo = createKnowledgeRepository();
+    await expect(repo.ownsSaved("saved-1", { userId: "user-1" })).resolves.toBe(true);
+    expect(from).toHaveBeenCalledWith("saved_urls");
+    expect(query.select).toHaveBeenCalledWith("id");
+    expect(calls).toEqual([["id", "saved-1"], ["user_id", "user-1"]]);
+    await expect(repo.ownsSaved("saved-1", {})).rejects.toThrow("user_scope_required");
+    query.maybeSingle.mockResolvedValueOnce({ data: null, error: null });
+    await expect(repo.ownsSaved("missing", { userId: "user-1" })).resolves.toBe(false);
+    query.maybeSingle.mockResolvedValueOnce({ data: null, error: { code: "57014" } });
+    await expect(repo.ownsSaved("saved-1", { userId: "user-1" })).rejects.toMatchObject({ code: "57014" });
+  });
 });
