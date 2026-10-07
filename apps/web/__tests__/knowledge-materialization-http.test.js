@@ -24,7 +24,7 @@ it.each(['snapshot','ack'])('dispatches only the allowed %s RPC',async operation
 });
 it.each([
  ['PA_MATERIALIZER_ENABLED',''],['OWNER_USER_ID','bad'],['PA_MATERIALIZER_DEVICE_ID','bad'],['PA_MATERIALIZER_EPOCH','1.0'],['PA_MATERIALIZER_TOKEN_SHA256','bad'],
- ['PA_MATERIALIZER_NOT_BEFORE',String(clock/1000+1)],['PA_MATERIALIZER_EXPIRES_AT',String(clock/1000)],['PA_MATERIALIZER_EXPIRES_AT',String(clock/1000+86401)],
+ ['PA_MATERIALIZER_NOT_BEFORE',String(clock/1000+1)],['PA_MATERIALIZER_EXPIRES_AT',String(clock/1000)],['PA_MATERIALIZER_EXPIRES_AT',String(clock/1000-10+7776001)],
 ])('fails closed for %s=%s',async(key,value)=>{
  env[key]=value;expect((await handler(request())).status).toBe(503);expect(rpc).not.toHaveBeenCalled();
 });
@@ -39,7 +39,7 @@ it('rejects a different device on acknowledgment',async()=>{
 });
 it.each([
  {...payload(),extra:true},{...payload(),version:2},{...payload(),operation:'__proto__'},
- {...payload(),operation:'pa_lh_access'},{...payload(),operation:['list']},{...payload(),operation:['ack']},payload('list',{...payload().params,p_limit:26}),
+ {...payload(),operation:'pa_lh_access'},{...payload(),operation:['list']},{...payload(),operation:['ack']},payload('list',{...payload().params,p_limit:101}),
  payload('list',{...payload().params,p_limit:0}),payload('list',{...payload().params,p_after:'bad'}),
  payload('list',{...payload().params,p_device:device}),payload('snapshot',{p_user:user,p_epoch:1,p_item:'bad'}),
  payload('ack',{p_user:user,p_epoch:1,p_device:device,p_item:item,p_snapshot_token:'bad',p_document_hash:'a'.repeat(64)}),
@@ -75,4 +75,24 @@ it('accepts the same lowercase UUID shape as PostgreSQL and Python',async()=>{
  const legacy='12345678-1234-0000-0000-123456789abc';
  expect((await handler(request(payload('snapshot',{p_user:user,p_epoch:1,p_item:legacy})))).status).toBe(200);
  expect(rpc.mock.calls[0][1].p_params.p_item).toBe(legacy);
+});
+
+// 2026-10-06: long-lived (<=90 day) device grants, the device-scoped pending scan, list pages of 100.
+it('accepts a 90-day window and lists up to 100 ids per page',async()=>{
+ env.PA_MATERIALIZER_EXPIRES_AT=String(clock/1000-10+7776000);
+ expect((await handler(request(payload('list',{...payload().params,p_limit:100})))).status).toBe(200);
+});
+it('dispatches the pending scan only for the granted device',async()=>{
+ const params={p_user:user,p_epoch:1,p_device:device,p_after:null,p_limit:100};
+ expect((await handler(request(payload('list_pending',params)))).status).toBe(200);
+ expect(rpc).toHaveBeenCalledExactlyOnceWith('knowledge_materialization_device_access',{p_token_hash:env.PA_MATERIALIZER_TOKEN_SHA256,p_operation:'list_pending',p_params:params});
+ rpc.mockClear();
+ expect((await handler(request(payload('list_pending',{...params,p_device:item})))).status).toBe(403);
+ expect((await handler(request(payload('list_pending',{p_user:user,p_epoch:1,p_after:null,p_limit:10})))).status).toBe(400);
+ expect((await handler(request(payload('list_pending',{...params,p_limit:101})))).status).toBe(400);
+ expect(rpc).not.toHaveBeenCalled();
+});
+it('reports a revoked or expired database grant with its fixed code',async()=>{
+ rpc.mockResolvedValueOnce({error:{message:'MATERIALIZATION_GRANT_INACTIVE'}});
+ expect(await (await handler(request())).json()).toEqual({message:'MATERIALIZATION_GRANT_INACTIVE'});
 });
