@@ -54,12 +54,14 @@ BEGIN
   ), docs AS (
     -- The body the Reader serves (brain_machine_private.reader_source, set-based): the current
     -- revision only when bound (single live item, intact hash, and for imports equal to the legacy
-    -- body); otherwise the legacy saved_urls.content.
+    -- body); else the legacy saved_urls.content for imported rows; else nothing (canonical_unavailable).
     SELECT s.id, s.created_at, s.title, s.summary,
       CASE WHEN b.item_id IS NOT NULL AND b.revision_id IS NOT NULL AND b.capture_epoch IS NOT NULL
         AND b.body_hash = encode(sha256(convert_to(b.body_text, 'UTF8')), 'hex')
         AND (b.imported_item IS NULL OR (b.imported_item = b.item_id AND b.body_text IS NOT DISTINCT FROM s.content))
-        THEN b.body_text ELSE s.content END AS content
+        THEN b.body_text
+        WHEN EXISTS (SELECT 1 FROM public.knowledge_legacy_import li WHERE li.user_id = p_user AND li.saved_url_id = s.id) THEN s.content
+      END AS content
     FROM public.saved_urls s
     LEFT JOIN LATERAL (
       SELECT i.id AS item_id, r.id AS revision_id, r.body_text, r.body_hash, a.capture_epoch, l.item_id AS imported_item
