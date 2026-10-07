@@ -11,7 +11,7 @@ export async function readInput(request){
  try {for(;;){const {done,value}=await Promise.race([reader.read(),deadline]);if(done)break;length+=value.length;if(length>16384)fail('INPUT_LIMIT',413);parts.push(Buffer.from(value));}return parseStrict(Buffer.concat(parts));}
  finally{clearTimeout(timer);reader.cancel().catch(()=>{});try{reader.releaseLock();}catch{}}
 }
-export function createHandler({env,authenticate,service}) {
+export function createHandler({env,authenticate,service,machineBadges}) {
  return async request=>{
   try {
    const config=env();
@@ -40,7 +40,10 @@ export function createHandler({env,authenticate,service}) {
    // Once enrolled, still load real state while disabled so erasure stays available.
    if(v.action==='state'&&config.BRAIN_READING_ENABLED!=='owner'&&!config.BRAIN_READING_LEDGER_URL)return reply({ok:true,state:null,availability:'not_enabled',policy_enabled:false,daily_loop_enabled:false});
    const s=service();const {action,...input}=v;
-   const result=await s[action](identity.userId,action==='event'?v.event:action==='actions'?v.input:input);if(action==='state'&&config.BRAIN_READING_ENABLED!=='owner')result.policy_enabled=false;if(action==='state')result.daily_loop_enabled=config.BRAIN_DAILY_LOOP_ENABLED==='owner';return reply(result);
+   const result=await s[action](identity.userId,action==='event'?v.event:action==='actions'?v.input:input);
+   // Display only (knowledge loop item 5): each planned article's Brain verdict. Never part of the
+   // stored plan or its ranking; a failed read leaves the plan unchanged.
+   if(action==='plan'&&machineBadges&&Array.isArray(result?.plan?.selected)&&result.plan.selected.length){try{const annotated=await machineBadges(identity.userId,result.plan.selected);if(Array.isArray(annotated)&&annotated.length===result.plan.selected.length)result.plan.selected=annotated;}catch{}}if(action==='state'&&config.BRAIN_READING_ENABLED!=='owner')result.policy_enabled=false;if(action==='state')result.daily_loop_enabled=config.BRAIN_DAILY_LOOP_ENABLED==='owner';return reply(result);
   }catch(error){
    const code=typeof error.code==='string'&&/^[A-Z_]{1,64}$/.test(error.code)?error.code:'READING_UNAVAILABLE';
    return reply({ok:false,code},error.status||503);
