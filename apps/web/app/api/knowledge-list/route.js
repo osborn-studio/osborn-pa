@@ -86,7 +86,11 @@ export async function GET(request) {
     const readScope = workspaceIds ? { ...scope, scopeReads: false } : scope;
     // Ranked search (knowledge loop item 5): title > visible Brain analysis > body, for the owner's
     // own library. Workspace views (rows of other members) and an undeployed RPC keep the title match.
-    const searchHits = q && !workspaceIds ? await searchKnowledge(getServiceSupabase(), userId, q, { status, folder, tag,
+    let serviceDb = null;
+    if (q && !workspaceIds) {
+      try { serviceDb = getServiceSupabase(); } catch { serviceDb = null; } // anon-key-only setups keep the title match
+    }
+    const searchHits = serviceDb ? await searchKnowledge(serviceDb, userId, q, { status, folder, tag,
       corpus_state: lifecycleReady ? corpusState : null, action_state: lifecycleReady ? actionState : null },
       { machine: process.env.BRAIN_MACHINE_ENABLED === "owner" }) : null;
     const searchIds = searchHits ? (searchHits.length ? searchHits.map((hit) => hit.saved_id) : [NO_MATCH]) : null;
