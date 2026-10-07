@@ -1,5 +1,5 @@
 'use client';
-import {VerdictBadge} from './ListItem.jsx';
+import {VerdictBadge} from './VerdictBadge.jsx';
 import {useState,useEffect,useRef} from 'react';
 import DailyActionPanel from './DailyActionPanel.jsx';
 const TOPICS=[['ai-engineering','AI 工程'],['investment-research','投资研究'],['knowledge-systems','知识系统']];
