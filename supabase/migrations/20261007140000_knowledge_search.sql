@@ -3,7 +3,8 @@
 -- wildcards in the query are escaped. Brain analysis text (summary, topics) is searchable only
 -- while `load` and the Reader badges would show it: latest job, published, not revoked, source
 -- valid and pins unchanged. Returns ranked saved ids with matched fields and a short plain-text
--- snippet; callers apply their own filters (archive, tags, workspace) to these ids.
+-- snippet. The Reader list filters (archive/status, folder, tag, lifecycle) are applied here, before
+-- the limit, so higher-ranked filtered-out rows never crowd out matches.
 BEGIN;
 DO $$
 BEGIN
@@ -13,12 +14,22 @@ BEGIN
   END IF;
 END $$;
 
-CREATE OR REPLACE FUNCTION public.knowledge_search(p_user uuid, p_query text, p_limit integer)
+CREATE OR REPLACE FUNCTION public.knowledge_search(p_user uuid, p_query text, p_limit integer, p_filters jsonb DEFAULT '{}'::jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path='' SET lock_timeout='2s' AS $$
-DECLARE q text; pat text; rows jsonb;
+DECLARE q text; pat text; rows jsonb; f_status text; f_folder text; f_tag text; f_corpus text; f_action text;
 BEGIN
   q := btrim(p_query);
-  IF p_user IS NULL OR q IS NULL OR length(q) = 0 OR length(q) > 200 OR p_limit IS NULL OR p_limit < 1 OR p_limit > 200 THEN
+  IF p_user IS NULL OR q IS NULL OR length(q) = 0 OR length(q) > 200 OR p_limit IS NULL OR p_limit < 1 OR p_limit > 200
+    OR jsonb_typeof(coalesce(p_filters, '{}'::jsonb)) IS DISTINCT FROM 'object'
+    OR EXISTS (SELECT 1 FROM jsonb_object_keys(coalesce(p_filters, '{}'::jsonb)) k
+      WHERE k NOT IN ('status', 'folder', 'tag', 'corpus_state', 'action_state'))
+    OR EXISTS (SELECT 1 FROM jsonb_each(coalesce(p_filters, '{}'::jsonb)) e
+      WHERE jsonb_typeof(e.value) NOT IN ('string', 'null') OR length(e.value #>> '{}') > 200) THEN
+    RAISE EXCEPTION 'INVALID_INPUT' USING errcode='22023';
+  END IF;
+  f_status := p_filters->>'status'; f_folder := p_filters->>'folder'; f_tag := p_filters->>'tag';
+  f_corpus := p_filters->>'corpus_state'; f_action := p_filters->>'action_state';
+  IF f_status IS NOT NULL AND f_status NOT IN ('archived', 'unread', 'read', 'starred') THEN
     RAISE EXCEPTION 'INVALID_INPUT' USING errcode='22023';
   END IF;
   pat := '%' || replace(replace(replace(q, '\', '\\'), '%', '\%'), '_', '\_') || '%';
@@ -52,6 +63,15 @@ BEGIN
       ORDER BY i.id LIMIT 1
     ) rev ON true
     WHERE s.user_id = p_user
+      -- The Reader list filters, with the same semantics as /api/knowledge-list.
+      AND (CASE WHEN f_status = 'archived' THEN s.archived_at IS NOT NULL ELSE s.archived_at IS NULL END)
+      AND (f_status IS DISTINCT FROM 'unread' OR s.read_at IS NULL)
+      AND (f_status IS DISTINCT FROM 'read' OR s.read_at IS NOT NULL)
+      AND (f_status IS DISTINCT FROM 'starred' OR s.starred_at IS NOT NULL)
+      AND (f_folder IS NULL OR s.obsidian_path LIKE replace(replace(replace(f_folder, '\', '\\'), '%', '\%'), '_', '\_') || '/%' ESCAPE '\')
+      AND (f_tag IS NULL OR f_tag = ANY(s.tags))
+      AND (f_corpus IS NULL OR s.corpus_state = f_corpus)
+      AND (f_action IS NULL OR s.action_state = f_action)
   ), hits AS (
     SELECT d.id, d.created_at, d.summary, d.content, v.payload,
       coalesce(d.title, '') ILIKE pat ESCAPE '\' AS in_title,
@@ -83,6 +103,6 @@ BEGIN
   RETURN rows;
 END $$;
 
-REVOKE ALL ON FUNCTION public.knowledge_search(uuid,text,integer) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.knowledge_search(uuid,text,integer) TO service_role;
+REVOKE ALL ON FUNCTION public.knowledge_search(uuid,text,integer,jsonb) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.knowledge_search(uuid,text,integer,jsonb) TO service_role;
 COMMIT;

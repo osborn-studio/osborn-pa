@@ -59,8 +59,8 @@ try {
     sql(file('../../../supabase/migrations/' + name));
   }
   sql(file(migration)); sql(file(migration));
-  const searchSql = (query, who = user, role = 'service_role', limit = 50) =>
-    `SET ROLE ${role}; SELECT public.knowledge_search(${q(who)}::uuid, ${q(query)}, ${limit});`;
+  const searchSql = (query, who = user, role = 'service_role', limit = 50, filters = {}) =>
+    `SET ROLE ${role}; SELECT public.knowledge_search(${q(who)}::uuid, ${q(query)}, ${limit}, ${q(JSON.stringify(filters))}::jsonb);`;
   const search = (query, who) => JSON.parse(sql(searchSql(query, who)));
   const ids = r => r.map(x => x.saved_id);
   function fixture({ who = user, title = 'Title', body = 'Synthetic 原文', created = null } = {}) {
@@ -136,6 +136,20 @@ try {
   for (const bad of ['', '   ', 'x'.repeat(201)]) fails(searchSql(bad), /INVALID_INPUT/);
   fails(searchSql('x', user, 'service_role', 0), /INVALID_INPUT/);
   fails(searchSql('x', user, 'service_role', 201), /INVALID_INPUT/);
+
+  // List filters apply before the limit, so higher-ranked filtered-out rows never crowd out matches.
+  const active = fixture({ title: 'Active', body: '过滤测试词' });
+  const archived = [1, 2, 3].map(() => fixture({ title: '过滤测试词（已归档）', body: 'a' }));
+  sql(`UPDATE saved_urls SET archived_at=now() WHERE id IN (${archived.map(q).join(',')})`);
+  assert.deepEqual(ids(JSON.parse(sql(searchSql('过滤测试词', user, 'service_role', 2, { status: null })))), [active]);
+  assert.equal(JSON.parse(sql(searchSql('过滤测试词', user, 'service_role', 2, { status: 'archived' }))).length, 2);
+  sql(`UPDATE saved_urls SET read_at=now(), starred_at=now(), tags=ARRAY['机器学习'], obsidian_path='05-knowledge/x.md', corpus_state='ready', action_state='converted' WHERE id=${q(active)}`);
+  for (const [filters, expected] of [
+    [{ status: 'read' }, [active]], [{ status: 'unread' }, []], [{ status: 'starred' }, [active]],
+    [{ tag: '机器学习' }, [active]], [{ tag: '其他' }, []], [{ folder: '05-knowledge' }, [active]], [{ folder: '05' }, []],
+    [{ corpus_state: 'ready', action_state: 'converted' }, [active]], [{ corpus_state: 'pending' }, []],
+  ]) assert.deepEqual(ids(JSON.parse(sql(searchSql('过滤测试词', user, 'service_role', 50, filters)))), expected, JSON.stringify(filters));
+  for (const bad of [{ other: 1 }, { status: 'gone' }, { tag: 5 }, []]) fails(searchSql('x', user, 'service_role', 50, bad), /INVALID_INPUT/);
 
   sql(file(rollback));
   fails(searchSql('x'), /does not exist/);
