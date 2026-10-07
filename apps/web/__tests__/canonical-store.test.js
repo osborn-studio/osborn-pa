@@ -5,7 +5,7 @@
 
 import { describe, it, expect, beforeEach, vi } from "vitest";
 
-const state = vi.hoisted(() => ({ calls: [], insertResult: null, upsertResult: null, existing: null }));
+const state = vi.hoisted(() => ({ calls: [], insertResult: null, upsertResult: null, existing: null, lookup: null }));
 
 vi.mock("../app/api/lib/knowledge/supabase.js", () => {
   function chain(table) {
@@ -36,7 +36,7 @@ vi.mock("../app/api/lib/knowledge/supabase.js", () => {
       },
       maybeSingle() {
         state.calls.push({ ...ctx });
-        return Promise.resolve({ data: state.existing, error: null });
+        return Promise.resolve({ data: state.lookup ? state.lookup(ctx) : state.existing, error: null });
       },
     };
     return api;
@@ -60,6 +60,7 @@ beforeEach(() => {
   state.insertResult = null;
   state.upsertResult = null;
   state.existing = null;
+  state.lookup = null;
 });
 
 describe("upsertContentItem", () => {
@@ -96,7 +97,7 @@ describe("upsertContentItem", () => {
 
 describe("resolveOrCreateContentItem", () => {
   it("links only a saved_urls row owned by the scoped user", async () => {
-    state.existing = { id: "saved-1" };
+    state.lookup = (ctx) => ctx.table === "saved_urls" ? { id: "saved-1" } : null;
     state.upsertResult = { id: "ci-1", canonical_id: "canon-1" };
     await resolveOrCreateContentItem(
       { title: "Owned", url: "https://e.com/owned", savedUrlId: "saved-1" },
@@ -117,6 +118,44 @@ describe("resolveOrCreateContentItem", () => {
     );
     const upsert = state.calls.find((c) => c.table === "content_item" && c.op === "upsert");
     expect(upsert.payload).not.toHaveProperty("saved_url_id");
+  });
+
+  it("returns the item already mapped to an owned saved row without upserting", async () => {
+    state.lookup = (ctx) => ctx.table === "saved_urls" ? { id: "saved-1" }
+      : ctx.filters.saved_url_id === "saved-1" ? { id: "ci-mapped", canonical_id: "canon-mapped" } : null;
+    const item = await resolveOrCreateContentItem(
+      { title: "Renamed title", url: "https://e.com/other", savedUrlId: "saved-1" },
+      { userId: "user-9" },
+    );
+    expect(item).toEqual({ id: "ci-mapped", canonical_id: "canon-mapped" });
+    const mapped = state.calls.find((c) => c.table === "content_item" && c.filters.saved_url_id);
+    expect(mapped.filters).toEqual({ user_id: "user-9", saved_url_id: "saved-1" });
+    expect(state.calls.some((c) => c.op === "upsert")).toBe(false);
+  });
+
+  it("never re-points an item already linked to another saved row", async () => {
+    state.lookup = (ctx) => ctx.table === "saved_urls" ? { id: "saved-2" }
+      : ctx.filters.saved_url_id ? null
+      : ctx.filters.canonical_id ? { id: "ci-1", saved_url_id: "saved-1", current_revision_id: null } : null;
+    state.upsertResult = { id: "ci-1", canonical_id: "canon-1" };
+    await resolveOrCreateContentItem(
+      { title: "Same source", url: "https://e.com/same", savedUrlId: "saved-2" },
+      { userId: "user-9" },
+    );
+    const upsert = state.calls.find((c) => c.table === "content_item" && c.op === "upsert");
+    expect(upsert.payload).not.toHaveProperty("saved_url_id");
+  });
+
+  it("leaves an imported (revisioned) item untouched", async () => {
+    state.lookup = (ctx) => ctx.table === "saved_urls" ? { id: "saved-2" }
+      : ctx.filters.saved_url_id ? null
+      : ctx.filters.canonical_id ? { id: "ci-1", canonical_id: "canon-1", saved_url_id: null, current_revision_id: "rev-1" } : null;
+    const item = await resolveOrCreateContentItem(
+      { title: "Imported", url: "https://e.com/imported", savedUrlId: "saved-2" },
+      { userId: "user-9" },
+    );
+    expect(item).toEqual({ id: "ci-1", canonical_id: "canon-1" });
+    expect(state.calls.some((c) => c.op === "upsert")).toBe(false);
   });
 });
 
@@ -208,4 +247,16 @@ it("never touches an item that already carries a canonical body (2026-10-06 audi
   expect(result).toBeNull();
   expect(state.calls.some(c => c.op === "upsert")).toBe(false);
   expect(state.calls.some(c => c.op === "insert")).toBe(false);
+});
+
+it("a legacy save never re-points an item that maps another saved row (fence invariant)", async () => {
+  state.lookup = (ctx) => ctx.filters.saved_url_id ? null
+    : ctx.filters.url_norm ? { canonical_id: "shared-canonical" }
+    : ctx.filters.canonical_id ? { id: "ci-1", saved_url_id: "saved-1", current_revision_id: null } : null;
+  state.upsertResult = { id: "ci-1", canonical_id: "shared-canonical" };
+  state.insertResult = { data: { id: "sa-1" }, error: null };
+  await persistCanonical({ identity: { canonicalId: "derived", signal: "url" }, title: "T", url: "https://e.com/a", content: "body", savedUrlId: "saved-2" }, { userId: "owner-1" });
+  const write = state.calls.find(c => c.op === "upsert");
+  expect(write.payload.canonical_id).toBe("shared-canonical");
+  expect(write.payload).not.toHaveProperty("saved_url_id");
 });

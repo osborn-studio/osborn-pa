@@ -19,11 +19,26 @@ async function createTarget(input, deps) {
   return { type, id: type === "corpus" ? input.knowledgeId : null };
 }
 
+// The fenced lifecycle RPC is idempotent and owner-scoped, so it runs first: an unknown or
+// foreign row stops before any target or link exists, and a retry after an interrupted run
+// (link written, conversion not) converges.
+async function convert(input, deps) {
+  const patch = { action_state: "converted" };
+  if (input.action === "add_to_corpus") patch.corpus_state = "ready";
+  try {
+    await deps.knowledgeRepo.updateLifecycle(input.knowledgeId, patch, { userId: input.userId });
+  } catch (error) {
+    if (error?.message === "knowledge_not_found") error.statusCode = 404;
+    throw error;
+  }
+}
+
 export async function actionizeKnowledge(input, deps) {
   if (input.action === "create_goal") {
     throw Object.assign(new Error("GOAL_CONFIRMATION_REQUIRED"), { statusCode: 409 });
   }
   const existing = await deps.linkRepo.findByDecision(input);
+  await convert(input, deps);
   if (existing) return { idempotent: true, link: existing };
 
   const target = await createTarget(input, deps);
@@ -34,16 +49,6 @@ export async function actionizeKnowledge(input, deps) {
     target_id: target.id ?? null,
     decision_snapshot: { action: input.action, input: input.input ?? {} },
   });
-  const lifecyclePatch = {
-    action_state: "converted",
-    actionized_at: new Date().toISOString(),
-  };
-  if (input.action === "add_to_corpus") lifecyclePatch.corpus_state = "ready";
-  await deps.knowledgeRepo.updateLifecycle(
-    input.knowledgeId,
-    lifecyclePatch,
-    { userId: input.userId },
-  );
   await deps.reviewRepo.resolve({
     userId: input.userId,
     reviewId: input.reviewId,

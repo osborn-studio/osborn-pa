@@ -172,13 +172,9 @@ describe('upsert-from-vault — happy path', () => {
     expect(sbState.lastWrite.body.done).toBe(true);
   });
 
-  it('maps knowledge status:archived → archived_at timestamp', async () => {
+  it('refuses knowledge: saved_urls is fenced; Reader status goes through /api/knowledge-read', async () => {
     sbState.fetchResult = {
       data: { id: VALID_UUID, archived_at: null, updated_at: '2026-05-10T00:00:00Z' },
-      error: null,
-    };
-    sbState.writeResult = {
-      data: { id: VALID_UUID, archived_at: '2026-05-11T03:00:00Z' },
       error: null,
     };
 
@@ -188,9 +184,11 @@ describe('upsert-from-vault — happy path', () => {
       changes: { status: 'archived' },
       last_seen_updated_at: '2026-05-10T00:00:00Z',
     }));
-    expect(res.status).toBe(200);
-    expect(sbState.lastWrite.table).toBe('saved_urls');
-    expect(sbState.lastWrite.body.archived_at).toBeTruthy();
+    expect(res.status).toBe(410);
+    const body = await res.json();
+    expect(body.error).toBe('KNOWLEDGE_REVERSE_FLOW_RETIRED');
+    expect(body.use).toBe('/api/knowledge-read');
+    expect(sbState.lastWrite).toBeNull();
   });
 });
 

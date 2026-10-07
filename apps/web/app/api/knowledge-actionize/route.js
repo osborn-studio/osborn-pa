@@ -27,18 +27,24 @@ export async function POST(request) {
     return NextResponse.json({ error: "GOAL_CONFIRMATION_REQUIRED", endpoint: "/api/knowledge-goal" }, { status: 409 });
   }
   const sb = getServiceSupabase();
-  const result = await actionizeKnowledge({
-    userId,
-    knowledgeId: body.knowledge_id,
-    reviewId: body.review_id,
-    action: body.action,
-    input: body.input || {},
-  }, {
-    linkRepo: createKnowledgeActionLinkRepository(sb),
-    knowledgeRepo: createKnowledgeRepository({}, { supabase: sb }),
-    reviewRepo: createReviewRepository(sb),
-    activityRepo: createActivityRepository(sb),
-    scheduleService: { create: (payload) => createScheduleItem(payload, buildScope({ userId })) },
-  });
+  let result;
+  try {
+    result = await actionizeKnowledge({
+      userId,
+      knowledgeId: body.knowledge_id,
+      reviewId: body.review_id,
+      action: body.action,
+      input: body.input || {},
+    }, {
+      linkRepo: createKnowledgeActionLinkRepository(sb),
+      knowledgeRepo: createKnowledgeRepository({}, { supabase: sb }),
+      reviewRepo: createReviewRepository(sb),
+      activityRepo: createActivityRepository(sb),
+      scheduleService: { create: (payload) => createScheduleItem(payload, buildScope({ userId })) },
+    });
+  } catch (error) {
+    if (error?.statusCode === 404) return NextResponse.json({ error: "knowledge_not_found" }, { status: 404 });
+    throw error;
+  }
   return NextResponse.json(result);
 }
