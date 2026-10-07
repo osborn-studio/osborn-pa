@@ -13,7 +13,9 @@ export async function searchKnowledge(db, userId, query, filters = {}, { machine
   if (!q || q.length > 200) return [];
   const p_filters = Object.fromEntries(FILTER_KEYS.filter((k) => typeof filters[k] === "string" && filters[k] !== "").map((k) => [k, filters[k]]));
   // machine: BRAIN_MACHINE_ENABLED=owner — analysis is searchable and bodies follow the canonical Reader.
-  const { data, error } = await db.rpc("knowledge_search", { p_user: userId, p_query: q, p_limit: MAX_HITS, p_filters, p_machine: machine === true });
+  const request = db.rpc("knowledge_search", { p_user: userId, p_query: q, p_limit: MAX_HITS, p_filters, p_machine: machine === true });
+  // Same deadline as the list's other bounded reads.
+  const { data, error } = await (typeof request?.abortSignal === "function" ? request.abortSignal(AbortSignal.timeout(8000)) : request);
   if (error) {
     if (error.code === "PGRST202" || (error.code === "42883" && /knowledge_search\s*\(/.test(error.message ?? ""))) return null;
     if (error.code === "22023") return [];

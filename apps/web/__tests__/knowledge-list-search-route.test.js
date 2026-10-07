@@ -1,7 +1,7 @@
 // /api/knowledge-list?q= ranked search path (knowledge loop item 5).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-const search = vi.hoisted(() => ({ rpc: null }));
-vi.mock('../app/api/lib/knowledge/supabase.js', () => ({ getSupabase: vi.fn(), getServiceSupabase: () => ({ rpc: (...args) => search.rpc(...args), from: () => { throw new Error('no badges here'); } }), applyReadScope: (q,s) => s.scopeReads ? q.eq('user_id', s.userId) : q }));
+const search = vi.hoisted(() => ({ rpc: null, noService: false }));
+vi.mock('../app/api/lib/knowledge/supabase.js', () => ({ getSupabase: vi.fn(), getServiceSupabase: () => { if (search.noService) throw new Error('SUPABASE_SERVICE_ROLE_KEY missing'); return { rpc: (...args) => search.rpc(...args), from: () => { throw new Error('no badges here'); } }; }, applyReadScope: (q,s) => s.scopeReads ? q.eq('user_id', s.userId) : q }));
 vi.mock('../app/api/lib/brain-cloud/list-badges.js', () => ({ attachMachineBadges: async rows => rows }));
 vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ privilegedAuth: async () => true }));
 vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveAuthorizedUser: vi.fn(), buildScope: ({userId}) => ({ userId, scopeReads: true }) }));
@@ -67,6 +67,13 @@ describe('ranked search through the list', () => {
     expect(body.search).toEqual({ ranked:false }); expect(body.articles.map(a => a.id).sort()).toEqual(['a', 'c']);
     search.rpc = vi.fn(async () => ({ data: null, error: { code: '57014' } }));
     expect((await request('q=x')).status).toBe(500);
+  });
+  it('without service credentials the title match still works', async () => {
+    search.rpc = vi.fn(async () => { throw new Error('should not be called'); });
+    search.noService = true;
+    const body = await (await request('q=x')).json();
+    search.noService = false;
+    expect(body.search).toEqual({ ranked:false }); expect(search.rpc).not.toHaveBeenCalled();
   });
   it('a workspace view keeps the title match', async () => {
     await request('q=x&workspace=w1');

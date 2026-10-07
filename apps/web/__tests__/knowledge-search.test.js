@@ -22,6 +22,14 @@ describe("searchKnowledge", () => {
     await expect(searchKnowledge(db(null, { code: "42883", message: "function brain_machine_private.source(uuid, uuid) does not exist" }), OWNER, "x")).rejects.toBeTruthy();
     await expect(searchKnowledge(db(null, { code: "57014" }), OWNER, "x")).rejects.toBeTruthy();
   });
+  it("bounds the RPC with an abort deadline when the client supports it", async () => {
+    const signals = [];
+    const request = { abortSignal: (signal) => { signals.push(signal); return Promise.resolve({ data: [], error: null }); } };
+    const client = { rpc: vi.fn(() => request) };
+    expect(await searchKnowledge(client, OWNER, "x")).toEqual([]);
+    expect(signals).toHaveLength(1);
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+  });
   it("an invalid query is simply no results", async () => {
     expect(await searchKnowledge(db(null, { code: "22023" }), OWNER, "x")).toEqual([]);
     expect(await searchKnowledge(db([]), OWNER, "   ")).toEqual([]);
@@ -52,7 +60,7 @@ describe("orderSearchPage", () => {
 describe("knowledge-list route wiring", () => {
   const SRC = readFileSync(new URL("../app/api/knowledge-list/route.js", import.meta.url), "utf8");
   it("uses ranked search for owner queries outside a workspace and keeps the title match otherwise", () => {
-    expect(SRC).toMatch(/searchKnowledge\(getServiceSupabase\(\), userId, q, \{ status, folder, tag/);
+    expect(SRC).toMatch(/searchKnowledge\(serviceDb, userId, q, \{ status, folder, tag/);
     expect(SRC).toMatch(/machine: process\.env\.BRAIN_MACHINE_ENABLED === "owner"/);
     expect(SRC).toMatch(/query\.in\("id", searchIds\)/);
     expect(SRC).toMatch(/query\.ilike\("title", `%\$\{q\}%`\)/);
