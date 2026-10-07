@@ -21,7 +21,7 @@ beforeEach(() => {
   log = path.join(home, 'materializer.log');
   record = path.join(home, 'python-env.txt');
   stub = path.join(home, 'python');
-  writeFileSync(stub, `#!/bin/bash\nenv | grep -E '^(KNOWLEDGE_MATERIALIZER|PA_MATERIALIZER|SUPABASE)' | sort > "${record}"\necho "$1" >> "${record}"\necho '{"attempted":0}'\nexit \${STUB_RC:-0}\n`);
+  writeFileSync(stub, `#!/bin/bash\nenv | grep -E '^(KNOWLEDGE_MATERIALIZER|PA_MATERIALIZER|SUPABASE)' | sort > "${record}"\necho "$1" >> "${record}"\nout='{"attempted":0,"more":false,"next_after":null,"errors":[]}'\n[ -n "\${STUB_OUTPUT:-}" ] && out="\$STUB_OUTPUT"\necho "\$out"\nexit \${STUB_RC:-0}\n`);
   chmodSync(stub, 0o755);
   mkdirSync(path.join(home, 'vault-parent'));
 });
@@ -34,7 +34,7 @@ const writeEnv = (extra = '', mode = 0o600) => {
   chmodSync(envFile, mode);
 };
 const run = (env = {}) => spawnSync('/bin/bash', [runner], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home,
-  OSBORN_PA_MATERIALIZER_ENV: envFile, OSBORN_PA_MATERIALIZER_LOG: log, OSBORN_PA_PYTHON: stub, OSBORN_PA_MATERIALIZER_HOUR: '10',
+  OSBORN_PA_MATERIALIZER_ENV: envFile, OSBORN_PA_MATERIALIZER_LOG: log, OSBORN_PA_MATERIALIZER_STATE: path.join(home, 'state'), OSBORN_PA_PYTHON: stub, OSBORN_PA_MATERIALIZER_HOUR: '10',
   SUPABASE_SERVICE_ROLE_KEY: 'must-not-reach-python', ...env } });
 
 describe('osborn-pa-materializer.sh', () => {
@@ -71,6 +71,23 @@ describe('osborn-pa-materializer.sh', () => {
     expect(run().status).toBe(78);
     expect(existsSync(record)).toBe(false);
   });
+  it('resumes a bounded scan from its own saved cursor and restarts once it completes', () => {
+    writeEnv();
+    const cursor = '33333333-3333-4333-8333-333333333333';
+    expect(run({ STUB_RC: '2', STUB_OUTPUT: JSON.stringify({ more: true, next_after: cursor, errors: [] }) }).status).toBe(0);
+    expect(run().status).toBe(0);
+    expect(readFileSync(record, 'utf8')).toContain(`KNOWLEDGE_MATERIALIZER_AFTER=${cursor}`);
+    // The full audit keeps an independent cursor.
+    expect(run({ OSBORN_PA_MATERIALIZER_HOUR: '03' }).status).toBe(0);
+    expect(readFileSync(record, 'utf8')).not.toContain('KNOWLEDGE_MATERIALIZER_AFTER');
+    // The pending scan completed on the second run, so the next one starts from the beginning.
+    expect(run().status).toBe(0);
+    expect(readFileSync(record, 'utf8')).not.toContain('KNOWLEDGE_MATERIALIZER_AFTER');
+    // A malformed report never becomes a cursor.
+    expect(run({ STUB_RC: '2', STUB_OUTPUT: '{"more":true,"next_after":"../../etc"}' }).status).toBe(0);
+    expect(run().status).toBe(0);
+    expect(readFileSync(record, 'utf8')).not.toContain('KNOWLEDGE_MATERIALIZER_AFTER');
+  });
   it('skips quietly when the vault volume is not mounted', () => {
     writeEnv();
     rmSync(path.join(home, 'vault-parent'), { recursive: true });
@@ -98,6 +115,30 @@ describe('osborn-pa-materializer-enroll.sh', () => {
     expect(statSync(path.join(home, 'vault-parent', 'PA-Canonical')).isDirectory()).toBe(true);
     // The wrapper accepts exactly what enrollment wrote.
     expect(run().status).toBe(0);
+  });
+  it('renews the token for an already bound vault, keeping its device identity', () => {
+    expect(doEnroll().status).toBe(0);
+    const read = () => Object.fromEntries(readFileSync(envFile, 'utf8').trim().split('\n').map(line => line.split(/=(.*)/s).slice(0, 2)));
+    const first = read();
+    const vault = first.KNOWLEDGE_MATERIALIZER_VAULT;
+    writeFileSync(path.join(vault, '.pa-materializer-binding.json'), JSON.stringify({ version: 1, root: vault, user_id: USER, device_id: first.KNOWLEDGE_MATERIALIZER_DEVICE_ID, project: 'https://pa.example' }));
+    writeFileSync(path.join(vault, 'note.md'), 'materialized');
+    const out = doEnroll({ OSBORN_PA_RENEW: '1', OSBORN_PA_USER_ID: '', OSBORN_PA_EPOCH: '' });
+    expect(out.status).toBe(0);
+    const renewed = read();
+    expect(renewed.PA_MATERIALIZER_TOKEN).not.toBe(first.PA_MATERIALIZER_TOKEN);
+    expect({ ...renewed, PA_MATERIALIZER_TOKEN: '' }).toEqual({ ...first, PA_MATERIALIZER_TOKEN: '' });
+    expect(statSync(envFile).mode & 0o777).toBe(0o600);
+    expect(out.stdout).toContain(`TOKEN_SHA256=${createHash('sha256').update(renewed.PA_MATERIALIZER_TOKEN).digest('hex')}`);
+    expect(out.stdout).toContain(`DEVICE_ID=${first.KNOWLEDGE_MATERIALIZER_DEVICE_ID}`);
+    expect(out.stdout).not.toContain(renewed.PA_MATERIALIZER_TOKEN);
+    expect(readFileSync(path.join(vault, 'note.md'), 'utf8')).toBe('materialized');
+    // A binding for another device, or no env file, refuses renewal.
+    writeFileSync(path.join(vault, '.pa-materializer-binding.json'), JSON.stringify({ version: 1, root: vault, user_id: USER, device_id: DEVICE, project: 'x' }));
+    expect(doEnroll({ OSBORN_PA_RENEW: '1' }).status).toBe(1);
+    expect(read().PA_MATERIALIZER_TOKEN).toBe(renewed.PA_MATERIALIZER_TOKEN);
+    rmSync(envFile);
+    expect(doEnroll({ OSBORN_PA_RENEW: '1' }).status).toBe(1);
   });
   it('never overwrites an existing env file and refuses a non-empty vault or bad input', () => {
     expect(doEnroll().status).toBe(0);
