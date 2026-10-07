@@ -96,8 +96,11 @@ Owner decision: imported bodies are materialized too, into a fresh folder of the
    `PA_MATERIALIZER_NOT_BEFORE`, `PA_MATERIALIZER_EXPIRES_AT`; redeploy.
 4. Install `ops/launchd/com.osborn.pa-materializer.plist` and kickstart once; read
    `~/Library/Logs/osborn-pa-materializer.log`. The first full materialization takes a few hourly runs.
-5. Rotation before expiry: enroll a new token (move the old env file aside first), enroll its grant and Vercel values,
-   then revoke the old grant. Epoch change: runs fail closed; re-enroll explicitly.
+5. Rotation before expiry: `OSBORN_PA_RENEW=1 ops/bin/osborn-pa-materializer-enroll.sh` issues a new token for the
+   same vault/user/device (the vault binding must match), then enroll its grant and Vercel values and revoke the old grant.
+   Epoch change: runs fail closed; re-enroll explicitly.
+6. Bounded scans: the wrapper keeps a cursor per scan mode in `~/.config/osborn-pa/materializer-state/` and resumes
+   the next hour; a completed scan starts again from the beginning.
 
 Not in this phase: replacing notes after a revision change, cleaning old paths, readable file names for
 `<uuid>.md` paths, the 53 body-less items, and the IMA-KB folder consolidation.

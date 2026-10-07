@@ -9,6 +9,8 @@
 #   - 03:00 run is a full audit (re-lists everything: recreates deleted notes,
 #     reports edited ones); every other hour only the device's pending items.
 #   - Never overwrites a different existing file (the materializer refuses).
+#   - A bounded scan resumes next hour from its own saved cursor (pending and
+#     full keep separate cursors) and restarts from the beginning once done.
 #   - SSD not mounted (vault parent missing) -> one log line, exit 0.
 #   - Config problems (missing/unsafe env file, unknown keys) -> exit 78.
 #   - The env file is parsed, never sourced; the token never appears in
@@ -28,6 +30,8 @@ ENV_FILE="${OSBORN_PA_MATERIALIZER_ENV:-$HOME/.config/osborn-pa/materializer.env
 LOG="${OSBORN_PA_MATERIALIZER_LOG:-$HOME/Library/Logs/osborn-pa-materializer.log}"
 PYTHON="${OSBORN_PA_PYTHON:-/usr/bin/python3}"
 HOUR="${OSBORN_PA_MATERIALIZER_HOUR:-$(date +%H)}"
+STATE="${OSBORN_PA_MATERIALIZER_STATE:-$HOME/.config/osborn-pa/materializer-state}"
+UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 
 ts() { date "+%Y-%m-%d %H:%M:%S"; }
 log() { echo "[$(ts)] $*" >> "$LOG"; }
@@ -67,16 +71,36 @@ if [ ! -f "$SCRIPT" ]; then log "FATAL: materializer script missing"; exit 1; fi
 SCAN="${OSBORN_PA_MATERIALIZER_SCAN:-}"
 if [ -z "$SCAN" ]; then if [ "$HOUR" = "03" ]; then SCAN=full; else SCAN=pending; fi; fi
 
-log "run starting (scan=$SCAN)"
+mkdir -p -m 700 "$STATE"
+CURSOR_FILE="$STATE/$SCAN.cursor"
+AFTER=""
+if [ -f "$CURSOR_FILE" ] && [ ! -L "$CURSOR_FILE" ]; then
+  AFTER="$(head -c 64 "$CURSOR_FILE")"
+  [[ "$AFTER" =~ $UUID_RE ]] || AFTER=""
+fi
+OUT="$(mktemp "$STATE/run.XXXXXX")" || { log "FATAL: cannot create run output"; exit 1; }
+trap 'rm -f "$OUT"' EXIT
+
+log "run starting (scan=$SCAN${AFTER:+, resuming})"
 (
   export KNOWLEDGE_MATERIALIZER_V2=on KNOWLEDGE_MATERIALIZER_TRANSPORT=scoped KNOWLEDGE_MATERIALIZER_SCAN="$SCAN"
   export KNOWLEDGE_MATERIALIZER_VAULT="$VAULT" KNOWLEDGE_MATERIALIZER_USER_ID="$USER_ID"
   export KNOWLEDGE_MATERIALIZER_DEVICE_ID="$DEVICE_ID" KNOWLEDGE_MATERIALIZER_EPOCH="$EPOCH"
   export PA_MATERIALIZER_ORIGIN="$ORIGIN" PA_MATERIALIZER_TOKEN="$TOKEN"
   unset KNOWLEDGE_MATERIALIZER_AFTER KNOWLEDGE_MATERIALIZER_MAX SUPABASE_SERVICE_ROLE_KEY SUPABASE_URL
+  [ -n "$AFTER" ] && export KNOWLEDGE_MATERIALIZER_AFTER="$AFTER"
   exec "$PYTHON" "$SCRIPT"
-) >> "$LOG" 2>&1
+) > "$OUT" 2>&1
 rc=$?
+cat "$OUT" >> "$LOG"
+# The report is the last line: keep its cursor only while the scan has more to do.
+NEXT="$(tail -n 1 "$OUT" | /usr/bin/env python3 -c 'import json,sys
+try:
+    r=json.loads(sys.stdin.read())
+    print(r["next_after"] if isinstance(r,dict) and r.get("more") is True and isinstance(r.get("next_after"),str) else "")
+except Exception:
+    print("")' 2>/dev/null)"
+if [[ "$NEXT" =~ $UUID_RE ]]; then printf '%s' "$NEXT" > "$CURSOR_FILE"; else rm -f "$CURSOR_FILE"; fi
 log "run exited rc=$rc"
 # rc 2 = errors or more work (reported in the JSON line above); launchd runs again next hour.
 [ "$rc" -eq 2 ] && exit 0
