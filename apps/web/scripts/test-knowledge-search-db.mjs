@@ -100,6 +100,8 @@ try {
 
   // Canonical captures keep the real body in the current revision; saved_urls.content may be a placeholder.
   const captured = fixture({ title: 'Captured', body: '修订里才有的独特正文词' });
+  // A capture (not a legacy import): no import record, placeholder projection in saved_urls.content.
+  sql(`DELETE FROM knowledge_legacy_import WHERE saved_url_id=${q(captured)}`);
   sql(`UPDATE saved_urls SET content='Unverified capture; extraction pending.' WHERE id=${q(captured)}`);
   r = search('修订里才有的独特正文词');
   assert.deepEqual(ids(r), [captured], 'body search reads the current canonical revision');
@@ -116,6 +118,11 @@ try {
   analyse(changed, '独有关键词乙');
   sql(`UPDATE saved_urls SET content='edited after publication' WHERE id=${q(changed)}`);
   assert.deepEqual(search('独有关键词乙'), [], 'a changed source hides the analysis');
+  // Body search follows what the Reader serves: an edited legacy import shows its legacy body.
+  const edited = fixture({ title: 'E', body: '旧修订独特词' });
+  sql(`UPDATE saved_urls SET content='新正文独特词' WHERE id=${q(edited)}`);
+  assert.deepEqual(ids(search('新正文独特词')), [edited], 'the edited legacy body is searchable');
+  assert.deepEqual(search('旧修订独特词'), [], 'the stale revision body is not searched');
   const held = fixture({ title: 'H', body: 'z' });
   const heldJob = analyse(held, '独有关键词丙');
   sql(`UPDATE brain_machine_private.job SET state='held' WHERE id=${q(heldJob)}`);

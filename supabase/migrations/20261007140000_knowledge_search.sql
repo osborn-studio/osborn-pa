@@ -52,16 +52,23 @@ BEGIN
     FROM analysis a CROSS JOIN LATERAL (SELECT brain_machine_private.source(p_user, a.saved_id) AS src) v
     WHERE (v.src->>'ok') = 'true' AND v.src->'pins' = a.pins
   ), docs AS (
-    -- The body is the current canonical revision when one exists (captures keep only a placeholder
-    -- in saved_urls.content); legacy rows without a revision fall back to saved_urls.content.
-    SELECT s.id, s.created_at, s.title, s.summary, coalesce(rev.body_text, s.content) AS content
+    -- The body the Reader serves (brain_machine_private.reader_source, set-based): the current
+    -- revision only when bound (single live item, intact hash, and for imports equal to the legacy
+    -- body); otherwise the legacy saved_urls.content.
+    SELECT s.id, s.created_at, s.title, s.summary,
+      CASE WHEN b.item_id IS NOT NULL AND b.revision_id IS NOT NULL AND b.capture_epoch IS NOT NULL
+        AND b.body_hash = encode(sha256(convert_to(b.body_text, 'UTF8')), 'hex')
+        AND (b.imported_item IS NULL OR (b.imported_item = b.item_id AND b.body_text IS NOT DISTINCT FROM s.content))
+        THEN b.body_text ELSE s.content END AS content
     FROM public.saved_urls s
     LEFT JOIN LATERAL (
-      SELECT r.body_text FROM public.content_item i
-      JOIN public.knowledge_content_revision r ON r.user_id = i.user_id AND r.item_id = i.id AND r.id = i.current_revision_id
-      WHERE i.user_id = p_user AND i.saved_url_id = s.id AND i.removed_at IS NULL
-      ORDER BY i.id LIMIT 1
-    ) rev ON true
+      SELECT i.id AS item_id, r.id AS revision_id, r.body_text, r.body_hash, a.capture_epoch, l.item_id AS imported_item
+      FROM (SELECT ci.* FROM public.content_item ci WHERE ci.user_id = p_user AND ci.saved_url_id = s.id AND ci.removed_at IS NULL) i
+      LEFT JOIN public.knowledge_content_revision r ON r.user_id = p_user AND r.item_id = i.id AND r.id = i.current_revision_id
+      LEFT JOIN public.knowledge_capture_account a ON a.user_id = p_user
+      LEFT JOIN public.knowledge_legacy_import l ON l.user_id = p_user AND l.saved_url_id = s.id
+      WHERE (SELECT count(*) FROM public.content_item c2 WHERE c2.user_id = p_user AND c2.saved_url_id = s.id AND c2.removed_at IS NULL) = 1
+    ) b ON true
     WHERE s.user_id = p_user
       -- The Reader list filters, with the same semantics as /api/knowledge-list.
       AND (CASE WHEN f_status = 'archived' THEN s.archived_at IS NOT NULL ELSE s.archived_at IS NULL END)
