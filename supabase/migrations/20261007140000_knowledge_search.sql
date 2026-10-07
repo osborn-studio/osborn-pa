@@ -14,7 +14,8 @@ BEGIN
   END IF;
 END $$;
 
-CREATE OR REPLACE FUNCTION public.knowledge_search(p_user uuid, p_query text, p_limit integer, p_filters jsonb DEFAULT '{}'::jsonb)
+CREATE OR REPLACE FUNCTION public.knowledge_search(p_user uuid, p_query text, p_limit integer, p_filters jsonb DEFAULT '{}'::jsonb,
+  p_machine boolean DEFAULT false)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path='' SET lock_timeout='2s' AS $$
 DECLARE q text; pat text; rows jsonb; f_status text; f_folder text; f_tag text; f_corpus text; f_action text;
 BEGIN
@@ -43,7 +44,7 @@ BEGIN
   ), analysis AS (
     SELECT l.saved_id, r.payload, l.pins
     FROM latest l JOIN brain_machine_private.result r ON r.job_id = l.id
-    WHERE l.state = 'published' AND l.revoked_at IS NULL
+    WHERE p_machine AND l.state = 'published' AND l.revoked_at IS NULL
       AND ((r.payload->>'summary') ILIKE pat ESCAPE '\'
         OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(coalesce(r.payload->'topics', '[]'::jsonb)) t WHERE t ILIKE pat ESCAPE '\'))
   ), visible AS (
@@ -56,7 +57,9 @@ BEGIN
     -- revision only when bound (single live item, intact hash, and for imports equal to the legacy
     -- body); else the legacy saved_urls.content for imported rows; else nothing (canonical_unavailable).
     SELECT s.id, s.created_at, s.title, s.summary,
-      CASE WHEN b.item_id IS NOT NULL AND b.revision_id IS NOT NULL AND b.capture_epoch IS NOT NULL
+      -- With machine analysis disabled the Reader serves the legacy saved_urls.content.
+      CASE WHEN NOT p_machine THEN s.content
+        WHEN b.item_id IS NOT NULL AND b.revision_id IS NOT NULL AND b.capture_epoch IS NOT NULL
         AND b.body_hash = encode(sha256(convert_to(b.body_text, 'UTF8')), 'hex')
         AND (b.imported_item IS NULL OR (b.imported_item = b.item_id AND b.body_text IS NOT DISTINCT FROM s.content))
         THEN b.body_text
@@ -112,6 +115,6 @@ BEGIN
   RETURN rows;
 END $$;
 
-REVOKE ALL ON FUNCTION public.knowledge_search(uuid,text,integer,jsonb) FROM PUBLIC,anon,authenticated;
-GRANT EXECUTE ON FUNCTION public.knowledge_search(uuid,text,integer,jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.knowledge_search(uuid,text,integer,jsonb,boolean) FROM PUBLIC,anon,authenticated;
+GRANT EXECUTE ON FUNCTION public.knowledge_search(uuid,text,integer,jsonb,boolean) TO service_role;
 COMMIT;
