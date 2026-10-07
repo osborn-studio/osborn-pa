@@ -6,7 +6,8 @@ import { describe, expect, it } from "vitest";
 
 const run = (script, arg) => spawnSync(process.execPath, [fileURLToPath(new URL(`../scripts/${script}`, import.meta.url)), arg], {
   encoding: "utf8",
-  env: { PATH: process.env.PATH, HOME: "/nonexistent", SUPABASE_URL: "http://127.0.0.1:9", SUPABASE_SERVICE_ROLE_KEY: "x", OPENAI_API_KEY: "x" },
+  // No credentials: the refusal must not depend on configuration.
+  env: { PATH: process.env.PATH, HOME: "/nonexistent" },
   timeout: 10000,
 });
 
