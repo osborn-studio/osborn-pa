@@ -5,7 +5,7 @@
 
   Mac mini LaunchAgent — hourly canonical materialization of PA knowledge into
   /Volumes/AIMATE_WORK/osborn knowledge/PA-Canonical (pending items hourly,
-  full audit at 03:00). Pair with ops/bin/osborn-pa-materializer.sh, which is
+  full audit whenever none completed in 24 hours). Pair with ops/bin/osborn-pa-materializer.sh, which is
   run in place from the deploy checkout (edit the path if yours differs).
 
   Install (after enrollment, see apps/web/docs/knowledge-materialization.md):

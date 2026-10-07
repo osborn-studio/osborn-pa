@@ -13,6 +13,7 @@ const enroll = path.join(repo, 'ops/bin/osborn-pa-materializer-enroll.sh');
 const USER = '11111111-1111-4111-8111-111111111111';
 const DEVICE = '22222222-2222-4222-8222-222222222222';
 const TOKEN = 'T'.repeat(43);
+const NOW = 1_800_000_000;
 let home, envFile, log, stub, record;
 
 beforeEach(() => {
@@ -34,22 +35,36 @@ const writeEnv = (extra = '', mode = 0o600) => {
   chmodSync(envFile, mode);
 };
 const run = (env = {}) => spawnSync('/bin/bash', [runner], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: home,
-  OSBORN_PA_MATERIALIZER_ENV: envFile, OSBORN_PA_MATERIALIZER_LOG: log, OSBORN_PA_MATERIALIZER_STATE: path.join(home, 'state'), OSBORN_PA_PYTHON: stub, OSBORN_PA_MATERIALIZER_HOUR: '10',
+  OSBORN_PA_MATERIALIZER_ENV: envFile, OSBORN_PA_MATERIALIZER_LOG: log, OSBORN_PA_MATERIALIZER_STATE: path.join(home, 'state'), OSBORN_PA_PYTHON: stub, OSBORN_PA_MATERIALIZER_NOW: String(NOW),
   SUPABASE_SERVICE_ROLE_KEY: 'must-not-reach-python', ...env } });
 
 describe('osborn-pa-materializer.sh', () => {
-  it('runs the pending scan hourly and the full audit at 03, passing only the scoped configuration', () => {
+  it('runs a full audit when none completed in the last 24 hours (missed nights included), otherwise the pending scan', () => {
     writeEnv();
+    const scanOf = () => /KNOWLEDGE_MATERIALIZER_SCAN=(\w+)/.exec(readFileSync(record, 'utf8'))[1];
     expect(run().status).toBe(0);
+    expect(scanOf()).toBe('full'); // never audited: the first run is the initial full materialization
     const received = readFileSync(record, 'utf8');
-    expect(received).toContain('KNOWLEDGE_MATERIALIZER_SCAN=pending');
     expect(received).toContain('KNOWLEDGE_MATERIALIZER_V2=on');
     expect(received).toContain('KNOWLEDGE_MATERIALIZER_TRANSPORT=scoped');
     expect(received).toContain(`PA_MATERIALIZER_TOKEN=${TOKEN}`);
     expect(received).not.toContain('SUPABASE_SERVICE_ROLE_KEY');
     expect(received).toMatch(/apps\/web\/scripts\/knowledge-materialize\.py\n$/);
-    expect(run({ OSBORN_PA_MATERIALIZER_HOUR: '03' }).status).toBe(0);
-    expect(readFileSync(record, 'utf8')).toContain('KNOWLEDGE_MATERIALIZER_SCAN=full');
+    expect(run({ OSBORN_PA_MATERIALIZER_NOW: String(NOW + 3600) }).status).toBe(0);
+    expect(scanOf()).toBe('pending');
+    // Overdue after any number of missed nights; this audit stops early with more work.
+    expect(run({ OSBORN_PA_MATERIALIZER_NOW: String(NOW + 86400 + 1), STUB_RC: '2', STUB_OUTPUT: JSON.stringify({ more: true, next_after: '44444444-4444-4444-8444-444444444444' }) }).status).toBe(0);
+    expect(scanOf()).toBe('full');
+    // An unfinished full audit continues before anything else, then pending scans resume.
+    expect(run({ OSBORN_PA_MATERIALIZER_NOW: String(NOW + 90000) }).status).toBe(0);
+    expect(scanOf()).toBe('full');
+    expect(readFileSync(record, 'utf8')).toContain('KNOWLEDGE_MATERIALIZER_AFTER=44444444-4444-4444-8444-444444444444');
+    expect(run({ OSBORN_PA_MATERIALIZER_NOW: String(NOW + 93600) }).status).toBe(0);
+    expect(scanOf()).toBe('pending');
+    // A full audit that fails before its first item is not counted as done.
+    expect(run({ OSBORN_PA_MATERIALIZER_SCAN: 'full', OSBORN_PA_MATERIALIZER_NOW: String(NOW + 200000), STUB_RC: '2', STUB_OUTPUT: JSON.stringify({ more: true, next_after: null }) }).status).toBe(0);
+    expect(run({ OSBORN_PA_MATERIALIZER_NOW: String(NOW + 200100) }).status).toBe(0);
+    expect(scanOf()).toBe('full');
     const logged = readFileSync(log, 'utf8');
     expect(logged).toContain('scan=pending'); expect(logged).toContain('scan=full');
     expect(logged).not.toContain(TOKEN);
@@ -73,12 +88,13 @@ describe('osborn-pa-materializer.sh', () => {
   });
   it('resumes a bounded scan from its own saved cursor and restarts once it completes', () => {
     writeEnv();
+    expect(run().status).toBe(0); // completes the initial full audit
     const cursor = '33333333-3333-4333-8333-333333333333';
     expect(run({ STUB_RC: '2', STUB_OUTPUT: JSON.stringify({ more: true, next_after: cursor, errors: [] }) }).status).toBe(0);
     expect(run().status).toBe(0);
     expect(readFileSync(record, 'utf8')).toContain(`KNOWLEDGE_MATERIALIZER_AFTER=${cursor}`);
     // The full audit keeps an independent cursor.
-    expect(run({ OSBORN_PA_MATERIALIZER_HOUR: '03' }).status).toBe(0);
+    expect(run({ OSBORN_PA_MATERIALIZER_SCAN: 'full' }).status).toBe(0);
     expect(readFileSync(record, 'utf8')).not.toContain('KNOWLEDGE_MATERIALIZER_AFTER');
     // The pending scan completed on the second run, so the next one starts from the beginning.
     expect(run().status).toBe(0);
@@ -87,6 +103,11 @@ describe('osborn-pa-materializer.sh', () => {
     expect(run({ STUB_RC: '2', STUB_OUTPUT: '{"more":true,"next_after":"../../etc"}' }).status).toBe(0);
     expect(run().status).toBe(0);
     expect(readFileSync(record, 'utf8')).not.toContain('KNOWLEDGE_MATERIALIZER_AFTER');
+    // A run that stops before its first item (e.g. revoked grant) keeps the previous cursor and is not "done".
+    expect(run({ STUB_RC: '2', STUB_OUTPUT: JSON.stringify({ more: true, next_after: cursor }) }).status).toBe(0);
+    expect(run({ STUB_RC: '2', STUB_OUTPUT: JSON.stringify({ more: true, next_after: null, errors: [{ code: 'MATERIALIZATION_GRANT_INACTIVE' }] }) }).status).toBe(0);
+    expect(run().status).toBe(0);
+    expect(readFileSync(record, 'utf8')).toContain(`KNOWLEDGE_MATERIALIZER_AFTER=${cursor}`);
   });
   it('skips quietly when the vault volume is not mounted', () => {
     writeEnv();
