@@ -107,6 +107,11 @@ try {
   assert.deepEqual(ids(r), [captured], 'body search reads the current canonical revision');
   assert.match(r[0].snippet, /修订里才有的独特正文词/);
   assert.ok(!ids(search('Unverified capture')).includes(captured), 'the compatibility placeholder is not searched when a revision exists');
+  // A capture whose canonical body is unavailable shows no body in the Reader, so nothing to search.
+  // e.g. two live items claim the row (the Reader binds exactly one).
+  sql(`INSERT INTO content_item(canonical_id,user_id,saved_url_id) VALUES(gen_random_uuid(),${q(user)},${q(captured)})`);
+  assert.deepEqual(search('修订里才有的独特正文词'), [], 'an unbound revision is not served');
+  assert.ok(!ids(search('Unverified capture')).includes(captured), 'and the placeholder is never served either');
 
   // Analysis text is searchable only while `load` would show it.
   const revoked = fixture({ title: 'R', body: 'x' });
