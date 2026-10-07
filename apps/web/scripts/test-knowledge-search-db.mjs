@@ -98,6 +98,14 @@ try {
   assert.deepEqual(ids(search('ai 基础设施')), [inAnalysis]);
   assert.deepEqual(ids(search('PLAIN')), [inBody]);
 
+  // Canonical captures keep the real body in the current revision; saved_urls.content may be a placeholder.
+  const captured = fixture({ title: 'Captured', body: '修订里才有的独特正文词' });
+  sql(`UPDATE saved_urls SET content='Unverified capture; extraction pending.' WHERE id=${q(captured)}`);
+  r = search('修订里才有的独特正文词');
+  assert.deepEqual(ids(r), [captured], 'body search reads the current canonical revision');
+  assert.match(r[0].snippet, /修订里才有的独特正文词/);
+  assert.ok(!ids(search('Unverified capture')).includes(captured), 'the compatibility placeholder is not searched when a revision exists');
+
   // Analysis text is searchable only while `load` would show it.
   const revoked = fixture({ title: 'R', body: 'x' });
   const job = analyse(revoked, '独有关键词甲');

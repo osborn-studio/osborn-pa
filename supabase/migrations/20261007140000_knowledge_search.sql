@@ -22,6 +22,9 @@ BEGIN
     RAISE EXCEPTION 'INVALID_INPUT' USING errcode='22023';
   END IF;
   pat := '%' || replace(replace(replace(q, '\', '\\'), '%', '\%'), '_', '\_') || '%';
+  -- The same owner serialization as brain_machine_access and brain_machine_article_status, taken
+  -- before reading jobs, so a concurrent revoke or enqueue is either fully visible or not started.
+  PERFORM 1 FROM public.knowledge_capture_account WHERE user_id = p_user FOR UPDATE;
   WITH latest AS (
     SELECT DISTINCT ON (j.saved_id) j.id, j.saved_id, j.state, j.revoked_at, j.pins
     FROM brain_machine_private.job j WHERE j.user_id = p_user
@@ -37,13 +40,24 @@ BEGIN
     SELECT a.saved_id, a.payload
     FROM analysis a CROSS JOIN LATERAL (SELECT brain_machine_private.source(p_user, a.saved_id) AS src) v
     WHERE (v.src->>'ok') = 'true' AND v.src->'pins' = a.pins
-  ), hits AS (
-    SELECT s.id, s.created_at, s.summary, s.content, v.payload,
-      coalesce(s.title, '') ILIKE pat ESCAPE '\' AS in_title,
-      v.saved_id IS NOT NULL AS in_analysis,
-      (coalesce(s.summary, '') ILIKE pat ESCAPE '\' OR coalesce(s.content, '') ILIKE pat ESCAPE '\') AS in_body
-    FROM public.saved_urls s LEFT JOIN visible v ON v.saved_id = s.id
+  ), docs AS (
+    -- The body is the current canonical revision when one exists (captures keep only a placeholder
+    -- in saved_urls.content); legacy rows without a revision fall back to saved_urls.content.
+    SELECT s.id, s.created_at, s.title, s.summary, coalesce(rev.body_text, s.content) AS content
+    FROM public.saved_urls s
+    LEFT JOIN LATERAL (
+      SELECT r.body_text FROM public.content_item i
+      JOIN public.knowledge_content_revision r ON r.user_id = i.user_id AND r.item_id = i.id AND r.id = i.current_revision_id
+      WHERE i.user_id = p_user AND i.saved_url_id = s.id AND i.removed_at IS NULL
+      ORDER BY i.id LIMIT 1
+    ) rev ON true
     WHERE s.user_id = p_user
+  ), hits AS (
+    SELECT d.id, d.created_at, d.summary, d.content, v.payload,
+      coalesce(d.title, '') ILIKE pat ESCAPE '\' AS in_title,
+      v.saved_id IS NOT NULL AS in_analysis,
+      (coalesce(d.summary, '') ILIKE pat ESCAPE '\' OR coalesce(d.content, '') ILIKE pat ESCAPE '\') AS in_body
+    FROM docs d LEFT JOIN visible v ON v.saved_id = d.id
   ), ranked AS (
     SELECT h.*,
       CASE WHEN in_title THEN 3 WHEN in_analysis THEN 2 ELSE 1 END AS rank,
