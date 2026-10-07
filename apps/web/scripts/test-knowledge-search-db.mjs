@@ -59,8 +59,8 @@ try {
     sql(file('../../../supabase/migrations/' + name));
   }
   sql(file(migration)); sql(file(migration));
-  const searchSql = (query, who = user, role = 'service_role', limit = 50, filters = {}) =>
-    `SET ROLE ${role}; SELECT public.knowledge_search(${q(who)}::uuid, ${q(query)}, ${limit}, ${q(JSON.stringify(filters))}::jsonb);`;
+  const searchSql = (query, who = user, role = 'service_role', limit = 50, filters = {}, machine = true) =>
+    `SET ROLE ${role}; SELECT public.knowledge_search(${q(who)}::uuid, ${q(query)}, ${limit}, ${q(JSON.stringify(filters))}::jsonb, ${machine});`;
   const search = (query, who) => JSON.parse(sql(searchSql(query, who)));
   const ids = r => r.map(x => x.saved_id);
   function fixture({ who = user, title = 'Title', body = 'Synthetic 原文', created = null } = {}) {
@@ -162,6 +162,12 @@ try {
     [{ corpus_state: 'ready', action_state: 'converted' }, [active]], [{ corpus_state: 'pending' }, []],
   ]) assert.deepEqual(ids(JSON.parse(sql(searchSql('过滤测试词', user, 'service_role', 50, filters)))), expected, JSON.stringify(filters));
   for (const bad of [{ other: 1 }, { status: 'gone' }, { tag: 5 }, []]) fails(searchSql('x', user, 'service_role', 50, bad), /INVALID_INPUT/);
+  // With machine analysis disabled (BRAIN_MACHINE_ENABLED off) the Reader serves saved_urls.content
+  // and shows no analysis: search does the same.
+  const legacy = (query) => ids(JSON.parse(sql(searchSql(query, user, 'service_role', 50, {}, false))));
+  assert.deepEqual(legacy('讨论了大模型推理的成本结构'), [], 'no analysis matches while disabled');
+  assert.ok(legacy('Unverified capture').includes(captured), 'the legacy body is what the disabled Reader shows');
+  assert.ok(!legacy('修订里才有的独特正文词').includes(captured));
 
   sql(file(rollback));
   fails(searchSql('x'), /does not exist/);
