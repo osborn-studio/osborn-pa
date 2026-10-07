@@ -116,7 +116,9 @@ def vault_session(root, binding):
         os.close(fd)
 
 def validate_snapshot(snapshot, user, epoch, item):
-    require(isinstance(snapshot, dict) and snapshot.get('version') == 'canonical-markdown-v1', 'SNAPSHOT_INVALID')
+    require(isinstance(snapshot, dict) and snapshot.get('version') in ('canonical-markdown-v1', 'canonical-markdown-v2'), 'SNAPSHOT_INVALID')
+    # v2 names the only bytes it may replace: the deterministic v1 document of the same revision.
+    require(snapshot['version'] == 'canonical-markdown-v1' or HASH.fullmatch(str(snapshot.get('replaces_document_hash', ''))), 'SNAPSHOT_INVALID')
     require(snapshot.get('user_id') == user and type(snapshot.get('capture_epoch')) is int and snapshot.get('capture_epoch') == epoch and snapshot.get('item_id') == item, 'SNAPSHOT_SCOPE_INVALID')
     require(all(UUID.fullmatch(str(snapshot.get(k, ''))) for k in ('item_id', 'canonical_id', 'revision_id')), 'SNAPSHOT_INVALID')
     require(type(snapshot.get('row_version')) is int and snapshot['row_version'] > 0 and snapshot.get('extraction_state') in ('complete', 'partial'), 'SNAPSHOT_INVALID')
@@ -125,6 +127,55 @@ def validate_snapshot(snapshot, user, epoch, item):
     data = snapshot['markdown'].encode('utf-8', errors='strict')
     require(len(data) <= MAX_DOCUMENT and digest(data) == snapshot['document_hash'], 'SNAPSHOT_HASH_INVALID')
     return parts_for(snapshot.get('canonical_path')), data
+
+def open_child_dir(parent, name):
+    try:
+        os.mkdir(name, 0o700, dir_fd=parent)
+        os.fsync(parent)
+    except FileExistsError:
+        pass
+    return os.open(name, os.O_RDONLY | DIRECTORY | NOFOLLOW, dir_fd=parent)
+
+def backup_original(root_fd, item, data):
+    """Independent, verified, durable copy of replaced bytes: .pa-materializer-replaced/<item>/<sha256>.md"""
+    outer = open_child_dir(root_fd, '.pa-materializer-replaced')
+    try:
+        inner = open_child_dir(outer, item)
+        try:
+            create_or_verify(inner, digest(data) + '.md', data)
+            os.fsync(inner)
+        finally:
+            os.close(inner)
+        os.fsync(outer)
+    finally:
+        os.close(outer)
+    os.fsync(root_fd)
+
+def migrate_format(root_fd, parent, name, data, snapshot):
+    """canonical-markdown v1 -> v2 of the same revision: replace only the exact, unedited v1 bytes."""
+    replaces = snapshot['replaces_document_hash']
+    previous = read_regular(parent, name)
+    require(digest(previous) == replaces, 'LOCAL_CONTENT_CONFLICT')
+    backup_original(root_fd, snapshot['item_id'], previous)
+    temporary = '.pa-tmp-' + uuid.uuid4().hex
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | NOFOLLOW, 0o600, dir_fd=parent)
+    try:
+        with os.fdopen(fd, 'wb', closefd=False) as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(fd)
+        # Last check before the atomic rename; a write landing after it is the documented residual risk.
+        require(digest(read_regular(parent, name)) == replaces, 'LOCAL_CONTENT_CONFLICT')
+        os.rename(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
+        temporary = None
+        os.fsync(parent)
+    finally:
+        os.close(fd)
+        if temporary is not None:
+            os.unlink(temporary, dir_fd=parent)
+            os.fsync(parent)
+    require(read_regular(parent, name) == data, 'LOCAL_CONTENT_CONFLICT')
+    return 'replaced'
 
 def write_snapshot(root_fd, snapshot, user, epoch, item):
     parts, data = validate_snapshot(snapshot, user, epoch, item)
@@ -139,7 +190,12 @@ def write_snapshot(root_fd, snapshot, user, epoch, item):
             nxt = os.open(name, os.O_RDONLY | DIRECTORY | NOFOLLOW, dir_fd=fd)
             os.close(fd)
             fd = nxt
-        result = create_or_verify(fd, parts[-1], data)
+        try:
+            result = create_or_verify(fd, parts[-1], data)
+        except MaterializationError as error:
+            if str(error) != 'LOCAL_CONTENT_CONFLICT' or snapshot['version'] != 'canonical-markdown-v2':
+                raise
+            result = migrate_format(root_fd, fd, parts[-1], data, snapshot)
         # Re-read before ACK; changes after this observation remain possible and
         # are why ACK explicitly means verified_at_ack, not continuous sync.
         require(read_regular(fd, parts[-1]) == data, 'LOCAL_CONTENT_CONFLICT')
@@ -155,7 +211,7 @@ FATAL = ('MATERIALIZATION_EPOCH_CHANGED', 'MATERIALIZATION_RPC_FAILED', 'RPC_RES
 def run_batch(rpc, root, user, epoch, device, project, max_items=100, start_after=None, scan='full'):
     require(bool(UUID.fullmatch(user)) and bool(UUID.fullmatch(device)) and scan in ('full', 'pending'), 'CONFIG_INVALID')
     require(type(epoch) is int and epoch >= 0 and type(max_items) is int and 1 <= max_items <= 5000, 'CONFIG_INVALID')
-    report = {'attempted': 0, 'verified': 0, 'created': 0, 'identical': 0, 'errors': [], 'more': False}
+    report = {'attempted': 0, 'verified': 0, 'created': 0, 'identical': 0, 'replaced': 0, 'errors': [], 'more': False}
     scope = {'p_user': user, 'p_epoch': epoch}
     require(start_after is None or bool(UUID.fullmatch(start_after)), 'CURSOR_INVALID')
     after = start_after
