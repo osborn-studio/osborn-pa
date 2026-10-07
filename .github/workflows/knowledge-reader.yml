@@ -133,6 +133,8 @@ jobs:
         run: node apps/web/scripts/test-brain-machine-status-db.mjs
       - name: PostgreSQL knowledge search over title, visible Brain analysis and body
         run: node apps/web/scripts/test-knowledge-search-db.mjs
+      - name: PostgreSQL fenced actionize lifecycle (permitted convert under an active fence)
+        run: node apps/web/scripts/test-knowledge-lifecycle-convert-db.mjs
       - name: Brain machine health (stall alert) PostgreSQL contract
         run: node apps/web/scripts/test-brain-machine-health-db.mjs
       - name: Machine analysis Reader and feedback in Chromium

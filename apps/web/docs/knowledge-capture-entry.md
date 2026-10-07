@@ -117,9 +117,10 @@ advertised. Same-origin sessions do not need wildcard credential CORS.
 
 Legacy SDK producers (clippers, bots, manual callers and `import-ima-note.mjs`)
 still lack the frozen v2 envelope/principal contract. Legacy save still writes
-compatibility tables outside the capture RPC. `sync-queue.mjs`,
-`/api/knowledge-sync`, `/api/sync/upsert-from-vault` and other old table writers
-need coordinated coverage before cutover; this is not a complete writer audit.
+compatibility tables outside the capture RPC. Old table writers
+are closed out for the legacy write fence in
+`docs/superpowers/specs/2026-10-07-legacy-fence-writers-design.md` (actionize via
+`knowledge_lifecycle_convert`, vault reverse flow and two scripts retired).
 Pending-body extraction/materialization and dedicated trusted import/adoption
 adapters also remain separate work. GUI/calendar/9boards behavior is untouched.
 

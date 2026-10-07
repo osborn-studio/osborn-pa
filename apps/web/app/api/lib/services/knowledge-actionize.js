@@ -19,12 +19,32 @@ async function createTarget(input, deps) {
   return { type, id: type === "corpus" ? input.knowledgeId : null };
 }
 
+// The fenced lifecycle RPC is idempotent and owner-scoped. A read-only ownership check runs
+// first so an unknown or foreign row stops before any side effect; the conversion commits only
+// after the target and link exist, and a retry after an interrupted run (link written,
+// conversion not) converges.
+const notFound = () => Object.assign(new Error("knowledge_not_found"), { statusCode: 404 });
+
+async function convert(input, deps) {
+  const patch = { action_state: "converted" };
+  if (input.action === "add_to_corpus") patch.corpus_state = "ready";
+  try {
+    await deps.knowledgeRepo.updateLifecycle(input.knowledgeId, patch, { userId: input.userId });
+  } catch (error) {
+    throw error?.message === "knowledge_not_found" ? notFound() : error;
+  }
+}
+
 export async function actionizeKnowledge(input, deps) {
   if (input.action === "create_goal") {
     throw Object.assign(new Error("GOAL_CONFIRMATION_REQUIRED"), { statusCode: 409 });
   }
   const existing = await deps.linkRepo.findByDecision(input);
-  if (existing) return { idempotent: true, link: existing };
+  if (existing) {
+    await convert(input, deps);
+    return { idempotent: true, link: existing };
+  }
+  if (!(await deps.knowledgeRepo.ownsSaved(input.knowledgeId, { userId: input.userId }))) throw notFound();
 
   const target = await createTarget(input, deps);
   const link = await deps.linkRepo.upsert({
@@ -34,16 +54,7 @@ export async function actionizeKnowledge(input, deps) {
     target_id: target.id ?? null,
     decision_snapshot: { action: input.action, input: input.input ?? {} },
   });
-  const lifecyclePatch = {
-    action_state: "converted",
-    actionized_at: new Date().toISOString(),
-  };
-  if (input.action === "add_to_corpus") lifecyclePatch.corpus_state = "ready";
-  await deps.knowledgeRepo.updateLifecycle(
-    input.knowledgeId,
-    lifecyclePatch,
-    { userId: input.userId },
-  );
+  await convert(input, deps);
   await deps.reviewRepo.resolve({
     userId: input.userId,
     reviewId: input.reviewId,
