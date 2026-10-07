@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  com.osborn.pa-materializer.plist
+
+  Mac mini LaunchAgent — hourly canonical materialization of PA knowledge into
+  /Volumes/AIMATE_WORK/osborn knowledge/PA-Canonical (pending items hourly,
+  full audit whenever none completed in 24 hours). Pair with ops/bin/osborn-pa-materializer.sh, which is
+  run in place from the deploy checkout (edit the path if yours differs).
+
+  Install (after enrollment, see apps/web/docs/knowledge-materialization.md):
+    cp ops/launchd/com.osborn.pa-materializer.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.osborn.pa-materializer.plist
+  One-off run:  launchctl kickstart -k gui/$(id -u)/com.osborn.pa-materializer
+  Logs:         tail -f ~/Library/Logs/osborn-pa-materializer.log
+  Stop:         launchctl bootout gui/$(id -u)/com.osborn.pa-materializer
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.osborn.pa-materializer</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA-m5/ops/bin/osborn-pa-materializer.sh</string>
+    </array>
+
+    <!-- Every hour on the hour; a missed run fires once on wake. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Minute</key>
+        <integer>7</integer>
+    </dict>
+
+    <key>StandardOutPath</key>
+    <string>/Users/osborn/Library/Logs/osborn-pa-materializer.launchd.out</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/osborn/Library/Logs/osborn-pa-materializer.launchd.err</string>
+
+    <key>ThrottleInterval</key>
+    <integer>60</integer>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+    </dict>
+</dict>
+</plist>
