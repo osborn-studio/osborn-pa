@@ -1,5 +1,9 @@
 # Canonical Markdown materialization v1
 
+> **2026-10-06 update (knowledge loop item 2, phase 1)** — see "Imported bodies and scheduled runs" below.
+> Unverified import/capture bodies are now eligible (labelled in the document), a per-device pending scan
+> exists, device grants may last 90 days, and an hourly LaunchAgent runs the scoped consumer.
+
 Cloud renders the current, complete `public-web-extractor-v1` revision into a deterministic Markdown document. The local consumer writes that exact document, then acknowledges the same account epoch, item, revision, row version, path and document hash. A successful acknowledgement means **this device observed those bytes at that time**. It does not mean every device is synchronized or that the local file cannot subsequently change.
 
 This release is OFF by default, not installed as a cron job, and has no production migration/activation in the PR. It does not solve real publisher completeness, phone sharing, or retire all old writers.
@@ -55,3 +59,46 @@ Run `python3 apps/web/scripts/knowledge-materialize.py`. Each run scans up to 10
 `python3 apps/web/scripts/test_knowledge_materialize.py`: temporary filesystem tests for exact replay, edits, revisions, crash/ACK recovery, binding, process lock, unsafe paths, symlinks/FIFO, creation races, output privacy and gate/cursor behavior.
 
 `node apps/web/scripts/test-knowledge-materialization-db.mjs`: disposable PostgreSQL 17 at loopback port 55439, real capture and extraction publication, server-generated Markdown written by the real Python writer to a temporary vault, concurrent/idempotent ACKs and owner/epoch/version/path/queue rejection. No private production notes, mobile share, publisher request or paid model is used.
+
+## Imported bodies and scheduled runs (2026-10-06)
+
+Owner decision: imported bodies are materialized too, into a fresh folder of the existing vault
+(`/Volumes/AIMATE_WORK/osborn knowledge/PA-Canonical/`), by an hourly LaunchAgent. Design:
+`docs/superpowers/specs/2026-10-06-materialize-imported-design.md`. Migration `20261006150000`.
+
+- **Eligibility** (`knowledge_materialization_eligible`, shared by list, list_pending and snapshot): a complete
+  `public-web-extractor-v1` revision (unchanged), or a `capture-unverified-v1` / `partial` revision whose item has
+  no `articles_queue` row at its current row version other than this revision's own `synced` projection. A
+  same-version `waiting_for_body` row keeps the item out (ACK would refuse it) until queue reconciliation.
+- **Rendering**: public-web documents are byte-for-byte unchanged. Unverified documents keep the same
+  `canonical-markdown-v1` frontmatter (`extractor_version`, `extraction_state: "partial"`) and start with
+  `> 正文来自导入或剪藏，尚未经 PA 核实；以 PA 为准。`
+- **`knowledge_materialization_list_pending(p_user,p_epoch,p_device,p_after,p_limit)`**: eligible items this device has
+  not acknowledged at the current revision, row version, path and epoch. `list` remains the full audit. Both return
+  at most 100 ids; `device_access` and `/api/knowledge-materialization` accept `list_pending` for the granted device only.
+- **Grants**: at most 90 days (database `device_grant_window_check` and the deployment window both apply). Only a
+  database operator enrolls; revocation (`revoked_at`) refuses every later call with `MATERIALIZATION_GRANT_INACTIVE`
+  (already returned bodies and local files cannot be recalled). Removing the Vercel variables is a second gate,
+  not a substitute for database revocation.
+- **Consumer**: `KNOWLEDGE_MATERIALIZER_SCAN=pending|full` (default full) and `KNOWLEDGE_MATERIALIZER_MAX`
+  (pending 500, full 2000, at most 5000). A persistently conflicting item never blocks later ones. Writes remain
+  no-replace: a changed revision or a user edit is a reported conflict, never an overwrite or a deletion.
+
+### Activation (owner + operator)
+
+1. Remove the retired crontab line `*/5 … tidecalendar-web/scripts/knowledge-sync-cron.sh` (its `sync-queue.mjs`
+   predates the retirement guard). Confirm no legacy writer targets `PA-Canonical/`.
+2. Owner: `OSBORN_PA_USER_ID=<owner uuid> OSBORN_PA_EPOCH=<epoch> ops/bin/osborn-pa-materializer-enroll.sh`.
+   It writes `~/.config/osborn-pa/materializer.env` (0600) and the empty vault folder, and prints only the token hash,
+   device id and window.
+3. Operator: insert the `pa_materializer_private.device_grant` row with exactly those values; set Vercel
+   `PA_MATERIALIZER_ENABLED=owner`, `PA_MATERIALIZER_DEVICE_ID`, `PA_MATERIALIZER_EPOCH`, `PA_MATERIALIZER_TOKEN_SHA256`,
+   `PA_MATERIALIZER_NOT_BEFORE`, `PA_MATERIALIZER_EXPIRES_AT`; redeploy.
+4. Install `ops/launchd/com.osborn.pa-materializer.plist` and kickstart once; read
+   `~/Library/Logs/osborn-pa-materializer.log`. The first full materialization takes a few hourly runs.
+5. Rotation before expiry: enroll a new token (move the old env file aside first), enroll its grant and Vercel values,
+   then revoke the old grant. Epoch change: runs fail closed; re-enroll explicitly.
+
+Not in this phase: replacing notes after a revision change, cleaning old paths, readable file names for
+`<uuid>.md` paths, the 53 body-less items, and the IMA-KB folder consolidation.
+
