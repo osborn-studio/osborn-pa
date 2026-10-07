@@ -6,8 +6,9 @@
 # Invoked by ~/Library/LaunchAgents/com.osborn.pa-materializer.plist.
 #
 # Behaviour:
-#   - 03:00 run is a full audit (re-lists everything: recreates deleted notes,
-#     reports edited ones); every other hour only the device's pending items.
+#   - A full audit (re-lists everything: recreates deleted notes, reports edited
+#     ones) runs whenever none completed in the last 24 hours — including after
+#     missed nights — and continues until done; otherwise only pending items.
 #   - Never overwrites a different existing file (the materializer refuses).
 #   - A bounded scan resumes next hour from its own saved cursor (pending and
 #     full keep separate cursors) and restarts from the beginning once done.
@@ -29,7 +30,7 @@ SCRIPT="$HERE/../../apps/web/scripts/knowledge-materialize.py"
 ENV_FILE="${OSBORN_PA_MATERIALIZER_ENV:-$HOME/.config/osborn-pa/materializer.env}"
 LOG="${OSBORN_PA_MATERIALIZER_LOG:-$HOME/Library/Logs/osborn-pa-materializer.log}"
 PYTHON="${OSBORN_PA_PYTHON:-/usr/bin/python3}"
-HOUR="${OSBORN_PA_MATERIALIZER_HOUR:-$(date +%H)}"
+NOW="${OSBORN_PA_MATERIALIZER_NOW:-$(date +%s)}"
 STATE="${OSBORN_PA_MATERIALIZER_STATE:-$HOME/.config/osborn-pa/materializer-state}"
 UUID_RE='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 
@@ -68,10 +69,14 @@ fi
 if [ ! -d "$(dirname "$VAULT")" ]; then log "vault volume not mounted, skipping"; exit 0; fi
 if [ ! -f "$SCRIPT" ]; then log "FATAL: materializer script missing"; exit 1; fi
 
-SCAN="${OSBORN_PA_MATERIALIZER_SCAN:-}"
-if [ -z "$SCAN" ]; then if [ "$HOUR" = "03" ]; then SCAN=full; else SCAN=pending; fi; fi
-
 mkdir -p -m 700 "$STATE"
+SCAN="${OSBORN_PA_MATERIALIZER_SCAN:-}"
+if [ -z "$SCAN" ]; then
+  LAST_FULL="$(head -c 20 "$STATE/full.done" 2>/dev/null)"
+  [[ "$LAST_FULL" =~ ^[0-9]{1,15}$ ]] || LAST_FULL=0
+  if [ -f "$STATE/full.cursor" ] || [ $((NOW - LAST_FULL)) -ge 86400 ]; then SCAN=full; else SCAN=pending; fi
+fi
+case "$SCAN" in full|pending) ;; *) log "config: invalid scan mode"; exit 78 ;; esac
 CURSOR_FILE="$STATE/$SCAN.cursor"
 AFTER=""
 if [ -f "$CURSOR_FILE" ] && [ ! -L "$CURSOR_FILE" ]; then
@@ -93,14 +98,28 @@ log "run starting (scan=$SCAN${AFTER:+, resuming})"
 ) > "$OUT" 2>&1
 rc=$?
 cat "$OUT" >> "$LOG"
-# The report is the last line: keep its cursor only while the scan has more to do.
+# The report is the last line: "more" with a cursor -> save it; unfinished without one -> keep the
+# previous cursor; finished -> clear it (and record a completed full audit).
 NEXT="$(tail -n 1 "$OUT" | /usr/bin/env python3 -c 'import json,sys
 try:
     r=json.loads(sys.stdin.read())
-    print(r["next_after"] if isinstance(r,dict) and r.get("more") is True and isinstance(r.get("next_after"),str) else "")
+    if not isinstance(r,dict) or r.get("more") is not False:
+        print(r["next_after"] if isinstance(r,dict) and isinstance(r.get("next_after"),str) else "-")
+    else:
+        print("")
 except Exception:
-    print("")' 2>/dev/null)"
-if [[ "$NEXT" =~ $UUID_RE ]]; then printf '%s' "$NEXT" > "$CURSOR_FILE"; else rm -f "$CURSOR_FILE"; fi
+    print("-")' 2>/dev/null)"
+if [[ "$NEXT" =~ $UUID_RE ]]; then
+  printf '%s' "$NEXT" > "$CURSOR_FILE"
+elif [ "$NEXT" != "" ]; then
+  # Unfinished without a usable cursor (stopped before the first item, or no report):
+  # keep any existing cursor and retry from there next hour.
+  :
+else
+  rm -f "$CURSOR_FILE"
+  # A full audit that ran to the end (errors reported per item) counts as done.
+  if [ "$SCAN" = full ] && { [ "$rc" -eq 0 ] || [ "$rc" -eq 2 ]; }; then printf '%s' "$NOW" > "$STATE/full.done"; fi
+fi
 log "run exited rc=$rc"
 # rc 2 = errors or more work (reported in the JSON line above); launchd runs again next hour.
 [ "$rc" -eq 2 ] && exit 0

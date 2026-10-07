@@ -55,7 +55,7 @@ Codex 设计审查（gpt-6.1-sol）后收窄为第一阶段：**只新增、不�
   `~/.config/osborn-pa/materializer.env`（0600，不覆盖已存在文件），只打印令牌 SHA-256、设备 id、有效期；令牌不进对话、不进命令行参数。
 - 操作员（经 owner 授权）：登记 `device_grant`（哈希/用户/设备/epoch/90 天）、设置 Vercel `PA_MATERIALIZER_*`（只含哈希与标识）、重新部署。
 - `ops/bin/osborn-pa-materializer.sh` + `ops/launchd/com.osborn.pa-materializer.plist`（每小时）：
-  SSD 已挂载、env 文件为当前用户所有的普通文件且 0600、无符号链接，才运行；03 点运行 `full`，其余 `pending`；
+  SSD 已挂载、env 文件为当前用户所有的普通文件且 0600、无符号链接，才运行；距上次完整审计满 24 小时（含错过的夜间运行）或审计未完成时运行 `full`，其余 `pending`；各模式游标独立续扫；
   不开 shell trace，不导出无关变量；日志 `~/Library/Logs/osborn-pa-materializer.log`（输出不含正文/路径）。
 - 上线前提（部署记录中留证据）：**删除旧 crontab 行**（需 owner 确认）、目标子目录为新建空目录、旧写入者无一指向该子目录。
 - 停止：`launchctl bootout`；撤销：`revoked_at` + 删除 Vercel 变量；轮换：新登记 → 更新 env → 撤销旧授权（设备 id 不变）。
