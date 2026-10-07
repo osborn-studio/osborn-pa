@@ -39,7 +39,8 @@ WITH params AS (
   WHERE s.user_id = params.u AND s.id <> ALL(params.dups)
     AND (SELECT count(*) FROM public.content_item i WHERE i.user_id = s.user_id AND i.saved_url_id = s.id) <> 1
 ), queue AS (
-  SELECT q.id, q.status, q.canonical_item_id FROM params, public.articles_queue q
+  SELECT q.id, q.status, q.canonical_item_id, encode(sha256(convert_to(to_jsonb(q)::text, 'UTF8')), 'hex') AS hash
+  FROM params, public.articles_queue q
   WHERE q.user_id = params.u
     AND (q.status IN ('pending','processing','failed') OR (q.status = 'waiting_for_body' AND q.canonical_item_id IS NULL))
 )
@@ -49,7 +50,7 @@ SELECT jsonb_build_object(
   'epoch', (SELECT capture_epoch FROM params, public.knowledge_capture_account a WHERE a.user_id = params.u),
   'already_active', EXISTS (SELECT 1 FROM params, public.knowledge_legacy_write_policies w WHERE w.user_id = params.u),
   'duplicates', coalesce((SELECT jsonb_agg(jsonb_build_object('id', id, 'hash', hash, 'twin', twin) ORDER BY id) FROM dup WHERE present AND NOT mapped AND twin IS NOT NULL), '[]'),
-  'queue', coalesce((SELECT jsonb_agg(id ORDER BY id) FROM queue WHERE status IN ('pending','failed') AND canonical_item_id IS NULL), '[]'),
+  'queue', coalesce((SELECT jsonb_agg(jsonb_build_object('id', id, 'hash', hash) ORDER BY id) FROM queue WHERE status IN ('pending','failed') AND canonical_item_id IS NULL), '[]'),
   'rebaseline_bridge', coalesce((SELECT jsonb_agg(id ORDER BY id) FROM cls WHERE class = 'bridge'), '[]'),
   'rebaseline_read', coalesce((SELECT jsonb_agg(jsonb_build_object('id', id, 'hash', whole) ORDER BY id) FROM cls WHERE class = 'read'), '[]'),
   'counts', jsonb_build_object('fingerprint_same', (SELECT count(*) FROM cls WHERE class = 'same')),
