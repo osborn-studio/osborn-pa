@@ -158,6 +158,80 @@ print('verified imported Markdown on temporary disk')`;
   sql(`UPDATE pa_materializer_private.device_grant SET revoked_at=clock_timestamp()`);
   accessFails('list_pending', { ...scope, p_device: device, p_after: null, p_limit: 10 }, /MATERIALIZATION_GRANT_INACTIVE/);
 
+  // ── canonical-markdown-v2 (2026-10-07): additive deterministic frontmatter, in-place v1 -> v2 ──
+  const v2 = '../../../supabase/migrations/20261007120000_knowledge_canonical_markdown_v2.sql';
+  const v2Rollback = '../../../supabase/rollbacks/20261007120000_knowledge_canonical_markdown_v2.sql';
+  sql(file(v2)); sql(file(v2));
+  assert.equal(sql(`SELECT has_function_privilege('service_role','public.knowledge_materialization_render(uuid,content_item,knowledge_content_revision,text)','EXECUTE')`), 'f');
+  // Every frontmatter value is a JSON scalar or array (valid YAML, no retyping by YAML loaders).
+  const frontmatter = markdown => Object.fromEntries(markdown.split('\n---\n')[0].split('\n').slice(1).map(line => {
+    const at = line.indexOf(': '); return [line.slice(0, at), JSON.parse(line.slice(at + 2))];
+  }));
+  const keysV2 = ['materializer_version', 'type', 'title', 'canonical_id', 'content_item_id', 'revision_id', 'body_hash', 'canonical_path', 'source_ref',
+    'source', 'source_url', 'channel', 'source_type', 'saved_url_id', 'saved', 'saved_at', 'created', 'tags', 'extraction_state', 'extractor_version', 'corpus_state'];
+  const a2 = rpc('knowledge_materialization_snapshot', { ...scope, p_item: a.item_id });
+  assert.equal(a2.version, 'canonical-markdown-v2');
+  assert.deepEqual(rpc('knowledge_materialization_snapshot', { ...scope, p_item: a.item_id }), a2, 'deterministic');
+  assert.equal(a2.replaces_document_hash, doc.document_hash, 'v1 of the same revision');
+  const fa = frontmatter(a2.markdown);
+  assert.deepEqual(Object.keys(fa), keysV2);
+  const firstSeen = JSON.parse(sql(`SELECT json_build_object('created',to_char(first_seen_at AT TIME ZONE 'Asia/Shanghai','YYYY-MM-DD'),
+    'saved_at',to_char(date_trunc('milliseconds',first_seen_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) FROM content_item WHERE id=${q(a.item_id)}`));
+  assert.deepEqual({ type: fa.type, source_url: fa.source_url, channel: fa.channel, source_type: fa.source_type, saved_url_id: fa.saved_url_id,
+    tags: fa.tags, created: fa.created, saved_at: fa.saved_at, source_ref: fa.source_ref, materializer_version: fa.materializer_version },
+  { type: 'knowledge-item', source_url: 'https://example.org/articles/a', channel: 'telegram', source_type: 'webpage', saved_url_id: a.saved_id,
+    tags: ['source/telegram'], created: firstSeen.created, saved_at: firstSeen.saved_at, source_ref: `${a.canonical_id}@${a.revision_id}`, materializer_version: 'canonical-markdown-v2' });
+  assert.match(fa.saved_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  // v1 keys keep their meaning and value.
+  const fv1 = frontmatter(doc.markdown);
+  for (const key of Object.keys(fv1).filter(k => k !== 'materializer_version')) assert.deepEqual(fa[key], fv1[key], key);
+  assert.ok(a2.markdown.endsWith(doc.markdown.split('\n---\n').slice(1).join('\n---\n')), 'body and banner unchanged');
+  const fn = frontmatter(rpc('knowledge_materialization_snapshot', { ...scope, p_item: note.item_id }).markdown);
+  assert.equal(fn.type, 'note-clip'); assert.equal('source_url' in fn, false); assert.equal(fn.source, null); assert.deepEqual(fn.tags, ['source/mobile_clip']);
+
+  // Real database v1 then v2 documents through the real Python writer: v1 is migrated in place with a backup.
+  const migrate = `import importlib.util,json,sys,tempfile,pathlib,hashlib
+spec=importlib.util.spec_from_file_location('m','apps/web/scripts/knowledge-materialize.py');m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+v1,v2=json.load(sys.stdin)
+with tempfile.TemporaryDirectory() as temp:
+ root=str(pathlib.Path(temp).resolve())
+ with m.vault_session(root,{'user_id':v1['user_id'],'device_id':'test-device','project':'disposable-postgres'}) as fd:
+  assert m.write_snapshot(fd,v1,v1['user_id'],v1['capture_epoch'],v1['item_id'])=='created'
+  assert m.write_snapshot(fd,v2,v2['user_id'],v2['capture_epoch'],v2['item_id'])=='replaced'
+  assert (pathlib.Path(root)/v2['canonical_path']).read_bytes()==v2['markdown'].encode('utf-8')
+  backup=pathlib.Path(root)/'.pa-materializer-replaced'/v1['item_id']/(v1['document_hash']+'.md')
+  assert backup.read_bytes()==v1['markdown'].encode('utf-8')
+print('migrated v1 to v2 on temporary disk')`;
+  assert.match(execFileSync('python3', ['-c', migrate], { input: JSON.stringify([doc, a2]), encoding: 'utf8' }), /migrated v1 to v2/);
+
+  // v1-acknowledged items return to this device's pending scan once, then leave after the v2 ACK.
+  assert.ok(pending(device).includes(a.item_id) && pending(device).includes(b.item_id));
+  const aAck = rpc('knowledge_materialization_ack', { ...scope, p_device: device, p_item: a.item_id, p_snapshot_token: a2.snapshot_token, p_document_hash: a2.document_hash });
+  assert.equal(aAck.queue_id, ack.queue_id, 'same projection row, upgraded in place');
+  assert.equal(sql(`SELECT encode(sha256(convert_to(content,'UTF8')),'hex') FROM articles_queue WHERE id=${q(ack.queue_id)}`), a2.document_hash);
+  assert.equal(sql(`SELECT materializer_version FROM knowledge_materialization_receipt WHERE device_id=${q(device)} AND item_id=${q(a.item_id)}`), 'canonical-markdown-v2');
+  assert.ok(!pending(device).includes(a.item_id));
+  assert.equal(rpc('knowledge_materialization_ack', { ...scope, p_device: device, p_item: a.item_id, p_snapshot_token: a2.snapshot_token, p_document_hash: a2.document_hash }).queue_id, ack.queue_id);
+  // Only the exact v1 rendering may be upgraded: a forged prefix or foreign bytes still conflict.
+  const b2 = rpc('knowledge_materialization_snapshot', { ...scope, p_item: b.item_id });
+  assert.equal(b2.replaces_document_hash, bDoc.document_hash);
+  const bQueue = sql(`SELECT id FROM articles_queue WHERE canonical_item_id=${q(b.item_id)} AND status='synced'`);
+  const bAck = { ...scope, p_device: device, p_item: b.item_id, p_snapshot_token: b2.snapshot_token, p_document_hash: b2.document_hash };
+  sql(`UPDATE articles_queue SET content=content||'tampered' WHERE id=${q(bQueue)}`);
+  rpcFails('knowledge_materialization_ack', bAck, /MATERIALIZATION_QUEUE_CONFLICT/);
+  sql(`UPDATE articles_queue SET content=${q(bDoc.markdown)} WHERE id=${q(bQueue)}`);
+  // Under an active legacy write fence the exact permit still upgrades; an unpermitted writer is refused.
+  sql(`INSERT INTO knowledge_legacy_write_policies(user_id,activated_capture_epoch) SELECT ${q(user)},capture_epoch FROM knowledge_capture_account WHERE user_id=${q(user)}`);
+  fails(`UPDATE articles_queue SET content='legacy writer' WHERE id=${q(bQueue)}`, /KNOWLEDGE_CANONICAL_WRITE_REQUIRED/);
+  const before = JSON.parse(sql(`SELECT to_jsonb(x) FROM articles_queue x WHERE id=${q(bQueue)}`));
+  assert.equal(rpc('knowledge_materialization_ack', bAck).queue_id, bQueue);
+  const after = JSON.parse(sql(`SELECT to_jsonb(x) FROM articles_queue x WHERE id=${q(bQueue)}`));
+  assert.equal(sha(after.content), b2.document_hash);
+  assert.deepEqual({ ...after, content: null, synced_at: null }, { ...before, content: null, synced_at: null }, 'only content and synced_at change');
+  sql(file(v2Rollback));
+  fails(rpcSql('knowledge_materialization_render', {}), /does not exist/);
+  assert.equal(rpc('knowledge_materialization_snapshot', { ...scope, p_item: note.item_id }).version, 'canonical-markdown-v1');
+
   // Rollback restores the original rules (needs no grant longer than 24 hours).
   fails(file(rollback), /device_grant_check/);
   sql('DELETE FROM pa_materializer_private.device_grant');

@@ -376,5 +376,88 @@ class MaterializerTests(unittest.TestCase):
                 with self.assertRaisesRegex(m.MaterializationError, code):
                     m.main()
 
+    # ── 2026-10-07: canonical-markdown-v2 in-place format migration ──────────
+    def v2_snapshot(self, body='---\nmaterializer_version: "canonical-markdown-v2"\n---\n\n正文\r\n秘密 SENTINEL\n'):
+        return {**self.snapshot, 'version': 'canonical-markdown-v2', 'markdown': body, 'document_hash': m.digest(body.encode()),
+                'replaces_document_hash': m.digest(self.document.encode())}
+
+    def materialize_v1_then(self, v2):
+        self.run_batch()  # v1 written and acknowledged
+        self.snapshot = v2
+        self.document = v2['markdown']
+        return self.run_batch()
+
+    def note(self):
+        return Path(self.root) / self.snapshot['canonical_path']
+
+    def test_v2_replaces_the_unedited_v1_document_and_keeps_a_verified_backup(self):
+        v1 = self.document
+        report = self.materialize_v1_then(self.v2_snapshot())
+        self.assertEqual((report['replaced'], report['verified'], report['errors']), (1, 1, []))
+        self.assertEqual(self.note().read_bytes(), self.document.encode())
+        self.assertEqual(self.note().stat().st_mode & 0o777, 0o600)
+        backup = Path(self.root) / '.pa-materializer-replaced' / self.item / (m.digest(v1.encode()) + '.md')
+        self.assertEqual(backup.read_bytes(), v1.encode())
+        self.assertEqual(backup.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.run_batch()['identical'], 1)  # replay converges
+
+    def test_v2_never_replaces_an_edited_note(self):
+        self.run_batch()
+        self.note().write_bytes(b'my edits')
+        self.snapshot = self.v2_snapshot()
+        self.document = self.snapshot['markdown']
+        report = self.run_batch()
+        self.assertEqual(report['errors'], [{'item_id': self.item, 'code': 'LOCAL_CONTENT_CONFLICT'}])
+        self.assertEqual(self.note().read_bytes(), b'my edits')
+        self.assertFalse((Path(self.root) / '.pa-materializer-replaced').exists())
+
+    def test_backup_with_other_bytes_refuses_the_migration(self):
+        v1 = self.document
+        self.run_batch()
+        folder = Path(self.root) / '.pa-materializer-replaced' / self.item
+        folder.mkdir(parents=True)
+        (folder / (m.digest(v1.encode()) + '.md')).write_bytes(b'not the original')
+        self.snapshot = self.v2_snapshot()
+        report = self.run_batch()
+        self.assertEqual(report['errors'][0]['code'], 'LOCAL_CONTENT_CONFLICT')
+        self.assertEqual(self.note().read_bytes(), v1.encode())
+
+    def test_a_change_between_check_and_rename_is_not_overwritten(self):
+        self.run_batch()
+        self.snapshot = self.v2_snapshot()
+        original = m.read_regular
+        calls = {'n': 0}
+        def racing(parent, name, maximum=m.MAX_DOCUMENT):
+            data = original(parent, name, maximum)
+            if not name.startswith('.') and name.endswith('.md') and data == b'---\ncanonical_id: "\xe5\x9b\xba\xe5\xae\x9a\xe8\xba\xab\xe4\xbb\xbd"\n---\n\n\xe6\xad\xa3\xe6\x96\x87\r\n\xe7\xa7\x98\xe5\xaf\x86 SENTINEL\n':
+                calls['n'] += 1
+                if calls['n'] == 3:  # the re-check right before rename
+                    return b'edited meanwhile'
+            return data
+        with patch.object(m, 'read_regular', side_effect=racing):
+            report = self.run_batch()
+        self.assertEqual(report['errors'][0]['code'], 'LOCAL_CONTENT_CONFLICT')
+        self.assertEqual(report['replaced'], 0)
+
+    def test_crash_after_backup_before_rename_recovers(self):
+        self.run_batch()
+        self.snapshot = self.v2_snapshot()
+        self.document = self.snapshot['markdown']
+        with patch.object(m.os, 'rename', side_effect=OSError('crash')):
+            self.assertEqual(self.run_batch()['replaced'], 0)
+        report = self.run_batch()
+        self.assertEqual((report['replaced'], report['verified'], report['errors']), (1, 1, []))
+
+    def test_v2_requires_a_valid_replaces_hash(self):
+        for value in (None, 'F' * 64, 'abc'):
+            with self.subTest(value=value):
+                snapshot = self.v2_snapshot()
+                if value is None:
+                    snapshot.pop('replaces_document_hash')
+                else:
+                    snapshot['replaces_document_hash'] = value
+                with self.assertRaisesRegex(m.MaterializationError, 'SNAPSHOT_INVALID'):
+                    m.validate_snapshot(snapshot, self.user, 1, self.item)
+
 if __name__ == '__main__':
     unittest.main()
