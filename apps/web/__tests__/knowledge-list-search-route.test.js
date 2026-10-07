@@ -47,7 +47,7 @@ describe('ranked search through the list', () => {
   });
   it('returns the owner rows in rank order with match details and a filtered total', async () => {
     const body = await (await request('q=%20大模型%20')).json();
-    expect(search.rpc).toHaveBeenCalledWith('knowledge_search', { p_user:'alice', p_query:'大模型', p_limit:200 });
+    expect(search.rpc).toHaveBeenCalledWith('knowledge_search', { p_user:'alice', p_query:'大模型', p_limit:200, p_filters:{} });
     expect(body.articles.map(a => [a.id, a.search])).toEqual([['c', { fields:['title'], snippet:null }], ['a', { fields:['body'], snippet:'正文片段' }]]);
     expect(body.total).toBe(2); expect(body.search).toEqual({ ranked:true, matched:3 });
     // Other filters still apply to the ranked ids.

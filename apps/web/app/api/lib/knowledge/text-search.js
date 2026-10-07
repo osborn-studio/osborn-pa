@@ -4,11 +4,15 @@
 
 const MAX_HITS = 200;
 
-/** Ranked hits, [] for an unusable query, or null when the RPC is not deployed (title fallback). */
-export async function searchKnowledge(db, userId, query) {
+const FILTER_KEYS = ["status", "folder", "tag", "corpus_state", "action_state"];
+
+/** Ranked hits, [] for an unusable query, or null when the RPC is not deployed (title fallback).
+ * The Reader list filters run inside the RPC, before its limit. */
+export async function searchKnowledge(db, userId, query, filters = {}) {
   const q = typeof query === "string" ? query.trim() : "";
   if (!q || q.length > 200) return [];
-  const { data, error } = await db.rpc("knowledge_search", { p_user: userId, p_query: q, p_limit: MAX_HITS });
+  const p_filters = Object.fromEntries(FILTER_KEYS.filter((k) => typeof filters[k] === "string" && filters[k] !== "").map((k) => [k, filters[k]]));
+  const { data, error } = await db.rpc("knowledge_search", { p_user: userId, p_query: q, p_limit: MAX_HITS, p_filters });
   if (error) {
     if (error.code === "PGRST202" || (error.code === "42883" && /knowledge_search\s*\(/.test(error.message ?? ""))) return null;
     if (error.code === "22023") return [];

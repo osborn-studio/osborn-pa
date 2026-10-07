@@ -1,3 +1,3 @@
 BEGIN;
-DROP FUNCTION IF EXISTS public.knowledge_search(uuid,text,integer);
+DROP FUNCTION IF EXISTS public.knowledge_search(uuid,text,integer,jsonb);
 COMMIT;
