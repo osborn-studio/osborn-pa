@@ -15,14 +15,18 @@
 
 ## 设计
 
-### A. `public.knowledge_search(p_user, p_query, p_limit)`（迁移 `20261007140000_knowledge_search`，service-only，只读）
+### A. `public.knowledge_search(p_user, p_query, p_limit, p_filters, p_machine)`（迁移 `20261007140000_knowledge_search`，service-only，只读）
 
 - 输入：去首尾空白后 1–200 字符；`p_limit` 1–200。按字面子串匹配（`ILIKE`，转义 `\ % _`，大小写不敏感，适合中文）。
 - 范围：该用户的 `saved_urls`（不区分归档，交给调用方过滤）。命中字段与权重：
   - `title`（3）：`saved_urls.title`；
   - `analysis`（2）：该文章**最新**机器任务为 `published`、未撤销、且 `brain_machine_private.source()` 有效且 pins 与任务一致
     （与 `load`/徽章同一可见性规则）时，结果的 `summary` 或任一 `topics`；
-  - `body`（1）：`saved_urls.summary` 或 `saved_urls.content`。
+  - `body`（1）：`saved_urls.summary`，或 **Reader 实际显示的正文**（`reader_source` 规则：绑定的当前修订；
+    否则导入行的旧表正文；否则无正文）。
+- `p_filters`：Reader 列表过滤（status 归档/未读/已读/收藏、folder、tag、corpus_state、action_state），**在截断前**应用。
+- `p_machine`（= `BRAIN_MACHINE_ENABLED=owner`）：关闭时不检索分析，正文按旧 Reader 取 `saved_urls.content`。
+- 取与 `brain_machine_access` 相同的账户锁后再读任务（并发撤销不会露出已撤回的分析）。
 - 返回 `[{saved_id, rank, fields, snippet}]`，按（最高权重、命中字段数、`created_at`）降序；`snippet` 为纯文本，
   取正文或分析摘要中首个命中位置前后约 60 字（不返回分析的其他内容）。
 
@@ -30,7 +34,7 @@
 
 - 已登录用户且迁移可用：先调用 `knowledge_search` 得到排序后的 id（≤200），再用现有过滤条件（归档、标签、文件夹、状态、工作区）
   限定在这些 id 内，保持排序分页；返回行附带 `search: {fields, snippet}`。计数为过滤后的命中数。
-- 迁移缺失（`PGRST202`/`42883` 指向该函数）或未登录：保持原标题匹配。其他错误不吞（503）。
+- 迁移缺失（`PGRST202`/`42883` 指向该函数）、无服务端凭据或工作区视图：保持原标题匹配。其他错误不吞；RPC 有 8 秒超时。
 
 ### C. 每日计划展示 Brain 结论
 
