@@ -105,3 +105,25 @@ Owner decision: imported bodies are materialized too, into a fresh folder of the
 Not in this phase: replacing notes after a revision change, cleaning old paths, readable file names for
 `<uuid>.md` paths, the 53 body-less items, and the IMA-KB folder consolidation.
 
+
+## canonical-markdown-v2 (2026-10-07)
+
+Design: `docs/superpowers/specs/2026-10-07-canonical-markdown-v2-design.md`. Migration `20261007120000`.
+
+- **Fields** (all JSON-quoted, fixed order; v1 keys unchanged): `materializer_version`, `type` (`knowledge-item` |
+  `note-clip`), `title`, `canonical_id`, `content_item_id`, `revision_id`, `body_hash`, `canonical_path`,
+  `source_ref` (`<canonical_id>@<revision_id>`, a body-revision reference), `source`, `source_url` (http(s) only),
+  `channel`, `source_type`, `saved_url_id`, `saved` (µs UTC), `saved_at` (ms UTC), `created` (Asia/Shanghai date),
+  `tags` (controlled `source/<channel>`, always an array), `extraction_state`, `extractor_version`, `corpus_state`.
+- **Deterministic inputs only**: the item row (bounded by `row_version`), its current revision and that revision's
+  `source_metadata`. `saved_urls` is never read, so `pa_tags` and `external_id` wait until free tags and external ids
+  live in the canonical layer.
+- **In-place format migration**: snapshots carry `replaces_document_hash` (the v1 document of the same revision).
+  The consumer replaces a local file only when its bytes hash to exactly that value, after an independent verified
+  backup at `<vault>/.pa-materializer-replaced/<item_id>/<sha256>.md`; anything else is still a conflict. ACK upgrades
+  a projection only when it equals that v1 rendering (exact fence UPDATE permit for `content`, `synced_at`). Receipts
+  record `materializer_version`; `list_pending` re-lists v1-acknowledged items once.
+- **Deploy order**: update the consumer checkout to this release first, then apply the migration (an older consumer
+  only reports `SNAPSHOT_INVALID` for v2 snapshots and writes nothing).
+- Residual risk: an editor saving by replacing the file in the instant between the final check and the rename loses
+  that save. Backups are never cleaned automatically.
