@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // extract-article.mjs — Full article extraction with image download
+// RETIRED: refuses with KNOWLEDGE_LEGACY_WRITER_RETIRED (see main()); kept for reference.
 // Runs on Mac mini (local network, bypasses WeChat anti-scraping)
 // Usage: node scripts/extract-article.mjs <url>
 // Or: INBOX_TOKEN=xxx node scripts/extract-article.mjs <url>
@@ -416,6 +417,12 @@ async function classify(url, title, content) {
 
 // ── Main ──
 async function main() {
+  // Retired (knowledge loop item 6): this script wrote saved_urls directly, outside the
+  // canonical capture path, which the legacy write fence refuses. Capture via /api/knowledge-save.
+  console.error(JSON.stringify({ ok: false, code: "KNOWLEDGE_LEGACY_WRITER_RETIRED", use: "/api/knowledge-save" }));
+  process.exitCode = 2;
+  return;
+  // eslint-disable-next-line no-unreachable
   const url = process.argv[2];
   if (!url) {
     console.log("Usage: node scripts/extract-article.mjs <url>");

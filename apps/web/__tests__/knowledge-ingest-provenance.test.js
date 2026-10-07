@@ -40,7 +40,7 @@ describe("knowledge ingest provenance", () => {
       .toBeUndefined();
   });
 
-  it("scopes external lookup and lifecycle updates by user", async () => {
+  it("scopes external lookup by user", async () => {
     supabase.findByExternalIdentity.mockResolvedValue({ id: "saved-1" });
     const query = { error: null };
     const updateEq = vi.fn(() => query);
@@ -62,10 +62,33 @@ describe("knowledge ingest provenance", () => {
       externalId: "ima-42",
     }, null);
 
+  });
+
+  it("lifecycle updates go through the fenced service RPC, scoped by user", async () => {
+    const rpc = vi.fn(async () => ({ data: { ok: true, changed: true }, error: null }));
+    const from = vi.fn();
+    supabase.getSupabase.mockReturnValue({ rpc, from });
+    const repo = createKnowledgeRepository();
+
+    await expect(repo.updateLifecycle("saved-1", { action_state: "converted", corpus_state: "ready" }, { userId: "user-1" }))
+      .resolves.toEqual({ ok: true, changed: true });
+    expect(rpc).toHaveBeenCalledWith("knowledge_lifecycle_convert", { p_user: "user-1", p_saved: "saved-1", p_corpus_ready: true });
     await repo.updateLifecycle("saved-1", { action_state: "converted" }, { userId: "user-1" });
-    expect(from).toHaveBeenCalledWith("saved_urls");
-    expect(update).toHaveBeenCalledWith({ action_state: "converted" });
-    expect(updateEq).toHaveBeenNthCalledWith(1, "id", "saved-1");
-    expect(updateEq).toHaveBeenNthCalledWith(2, "user_id", "user-1");
+    expect(rpc).toHaveBeenLastCalledWith("knowledge_lifecycle_convert", { p_user: "user-1", p_saved: "saved-1", p_corpus_ready: false });
+    expect(from).not.toHaveBeenCalled();
+  });
+
+  it("lifecycle updates refuse without a user, report missing rows and surface RPC errors", async () => {
+    const rpc = vi.fn();
+    supabase.getSupabase.mockReturnValue({ rpc });
+    const repo = createKnowledgeRepository();
+    await expect(repo.updateLifecycle("saved-1", { action_state: "converted" })).rejects.toThrow("user_scope_required");
+    expect(rpc).not.toHaveBeenCalled();
+    rpc.mockResolvedValueOnce({ data: { ok: false, code: "NOT_FOUND" }, error: null });
+    await expect(repo.updateLifecycle("saved-1", { action_state: "converted" }, { userId: "user-1" })).rejects.toThrow("knowledge_not_found");
+    rpc.mockResolvedValueOnce({ data: null, error: { code: "55P03", message: "lock timeout" } });
+    await expect(repo.updateLifecycle("saved-1", { action_state: "converted" }, { userId: "user-1" })).rejects.toMatchObject({ code: "55P03" });
+    // Only the converted transition exists; anything else is a programming error.
+    await expect(repo.updateLifecycle("saved-1", { action_state: "archived" }, { userId: "user-1" })).rejects.toThrow("unsupported_lifecycle_patch");
   });
 });

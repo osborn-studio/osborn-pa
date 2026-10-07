@@ -54,16 +54,24 @@ export function createKnowledgeRepository(scope = {}, { supabase = null } = {}) 
       return { ok: true };
     },
     updateLifecycle: async (id, patch, lifecycleScope = {}) => {
+      // saved_urls sits behind the legacy write fence; the only lifecycle transition is
+      // "converted" (optionally corpus ready), applied by a permitted service RPC.
+      const userId = lifecycleScope.userId || scope.userId || null;
+      if (!userId) throw new Error("user_scope_required");
+      const keys = Object.keys(patch || {});
+      if (patch?.action_state !== "converted"
+        || keys.some((key) => !["action_state", "actionized_at", "corpus_state"].includes(key))
+        || (patch.corpus_state !== undefined && patch.corpus_state !== "ready")) {
+        throw new Error("unsupported_lifecycle_patch");
+      }
       const sb = supabase || getSupabase();
-      // Lifecycle writes go through the service client (RLS bypass), so always
-      // scope by user_id when known — independent of the read-only scopeReads
-      // flag — to keep one user's actionize from touching another's row.
-      const scopedUserId = lifecycleScope.userId || scope.userId || null;
-      let query = sb.from("saved_urls").update(patch).eq("id", id);
-      if (scopedUserId) query = query.eq("user_id", scopedUserId);
-      const { error } = await query;
+      const { data, error } = await sb.rpc("knowledge_lifecycle_convert", {
+        p_user: userId, p_saved: id, p_corpus_ready: patch.corpus_state === "ready",
+      });
       if (error) throw error;
-      return { ok: true };
+      if (data?.code === "NOT_FOUND") throw new Error("knowledge_not_found");
+      if (data?.ok !== true) throw new Error("knowledge_lifecycle_failed");
+      return data;
     },
     enqueue: async (article) => enqueue(article, scope, supabase),
   };
