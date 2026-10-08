@@ -25,7 +25,7 @@ const grains = [{ ordinal: 0, kind: "claim", text: "事实一", quote: null }, {
 const deps = (over = {}) => ({
   extract: vi.fn(async () => grains),
   embed: vi.fn(async (texts) => texts.map(vec)),
-  usage: { add: vi.fn() },
+  makeUsage: () => ({ add: vi.fn() }),
   budgetMs: 50_000, concurrency: 3, dailyCap: 500,
   ...over,
 });
@@ -42,8 +42,8 @@ describe("runGrainWorker", () => {
     const done = db.calls.filter(([n]) => n === "knowledge_grain_job_complete").map(([, a]) => a);
     expect(done[0]).toEqual({ p_user: "u", p_item: "i1", p_token: "t1", p_outcome: "done",
       p_grains: [{ kind: "claim", text: "事实一", quote: null, embedding: vec() }, { kind: "data", text: "事实二", quote: "原文", embedding: vec() }] });
-    expect(d.extract).toHaveBeenCalledWith({ title: "T1", content: body }, expect.objectContaining({ usage: d.usage, signal: expect.any(AbortSignal) }));
-    expect(d.embed).toHaveBeenCalledWith(["事实一", "事实二"], expect.objectContaining({ usage: d.usage, signal: expect.any(AbortSignal) }));
+    expect(d.extract).toHaveBeenCalledWith({ title: "T1", content: body }, expect.objectContaining({ usage: expect.any(Object), signal: expect.any(AbortSignal) }));
+    expect(d.embed).toHaveBeenCalledWith(["事实一", "事实二"], expect.objectContaining({ usage: expect.any(Object), signal: expect.any(AbortSignal) }));
   });
 
   it("records a short body as skipped without calling the model", async () => {
@@ -83,6 +83,26 @@ describe("runGrainWorker", () => {
     expect(await runGrainWorker(db, deps({ extract, concurrency: 2 }))).toMatchObject({ claimed: 5, done: 5 });
     expect(peak).toBe(2);
     expect(db.calls.filter(([n]) => n === "knowledge_grain_jobs_claim").every(([, a]) => a.p_limit <= 2)).toBe(true);
+  });
+
+  it("keeps claiming when a batch held only discarded candidates", async () => {
+    const db = fakeDb([]);
+    const answers = [{ jobs: [], discarded: 4 }, { jobs: [jobOf(1)], discarded: 0 }, { jobs: [], discarded: 0 }];
+    db.rpc.mockImplementation(async (name, args) => {
+      if (name === "knowledge_grain_jobs_claim") return { data: answers.shift(), error: null };
+      return { data: { ok: true, state: args.p_outcome || "queued" }, error: null };
+    });
+    expect(await runGrainWorker(db, deps())).toMatchObject({ claimed: 1, done: 1 });
+  });
+
+  it("gives each article its own usage recorder so no paid attempt is dropped", async () => {
+    const db = fakeDb([jobOf(1), jobOf(2)]);
+    const recorders = [];
+    const d = deps({ usage: undefined, makeUsage: () => { const r = { add: vi.fn() }; recorders.push(r); return r; } });
+    await runGrainWorker(db, d);
+    expect(recorders).toHaveLength(2);
+    expect(d.extract.mock.calls.map(([, o]) => o.usage)).toEqual(recorders);
+    expect(d.embed.mock.calls.map(([, o]) => o.usage)).toEqual(recorders);
   });
 
   it("does not claim when the remaining budget cannot fit an article", async () => {

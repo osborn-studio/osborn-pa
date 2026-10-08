@@ -93,19 +93,23 @@ DECLARE
   v_title text;
   v_token uuid;
   v_out jsonb := '[]';
+  v_claimed integer := 0;
+  v_discarded integer := 0;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('knowledge-grain-claim', 0));
   SELECT count(*) INTO v_used FROM public.knowledge_grain_attempt WHERE claimed_at >= date_trunc('day', clock_timestamp());
   FOR v_job IN
     SELECT * FROM public.knowledge_grain_job
     WHERE (state = 'queued' AND next_run_at <= clock_timestamp()) OR (state = 'leased' AND lease_until <= clock_timestamp())
-    ORDER BY next_run_at, item_id LIMIT v_limit FOR UPDATE SKIP LOCKED
+    -- Scan past discarded candidates (bounded) so they cannot hide valid due jobs.
+    ORDER BY next_run_at, item_id LIMIT v_limit + 100 FOR UPDATE SKIP LOCKED
   LOOP
-    EXIT WHEN v_used >= v_cap;
+    EXIT WHEN v_used >= v_cap OR v_claimed >= v_limit;
     SELECT * INTO v_item FROM public.content_item WHERE user_id = v_job.user_id AND id = v_job.item_id;
     IF NOT FOUND OR v_item.removed_at IS NOT NULL OR v_item.current_revision_id IS NULL THEN
       UPDATE public.knowledge_grain_job SET state = 'failed', lease_token = NULL, lease_until = NULL,
         error_code = 'GRAIN_TARGET_UNAVAILABLE', updated_at = now() WHERE user_id = v_job.user_id AND item_id = v_job.item_id;
+      v_discarded := v_discarded + 1;
       CONTINUE;
     END IF;
     IF v_item.current_revision_id <> v_job.revision_id THEN
@@ -117,6 +121,7 @@ BEGIN
     IF v_job.attempts >= 5 THEN
       UPDATE public.knowledge_grain_job SET state = 'failed', lease_token = NULL, lease_until = NULL,
         error_code = 'GRAIN_ATTEMPTS_EXHAUSTED', updated_at = now() WHERE user_id = v_job.user_id AND item_id = v_job.item_id;
+      v_discarded := v_discarded + 1;
       CONTINUE;
     END IF;
     SELECT left(r.body_text, 8000) INTO v_body FROM public.knowledge_content_revision r
@@ -129,10 +134,11 @@ BEGIN
     INSERT INTO public.knowledge_grain_attempt (user_id, item_id, revision_id, lease_token)
       VALUES (v_job.user_id, v_job.item_id, v_job.revision_id, v_token);
     v_used := v_used + 1;
+    v_claimed := v_claimed + 1;
     v_out := v_out || jsonb_build_array(jsonb_build_object('user_id', v_job.user_id, 'item_id', v_job.item_id,
       'revision_id', v_job.revision_id, 'lease_token', v_token, 'title', coalesce(v_title, ''), 'body', coalesce(v_body, '')));
   END LOOP;
-  RETURN jsonb_build_object('jobs', v_out, 'used_today', v_used, 'cap', v_cap);
+  RETURN jsonb_build_object('jobs', v_out, 'discarded', v_discarded, 'used_today', v_used, 'cap', v_cap);
 END $$;
 
 -- Locks item then job and checks the lease, expiry, removal and current revision.
