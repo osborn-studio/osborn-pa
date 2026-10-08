@@ -33,7 +33,7 @@ export function useMachineAnalysis({savedId,originalBody,sourcePins,accountKey,e
  const refresh=()=>setReload(x=>x+1);
  const enqueue=()=>run(async serial=>{
   if(!current?.pins)throw new Error('来源已更新，请重新加载后授权。');
-  const data=await request({action:'enqueue',authorization_id:crypto.randomUUID(),saved_id:savedId,pins:current.pins,model:'deepseek-flash',authorize_external_processing:true},controller.current.signal);
+  const data=await request({action:'enqueue',authorization_id:crypto.randomUUID(),saved_id:savedId,pins:current.pins,model:'auto',authorize_external_processing:true},controller.current.signal);
   if(serial===live.current)setView({...data,savedId,key});
  });
  const revoke=()=>run(async serial=>{

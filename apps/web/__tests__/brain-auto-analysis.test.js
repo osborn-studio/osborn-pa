@@ -37,7 +37,9 @@ describe("autoAnalyzeSaved", () => {
     const out = await autoAnalyzeSaved({ db: client, userId: OWNER, savedId: SAVED });
     expect(out).toEqual({ state: "queued", job_id: "job-1" });
     expect(client.rpc).toHaveBeenNthCalledWith(1, "brain_machine_access", { p_user: OWNER, p_action: "source", p_input: { saved_id: SAVED } });
-    expect(client.rpc).toHaveBeenNthCalledWith(2, "brain_machine_access", {
+    // No model report yet: the default model (item 10 reads the reported model first).
+    expect(client.rpc).toHaveBeenNthCalledWith(2, "brain_machine_model", { p_user: OWNER, p_action: "get", p_input: {} });
+    expect(client.rpc).toHaveBeenNthCalledWith(3, "brain_machine_access", {
       p_user: OWNER, p_action: "enqueue",
       p_input: { saved_id: SAVED, pins: PINS, model: "deepseek-flash", authorize_external_processing: true,
         authorization_id: autoAnalysisAuthorizationId(PINS.revision_id) },
