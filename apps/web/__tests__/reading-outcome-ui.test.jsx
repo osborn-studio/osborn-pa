@@ -6,7 +6,7 @@ import { createRoot } from 'react-dom/client';
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ReadingOutcome from '../components/knowledge/ReadingOutcome.jsx';
 import { VerdictBadge } from '../components/knowledge/VerdictBadge.jsx';
-import { LABELLING_KEY } from '../components/knowledge/useLabellingMode.js';
+import { LABELLING_KEY, SEEN_KEY, markVerdictSeen } from '../components/knowledge/useLabellingMode.js';
 
 let host, root, calls;
 const reply = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
@@ -43,6 +43,9 @@ it('asks for a before label first, records it blind in labelling mode, then show
   await click(button('有用'));
   expect(calls.at(-1)).toEqual({ action: 'after', saved_id: 's1', label: 'useful', flags: ['action_taken'] });
   expect(host.querySelector('[aria-pressed="true"]').textContent).toContain('有用');
+  // Once an outcome exists, a flag change is saved immediately with that outcome.
+  await click(button('改变了看法'));
+  expect(calls.at(-1)).toEqual({ action: 'after', saved_id: 's1', label: 'useful', flags: ['action_taken', 'changed_view'] });
 });
 
 it('records blind=false outside labelling mode and links to the report', async () => {
@@ -92,4 +95,31 @@ it('renders the calibration report with progress and the insufficient-sample not
   expect(host.textContent).toContain('盲标成对 1 / 20');
   expect(host.querySelector('[role="note"]').textContent).toMatch(/样本不足/);
   expect(host.textContent).toContain('相关性');
+});
+
+
+it('does not record a label as blind when the verdict was already shown for that article', async () => {
+  localStorage.setItem(LABELLING_KEY, 'on');
+  markVerdictSeen('s4');
+  expect(JSON.parse(localStorage.getItem(SEEN_KEY))).toContain('s4');
+  stubFetch(body => reply({ ok: true, outcome: body.action === 'before' ? { before_label: body.label, before_blind: body.blind, after_label: null, after_flags: [] } : null, counts }));
+  await act(async () => root.render(<ReadingOutcome savedId="s4" />));
+  await flush();
+  await click(button('值得读'));
+  expect(calls.at(-1)).toMatchObject({ action: 'before', blind: false });
+});
+
+it('does not record a label as blind when labelling mode was turned on after opening the article', async () => {
+  stubFetch(body => reply({ ok: true, outcome: body.action === 'before' ? { before_label: body.label, before_blind: body.blind, after_label: null, after_flags: [] } : null, counts }));
+  await act(async () => root.render(<ReadingOutcome savedId="s5" />));
+  await flush();
+  await click(host.querySelector('input[type="checkbox"]'));
+  await click(button('略读'));
+  expect(calls.at(-1)).toMatchObject({ action: 'before', blind: false });
+});
+
+it('marks an article verdict as seen when a badge for it is shown', async () => {
+  const machine = { state: 'published', score: 75, verdict: 'read', label: '值得精读' };
+  await act(async () => root.render(<VerdictBadge machine={machine} savedId="s6" />));
+  expect(JSON.parse(localStorage.getItem(SEEN_KEY))).toContain('s6');
 });

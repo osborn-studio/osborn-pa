@@ -13,7 +13,7 @@ import WorkspaceAssign from './WorkspaceAssign';
 import PersonalArticleNotes from './PersonalArticleNotes';
 import { useMachineAnalysis } from './useMachineAnalysis';
 import ReadingOutcome from './ReadingOutcome';
-import { useLabellingMode } from './useLabellingMode.js';
+import { markVerdictSeen, useLabellingMode } from './useLabellingMode.js';
 
 // ── Reading Panel (Reader redesign 2026-09-28) ──
 // Desktop: a top bar with every article action, the article column (only the article and one
@@ -46,6 +46,8 @@ export default function ReadingPanel({ article, content, loading, machineOrigina
   const [outcome, setOutcome] = useState(null);
   useEffect(() => { setOutcome(null); }, [article.id]);
   const verdictHidden = machineEnabled && labelling && !(outcome?.before_label || outcome?.after_label);
+  // Showing the verdict strip or cloud analysis means a later before label is no longer blind.
+  useEffect(() => { if (machineEnabled && !verdictHidden && analysis.artifact) markVerdictSeen(article.id); }, [machineEnabled, verdictHidden, analysis.artifact, article.id]);
   useEffect(() => { setSidebarOpen(readSidebarPreference()); }, []);
   const showSidebar = open => { setSidebarOpen(open); writeSidebarPreference(open); };
   const focus = () => { showSidebar(false); onToggleList?.(false); };
