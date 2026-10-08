@@ -1,0 +1,206 @@
+// @vitest-environment jsdom
+// Reader labels (knowledge loop item 9): before/after buttons, the blind labelling mode hiding
+// Brain's verdict until the before label, and the list badge hidden in labelling mode.
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { it, expect, vi, beforeEach, afterEach } from 'vitest';
+import ReadingOutcome from '../components/knowledge/ReadingOutcome.jsx';
+import { VerdictBadge } from '../components/knowledge/VerdictBadge.jsx';
+import { LABELLING_KEY, SEEN_KEY, markVerdictSeen } from '../components/knowledge/useLabellingMode.js';
+
+let host, root, calls;
+const reply = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
+function stubFetch(handler) {
+  calls = [];
+  vi.stubGlobal('fetch', vi.fn(async (url, init) => { const body = JSON.parse(init.body); calls.push(body); return handler(body); }));
+}
+const counts = { before: 0, after: 0, paired_blind: 0 };
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); localStorage.clear(); host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
+const flush = () => act(async () => { await new Promise(r => setTimeout(r, 0)); });
+const click = el => act(async () => { el.click(); await new Promise(r => setTimeout(r, 0)); });
+const button = text => [...host.querySelectorAll('button')].find(b => b.textContent.includes(text));
+
+it('asks for a before label first, records it blind in labelling mode, then shows the after choices', async () => {
+  localStorage.setItem(LABELLING_KEY, 'on');
+  let outcome = null;
+  stubFetch(body => {
+    if (body.action === 'before') outcome = { before_label: body.label, before_blind: body.blind, after_label: null, after_flags: [] };
+    if (body.action === 'after') outcome = { ...outcome, after_label: body.label, after_flags: body.flags };
+    return reply({ ok: true, outcome, counts: { ...counts, before: outcome ? 1 : 0 } });
+  });
+  const onChange = vi.fn();
+  await act(async () => root.render(<ReadingOutcome savedId="s1" onChange={onChange} />));
+  await flush();
+  expect(calls[0]).toEqual({ action: 'get', saved_id: 's1' });
+  expect(host.textContent).toContain('读前判断');
+  expect(button('读后')).toBeUndefined();
+  await click(button('略读'));
+  expect(calls.at(-1)).toEqual({ action: 'before', saved_id: 's1', label: 'skim', blind: true });
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ before_label: 'skim' }));
+  expect(host.textContent).toContain('读前：略读');
+  await click(button('采取了行动'));
+  await click(button('有用'));
+  expect(calls.at(-1)).toEqual({ action: 'after', saved_id: 's1', label: 'useful', flags: ['action_taken'] });
+  expect(host.querySelector('[aria-pressed="true"]').textContent).toContain('有用');
+  // Once an outcome exists, a flag change is saved immediately with that outcome.
+  await click(button('改变了看法'));
+  expect(calls.at(-1)).toEqual({ action: 'after', saved_id: 's1', label: 'useful', flags: ['action_taken', 'changed_view'] });
+});
+
+it('records blind=false outside labelling mode and links to the report', async () => {
+  stubFetch(body => reply({ ok: true, outcome: body.action === 'before' ? { before_label: body.label, before_blind: body.blind, after_label: null, after_flags: [] } : null, counts }));
+  await act(async () => root.render(<ReadingOutcome savedId="s2" />));
+  await flush();
+  await click(button('值得读'));
+  expect(calls.at(-1)).toMatchObject({ action: 'before', label: 'worth_reading', blind: false });
+  expect(host.querySelector('a[href="/knowledge/outcomes"]')).not.toBeNull();
+});
+
+it('shows a refusal without losing the existing label', async () => {
+  stubFetch(body => body.action === 'get'
+    ? reply({ ok: true, outcome: { before_label: 'skip', before_blind: true, after_label: null, after_flags: [] }, counts })
+    : reply({ error: { code: 'OUTCOME_UNAVAILABLE' } }, 503));
+  await act(async () => root.render(<ReadingOutcome savedId="s3" />));
+  await flush();
+  await click(button('没用'));
+  expect(host.querySelector('[role="alert"]').textContent).toMatch(/未保存/);
+  expect(host.textContent).toContain('读前：不读');
+});
+
+it('hides list and plan verdict badges in labelling mode', async () => {
+  const machine = { state: 'published', score: 75, verdict: 'read', label: '值得精读' };
+  await act(async () => root.render(<VerdictBadge machine={machine} />));
+  expect(host.querySelector('[data-verdict]')).not.toBeNull();
+  await act(async () => { localStorage.setItem(LABELLING_KEY, 'on'); window.dispatchEvent(new Event('pa-labelling-mode')); });
+  expect(host.querySelector('[data-verdict]')).toBeNull();
+});
+
+it('ReadingPanel hides the verdict strip and cloud analysis until the article is labelled in labelling mode', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync('components/knowledge/ReadingPanel.jsx', 'utf8'); // vitest runs from apps/web
+  expect(src).toMatch(/const verdictHidden = machineEnabled && \(labelling \|\| !labellingReady\) && !\(outcome\?\.before_label \|\| outcome\?\.after_label\)/);
+  expect(src).toMatch(/machineEnabled && !verdictHidden && <MachineAnalysis/);
+  expect(src).toMatch(/\{machineEnabled && <ReadingOutcome key=\{article\.id\} savedId=\{article\.id\} onChange=\{setOutcome\} \/>\}\n\s+\{!verdictHidden && <VerdictStrip/);
+});
+
+it('renders the calibration report with progress and the insufficient-sample note', async () => {
+  const { default: OutcomeReport } = await import('../components/knowledge/OutcomeReport.jsx');
+  const { buildOutcomeReport } = await import('../app/api/lib/knowledge/outcome-report.js');
+  const report = buildOutcomeReport([{ before_label: 'skim', before_blind: true, before_verdict: { state: 'published', conclusion: 'defer', values: [2, 2, 2, 2, 2, 2, 2, 2] }, after_label: 'useful', after_flags: [] }]);
+  stubFetch(body => reply({ report }));
+  await act(async () => root.render(<OutcomeReport />));
+  await flush();
+  expect(calls[0]).toEqual({ action: 'report' });
+  expect(host.textContent).toContain('盲标成对 1 / 20');
+  expect(host.querySelector('[role="note"]').textContent).toMatch(/样本不足/);
+  expect(host.textContent).toContain('相关性');
+});
+
+
+it('does not record a label as blind when the verdict was already shown for that article', async () => {
+  localStorage.setItem(LABELLING_KEY, 'on');
+  markVerdictSeen('s4');
+  expect(JSON.parse(localStorage.getItem(SEEN_KEY))).toContain('s4');
+  stubFetch(body => reply({ ok: true, outcome: body.action === 'before' ? { before_label: body.label, before_blind: body.blind, after_label: null, after_flags: [] } : null, counts }));
+  await act(async () => root.render(<ReadingOutcome savedId="s4" />));
+  await flush();
+  await click(button('值得读'));
+  expect(calls.at(-1)).toMatchObject({ action: 'before', blind: false });
+});
+
+it('does not record a label as blind when labelling mode was turned on after opening the article', async () => {
+  stubFetch(body => reply({ ok: true, outcome: body.action === 'before' ? { before_label: body.label, before_blind: body.blind, after_label: null, after_flags: [] } : null, counts }));
+  await act(async () => root.render(<ReadingOutcome savedId="s5" />));
+  await flush();
+  await click(host.querySelector('input[type="checkbox"]'));
+  await click(button('略读'));
+  expect(calls.at(-1)).toMatchObject({ action: 'before', blind: false });
+});
+
+it('marks an article verdict as seen when a badge for it is shown', async () => {
+  const machine = { state: 'published', score: 75, verdict: 'read', label: '值得精读' };
+  await act(async () => root.render(<VerdictBadge machine={machine} savedId="s6" />));
+  expect(JSON.parse(localStorage.getItem(SEEN_KEY))).toContain('s6');
+});
+
+it('never shows or marks a verdict as seen when a badge mounts with labelling mode already on', async () => {
+  localStorage.setItem(LABELLING_KEY, 'on');
+  const machine = { state: 'published', score: 75, verdict: 'read', label: '值得精读' };
+  await act(async () => root.render(<VerdictBadge machine={machine} savedId="s7" />));
+  expect(host.querySelector('[data-verdict]')).toBeNull();
+  expect(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')).not.toContain('s7');
+});
+
+it('ignores a label response that arrives after the article was closed', async () => {
+  let release;
+  stubFetch(body => body.action === 'get'
+    ? reply({ ok: true, outcome: null, counts })
+    : new Promise(r => { release = () => r(reply({ ok: true, outcome: { before_label: 'skim', before_blind: false, after_label: null, after_flags: [] }, counts })); }));
+  const onChange = vi.fn();
+  await act(async () => root.render(<ReadingOutcome savedId="s8" onChange={onChange} />));
+  await flush();
+  onChange.mockClear();
+  await act(async () => { button('略读').click(); });
+  await act(async () => root.render(<div />));
+  await act(async () => { release(); await new Promise(r => setTimeout(r, 0)); });
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it('reloads the stored outcome when a before label was already committed', async () => {
+  let gets = 0;
+  stubFetch(body => {
+    if (body.action === 'get') return reply({ ok: true, outcome: gets++ ? { before_label: 'skim', before_blind: true, after_label: null, after_flags: [] } : null, counts });
+    return reply({ error: { code: 'OUTCOME_BEFORE_IMMUTABLE' } }, 409);
+  });
+  const onChange = vi.fn();
+  await act(async () => root.render(<ReadingOutcome savedId="s9" onChange={onChange} />));
+  await flush();
+  await click(button('略读'));
+  await flush();
+  expect(calls.at(-1)).toEqual({ action: 'get', saved_id: 's9' });
+  expect(host.textContent).toContain('读前：略读');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ before_label: 'skim' }));
+});
+
+it('hides an analysis-derived search snippet in labelling mode and marks it seen when shown', async () => {
+  const { default: ListItem } = await import('../components/knowledge/ListItem.jsx');
+  const article = { id: 's10', url: 'https://example.com/a', title: 'A', created_at: new Date().toISOString(), tags: [],
+    search: { fields: ['analysis'], snippet: 'Brain 认为值得精读' } };
+  const noop = () => {};
+  localStorage.setItem(LABELLING_KEY, 'on');
+  await act(async () => root.render(<ListItem article={article} onClick={noop} onToggleRead={noop} onToggleStar={noop} />));
+  expect(host.textContent).not.toContain('Brain 认为值得精读');
+  expect(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')).not.toContain('s10');
+  await act(async () => { localStorage.setItem(LABELLING_KEY, 'off'); window.dispatchEvent(new Event('pa-labelling-mode')); });
+  expect(host.textContent).toContain('Brain 认为值得精读');
+  expect(JSON.parse(localStorage.getItem(SEEN_KEY))).toContain('s10');
+});
+
+it('restores the saved flags when a flag change fails to save', async () => {
+  stubFetch(body => body.action === 'get'
+    ? reply({ ok: true, outcome: { before_label: 'skim', before_blind: true, after_label: 'useful', after_flags: [] }, counts })
+    : reply({ error: { code: 'OUTCOME_UNAVAILABLE' } }, 503));
+  await act(async () => root.render(<ReadingOutcome savedId="s11" />));
+  await flush();
+  await click(button('采取了行动'));
+  expect(host.querySelector('[role="alert"]').textContent).toMatch(/未保存/);
+  expect(button('采取了行动').getAttribute('aria-checked')).toBe('false');
+});
+
+it('reports a failed load with a retry instead of offering fresh labels', async () => {
+  let gets = 0;
+  stubFetch(body => gets++ === 0
+    ? reply({ error: { code: 'OUTCOME_UNAVAILABLE' } }, 503)
+    : reply({ ok: true, outcome: { before_label: 'skip', before_blind: true, after_label: 'neutral', after_flags: [] }, counts }));
+  await act(async () => root.render(<ReadingOutcome savedId="s12" />));
+  await flush();
+  expect(host.querySelector('[role="alert"]').textContent).toMatch(/读取失败/);
+  expect(button('值得读')).toBeUndefined();
+  expect(button('有用')).toBeUndefined();
+  await click(button('重试'));
+  await flush();
+  expect(host.textContent).toContain('读前：不读');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+});
