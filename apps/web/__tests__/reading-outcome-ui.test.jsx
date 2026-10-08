@@ -188,3 +188,19 @@ it('restores the saved flags when a flag change fails to save', async () => {
   expect(host.querySelector('[role="alert"]').textContent).toMatch(/未保存/);
   expect(button('采取了行动').getAttribute('aria-checked')).toBe('false');
 });
+
+it('reports a failed load with a retry instead of offering fresh labels', async () => {
+  let gets = 0;
+  stubFetch(body => gets++ === 0
+    ? reply({ error: { code: 'OUTCOME_UNAVAILABLE' } }, 503)
+    : reply({ ok: true, outcome: { before_label: 'skip', before_blind: true, after_label: 'neutral', after_flags: [] }, counts }));
+  await act(async () => root.render(<ReadingOutcome savedId="s12" />));
+  await flush();
+  expect(host.querySelector('[role="alert"]').textContent).toMatch(/读取失败/);
+  expect(button('值得读')).toBeUndefined();
+  expect(button('有用')).toBeUndefined();
+  await click(button('重试'));
+  await flush();
+  expect(host.textContent).toContain('读前：不读');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+});
