@@ -1,5 +1,6 @@
 import { parseStrict } from '../bridge/json.js';
 import { UUID, exact, fail, validatePins, validateAnalysis, analysisDigest, authorizeWorker } from './contract.js';
+import { BRAIN_MODELS, currentBrainModel } from './model.js';
 const fields = {
  shadow_authorize:['grant_id','job_id','pins','authorize_typesafe'], shadow_revoke:['grant_id','job_id'], shadow_check:['grant_id','job_id'],
  source:['saved_id'], enqueue:['saved_id','pins','model','authorize_external_processing','authorization_id'],
@@ -27,14 +28,18 @@ export function createHandler({worker=false,env,authenticate,supabase}) {
    else {identity=await authenticate(request);owner=identity.userId;if(!UUID.test(owner||'')||owner!==config.OWNER_USER_ID||!['session','integration_token'].includes(identity.source))fail('scope_denied');}
    const body=await input(request),action=body?.action;
    if(!Object.hasOwn(fields,action)||worker!==workerActions.has(action))fail('invalid_request');
-   exact(body,['action',...fields[action]],'invalid_request');
+   // A worker reports its configured model on claim (item 10); older workers send none.
+   const claimModel=action==='claim'&&Object.hasOwn(body,'model');
+   if(claimModel&&!BRAIN_MODELS.includes(body.model))fail('invalid_request');
+   const {model:reportedModel,...claimBody}=claimModel?body:{model:undefined};
+   exact(claimModel?claimBody:body,['action',...fields[action]],'invalid_request');
    for(const key of ['saved_id','job_id','event_id','request_id','receipt_id','authorization_id','execution_id','grant_id'])if(Object.hasOwn(body,key)&&!UUID.test(body[key]))fail('invalid_request');
    if(action.startsWith('shadow_')&&action!=='shadow_revoke'&&config.BRAIN_JEV_GRANTS_ENABLED!=='owner')fail('machine_disabled');
    if(['shadow_authorize','shadow_revoke'].includes(action)&&identity.source!=='session')fail('session_required');
    if(action==='shadow_authorize'){validatePins(body.pins);if(body.authorize_typesafe!==true)fail('invalid_request');}
    if(action==='feedback_replay'&&body.after_event_id!==null&&(typeof body.after_event_id!=='string'||!UUID.test(body.after_event_id)))fail('invalid_request');
    if(action==='feedback'&&identity.source!=='session')fail('session_required');
-   if(action==='enqueue') {validatePins(body.pins);if(body.saved_id!==body.pins.saved_id||body.authorize_external_processing!==true||!['deepseek-flash','deepseek-v4-pro'].includes(body.model))fail('invalid_request');}
+   if(action==='enqueue') {validatePins(body.pins);if(body.saved_id!==body.pins.saved_id||body.authorize_external_processing!==true||!(body.model==='auto'||BRAIN_MODELS.includes(body.model)))fail('invalid_request');}
    if(action==='feedback'&&(!Number.isSafeInteger(body.expected_revision)||body.expected_revision<0||!['useful','not_useful','needs_correction'].includes(body.value)))fail('invalid_request');
    if(action==='report'&&!['invalid_source','provider_auth','quota','outcome_unknown','validation','dependency_unavailable'].includes(body.error_code))fail('invalid_request');
    const sb=supabase();
@@ -44,7 +49,13 @@ export function createHandler({worker=false,env,authenticate,supabase}) {
     if(!data.ok)fail(/^BRAIN_[A-Z_]+$/.test(data.code||'')?data.code:'source_unavailable');
     return data;
    };
-   const {action:_,...payload}=body;
+   if(claimModel){
+    // Best effort: a lost report never blocks work; the next claim reports again.
+    try{await sb.rpc('brain_machine_model',{p_user:owner,p_action:'report',p_input:{model:reportedModel}});}catch{}
+   }
+   const {action:_,...payload}=claimModel?claimBody:body;
+   // "auto": the model the cloud worker last reported, so a switched Brain does not hold the job.
+   if(action==='enqueue'&&payload.model==='auto')payload.model=await currentBrainModel(sb,owner);
    if(action==='publish') {
     if(analysisDigest(body.analysis)!==body.digest)fail('digest_conflict');
     let source;
