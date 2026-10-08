@@ -26,7 +26,8 @@ jobs:
         node: [22, 24]
     services:
       postgres:
-        image: postgres:17
+        # Postgres 17 with pgvector (grain embeddings, knowledge loop item 7).
+        image: pgvector/pgvector:pg17
         env:
           # Disposable synthetic fixtures only; never uses application credentials.
           POSTGRES_HOST_AUTH_METHOD: trust
@@ -137,6 +138,8 @@ jobs:
         run: node apps/web/scripts/test-knowledge-lifecycle-convert-db.mjs
       - name: PostgreSQL legacy fence cutover (plan, rehearsal, drift refusal, atomic apply)
         run: node apps/web/scripts/test-knowledge-fence-cutover-db.mjs
+      - name: PostgreSQL grain jobs (enqueue, capped claims, lease-checked replacement, revision-scoped retrieval)
+        run: node apps/web/scripts/test-knowledge-grain-jobs-db.mjs
       - name: Brain machine health (stall alert) PostgreSQL contract
         run: node apps/web/scripts/test-brain-machine-health-db.mjs
       - name: Machine analysis Reader and feedback in Chromium

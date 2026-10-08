@@ -4,7 +4,6 @@ import { getServiceSupabase } from "../knowledge/supabase.js";
 import { channelImportEligible, guardLegacySave, importChannelArticle } from "../knowledge/channel-import.js";
 import { createActivityRepository } from "../repositories/activity-supabase.js";
 import { persistCanonical } from "../knowledge/canonical-store.js";
-import { extractAndStoreGrains } from "../knowledge/grain-store.js";
 import { createKnowledgeRepository } from "../repositories/knowledge-supabase.js";
 import { createReviewRepository } from "../repositories/review-supabase.js";
 import { createNotionGoalRepository } from "../repositories/notion-goals.js";
@@ -121,7 +120,6 @@ export function createKnowledgeService(scope = {}) {
           reviewRepo,
           activityRepo,
           persistCanonical: (args) => persistCanonical(args, effScope),
-          enrichGrains: (args) => extractAndStoreGrains(args, effScope),
           userId,
           signal: context.signal,
           preExtracted,
