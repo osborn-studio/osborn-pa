@@ -25,7 +25,10 @@ begin
     select case when r.receipt->>'decision' in ('promote','rollback') and r.receipt->>'active'=pol.artifact
      then jsonb_build_object('decision',r.receipt->>'decision','from',r.receipt->>'active','target',r.receipt->>'recommended','request_id',r.id,'created_at',r.created_at) end
     from brain_reading_private.policy_operation r
+    -- Same 30-day window as the evidence and hold pruning: a superseding hold is always newer, so a
+    -- pruned hold can never revive an older recommendation.
     where r.actor=p_actor and r.runtime_generation=pol.runtime_generation and r.receipt->>'criteria_version'='explicit-outcomes/1' and r.receipt ? 'applied'
+     and r.created_at>now()-interval '30 days'
     order by r.created_at desc limit 1) end,'learning_disabled_reason',(select disabled_reason from brain_reading_private.learning_config where singleton),'learning_enabled',coalesce(pol.operator_id=p_actor and acct.clearing is null and acct.runtime_generation=pol.runtime_generation and (p_input->>'runtime_generation')::bigint=pol.runtime_generation and cfg and pol.enabled and pol.traffic_class='personal' and acct.state#>>'{profile,personalization_enabled}'='true',false));
  end if;
  perform set_config('lock_timeout','5s',true);perform pg_advisory_xact_lock(18673921,4);
