@@ -69,10 +69,10 @@ describe("semanticHits (knowledge loop item 7)", () => {
   it("embeds the query and asks the service RPC with filters, exclusions and one bounded deadline", async () => {
     const db = semanticDb(hits);
     const embed = vi.fn(async () => vector);
-    const out = await semanticHits(db, OWNER, "  开源模型 ", { embed, exclude: new Set(["s2"]), filters: { status: "unread", tag: null } });
+    const out = await semanticHits(db, OWNER, "  开源模型 ", { embed, exclude: new Set(["s2"]), filters: { status: "unread", tag: null }, machine: true });
     expect(embed).toHaveBeenCalledWith("开源模型", expect.objectContaining({ signal: expect.any(AbortSignal) }));
     expect(db.rpc).toHaveBeenCalledWith("knowledge_semantic_search", {
-      p_user: OWNER, p_embedding: `[${vector.join(",")}]`, p_limit: 30, p_max_distance: 0.6, p_filters: { status: "unread" }, p_exclude: ["s2"],
+      p_user: OWNER, p_embedding: `[${vector.join(",")}]`, p_limit: 30, p_max_distance: 0.6, p_filters: { status: "unread" }, p_exclude: ["s2"], p_machine: true,
     });
     expect(db.signals[0]).toBe(embed.mock.calls[0][1].signal);
     expect(out).toEqual([
@@ -91,6 +91,7 @@ describe("semanticHits (knowledge loop item 7)", () => {
     const db = semanticDb([]);
     await semanticHits(db, OWNER, "x", { embed: vi.fn(async () => vector), exclude: new Set(Array.from({ length: 600 }, (_, i) => `s${i}`)) });
     expect(db.rpc.mock.calls[0][1].p_exclude).toHaveLength(500);
+    expect(db.rpc.mock.calls[0][1].p_machine).toBe(false);
     await expect(semanticHits(semanticDb(null, { code: "57014" }), OWNER, "x", { embed: vi.fn(async () => vector) })).rejects.toBeTruthy();
   });
 });
@@ -99,14 +100,14 @@ describe("knowledge-list route wiring", () => {
   const SRC = readFileSync(new URL("../app/api/knowledge-list/route.js", import.meta.url), "utf8");
   it("uses ranked search for owner queries outside a workspace and keeps the title match otherwise", () => {
     expect(SRC).toMatch(/const searchFilters = \{ status, folder, tag/);
-    expect(SRC).toMatch(/searchKnowledge\(serviceDb, userId, q, searchFilters,/);
-    expect(SRC).toMatch(/machine: process\.env\.BRAIN_MACHINE_ENABLED === "owner"/);
+    expect(SRC).toMatch(/searchKnowledge\(serviceDb, userId, q, searchFilters, \{ machine \}\)/);
+    expect(SRC).toMatch(/const machine = process\.env\.BRAIN_MACHINE_ENABLED === "owner"/);
     expect(SRC).toMatch(/query\.in\("id", searchIds\)/);
     expect(SRC).toMatch(/query\.ilike\("title", `%\$\{q\}%`\)/);
     expect(SRC).toMatch(/orderSearchPage\(/);
   });
   it("appends semantically related articles after the keyword hits, falling back to keyword-only on failure", () => {
-    expect(SRC).toMatch(/semanticHits\(serviceDb, userId, q, \{ filters: searchFilters, exclude:/);
+    expect(SRC).toMatch(/semanticHits\(serviceDb, userId, q, \{ filters: searchFilters, machine, exclude:/);
     expect(SRC).toMatch(/catch \{ semantic = \[\]; \}/);
     expect(SRC).toMatch(/searchHits = \[\.\.\.lexicalHits, \.\.\.semantic\]/);
   });
