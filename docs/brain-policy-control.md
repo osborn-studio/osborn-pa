@@ -88,7 +88,7 @@ wrote `brain_reading_private.policy.artifact` directly and skipped the activatio
   - `request_id`.
 - The receipt in `policy_operation` is the durable record. Pruning removes only `hold` receipts and strips `stats` after 30 days.
 - `brain_learning_access('status')` and the control route's `status` both return `learning_recommendation`, which is either `{decision, from, target, request_id, created_at}` or `null`.
-  - It is the latest evaluation, and only while it still applies to the active artifact.
+  - It is the latest evaluation from the last 30 days, and only while it still applies to the active artifact.
   - The control route also drops a recommendation whose target is not bundled.
   - A learner outage never fails `status`.
 
