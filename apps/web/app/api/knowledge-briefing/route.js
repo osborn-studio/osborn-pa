@@ -8,6 +8,7 @@ import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 import { getUserTimezone } from "../lib/user-settings.js";
 import { localDateISO } from "../../../lib/i18n/timezone.js";
 import { Redis } from "@upstash/redis";
+import { createHash } from "node:crypto";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
 
 async function auth(request) {
@@ -28,6 +29,15 @@ async function briefingSources(userId, savedIds) {
   } catch {
     return new Map();
   }
+}
+
+// Fingerprint of the Brain summaries a briefing was generated from (null where none was used), so a
+// cached briefing is served only while exactly those summaries are still visible.
+function analysisKeys(ids, sourceOf) {
+  return Object.fromEntries([...ids].sort().map((id) => {
+    const summary = sourceOf.get(id)?.analysis_summary;
+    return [id, summary ? createHash("sha256").update(summary).digest("hex") : null];
+  }));
 }
 
 function isChinese(text) {
@@ -63,7 +73,15 @@ export async function GET(request) {
   if (redis && mode === "morning") {
     try {
       const cached = await redis.get(cacheKey);
-      if (cached) return Response.json(cached);
+      if (cached) {
+        const { _analysisKeys: keys, ...body } = cached;
+        const ids = Array.isArray(body.articles) ? body.articles.map((a) => a.id) : [];
+        const usedAnalysis = keys && Object.values(keys).some(Boolean);
+        // Revalidate Brain-derived text: revocation, changed pins or disabled analysis invalidate it.
+        if (!usedAnalysis || JSON.stringify(analysisKeys(ids, await briefingSources(userId, ids))) === JSON.stringify(keys)) {
+          return Response.json(body);
+        }
+      }
     } catch {}
   }
 
@@ -222,7 +240,8 @@ Output JSON: {"items":[{"idx":0,"brief":"..."},...]}`
 
     // Cache morning briefing for the rest of the day
     if (redis && mode === "morning" && briefingArticles.length > 0) {
-      try { await redis.set(cacheKey, result, { ex: 18 * 3600 }); } catch {} // expire at ~midnight
+      const keys = analysisKeys(selected.map((a) => a.id), new Map(selected.map((a) => [a.id, { analysis_summary: a._analysis }])));
+      try { await redis.set(cacheKey, { ...result, _analysisKeys: keys }, { ex: 18 * 3600 }); } catch {} // expire at ~midnight
     }
 
     return Response.json(result);
