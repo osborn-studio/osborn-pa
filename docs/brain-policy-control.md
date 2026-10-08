@@ -72,3 +72,32 @@ user deletion. Existing account/event/plan deletion remains governed by the prio
 reading-loop cleanup procedure; this change does not claim a new global account
 erasure mechanism. The legacy RPC's only recursive path is commit → load and
 is exercised by the real database harness. No recursive restore exists.
+
+## W4b learner: recommend only (2026-10-08, knowledge loop item 9)
+
+Migration `20261008140000_brain_learning_recommend.sql` closes audit B2. Previously `evaluate`
+wrote `brain_reading_private.policy.artifact` directly and skipped the activation gates.
+
+**What changes**
+- `evaluate` uses the same evidence and the same Wilson gates as before.
+- It no longer changes the policy. It returns `decision` (`hold`, `promote` or `rollback`) plus:
+  - `applied:false`;
+  - `recommended` (the target artifact);
+  - `active` (unchanged);
+  - `generation` (unchanged);
+  - `request_id`.
+- The receipt in `policy_operation` is the durable record. Pruning removes only `hold` receipts and strips `stats` after 30 days.
+- `brain_learning_access('status')` and the control route's `status` both return `learning_recommendation`, which is either `{decision, from, target, request_id, created_at}` or `null`.
+  - It is the latest evaluation from the last 30 days, and only while it still applies to the active artifact.
+  - The control route also drops a recommendation whose target is not bundled.
+  - A learner outage never fails `status`.
+
+**How the owner applies a recommendation**
+- **Promote:** `POST /api/brain-policy-control {action:'activate', target, reason:'owner_reviewed', …}`. This runs the bundle check, the preflight and the generation CAS.
+- **Rollback to the baseline:** `{action:'rollback', reason:'baseline_recovery', …}`.
+
+**What stays off**
+Automatic learning is still disabled: `learning_config.enabled=false` and `BRAIN_LEARNING_AUTOMATION` unset. Turning on the evaluate cron would now only produce recommendations.
+
+**Rollback**
+`supabase/rollbacks/20261008140000_brain_learning_recommend.sql` restores the previous learner definition. Keep learning disabled if you use it.

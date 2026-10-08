@@ -24,6 +24,7 @@ try{
  create table brain_reading_private.policy_operation(actor uuid,runtime_generation bigint,id uuid,request jsonb,receipt jsonb,created_at timestamptz);
  create function brain_reading_private.source_authorized(uuid,jsonb) returns jsonb language sql as $$select case when $2->>'authorized'='true' then '{}'::jsonb else null end$$;`);
  sql(readFileSync(new URL('../../../supabase/migrations/20260924130000_brain_policy_learning.sql',import.meta.url),'utf8'));
+ sql(readFileSync(new URL('../../../supabase/migrations/20261008140000_brain_learning_recommend.sql',import.meta.url),'utf8'));
  assert.equal(call('status').learning_enabled,false);assert.equal(call('status',{},other).learning_enabled,false);
  assert.equal(call('evaluate').code,'LEARNING_DISABLED');call('configure',{enabled:true,generation:1,request_id:randomUUID()});
  let generation=2;
@@ -39,10 +40,26 @@ try{
   first||={epoch:1,plan_id:plan,body_hash:hash};
  }
  sql(`update brain_reading_private.account set state=jsonb_set(state,'{targets}',${j(targets)})`);
- const r=evaluate();assert.equal(r.decision,'promote');assert.equal(r.active,candidate);generation=3;
+ // Recommend only: the learner never writes the policy; the owner applies it through activate.
+ const r=evaluate();assert.equal(r.decision,'promote');assert.equal(r.applied,false);assert.equal(r.recommended,candidate);assert.equal(r.active,base);assert.equal(r.generation,2);
+ assert.equal(sql('select artifact||generation from brain_reading_private.policy'),base+'2');
+ assert.deepEqual(call('status').learning_recommendation,{decision:'promote',from:base,target:candidate,request_id:r.request_id,created_at:call('status').learning_recommendation.created_at});
+ assert.equal(call('status',{},other).learning_recommendation,null);
+ // Simulates the owner's reviewed activation; the old recommendation no longer applies.
+ sql(`update brain_reading_private.policy set artifact=${q(candidate)},generation=3`);generation=3;
+ assert.equal(call('status').learning_recommendation,null);
  assert.equal(call('exposure',first).ok,true);assert.equal(sql('select count(*) from brain_reading_private.exposure'),'60');
  sql(`update brain_reading_private.event set input=jsonb_set(input,'{value}',case when input->>'value'='useful' then '"not_useful"'::jsonb else '"useful"'::jsonb end)`);
- const rollback=evaluate();assert.equal(rollback.decision,'rollback');assert.equal(rollback.active,base);generation=4;
+ const rollback=evaluate();assert.equal(rollback.decision,'rollback');assert.equal(rollback.applied,false);assert.equal(rollback.recommended,base);assert.equal(rollback.active,candidate);
+ assert.equal(sql('select artifact from brain_reading_private.policy'),candidate);assert.equal(call('status').learning_recommendation.target,base);
+ // A later hold supersedes the recommendation, and pruning that hold after 30 days must not revive it.
+ sql("update brain_reading_private.account set state=jsonb_set(state,'{targets}','{}')");
+ assert.equal(evaluate().decision,'hold');assert.equal(call('status').learning_recommendation,null);
+ sql("update brain_reading_private.policy_operation set created_at=created_at-interval '31 days' where receipt ? 'applied'");
+ sql('set role service_role;select public.brain_learning_prune()');
+ assert.equal(sql("select count(*) from brain_reading_private.policy_operation where receipt->>'decision'='hold' and receipt ? 'applied'"),'0');
+ assert.equal(call('status').learning_recommendation,null);
+ sql(`update brain_reading_private.account set state=jsonb_set(state,'{targets}',${j(targets)})`);
  sql("update brain_reading_private.policy set traffic_class='synthetic'");assert.equal(evaluate().code,'LEARNING_DISABLED');
  sql("update brain_reading_private.policy set traffic_class='personal';update brain_reading_private.account set state=jsonb_set(state,'{targets}','{}')");assert.equal(evaluate().decision,'hold');
  sql(`update brain_reading_private.policy set artifact=${q(candidate)};update brain_reading_private.account set epoch=2`);
@@ -50,5 +67,5 @@ try{
  assert.equal(sql('select count(*) from brain_reading_private.exposure'),'0');
  assert.equal(sql("select count(*) from brain_reading_private.policy_operation where receipt->>'criteria_version'='explicit-outcomes/1'"),'0');
  assert.throws(()=>sql(`set role authenticated;select public.brain_learning_access(${q(user)},'status','{}')`));
- console.log('PASS: default off, owner ACL, empty hold, explicit outcomes, deduped exposure, promotion, rollback, synthetic rejection, undo exclusion, epoch fence');
+ console.log('PASS: default off, owner ACL, empty hold, explicit outcomes, deduped exposure, recommend-only promotion and rollback, stale recommendation hidden, synthetic rejection, undo exclusion, epoch fence');
 }finally{if(made)sql(`drop database ${db}`,'postgres');}
