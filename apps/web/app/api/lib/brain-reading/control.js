@@ -14,7 +14,14 @@ export function createPolicyControl({reading,control,learning,ledger,policy=runP
  return async(user,v,actor_kind='control_bearer')=>{
   if(v.action==='pause')return call(user,'pause',{...v,actor_kind});
   const epoch=await sync(user);
-  if(v.action==='status'){const r=await call(user,'status',{runtime_generation:ledger.generation});return {...r,epoch,bundled:REGISTRY.map(({artifact,version})=>({artifact,version})),candidate:CANDIDATE,deploy_manifest:MANIFEST_HASH,compatible:r.manifest_hash===MANIFEST_HASH};}
+  if(v.action==='status'){
+   const r=await call(user,'status',{runtime_generation:ledger.generation});
+   // The learner only recommends; the owner applies it with activate/rollback. Status never depends on it.
+   let rec=null;
+   try{const l=learning&&await learning(user,'status',{runtime_generation:ledger.generation});rec=l?.learning_recommendation??null;}catch{rec=null;}
+   if(rec&&!REGISTRY.some(x=>x.artifact===rec.target))rec=null;
+   return {...r,epoch,bundled:REGISTRY.map(({artifact,version})=>({artifact,version})),candidate:CANDIDATE,deploy_manifest:MANIFEST_HASH,compatible:r.manifest_hash===MANIFEST_HASH,learning_recommendation:rec};
+  }
   if(['learning_configure','learning_evaluate'].includes(v.action)){
    if(v.runtime_generation!==ledger.generation)fail('RUNTIME_STALE');
    if(v.action==='learning_evaluate'){if(![BASELINE,CANDIDATE].every(a=>REGISTRY.some(p=>p.artifact===a)))fail('POLICY_NOT_BUNDLED');await preflight(policy);}
