@@ -55,7 +55,7 @@ export function createHandler({worker=false,env,authenticate,supabase}) {
    }
    const {action:_,...payload}=claimModel?claimBody:body;
    // "auto": the model the cloud worker last reported, so a switched Brain does not hold the job.
-   if(action==='enqueue'&&payload.model==='auto')payload.model=await currentBrainModel(sb,owner);
+   if(action==='enqueue'&&payload.model==='auto')payload.model=await currentBrainModel(sb,owner,payload.authorization_id);
    if(action==='publish') {
     if(analysisDigest(body.analysis)!==body.digest)fail('digest_conflict');
     let source;

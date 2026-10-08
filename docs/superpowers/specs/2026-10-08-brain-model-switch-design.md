@@ -14,6 +14,7 @@ Owner decision (2026-10-08): option "allow-list + report".
   - A valid model is recorded best effort; a failed report never blocks the claim.
   - Older workers send no model and keep working.
 - **Reader enqueue:** sends `model:"auto"`, which PA resolves to the reported model. IMA auto-analysis uses the reported model too.
+  - A retried authorization reuses the model stored with it, so a lost-response retry replays identically even across a switch.
   - Explicit allow-listed models still pass through unchanged.
   - Any other model is rejected.
 - **LLM settings page:** shows the Brain model read-only, with the time it was reported. PA never selects or switches the Brain model.

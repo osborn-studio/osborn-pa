@@ -21,11 +21,29 @@ CREATE OR REPLACE FUNCTION public.brain_machine_model(p_user uuid, p_action text
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '2s' AS $$
 DECLARE
   v_row brain_machine_private.runtime_model;
+  v_auth uuid;
+  v_stored text;
 BEGIN
   IF p_user IS NULL OR jsonb_typeof(coalesce(p_input, '{}'::jsonb)) <> 'object' THEN
     RETURN jsonb_build_object('ok', false, 'code', 'BRAIN_INVALID_INPUT');
   END IF;
   IF p_action = 'get' THEN
+    -- A retried authorization keeps the model it was stored with, so replay stays identical even
+    -- after Brain switched models in between.
+    IF EXISTS (SELECT 1 FROM jsonb_object_keys(p_input) k WHERE k <> 'authorization_id') THEN
+      RETURN jsonb_build_object('ok', false, 'code', 'BRAIN_INVALID_INPUT');
+    END IF;
+    IF p_input ? 'authorization_id' THEN
+      BEGIN
+        v_auth := (p_input->>'authorization_id')::uuid;
+      EXCEPTION WHEN others THEN RETURN jsonb_build_object('ok', false, 'code', 'BRAIN_INVALID_INPUT');
+      END;
+      SELECT input->>'model' INTO v_stored FROM brain_machine_private.authorization_request
+        WHERE user_id = p_user AND request_id = v_auth;
+      IF v_stored IN ('deepseek-flash', 'deepseek-v4-pro') THEN
+        RETURN jsonb_build_object('ok', true, 'model', v_stored, 'reported_at', NULL, 'reported', true, 'replay', true);
+      END IF;
+    END IF;
     SELECT * INTO v_row FROM brain_machine_private.runtime_model WHERE user_id = p_user;
     RETURN jsonb_build_object('ok', true, 'model', coalesce(v_row.model, 'deepseek-flash'),
       'reported_at', v_row.reported_at, 'reported', v_row.user_id IS NOT NULL);
