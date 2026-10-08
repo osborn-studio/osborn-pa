@@ -169,6 +169,43 @@ try {
   assert.ok(legacy('Unverified capture').includes(captured), 'the legacy body is what the disabled Reader shows');
   assert.ok(!legacy('修订里才有的独特正文词').includes(captured));
 
+  // Briefing sources (knowledge loop item 7): the same analysis visibility and Reader body.
+  const briefingMigration = '../../../supabase/migrations/20261008110000_knowledge_briefing_sources.sql';
+  sql(file(briefingMigration)); sql(file(briefingMigration));
+  const sourcesSql = (saved, who = user, role = 'service_role', machine = true) =>
+    `SET ROLE ${role}; SELECT public.knowledge_briefing_sources(${q(who)}::uuid, ARRAY[${saved.map(q).join(',')}]::uuid[], ${machine})`;
+  const sources = (saved, machine = true) => Object.fromEntries(JSON.parse(sql(sourcesSql(saved, user, 'service_role', machine))).map(x => [x.saved_id, x]));
+  for (const role of ['anon', 'authenticated']) fails(sourcesSql([inAnalysis], user, role), /permission denied/);
+  let b = sources([inAnalysis, revoked, changed, held, inBody, edited, captured, foreign]);
+  assert.deepEqual(b[inAnalysis], { saved_id: inAnalysis, analysis_summary: '讨论了大模型推理的成本结构', conclusion: 'read', body_excerpt: 'nothing relevant' });
+  for (const hidden of [revoked, changed, held]) assert.equal(b[hidden].analysis_summary, null, 'analysis hidden exactly when load would hide it');
+  assert.match(b[inBody].body_excerpt, /大模型推理的价格战/);
+  assert.equal(b[edited].body_excerpt, '新正文独特词', 'the body the Reader serves');
+  assert.equal(b[captured].body_excerpt, null, 'an unbound capture serves no body');
+  assert.equal(b[foreign], undefined, 'other owners are never returned');
+  b = sources([inAnalysis, captured], false);
+  assert.equal(b[inAnalysis].analysis_summary, null, 'no analysis while machine analysis is disabled');
+  assert.match(b[captured].body_excerpt, /Unverified capture/, 'the disabled Reader serves the legacy body');
+  // A still-valid source whose pins changed (a capture that got a new revision after analysis).
+  const repinned = fixture({ title: 'P', body: '钉住前正文' });
+  sql(`DELETE FROM knowledge_legacy_import WHERE saved_url_id=${q(repinned)}`);
+  analyse(repinned, '钉住前的摘要');
+  assert.equal(sources([repinned])[repinned].analysis_summary, '钉住前的摘要');
+  const item = sql(`SELECT id FROM content_item WHERE saved_url_id=${q(repinned)}`), rev = randomUUID(), body = '钉住后的新正文';
+  sql(`INSERT INTO knowledge_content_revision(id,user_id,item_id,body_text,body_hash,format,extraction_state,extractor_version)
+    VALUES(${q(rev)},${q(user)},${q(item)},${q(body)},encode(sha256(convert_to(${q(body)},'UTF8')),'hex'),'text','complete','synthetic-v1');
+    UPDATE content_item SET current_revision_id=${q(rev)} WHERE id=${q(item)};`);
+  assert.equal(JSON.parse(sql(`SET ROLE service_role; SELECT public.brain_machine_access(${q(user)},'source',${q(JSON.stringify({ saved_id: repinned }))})`)).ok, true, 'the source itself is still valid');
+  assert.equal(sources([repinned])[repinned].analysis_summary, null, 'changed pins hide the analysis');
+  assert.equal(sources([repinned])[repinned].body_excerpt, body);
+  const long = fixture({ title: 'Long', body: `${'很长的正文。\n\n'.repeat(400)}` });
+  assert.equal([...sources([long])[long].body_excerpt].length, 600);
+  assert.doesNotMatch(sources([long])[long].body_excerpt, /\n/);
+  fails(sourcesSql(Array.from({ length: 51 }, () => randomUUID())), /INVALID_INPUT/);
+  fails(`SET ROLE service_role; SELECT public.knowledge_briefing_sources(${q(user)}::uuid, ARRAY[NULL]::uuid[], true)`, /INVALID_INPUT/);
+  sql(file('../../../supabase/rollbacks/20261008110000_knowledge_briefing_sources.sql'));
+  fails(sourcesSql([inAnalysis]), /does not exist/);
+
   sql(file(rollback));
   fails(searchSql('x'), /does not exist/);
   console.log('PASS: knowledge_search ranks title > visible analysis > body, hides analysis whenever load would, matches literally, is owner-scoped, bounded and service-only.');

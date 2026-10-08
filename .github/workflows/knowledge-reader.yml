@@ -19,7 +19,7 @@ concurrency:
 jobs:
   database-and-browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35   # DB + browser suite now ~19-20 min per Node version
     strategy:
       fail-fast: false
       matrix:
