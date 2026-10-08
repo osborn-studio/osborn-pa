@@ -7,7 +7,7 @@ import { VerdictBadge } from './VerdictBadge.jsx';
 export { VerdictBadge };
 
 // Ranked search (knowledge loop item 5): which fields matched, and a plain-text snippet.
-const FIELD_LABELS = { title: '标题', analysis: 'Brain 分析', body: '正文' };
+const FIELD_LABELS = { title: '标题', analysis: 'Brain 分析', body: '正文', semantic: '语义相关' };
 function SearchMatch({ search }) {
   if (!search?.fields?.length) return null;
   const fields = search.fields.map((f) => FIELD_LABELS[f]).filter(Boolean).join('、');
