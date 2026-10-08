@@ -2,7 +2,7 @@
 // /api/knowledge-list?q=. The SQL is proven by scripts/test-knowledge-search-db.mjs.
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { orderSearchPage, searchKnowledge } from "../app/api/lib/knowledge/text-search.js";
+import { orderSearchPage, searchKnowledge, semanticHits } from "../app/api/lib/knowledge/text-search.js";
 
 const OWNER = "00000000-0000-4000-8000-00000000000a";
 const db = (data, error = null) => ({ rpc: vi.fn(async () => ({ data, error })) });
@@ -57,13 +57,62 @@ describe("orderSearchPage", () => {
   });
 });
 
+describe("semanticHits (knowledge loop item 7)", () => {
+  const vector = Array.from({ length: 1024 }, () => 0.01);
+  const hits = [{ saved_id: "s1", distance: 0.2, snippet: "最接近的事实" }, { saved_id: "s3", distance: 0.5, snippet: "较远但相关" }];
+  const semanticDb = (data, error = null) => {
+    const signals = [];
+    const request = { abortSignal: vi.fn((signal) => { signals.push(signal); return Promise.resolve({ data, error }); }) };
+    return { signals, rpc: vi.fn(() => request) };
+  };
+
+  it("embeds the query and asks the service RPC with filters, exclusions and one bounded deadline", async () => {
+    const db = semanticDb(hits);
+    const embed = vi.fn(async () => vector);
+    const out = await semanticHits(db, OWNER, "  开源模型 ", { embed, exclude: new Set(["s2"]), filters: { status: "unread", tag: null }, machine: true });
+    expect(embed).toHaveBeenCalledWith("开源模型", expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(db.rpc).toHaveBeenCalledWith("knowledge_semantic_search", {
+      p_user: OWNER, p_embedding: `[${vector.join(",")}]`, p_limit: 30, p_max_distance: 0.6, p_filters: { status: "unread" }, p_exclude: ["s2"], p_machine: true,
+    });
+    expect(db.signals[0]).toBe(embed.mock.calls[0][1].signal);
+    expect(out).toEqual([
+      { saved_id: "s1", rank: 0, fields: ["semantic"], snippet: "最接近的事实" },
+      { saved_id: "s3", rank: 0, fields: ["semantic"], snippet: "较远但相关" },
+    ]);
+  });
+
+  it("is empty (keyword-only) when the query cannot be embedded or is blank or too long", async () => {
+    expect(await semanticHits(semanticDb(hits), OWNER, "x", { embed: vi.fn(async () => null) })).toEqual([]);
+    expect(await semanticHits(semanticDb(hits), OWNER, "  ", { embed: vi.fn() })).toEqual([]);
+    expect(await semanticHits(semanticDb(hits), OWNER, "x".repeat(201), { embed: vi.fn() })).toEqual([]);
+  });
+
+  it("bounds the exclusion list and surfaces RPC errors", async () => {
+    const db = semanticDb([]);
+    await semanticHits(db, OWNER, "x", { embed: vi.fn(async () => vector), exclude: new Set(Array.from({ length: 600 }, (_, i) => `s${i}`)) });
+    expect(db.rpc.mock.calls[0][1].p_exclude).toHaveLength(500);
+    expect(db.rpc.mock.calls[0][1].p_machine).toBe(false);
+    await expect(semanticHits(semanticDb(null, { code: "57014" }), OWNER, "x", { embed: vi.fn(async () => vector) })).rejects.toBeTruthy();
+  });
+});
+
 describe("knowledge-list route wiring", () => {
   const SRC = readFileSync(new URL("../app/api/knowledge-list/route.js", import.meta.url), "utf8");
   it("uses ranked search for owner queries outside a workspace and keeps the title match otherwise", () => {
-    expect(SRC).toMatch(/searchKnowledge\(serviceDb, userId, q, \{ status, folder, tag/);
-    expect(SRC).toMatch(/machine: process\.env\.BRAIN_MACHINE_ENABLED === "owner"/);
+    expect(SRC).toMatch(/const searchFilters = \{ status, folder, tag/);
+    expect(SRC).toMatch(/searchKnowledge\(serviceDb, userId, q, searchFilters, \{ machine \}\)/);
+    expect(SRC).toMatch(/const machine = process\.env\.BRAIN_MACHINE_ENABLED === "owner"/);
     expect(SRC).toMatch(/query\.in\("id", searchIds\)/);
     expect(SRC).toMatch(/query\.ilike\("title", `%\$\{q\}%`\)/);
     expect(SRC).toMatch(/orderSearchPage\(/);
+  });
+  it("appends semantically related articles after the keyword hits, falling back to keyword-only on failure", () => {
+    expect(SRC).toMatch(/semanticHits\(serviceDb, userId, q, \{ filters: searchFilters, machine, exclude:/);
+    expect(SRC).toMatch(/catch \{ semantic = \[\]; \}/);
+    expect(SRC).toMatch(/searchHits = \[\.\.\.lexicalHits, \.\.\.semantic\]/);
+  });
+  it("labels semantic matches in the Reader list", () => {
+    const item = readFileSync(new URL("../components/knowledge/ListItem.jsx", import.meta.url), "utf8");
+    expect(item).toMatch(/semantic: '语义相关'/);
   });
 });
