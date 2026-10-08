@@ -3,15 +3,43 @@
 // morning: 7 smartly-picked unread articles (2-min listen), ranked by user interest
 // evening: all unread articles overview
 
-import { getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
+import { getSupabase, getServiceSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
 import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
 import { getUserTimezone } from "../lib/user-settings.js";
 import { localDateISO } from "../../../lib/i18n/timezone.js";
 import { Redis } from "@upstash/redis";
+import { createHash } from "node:crypto";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
 
 async function auth(request) {
   return privilegedAuth(request);
+}
+
+// Briefing sources (knowledge loop item 7): the visible Brain summary and the body the Reader
+// serves, from the service-only knowledge_briefing_sources RPC. Best-effort: on any failure the
+// briefing keeps using the legacy summary/digest fields.
+async function briefingSources(userId, savedIds) {
+  if (!userId || savedIds.length === 0) return new Map();
+  try {
+    const request = getServiceSupabase().rpc("knowledge_briefing_sources", {
+      p_user: userId, p_saved: savedIds.slice(0, 50), p_machine: process.env.BRAIN_MACHINE_ENABLED === "owner",
+    });
+    // Bounded: a stalled read falls back to the legacy fields instead of holding the route.
+    const { data, error } = await (typeof request?.abortSignal === "function" ? request.abortSignal(AbortSignal.timeout(5000)) : request);
+    if (error || !Array.isArray(data)) return new Map();
+    return new Map(data.map((row) => [row.saved_id, row]));
+  } catch {
+    return new Map();
+  }
+}
+
+// Fingerprint of the Brain summaries a briefing was generated from (null where none was used), so a
+// cached briefing is served only while exactly those summaries are still visible.
+function analysisKeys(ids, sourceOf) {
+  return Object.fromEntries([...ids].sort().map((id) => {
+    const summary = sourceOf.get(id)?.analysis_summary;
+    return [id, summary ? createHash("sha256").update(summary).digest("hex") : null];
+  }));
 }
 
 function isChinese(text) {
@@ -47,7 +75,15 @@ export async function GET(request) {
   if (redis && mode === "morning") {
     try {
       const cached = await redis.get(cacheKey);
-      if (cached) return Response.json(cached);
+      if (cached) {
+        const { _analysisKeys: keys, ...body } = cached;
+        const ids = Array.isArray(body.articles) ? body.articles.map((a) => a.id) : [];
+        const usedAnalysis = keys && Object.values(keys).some(Boolean);
+        // Revalidate Brain-derived text: revocation, changed pins or disabled analysis invalidate it.
+        if (!usedAnalysis || JSON.stringify(analysisKeys(ids, await briefingSources(userId, ids))) === JSON.stringify(keys)) {
+          return Response.json(body);
+        }
+      }
     } catch {}
   }
 
@@ -112,12 +148,17 @@ export async function GET(request) {
       // Pick top 7 (fits in ~2 min briefing)
       selected = scored.slice(0, 7);
     }
+    const sourceOf = await briefingSources(userId, selected.map((a) => a.id));
+    selected = selected.map((a) => ({ ...a, _analysis: sourceOf.get(a.id)?.analysis_summary || null, _body: sourceOf.get(a.id)?.body_excerpt || null }));
 
     // ── Step 4: Generate broadcast-grade briefing for ALL selected articles ──
     if (mode === "morning" && selected.length > 0) {
-      const items = selected.map((a, i) =>
-        `[${i}] 标题: ${a.title || "无标题"}${a.summary ? '\n背景: ' + a.summary.slice(0, 300) : ''}`
-      ).join("\n\n");
+      const items = selected.map((a, i) => {
+        const context = a._analysis ? `\nBrain 摘要: ${a._analysis.slice(0, 400)}`
+          : a._body ? `\n正文: ${a._body.slice(0, 400)}`
+          : a.summary ? `\n背景: ${a.summary.slice(0, 300)}` : "";
+        return `[${i}] 标题: ${a.title || "无标题"}${context}`;
+      }).join("\n\n");
       const isZh = selected.some(a => isChinese(a.title || a.summary || ""));
 
       try {
@@ -177,7 +218,7 @@ Output JSON: {"items":[{"idx":0,"brief":"..."},...]}`
       source: a.source_name || a.author || a.channel || "",
       tags: (a.tags || []).slice(0, 3),
       created: a.created_at,
-      brief: a._brief || a.digest?.oneLinerCn || a.digest?.oneLiner || a.summary?.slice(0, 100) || "",
+      brief: a._brief || a._analysis?.slice(0, 160) || a.digest?.oneLinerCn || a.digest?.oneLiner || a.summary?.slice(0, 100) || a._body?.slice(0, 100) || "",
     }));
 
     // Calculate actual TTS duration: Chinese ~250 chars/min, English ~150 words/min
@@ -201,7 +242,8 @@ Output JSON: {"items":[{"idx":0,"brief":"..."},...]}`
 
     // Cache morning briefing for the rest of the day
     if (redis && mode === "morning" && briefingArticles.length > 0) {
-      try { await redis.set(cacheKey, result, { ex: 18 * 3600 }); } catch {} // expire at ~midnight
+      const keys = analysisKeys(selected.map((a) => a.id), new Map(selected.map((a) => [a.id, { analysis_summary: a._analysis }])));
+      try { await redis.set(cacheKey, { ...result, _analysisKeys: keys }, { ex: 18 * 3600 }); } catch {} // expire at ~midnight
     }
 
     return Response.json(result);

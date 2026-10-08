@@ -13,7 +13,7 @@ import { privilegedAuth } from "../lib/auth/integration-auth.js";
 import { workspaceSavedUrlIds } from "../lib/knowledge/workspace-store.js";
 import { resolveAuthorizedUser, buildScope } from "../lib/auth/resolve-user.js";
 import { attachMachineBadges } from "../lib/brain-cloud/list-badges.js";
-import { orderSearchPage, searchKnowledge } from "../lib/knowledge/text-search.js";
+import { orderSearchPage, searchKnowledge, semanticHits } from "../lib/knowledge/text-search.js";
 
 // A uuid that never matches a real row. An empty workspace must yield an
 // empty list, never fall back to an unfiltered query.
@@ -90,9 +90,18 @@ export async function GET(request) {
     if (q && !workspaceIds) {
       try { serviceDb = getServiceSupabase(); } catch { serviceDb = null; } // anon-key-only setups keep the title match
     }
-    const searchHits = serviceDb ? await searchKnowledge(serviceDb, userId, q, { status, folder, tag,
-      corpus_state: lifecycleReady ? corpusState : null, action_state: lifecycleReady ? actionState : null },
-      { machine: process.env.BRAIN_MACHINE_ENABLED === "owner" }) : null;
+    const searchFilters = { status, folder, tag,
+      corpus_state: lifecycleReady ? corpusState : null, action_state: lifecycleReady ? actionState : null };
+    const machine = process.env.BRAIN_MACHINE_ENABLED === "owner";
+    const lexicalHits = serviceDb ? await searchKnowledge(serviceDb, userId, q, searchFilters, { machine }) : null;
+    // Semantically related articles (knowledge loop item 7) follow the keyword hits; the list
+    // filters below apply to both. Any embedding or retrieval failure keeps keyword-only results.
+    let searchHits = lexicalHits;
+    if (lexicalHits) {
+      let semantic;
+      try { semantic = await semanticHits(serviceDb, userId, q, { filters: searchFilters, machine, exclude: new Set(lexicalHits.map((hit) => hit.saved_id)) }); } catch { semantic = []; }
+      searchHits = [...lexicalHits, ...semantic];
+    }
     const searchIds = searchHits ? (searchHits.length ? searchHits.map((hit) => hit.saved_id) : [NO_MATCH]) : null;
     function filteredQuery(selectOptions = {}) {
       let query = sb
