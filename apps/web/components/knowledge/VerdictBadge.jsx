@@ -13,9 +13,9 @@ const VERDICT_TONES = {
   stopped: { bg: 'rgba(122,136,153,0.18)', fg: '#a9b4c2' },
 };
 export function VerdictBadge({ machine, savedId }) {
-  const [labelling] = useLabellingMode();
+  const [labelling, , ready] = useLabellingMode();
   const tone = VERDICT_TONES[machine?.verdict];
-  const visible = !labelling && !!tone && !!machine?.label;
+  const visible = ready && !labelling && !!tone && !!machine?.label;
   // A shown verdict means a later before-reading label for this article is no longer blind.
   useEffect(() => { if (visible && VERDICTS.has(machine.verdict)) markVerdictSeen(savedId); }, [visible, machine?.verdict, savedId]);
   if (!visible) return null;

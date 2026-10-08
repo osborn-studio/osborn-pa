@@ -19,8 +19,10 @@ export function markVerdictSeen(savedId) {
   try { window.localStorage.setItem(SEEN_KEY, JSON.stringify([...ids, savedId].slice(-SEEN_LIMIT))); } catch { /* convenience only */ }
 }
 
+// Returns [on, set, ready]. Until the stored preference is read (`ready`), callers must treat the
+// mode as possibly on: show no verdict and record no exposure.
 export function useLabellingMode() {
-  const [on, setOn] = useState(false);
+  const [on, setOn] = useState(null);
   useEffect(() => {
     const sync = () => setOn(read());
     sync();
@@ -33,5 +35,5 @@ export function useLabellingMode() {
     setOn(!!value);
     window.dispatchEvent(new Event(EVENT));
   }, []);
-  return [on, set];
+  return [on === true, set, on !== null];
 }

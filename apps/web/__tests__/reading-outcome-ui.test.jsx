@@ -79,7 +79,7 @@ it('hides list and plan verdict badges in labelling mode', async () => {
 it('ReadingPanel hides the verdict strip and cloud analysis until the article is labelled in labelling mode', async () => {
   const { readFileSync } = await import('node:fs');
   const src = readFileSync('components/knowledge/ReadingPanel.jsx', 'utf8'); // vitest runs from apps/web
-  expect(src).toMatch(/const verdictHidden = machineEnabled && labelling && !\(outcome\?\.before_label \|\| outcome\?\.after_label\)/);
+  expect(src).toMatch(/const verdictHidden = machineEnabled && \(labelling \|\| !labellingReady\) && !\(outcome\?\.before_label \|\| outcome\?\.after_label\)/);
   expect(src).toMatch(/machineEnabled && !verdictHidden && <MachineAnalysis/);
   expect(src).toMatch(/\{machineEnabled && <ReadingOutcome key=\{article\.id\} savedId=\{article\.id\} onChange=\{setOutcome\} \/>\}\n\s+\{!verdictHidden && <VerdictStrip/);
 });
@@ -122,4 +122,27 @@ it('marks an article verdict as seen when a badge for it is shown', async () => 
   const machine = { state: 'published', score: 75, verdict: 'read', label: '值得精读' };
   await act(async () => root.render(<VerdictBadge machine={machine} savedId="s6" />));
   expect(JSON.parse(localStorage.getItem(SEEN_KEY))).toContain('s6');
+});
+
+it('never shows or marks a verdict as seen when a badge mounts with labelling mode already on', async () => {
+  localStorage.setItem(LABELLING_KEY, 'on');
+  const machine = { state: 'published', score: 75, verdict: 'read', label: '值得精读' };
+  await act(async () => root.render(<VerdictBadge machine={machine} savedId="s7" />));
+  expect(host.querySelector('[data-verdict]')).toBeNull();
+  expect(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')).not.toContain('s7');
+});
+
+it('ignores a label response that arrives after the article was closed', async () => {
+  let release;
+  stubFetch(body => body.action === 'get'
+    ? reply({ ok: true, outcome: null, counts })
+    : new Promise(r => { release = () => r(reply({ ok: true, outcome: { before_label: 'skim', before_blind: false, after_label: null, after_flags: [] }, counts })); }));
+  const onChange = vi.fn();
+  await act(async () => root.render(<ReadingOutcome savedId="s8" onChange={onChange} />));
+  await flush();
+  onChange.mockClear();
+  await act(async () => { button('略读').click(); });
+  await act(async () => root.render(<div />));
+  await act(async () => { release(); await new Promise(r => setTimeout(r, 0)); });
+  expect(onChange).not.toHaveBeenCalled();
 });

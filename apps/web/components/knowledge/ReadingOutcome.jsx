@@ -28,6 +28,10 @@ export default function ReadingOutcome({ savedId, onChange }) {
   // Blind only if labelling mode was already on when this article opened and its verdict has
   // never been shown on this device (list badge, plan, verdict strip or cloud analysis).
   const openedInLabelling = useRef(false);
+  // A response for an article that is no longer open must not reach the panel (it would reveal
+  // the next article's verdict early).
+  const openId = useRef(savedId);
+  useEffect(() => { openId.current = savedId; return () => { openId.current = null; }; }, [savedId]);
 
   const apply = (data) => {
     setState({ outcome: data.outcome, counts: data.counts, loaded: true });
@@ -43,10 +47,12 @@ export default function ReadingOutcome({ savedId, onChange }) {
   }, [savedId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async (body) => {
+    const id = savedId;
+    const current = () => openId.current === id;
     setBusy(true); setError(null);
-    try { apply(await call({ saved_id: savedId, ...body })); }
-    catch { setError('未保存，请重试。'); }
-    finally { setBusy(false); }
+    try { const data = await call({ saved_id: id, ...body }); if (current()) apply(data); }
+    catch { if (current()) setError('未保存，请重试。'); }
+    finally { if (current()) setBusy(false); }
   };
   const o = state.outcome;
   const toggleFlag = (f) => {
