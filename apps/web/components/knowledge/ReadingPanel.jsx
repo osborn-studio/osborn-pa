@@ -42,10 +42,10 @@ export default function ReadingPanel({ article, content, loading, machineOrigina
   const [sheetOpen, setSheetOpen] = useState(false);
   // Blind labelling (knowledge loop item 9): until this article has a label, Brain's verdict stays
   // hidden in labelling mode (also while the label is still loading).
-  const [labelling] = useLabellingMode();
+  const [labelling, , labellingReady] = useLabellingMode();
   const [outcome, setOutcome] = useState(null);
   useEffect(() => { setOutcome(null); }, [article.id]);
-  const verdictHidden = machineEnabled && labelling && !(outcome?.before_label || outcome?.after_label);
+  const verdictHidden = machineEnabled && (labelling || !labellingReady) && !(outcome?.before_label || outcome?.after_label);
   // Showing the verdict strip or cloud analysis means a later before label is no longer blind.
   useEffect(() => { if (machineEnabled && !verdictHidden && analysis.artifact) markVerdictSeen(article.id); }, [machineEnabled, verdictHidden, analysis.artifact, article.id]);
   useEffect(() => { setSidebarOpen(readSidebarPreference()); }, []);
