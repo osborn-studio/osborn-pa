@@ -37,9 +37,27 @@
 1. 应用迁移 `20261008090000`。
 2. 生产 `plan.sql`（只读）→ 核对与上表一致。
 3. 生产 `cutover.sql` 演练（必回滚，仅持锁数秒）→ 摘要应为 删除重复 1、删除队列 25、bridge 1297、已读 3、不变 98、fence_active。
-4. **owner 单独确认后**：开关 `KNOWLEDGE_LEGACY_INGEST_V2=owner`、`KNOWLEDGE_LEGACY_CONSUMER_MODE=retired`、移除 `FEATURE_PHASE_F_VAULT_REVERSE` 并部署；
-   重新生成计划（演练后若有已读变化会被拒绝）→ `cutover.sql -v apply=1`。
+4. **owner 单独确认后**：重新生成计划（演练后若有已读变化会被拒绝）→ `cutover.sql -v apply=1`。
+   开关**保持不变**（见下节）。
 5. 冒烟：直接写入被拒、Reader 已读/归档、actionize、旧保存返回规范路径、物化器解除 5 篇阻塞。
+
+## 执行记录（2026-10-07）
+
+- 迁移 `20261008090000` 已应用；计划与演练一致后，`apply=1` 一次提交：删除重复 1、删除队列 25、重算 bridge 1297 + 已读 3、不变 98，围栏生效（策略 1 条，epoch 1）。
+- 冒烟（真实行均在回滚事务中）：直接 UPDATE 与删除队列行均被 PAK01 拒绝；`knowledge_legacy_reader_status`、`knowledge_lifecycle_convert` 正常；
+  无阻断队列行，每个 saved 行恰好一个 content_item；物化器手动运行，原先阻塞的 5 篇写入成功（created 5、0 错误）。
+
+### 开关决定：保持不变
+
+原计划激活前设 `KNOWLEDGE_LEGACY_INGEST_V2=owner`、`KNOWLEDGE_LEGACY_CONSUMER_MODE=retired`、移除 `FEATURE_PHASE_F_VAULT_REVERSE`。执行前核对代码后改为全部保持不变：
+
+- `KNOWLEDGE_LEGACY_INGEST_V2=owner` 会让 owner 的所有保存先走 `knowledge_capture_legacy`（异步排队），绕过 #96 的频道导入，带正文的保存不再立即可供 Brain 使用。
+- `KNOWLEDGE_LEGACY_CONSUMER_MODE=retired` 在 V2 未开时让所有旧保存返回 503 `KNOWLEDGE_INGEST_PAUSED`（频道导入在该检查之后）。
+- `FEATURE_PHASE_F_VAULT_REVERSE` 生产本就未设置；知识实体的反向流已由 #101 返回 410。
+- 保持现状：带正文的保存走频道导入（许可函数，围栏下可用）；无正文的保存（书签、覆盖等）回落旧路径，被 PAK01 拒绝并返回 409 `KNOWLEDGE_CANONICAL_WRITE_REQUIRED`。
+  激活前 90 天 owner 的 1184 条保存全部来自 IMA（`knowledge_ima_import`，许可函数），无 Telegram/剪藏保存。
+- 本机：`~/.config/osborn-pa/legacy-knowledge-consumers.retired` 已存在，本地旧消费者已退役；未安装 `sync-queue` 定时任务。
+- 后续（按需）：频道导入回落时改走许可入库路径，而不是 409。
 
 ## 测试
 
