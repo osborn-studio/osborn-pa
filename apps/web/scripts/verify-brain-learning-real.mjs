@@ -22,11 +22,14 @@ export async function verifyLearningReal({sql,q,rpc,fixture,read,service,BASELIN
    }
   }
   assert.equal(sql(`select count(*) from brain_reading_private.exposure where user_id=${q(owner)}`),'60');
-  const promoted=learning('evaluate',{generation,request_id:randomUUID(),manifest_hash:MANIFEST_HASH});assert.equal(promoted.decision,'promote');assert.equal(promoted.active,CANDIDATE);generation++;
+  const promoted=learning('evaluate',{generation,request_id:randomUUID(),manifest_hash:MANIFEST_HASH});assert.equal(promoted.decision,'promote');assert.equal(promoted.applied,false);assert.equal(promoted.recommended,CANDIDATE);assert.equal(promoted.active,BASELINE);
+  assert.equal(sql('select artifact from brain_reading_private.policy'),BASELINE);
+  // The owner applies a recommendation through the gated activation path.
+  assert.equal(JSON.parse(sql(rpc('brain_policy_access',[q(owner),q('activate'),q(JSON.stringify({request_id:randomUUID(),reason:'owner_reviewed',generation,runtime_generation:1,target:CANDIDATE,actor_kind:'control_bearer',manifest_hash:MANIFEST_HASH}))]))).ok,true);generation++;
   // New real reducer events reverse the evidence; superseded old events drop out.
   const previous=JSON.parse(sql(`select jsonb_agg(input) from brain_reading_private.event where user_id=${q(owner)}`));
   for(const e of previous)await service.event(owner,{...e,event_id:randomUUID(),expected_revision:1,value:e.value==='useful'?'not_useful':'useful'});
-  const rolled=learning('evaluate',{generation,request_id:randomUUID(),manifest_hash:MANIFEST_HASH});assert.equal(rolled.decision,'rollback');assert.equal(rolled.active,BASELINE);
+  const rolled=learning('evaluate',{generation,request_id:randomUUID(),manifest_hash:MANIFEST_HASH});assert.equal(rolled.decision,'rollback');assert.equal(rolled.applied,false);assert.equal(rolled.recommended,BASELINE);assert.equal(rolled.active,CANDIDATE);
   assert.equal(learning('evaluate',{generation:rolled.generation,request_id:randomUUID(),manifest_hash:MANIFEST_HASH,bundled_artifacts:[BASELINE]}).code,'POLICY_NOT_BUNDLED');
   sql(`update brain_reading_private.policy set artifact=${q(CANDIDATE)}`);
   const acct=await service.state(owner);
@@ -35,7 +38,7 @@ export async function verifyLearningReal({sql,q,rpc,fixture,read,service,BASELIN
   assert.equal(sql(`select count(*) from brain_reading_private.policy_operation where actor=${q(owner)} and receipt->>'criteria_version'='explicit-outcomes/1'`),'0');
   assert.equal(sql('select artifact from brain_reading_private.policy'),BASELINE);
   assert.equal(learning('status',{}).learning_disabled_reason,'owner_epoch_reset');
-  console.log('PASS: W4b real migrations + canonical source authorization + real reducer events, 60 sources, exposure dedupe, promotion, rollback, bundle rejection, clear erasure');
+  console.log('PASS: W4b real migrations + canonical source authorization + real reducer events, 60 sources, exposure dedupe, recommend-only promotion via owner activation, recommend-only rollback, bundle rejection, clear erasure');
  }finally{
   sql('delete from brain_reading_private.policy;insert into brain_reading_private.policy select * from public.learning_test_policy_backup;drop table public.learning_test_policy_backup;update brain_reading_private.learning_config set enabled=false');
  }
