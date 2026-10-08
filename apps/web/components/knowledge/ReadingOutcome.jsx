@@ -56,7 +56,10 @@ export default function ReadingOutcome({ savedId, onChange }) {
       if (e.message === 'OUTCOME_BEFORE_IMMUTABLE') {
         try { const data = await call({ action: 'get', saved_id: id }); if (current()) apply(data); return; } catch { /* fall through */ }
       }
-      if (current()) setError('未保存，请重试。');
+      if (!current()) return;
+      setError('未保存，请重试。');
+      // A failed flag edit must not leave an unsaved selection on screen.
+      if (body.action === 'after' && state.outcome?.after_label) setFlags(state.outcome.after_flags || []);
     }
     finally { if (current()) setBusy(false); }
   };

@@ -177,3 +177,14 @@ it('hides an analysis-derived search snippet in labelling mode and marks it seen
   expect(host.textContent).toContain('Brain 认为值得精读');
   expect(JSON.parse(localStorage.getItem(SEEN_KEY))).toContain('s10');
 });
+
+it('restores the saved flags when a flag change fails to save', async () => {
+  stubFetch(body => body.action === 'get'
+    ? reply({ ok: true, outcome: { before_label: 'skim', before_blind: true, after_label: 'useful', after_flags: [] }, counts })
+    : reply({ error: { code: 'OUTCOME_UNAVAILABLE' } }, 503));
+  await act(async () => root.render(<ReadingOutcome savedId="s11" />));
+  await flush();
+  await click(button('采取了行动'));
+  expect(host.querySelector('[role="alert"]').textContent).toMatch(/未保存/);
+  expect(button('采取了行动').getAttribute('aria-checked')).toBe('false');
+});
