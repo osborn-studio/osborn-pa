@@ -51,7 +51,9 @@ try{
   await page.getByText('关键判断与原文引用',{exact:true}).click();await page.getByText('Synthetic claim',{exact:true}).waitFor();
   assert.equal(await page.getByRole('region',{name:'云端 AI 分析'}).getByText('Original body stays here',{exact:true}).count(),9);
   assert.equal(await page.getByText('Original body stays here',{exact:true}).count(),10);
-  failFeedback=true;await page.getByRole('button',{name:'有帮助',exact:true}).click();await page.getByRole('alert').waitFor();
+  failFeedback=true;await page.getByRole('button',{name:'有帮助',exact:true}).click();
+  // The Reader label row (item 9) can show its own alert in this fixture; wait for the analysis one.
+  await page.getByRole('alert').filter({hasNotText:'标注读取失败'}).waitFor();
   await page.getByRole('button',{name:'有帮助',exact:true}).click();await page.getByText('你的反馈：有帮助。已保存到 PA；等待 Brain 回执。',{exact:true}).waitFor();
   const decisions=calls.filter(c=>c.action==='feedback');assert.equal(decisions.length,2);assert.deepEqual(decisions[0],decisions[1],'lost response retries exact event, revision and decision');
   await page.reload();await page.getByText('Synthetic analysis A',{exact:true}).waitFor();await openRecord();await page.getByText('你的反馈：有帮助。已保存到 PA；等待 Brain 回执。',{exact:true}).waitFor();

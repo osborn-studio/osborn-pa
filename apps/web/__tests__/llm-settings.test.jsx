@@ -131,3 +131,19 @@ describe('LlmSettings', () => {
   });
 });
 
+
+describe('Brain analysis model (item 10)', () => {
+  it('shows the cloud Brain model read-only, with how it is switched', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...loadBody, brain: { model: 'deepseek-v4-pro', reported: true, reported_at: '2026-10-08T12:00:00Z' } })));
+    await act(async () => root.render(<LlmSettings />)); await flush();
+    const note = host.querySelector('[data-brain-model]');
+    expect(note.textContent).toContain('deepseek-v4-pro');
+    expect(note.textContent).toMatch(/Brain 主机/);
+    expect(note.querySelector('select, input')).toBeNull();
+  });
+  it('says when Brain has not reported a model yet', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...loadBody, brain: { model: 'deepseek-flash', reported: false, reported_at: null } })));
+    await act(async () => root.render(<LlmSettings />)); await flush();
+    expect(host.querySelector('[data-brain-model]').textContent).toMatch(/尚未上报/);
+  });
+});

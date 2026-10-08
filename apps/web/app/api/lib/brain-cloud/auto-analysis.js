@@ -1,12 +1,11 @@
 import { createHash } from 'node:crypto';
+import { currentBrainModel } from './model.js';
 
 // Standing owner authorization (owner decision 2026-09-28): every article newly imported by the
 // IMA connector is enqueued for cloud analysis without a Reader click. It is explicit and
 // revocable configuration — BRAIN_AUTO_ANALYSIS=ima — and covers only the connector import path;
 // historical articles and other channels still need the per-article Reader authorization.
 // The budget ledger and max_jobs on the cloud worker remain the spending limits.
-
-const MODEL = 'deepseek-flash';
 
 export function autoAnalysisEnabled(env = process.env) {
   return env.BRAIN_MACHINE_ENABLED === 'owner' && env.BRAIN_AUTO_ANALYSIS === 'ima';
@@ -35,7 +34,7 @@ export async function autoAnalyzeSaved({ db, userId, savedId }) {
     const enqueued = await call('enqueue', {
       saved_id: savedId,
       pins: source.pins,
-      model: MODEL,
+      model: await currentBrainModel(db, userId, autoAnalysisAuthorizationId(source.pins.revision_id)),
       authorize_external_processing: true,
       authorization_id: autoAnalysisAuthorizationId(source.pins.revision_id),
     });
