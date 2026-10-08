@@ -181,6 +181,11 @@ try {
   assert.deepEqual(claim().jobs, []);
   assert.equal(job(c).state, 'failed');
   assert.equal(job(c).error_code, 'GRAIN_TARGET_UNAVAILABLE');
+  // Restoring it (same revision) requeues the job that failed only because the article was removed.
+  sql(`UPDATE content_item SET removed_at=NULL WHERE id=${q(c)}`);
+  assert.equal(job(c).state, 'queued');
+  assert.equal(job(c).attempts, 0);
+  assert.equal(complete(claim().jobs.find(j => j.item_id === c), 'done', grains(1)).grains, 1);
 
   // Five failed attempts are final.
   const d = article();
