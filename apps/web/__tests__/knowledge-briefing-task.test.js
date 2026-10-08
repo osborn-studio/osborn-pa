@@ -9,6 +9,7 @@ const rows = [
   { id: 'b', title: '第二篇', summary: null, tags: [], created_at: new Date().toISOString() },
 ];
 const chain = () => { const q = new Proxy({}, { get: (_, k) => (k === 'then' ? (r) => r({ data: rows, error: null }) : () => q) }); return q; };
+const signals = [];
 const service = { rpc: vi.fn() };
 const store = new Map();
 vi.mock('@upstash/redis', () => ({ Redis: class { async get(k) { return store.get(k) ?? null; } async set(k, v) { store.set(k, structuredClone(v)); } } }));
@@ -22,7 +23,8 @@ const sources = [
 beforeEach(() => {
   chatCompletion.mockClear();
   service.rpc.mockReset();
-  service.rpc.mockResolvedValue({ data: sources, error: null });
+  signals.length = 0;
+  service.rpc.mockImplementation(() => ({ abortSignal: (signal) => { signals.push(signal); return Promise.resolve({ data: sources, error: null }); } }));
   delete process.env.BRAIN_MACHINE_ENABLED;
   delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN;
   store.clear();
@@ -48,6 +50,7 @@ describe('briefing sources from the new store (knowledge loop item 7)', () => {
     expect(prompt).toMatch(/\] 标题: 中文标题\nBrain 摘要: Brain 的分析摘要/);
     expect(prompt).toMatch(/\] 标题: 第二篇\n正文: 第二篇的正文开头/);
     expect(prompt).not.toContain('旧摘要');
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
   });
 
   it('falls back to the Brain summary or body when the LLM brief is missing', async () => {
@@ -58,7 +61,7 @@ describe('briefing sources from the new store (knowledge loop item 7)', () => {
   });
 
   it('keeps the old fields when the sources are unavailable', async () => {
-    service.rpc.mockResolvedValue({ data: null, error: { code: 'PGRST202' } });
+    service.rpc.mockImplementation(() => ({ abortSignal: () => Promise.resolve({ data: null, error: { code: 'PGRST202' } }) }));
     const body = await (await GET(new Request('https://pa.example/api/knowledge-briefing?mode=evening'))).json();
     expect(body.ok).toBe(true);
     expect(body.articles.map(a => [a.id, a.brief])).toEqual([['a', '旧摘要'], ['b', '']]);
@@ -80,7 +83,7 @@ describe('cached morning briefing revalidates Brain visibility', () => {
 
   it('regenerates when a cached Brain summary is no longer visible', async () => {
     await morning();
-    service.rpc.mockResolvedValue({ data: sources.map(x => ({ ...x, analysis_summary: null })), error: null });
+    service.rpc.mockImplementation(() => ({ abortSignal: () => Promise.resolve({ data: sources.map(x => ({ ...x, analysis_summary: null })), error: null }) }));
     const again = await (await morning()).json();
     expect(chatCompletion).toHaveBeenCalledTimes(2);
     expect(JSON.stringify(again)).not.toContain('Brain 的分析摘要');

@@ -21,9 +21,11 @@ async function auth(request) {
 async function briefingSources(userId, savedIds) {
   if (!userId || savedIds.length === 0) return new Map();
   try {
-    const { data, error } = await getServiceSupabase().rpc("knowledge_briefing_sources", {
+    const request = getServiceSupabase().rpc("knowledge_briefing_sources", {
       p_user: userId, p_saved: savedIds.slice(0, 50), p_machine: process.env.BRAIN_MACHINE_ENABLED === "owner",
     });
+    // Bounded: a stalled read falls back to the legacy fields instead of holding the route.
+    const { data, error } = await (typeof request?.abortSignal === "function" ? request.abortSignal(AbortSignal.timeout(5000)) : request);
     if (error || !Array.isArray(data)) return new Map();
     return new Map(data.map((row) => [row.saved_id, row]));
   } catch {

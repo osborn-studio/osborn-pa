@@ -48,7 +48,7 @@ export function orderSearchPage(rows, hits, { page, limit }) {
 const SEMANTIC_MAX_DISTANCE = 0.6;
 const SEMANTIC_DEADLINE_MS = 6000;
 
-export async function semanticHits(db, userId, query, { exclude = new Set(), filters = {}, embed = embedText, limit = 30, maxDistance = SEMANTIC_MAX_DISTANCE } = {}) {
+export async function semanticHits(db, userId, query, { exclude = new Set(), filters = {}, machine = false, embed = embedText, limit = 30, maxDistance = SEMANTIC_MAX_DISTANCE } = {}) {
   const q = typeof query === "string" ? query.trim() : "";
   if (!q || q.length > 200) return [];
   const signal = AbortSignal.timeout(SEMANTIC_DEADLINE_MS);
@@ -57,7 +57,7 @@ export async function semanticHits(db, userId, query, { exclude = new Set(), fil
   const p_filters = Object.fromEntries(FILTER_KEYS.filter((k) => typeof filters[k] === "string" && filters[k] !== "").map((k) => [k, filters[k]]));
   const request = db.rpc("knowledge_semantic_search", {
     p_user: userId, p_embedding: `[${vector.join(",")}]`, p_limit: limit, p_max_distance: maxDistance,
-    p_filters, p_exclude: [...exclude].slice(0, 500),
+    p_filters, p_exclude: [...exclude].slice(0, 500), p_machine: machine === true,
   });
   const { data, error } = await (typeof request?.abortSignal === "function" ? request.abortSignal(signal) : request);
   if (error) throw Object.assign(new Error("KNOWLEDGE_SEMANTIC_UNAVAILABLE"), { cause: error });

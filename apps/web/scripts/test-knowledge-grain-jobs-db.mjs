@@ -225,7 +225,7 @@ try {
   plant(mid, [unit(0.8, 0.6)]);               // distance 0.2
   plant(far, [unit(0, 1)]);                   // distance 1
   const semanticSql = (opts = {}) => `SET ROLE ${opts.role || 'service_role'}; SELECT public.knowledge_semantic_search(${q(user)}::uuid, ${q(JSON.stringify(opts.vector || unit(1, 0)))},
-    ${opts.limit || 30}, ${opts.max ?? 0.6}, ${q(JSON.stringify(opts.filters || {}))}::jsonb, ARRAY[${(opts.exclude || []).map(q).join(',')}]::uuid[])`;
+    ${opts.limit || 30}, ${opts.max ?? 0.6}, ${q(JSON.stringify(opts.filters || {}))}::jsonb, ARRAY[${(opts.exclude || []).map(q).join(',')}]::uuid[], ${opts.machine ?? true})`;
   const semantic = opts => JSON.parse(sql(semanticSql(opts)));
   let found = semantic();
   assert.deepEqual(found.map(h => h.saved_id), [savedOf(near), savedOf(mid)]);
@@ -241,13 +241,27 @@ try {
   const wide = semantic({ max: 1.5 }).map(h => h.saved_id);
   assert.equal(wide[0], savedOf(mid));
   assert.ok(wide.includes(savedOf(far)), 'a larger distance admits farther articles');
+  // Only articles whose Reader body is the current revision: an imported article whose legacy body
+  // was edited is served from saved_urls.content, so its grains (old body) are not searchable.
+  sql(`UPDATE saved_urls SET content='edited legacy body' WHERE id=${q(savedOf(mid))}`);
+  assert.deepEqual(semantic({ filters: { tag: '机器学习' } }), [], 'an edited imported body hides its stale grains');
+  sql(`UPDATE saved_urls SET content=(SELECT r.body_text FROM knowledge_content_revision r JOIN content_item c ON r.id=c.current_revision_id WHERE c.id=${q(mid)}) WHERE id=${q(savedOf(mid))}`);
+  assert.deepEqual(semantic({ filters: { tag: '机器学习' } }).map(h => h.saved_id), [savedOf(mid)]);
+  // A capture (no legacy import) is served from its revision only while machine analysis is enabled.
+  sql(`DELETE FROM knowledge_legacy_import WHERE saved_url_id=${q(savedOf(mid))}; UPDATE saved_urls SET content='placeholder' WHERE id=${q(savedOf(mid))}`);
+  assert.deepEqual(semantic({ filters: { tag: '机器学习' } }).map(h => h.saved_id), [savedOf(mid)]);
+  assert.deepEqual(semantic({ filters: { tag: '机器学习' }, machine: false }), [], 'the disabled Reader serves the legacy body, not the revision');
+  // Two live items claiming one saved row: the Reader binds none.
+  sql(`INSERT INTO content_item(id,user_id,canonical_id,title_norm,saved_url_id) VALUES(gen_random_uuid(),${q(user)},gen_random_uuid(),'dup',${q(savedOf(mid))})`);
+  assert.deepEqual(semantic({ filters: { tag: '机器学习' } }), [], 'an unbound article is not searched');
+  sql(`DELETE FROM content_item WHERE saved_url_id=${q(savedOf(mid))} AND title_norm='dup'`);
   newRevision(mid, 'Replaced body for mid '.repeat(10));
   assert.deepEqual(semantic(), [], 'a superseded revision is not searched');
   for (const role of ['anon', 'authenticated']) fails(semanticSql({ role }), /permission denied/);
   fails(semanticSql({ vector: unit(1, 0).slice(1) }), /INVALID_INPUT/);
   fails(semanticSql({ limit: 101 }), /INVALID_INPUT/);
   fails(semanticSql({ filters: { status: 'gone' } }), /INVALID_INPUT/);
-  fails(`SET ROLE service_role; SELECT public.knowledge_semantic_search(${q(user)}::uuid, 'not a vector', 5, 0.6, '{}'::jsonb, '{}'::uuid[])`, /INVALID_INPUT/);
+  fails(`SET ROLE service_role; SELECT public.knowledge_semantic_search(${q(user)}::uuid, 'not a vector', 5, 0.6, '{}'::jsonb, '{}'::uuid[], true)`, /INVALID_INPUT/);
   sql(file('../../../supabase/rollbacks/20261008120000_knowledge_semantic_search.sql'));
   fails(semanticSql(), /does not exist/);
 
