@@ -146,3 +146,20 @@ it('ignores a label response that arrives after the article was closed', async (
   await act(async () => { release(); await new Promise(r => setTimeout(r, 0)); });
   expect(onChange).not.toHaveBeenCalled();
 });
+
+it('reloads the stored outcome when a before label was already committed', async () => {
+  let gets = 0;
+  stubFetch(body => {
+    if (body.action === 'get') return reply({ ok: true, outcome: gets++ ? { before_label: 'skim', before_blind: true, after_label: null, after_flags: [] } : null, counts });
+    return reply({ error: { code: 'OUTCOME_BEFORE_IMMUTABLE' } }, 409);
+  });
+  const onChange = vi.fn();
+  await act(async () => root.render(<ReadingOutcome savedId="s9" onChange={onChange} />));
+  await flush();
+  await click(button('略读'));
+  await flush();
+  expect(calls.at(-1)).toEqual({ action: 'get', saved_id: 's9' });
+  expect(host.textContent).toContain('读前：略读');
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ before_label: 'skim' }));
+});

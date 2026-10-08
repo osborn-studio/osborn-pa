@@ -51,7 +51,13 @@ export default function ReadingOutcome({ savedId, onChange }) {
     const current = () => openId.current === id;
     setBusy(true); setError(null);
     try { const data = await call({ saved_id: id, ...body }); if (current()) apply(data); }
-    catch { if (current()) setError('未保存，请重试。'); }
+    catch (e) {
+      // An earlier attempt may have committed with its response lost: show what is stored.
+      if (e.message === 'OUTCOME_BEFORE_IMMUTABLE') {
+        try { const data = await call({ action: 'get', saved_id: id }); if (current()) apply(data); return; } catch { /* fall through */ }
+      }
+      if (current()) setError('未保存，请重试。');
+    }
     finally { if (current()) setBusy(false); }
   };
   const o = state.outcome;
