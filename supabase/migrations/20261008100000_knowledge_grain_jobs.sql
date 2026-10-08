@@ -50,7 +50,8 @@ REVOKE ALL ON SCHEMA knowledge_grain_private FROM PUBLIC, anon, authenticated, s
 
 -- A new or changed current revision (re)queues the article with a fresh attempt budget; the old
 -- lease is invalidated (its completion then fails the lease check). Removal leaves the job alone:
--- claims and completions refuse removed articles, and retrieval hides their grains.
+-- claims and completions refuse removed articles, and retrieval hides their grains. Restoring an
+-- article requeues a job that failed only because the article was removed; a done job stays done.
 CREATE OR REPLACE FUNCTION knowledge_grain_private.enqueue()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
@@ -62,7 +63,8 @@ BEGIN
   ON CONFLICT (user_id, item_id) DO UPDATE
     SET revision_id = EXCLUDED.revision_id, state = 'queued', attempts = 0, lease_token = NULL, lease_until = NULL,
         next_run_at = now(), error_code = NULL, grains = NULL, enqueued_at = now(), updated_at = now()
-    WHERE j.revision_id IS DISTINCT FROM EXCLUDED.revision_id;
+    WHERE j.revision_id IS DISTINCT FROM EXCLUDED.revision_id
+       OR (j.state = 'failed' AND j.error_code = 'GRAIN_TARGET_UNAVAILABLE');
   RETURN NULL;
 END $$;
 REVOKE ALL ON FUNCTION knowledge_grain_private.enqueue() FROM PUBLIC, anon, authenticated, service_role;
