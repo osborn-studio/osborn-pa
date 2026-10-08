@@ -50,6 +50,102 @@
     {
       "path": "/api/brain-machine-health?slot=4",
       "schedule": "20 19 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=0",
+      "schedule": "40 0 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=1",
+      "schedule": "40 1 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=2",
+      "schedule": "40 2 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=3",
+      "schedule": "40 3 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=4",
+      "schedule": "40 4 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=5",
+      "schedule": "40 5 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=6",
+      "schedule": "40 6 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=7",
+      "schedule": "40 7 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=8",
+      "schedule": "40 8 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=9",
+      "schedule": "40 9 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=10",
+      "schedule": "40 10 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=11",
+      "schedule": "40 11 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=12",
+      "schedule": "40 12 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=13",
+      "schedule": "40 13 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=14",
+      "schedule": "40 14 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=15",
+      "schedule": "40 15 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=16",
+      "schedule": "40 16 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=17",
+      "schedule": "40 17 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=18",
+      "schedule": "40 18 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=19",
+      "schedule": "40 19 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=20",
+      "schedule": "40 20 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=21",
+      "schedule": "40 21 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=22",
+      "schedule": "40 22 * * *"
+    },
+    {
+      "path": "/api/knowledge-grain-worker?slot=23",
+      "schedule": "40 23 * * *"
     }
   ]
 }
