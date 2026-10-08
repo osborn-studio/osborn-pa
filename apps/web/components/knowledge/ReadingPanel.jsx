@@ -12,6 +12,8 @@ import TtsPlayerBar from './TtsPlayerBar';
 import WorkspaceAssign from './WorkspaceAssign';
 import PersonalArticleNotes from './PersonalArticleNotes';
 import { useMachineAnalysis } from './useMachineAnalysis';
+import ReadingOutcome from './ReadingOutcome';
+import { useLabellingMode } from './useLabellingMode.js';
 
 // ── Reading Panel (Reader redesign 2026-09-28) ──
 // Desktop: a top bar with every article action, the article column (only the article and one
@@ -38,6 +40,12 @@ export default function ReadingPanel({ article, content, loading, machineOrigina
   const analysis = useMachineAnalysis({ savedId: article.id, originalBody: machineOriginal, sourcePins: machineSource, accountKey: machineAccount, enabled: machineEnabled });
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
+  // Blind labelling (knowledge loop item 9): until this article has a label, Brain's verdict stays
+  // hidden in labelling mode (also while the label is still loading).
+  const [labelling] = useLabellingMode();
+  const [outcome, setOutcome] = useState(null);
+  useEffect(() => { setOutcome(null); }, [article.id]);
+  const verdictHidden = machineEnabled && labelling && !(outcome?.before_label || outcome?.after_label);
   useEffect(() => { setSidebarOpen(readSidebarPreference()); }, []);
   const showSidebar = open => { setSidebarOpen(open); writeSidebarPreference(open); };
   const focus = () => { showSidebar(false); onToggleList?.(false); };
@@ -45,7 +53,7 @@ export default function ReadingPanel({ article, content, loading, machineOrigina
   const record = (
     <>
       <PersonalArticleNotes key={`${article.id}:${machineAccount || ""}`} savedId={article.id} accountKey={machineAccount} onDirtyChange={onPersonalDirty} />
-      {machineEnabled && <MachineAnalysis key={article.id} analysis={analysis} />}
+      {machineEnabled && !verdictHidden && <MachineAnalysis key={article.id} analysis={analysis} />}
       {digestReader && <section aria-label="版本摘要" style={S.digestCard}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
           {!digestReader.artifact && <button style={{ ...S.digestBtn, minHeight: 44, opacity: digestReader.busy || !digestReader.enabled ? 0.5 : 1 }} disabled={digestReader.busy || !digestReader.enabled} onClick={digestReader.generate}>生成当前版本摘要</button>}
@@ -82,7 +90,9 @@ export default function ReadingPanel({ article, content, loading, machineOrigina
         {article.url && <a href={article.url} target="_blank" rel="noopener noreferrer" style={S.rMetaLink}><I.Ext /> 原文链接</a>}
       </div>
       {article.tags?.length > 0 && <div style={S.rTags}>{article.tags.map(t => <span key={t} style={S.rTag}>{t}</span>)}</div>}
-      <VerdictStrip analysis={analysis} />
+      {/* Labels calibrate Brain's verdict, so they appear only with the cloud analysis enabled. */}
+      {machineEnabled && <ReadingOutcome key={article.id} savedId={article.id} onChange={setOutcome} />}
+      {!verdictHidden && <VerdictStrip analysis={analysis} />}
       {vid && (
         <div style={S.ytWrap}>
           <iframe src={`https://www.youtube.com/embed/${vid}?rel=0`} style={S.ytFrame} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowFullScreen title="YouTube" />

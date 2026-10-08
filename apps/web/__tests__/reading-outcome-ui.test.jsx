@@ -1,0 +1,95 @@
+// @vitest-environment jsdom
+// Reader labels (knowledge loop item 9): before/after buttons, the blind labelling mode hiding
+// Brain's verdict until the before label, and the list badge hidden in labelling mode.
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { it, expect, vi, beforeEach, afterEach } from 'vitest';
+import ReadingOutcome from '../components/knowledge/ReadingOutcome.jsx';
+import { VerdictBadge } from '../components/knowledge/VerdictBadge.jsx';
+import { LABELLING_KEY } from '../components/knowledge/useLabellingMode.js';
+
+let host, root, calls;
+const reply = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
+function stubFetch(handler) {
+  calls = [];
+  vi.stubGlobal('fetch', vi.fn(async (url, init) => { const body = JSON.parse(init.body); calls.push(body); return handler(body); }));
+}
+const counts = { before: 0, after: 0, paired_blind: 0 };
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); localStorage.clear(); host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
+const flush = () => act(async () => { await new Promise(r => setTimeout(r, 0)); });
+const click = el => act(async () => { el.click(); await new Promise(r => setTimeout(r, 0)); });
+const button = text => [...host.querySelectorAll('button')].find(b => b.textContent.includes(text));
+
+it('asks for a before label first, records it blind in labelling mode, then shows the after choices', async () => {
+  localStorage.setItem(LABELLING_KEY, 'on');
+  let outcome = null;
+  stubFetch(body => {
+    if (body.action === 'before') outcome = { before_label: body.label, before_blind: body.blind, after_label: null, after_flags: [] };
+    if (body.action === 'after') outcome = { ...outcome, after_label: body.label, after_flags: body.flags };
+    return reply({ ok: true, outcome, counts: { ...counts, before: outcome ? 1 : 0 } });
+  });
+  const onChange = vi.fn();
+  await act(async () => root.render(<ReadingOutcome savedId="s1" onChange={onChange} />));
+  await flush();
+  expect(calls[0]).toEqual({ action: 'get', saved_id: 's1' });
+  expect(host.textContent).toContain('读前判断');
+  expect(button('读后')).toBeUndefined();
+  await click(button('略读'));
+  expect(calls.at(-1)).toEqual({ action: 'before', saved_id: 's1', label: 'skim', blind: true });
+  expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ before_label: 'skim' }));
+  expect(host.textContent).toContain('读前：略读');
+  await click(button('采取了行动'));
+  await click(button('有用'));
+  expect(calls.at(-1)).toEqual({ action: 'after', saved_id: 's1', label: 'useful', flags: ['action_taken'] });
+  expect(host.querySelector('[aria-pressed="true"]').textContent).toContain('有用');
+});
+
+it('records blind=false outside labelling mode and links to the report', async () => {
+  stubFetch(body => reply({ ok: true, outcome: body.action === 'before' ? { before_label: body.label, before_blind: body.blind, after_label: null, after_flags: [] } : null, counts }));
+  await act(async () => root.render(<ReadingOutcome savedId="s2" />));
+  await flush();
+  await click(button('值得读'));
+  expect(calls.at(-1)).toMatchObject({ action: 'before', label: 'worth_reading', blind: false });
+  expect(host.querySelector('a[href="/knowledge/outcomes"]')).not.toBeNull();
+});
+
+it('shows a refusal without losing the existing label', async () => {
+  stubFetch(body => body.action === 'get'
+    ? reply({ ok: true, outcome: { before_label: 'skip', before_blind: true, after_label: null, after_flags: [] }, counts })
+    : reply({ error: { code: 'OUTCOME_UNAVAILABLE' } }, 503));
+  await act(async () => root.render(<ReadingOutcome savedId="s3" />));
+  await flush();
+  await click(button('没用'));
+  expect(host.querySelector('[role="alert"]').textContent).toMatch(/未保存/);
+  expect(host.textContent).toContain('读前：不读');
+});
+
+it('hides list and plan verdict badges in labelling mode', async () => {
+  const machine = { state: 'published', score: 75, verdict: 'read', label: '值得精读' };
+  await act(async () => root.render(<VerdictBadge machine={machine} />));
+  expect(host.querySelector('[data-verdict]')).not.toBeNull();
+  await act(async () => { localStorage.setItem(LABELLING_KEY, 'on'); window.dispatchEvent(new Event('pa-labelling-mode')); });
+  expect(host.querySelector('[data-verdict]')).toBeNull();
+});
+
+it('ReadingPanel hides the verdict strip and cloud analysis until the article is labelled in labelling mode', async () => {
+  const { readFileSync } = await import('node:fs');
+  const src = readFileSync('components/knowledge/ReadingPanel.jsx', 'utf8'); // vitest runs from apps/web
+  expect(src).toMatch(/const verdictHidden = machineEnabled && labelling && !\(outcome\?\.before_label \|\| outcome\?\.after_label\)/);
+  expect(src).toMatch(/machineEnabled && !verdictHidden && <MachineAnalysis/);
+  expect(src).toMatch(/\{machineEnabled && <ReadingOutcome key=\{article\.id\} savedId=\{article\.id\} onChange=\{setOutcome\} \/>\}\n\s+\{!verdictHidden && <VerdictStrip/);
+});
+
+it('renders the calibration report with progress and the insufficient-sample note', async () => {
+  const { default: OutcomeReport } = await import('../components/knowledge/OutcomeReport.jsx');
+  const { buildOutcomeReport } = await import('../app/api/lib/knowledge/outcome-report.js');
+  const report = buildOutcomeReport([{ before_label: 'skim', before_blind: true, before_verdict: { state: 'published', conclusion: 'defer', values: [2, 2, 2, 2, 2, 2, 2, 2] }, after_label: 'useful', after_flags: [] }]);
+  stubFetch(body => reply({ report }));
+  await act(async () => root.render(<OutcomeReport />));
+  await flush();
+  expect(calls[0]).toEqual({ action: 'report' });
+  expect(host.textContent).toContain('盲标成对 1 / 20');
+  expect(host.querySelector('[role="note"]').textContent).toMatch(/样本不足/);
+  expect(host.textContent).toContain('相关性');
+});
