@@ -26,7 +26,8 @@ jobs:
         node: [22, 24]
     services:
       postgres:
-        image: postgres:17
+        # Postgres 17 with pgvector (grain embeddings, knowledge loop item 7).
+        image: pgvector/pgvector:pg17
         env:
           # Disposable synthetic fixtures only; never uses application credentials.
           POSTGRES_HOST_AUTH_METHOD: trust
