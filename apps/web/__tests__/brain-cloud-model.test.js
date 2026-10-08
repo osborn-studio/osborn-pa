@@ -62,3 +62,13 @@ it('auto-analysis enqueues with the model Brain reported',async()=>{
  expect(await autoAnalyzeSaved({db:{rpc},userId:owner,savedId:saved})).toEqual({state:'queued',job_id:'j'});
  expect(rpc.mock.calls.find(c=>c[1].p_action==='enqueue')[1].p_input.model).toBe('deepseek-v4-pro');
 });
+
+it('a retried "auto" enqueue keeps the model of its existing authorization after a switch',async()=>{
+ const authorization_id=randomUUID();
+ const rpc=vi.fn(async(name,{p_action,p_input})=>({data:name==='brain_machine_model'?{ok:true,model:p_input.authorization_id===authorization_id?'deepseek-flash':'deepseek-v4-pro',reported:true}:{ok:true}}));
+ const handler=createHandler({worker:false,env:()=>config,authenticate:async()=>({userId:owner,source:'session'}),supabase:()=>({rpc})});
+ const body={action:'enqueue',saved_id:saved,pins,model:'auto',authorize_external_processing:true,authorization_id};
+ await handler(new Request('https://pa.test/api/test',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}));
+ expect(rpc.mock.calls[0]).toEqual(['brain_machine_model',{p_user:owner,p_action:'get',p_input:{authorization_id}}]);
+ expect(rpc.mock.calls.at(-1)[1].p_input.model).toBe('deepseek-flash');
+});

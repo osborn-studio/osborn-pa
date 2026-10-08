@@ -37,6 +37,7 @@ try {
     DO $$ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
     DO $$ BEGIN CREATE ROLE service_role; EXCEPTION WHEN duplicate_object THEN NULL; END $$;
     CREATE SCHEMA brain_machine_private;
+    CREATE TABLE brain_machine_private.authorization_request(user_id uuid, request_id uuid, job_id uuid, input jsonb, PRIMARY KEY(user_id, request_id));
     INSERT INTO auth.users VALUES (${q(user)}), (${q(other)});`);
   sql(file(migration));
 
@@ -64,6 +65,13 @@ try {
     fails(`SET ROLE ${role}; SELECT * FROM brain_machine_private.runtime_model`);
   }
   fails(`SET ROLE service_role; SELECT * FROM brain_machine_private.runtime_model`);
+  // A replayed authorization keeps the model it was stored with, even after Brain switched.
+  const auth = randomUUID();
+  sql(`INSERT INTO brain_machine_private.authorization_request VALUES (${q(user)}, ${q(auth)}, ${q(randomUUID())}, '{"model":"deepseek-v4-pro"}')`);
+  assert.equal(model('get', { authorization_id: auth }).model, 'deepseek-v4-pro');
+  assert.equal(model('get', { authorization_id: auth }, other).model, 'deepseek-flash');
+  assert.equal(model('get', { authorization_id: randomUUID() }).model, 'deepseek-flash');
+  for (const bad of [{ authorization_id: 'nope' }, { authorization_id: auth, extra: 1 }]) assert.deepEqual(model('get', bad), { ok: false, code: 'BRAIN_INVALID_INPUT' });
   // Rollback removes everything it added.
   sql(file(rollback));
   assert.equal(sql(`SELECT to_regprocedure('public.brain_machine_model(uuid,text,jsonb)') IS NULL AND to_regclass('brain_machine_private.runtime_model') IS NULL`), 't');

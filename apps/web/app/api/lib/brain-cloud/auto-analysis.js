@@ -34,7 +34,7 @@ export async function autoAnalyzeSaved({ db, userId, savedId }) {
     const enqueued = await call('enqueue', {
       saved_id: savedId,
       pins: source.pins,
-      model: await currentBrainModel(db, userId),
+      model: await currentBrainModel(db, userId, autoAnalysisAuthorizationId(source.pins.revision_id)),
       authorize_external_processing: true,
       authorization_id: autoAnalysisAuthorizationId(source.pins.revision_id),
     });

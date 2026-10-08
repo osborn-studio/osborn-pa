@@ -4,10 +4,11 @@
 export const BRAIN_MODELS = ['deepseek-flash', 'deepseek-v4-pro'];
 export const DEFAULT_BRAIN_MODEL = 'deepseek-flash';
 
-/** Never throws: an unavailable report means the default model. */
-export async function currentBrainModel(db, userId) {
+/** Never throws: an unavailable report means the default model. With an authorization ID that
+ * already exists, its stored model is returned so a retried enqueue replays identically. */
+export async function currentBrainModel(db, userId, authorizationId) {
   try {
-    const { data, error } = await db.rpc('brain_machine_model', { p_user: userId, p_action: 'get', p_input: {} });
+    const { data, error } = await db.rpc('brain_machine_model', { p_user: userId, p_action: 'get', p_input: authorizationId ? { authorization_id: authorizationId } : {} });
     return !error && data?.ok === true && BRAIN_MODELS.includes(data.model) ? data.model : DEFAULT_BRAIN_MODEL;
   } catch {
     return DEFAULT_BRAIN_MODEL;
