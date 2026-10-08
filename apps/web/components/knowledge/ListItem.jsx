@@ -2,19 +2,27 @@
 import { ytId, fl, ago } from './helpers';
 import { I } from './icons';
 import { S } from './styles';
+import { useEffect } from 'react';
 import { VerdictBadge } from './VerdictBadge.jsx';
+import { markVerdictSeen, useLabellingMode } from './useLabellingMode.js';
 
 export { VerdictBadge };
 
 // Ranked search (knowledge loop item 5): which fields matched, and a plain-text snippet.
 const FIELD_LABELS = { title: '标题', analysis: 'Brain 分析', body: '正文', semantic: '语义相关' };
-function SearchMatch({ search }) {
+function SearchMatch({ search, savedId }) {
+  const [labelling, , ready] = useLabellingMode();
+  // A snippet may quote the Brain analysis: hidden in blind labelling mode, and counted as an
+  // exposure (the later before label is not blind) when shown.
+  const fromAnalysis = !!search?.snippet && !!search?.fields?.includes('analysis');
+  const showSnippet = !!search?.snippet && (!fromAnalysis || (ready && !labelling));
+  useEffect(() => { if (fromAnalysis && showSnippet) markVerdictSeen(savedId); }, [fromAnalysis, showSnippet, savedId]);
   if (!search?.fields?.length) return null;
   const fields = search.fields.map((f) => FIELD_LABELS[f]).filter(Boolean).join('、');
   return (
     <p data-search-match style={{ ...S.itemSummary, opacity: 0.85 }}>
       <span style={{ color: 'var(--primary)', fontWeight: 600 }}>命中：{fields}</span>
-      {search.snippet && <span>　{search.snippet}</span>}
+      {showSnippet && <span>　{search.snippet}</span>}
     </p>
   );
 }
@@ -49,7 +57,7 @@ export default function ListItem({ article, active, onClick, onToggleRead, onTog
       {article.summary && (
         <p style={S.itemSummary}>{article.summary}</p>
       )}
-      <SearchMatch search={article.search} />
+      <SearchMatch search={article.search} savedId={article.id} />
       <div style={S.itemMeta}>
         <VerdictBadge machine={article.machine} savedId={article.id} />
         <span style={S.itemFolder}>{fl(article.obsidian_path?.split('/')[0] || '00-inbox')}</span>

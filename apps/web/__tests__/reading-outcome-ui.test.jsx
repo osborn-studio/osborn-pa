@@ -163,3 +163,17 @@ it('reloads the stored outcome when a before label was already committed', async
   expect(host.querySelector('[role="alert"]')).toBeNull();
   expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ before_label: 'skim' }));
 });
+
+it('hides an analysis-derived search snippet in labelling mode and marks it seen when shown', async () => {
+  const { default: ListItem } = await import('../components/knowledge/ListItem.jsx');
+  const article = { id: 's10', url: 'https://example.com/a', title: 'A', created_at: new Date().toISOString(), tags: [],
+    search: { fields: ['analysis'], snippet: 'Brain 认为值得精读' } };
+  const noop = () => {};
+  localStorage.setItem(LABELLING_KEY, 'on');
+  await act(async () => root.render(<ListItem article={article} onClick={noop} onToggleRead={noop} onToggleStar={noop} />));
+  expect(host.textContent).not.toContain('Brain 认为值得精读');
+  expect(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')).not.toContain('s10');
+  await act(async () => { localStorage.setItem(LABELLING_KEY, 'off'); window.dispatchEvent(new Event('pa-labelling-mode')); });
+  expect(host.textContent).toContain('Brain 认为值得精读');
+  expect(JSON.parse(localStorage.getItem(SEEN_KEY))).toContain('s10');
+});
