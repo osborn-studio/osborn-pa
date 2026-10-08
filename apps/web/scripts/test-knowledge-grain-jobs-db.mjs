@@ -212,6 +212,45 @@ try {
   assert.deepEqual(claim(5, used).jobs, []);
   assert.equal(claim(5, used + 1).jobs.length, 1);
 
+  // Semantic Reader search (PR B): filters and keyword exclusion before the limit, one hit per article.
+  const semanticMigration = '../../../supabase/migrations/20261008120000_knowledge_semantic_search.sql';
+  sql(file(semanticMigration)); sql(file(semanticMigration));
+  // Axes 2 and 3: grains planted earlier in this test lie near axis 0 (distance ~1 from these).
+  const unit = (x, y) => Array.from({ length: 1024 }, (_, i) => (i === 2 ? x : i === 3 ? y : 0));
+  const plant = (item, vectors) => sql(vectors.map((v, i) => `INSERT INTO grain(content_item_id,user_id,revision_id,ordinal,kind,text,embedding)
+    VALUES(${q(item)},${q(user)},(SELECT current_revision_id FROM content_item WHERE id=${q(item)}),${i},'claim',${q(`grain ${i} of ${item}`)},${q(JSON.stringify(v))}::text::vector)`).join(';'));
+  const savedOf = item => sql(`SELECT saved_url_id FROM content_item WHERE id=${q(item)}`);
+  const near = article(), mid = article(), far = article();
+  plant(near, [unit(0, 1), unit(1, 0)]);      // its second grain is exact: distance 0
+  plant(mid, [unit(0.8, 0.6)]);               // distance 0.2
+  plant(far, [unit(0, 1)]);                   // distance 1
+  const semanticSql = (opts = {}) => `SET ROLE ${opts.role || 'service_role'}; SELECT public.knowledge_semantic_search(${q(user)}::uuid, ${q(JSON.stringify(opts.vector || unit(1, 0)))},
+    ${opts.limit || 30}, ${opts.max ?? 0.6}, ${q(JSON.stringify(opts.filters || {}))}::jsonb, ARRAY[${(opts.exclude || []).map(q).join(',')}]::uuid[])`;
+  const semantic = opts => JSON.parse(sql(semanticSql(opts)));
+  let found = semantic();
+  assert.deepEqual(found.map(h => h.saved_id), [savedOf(near), savedOf(mid)]);
+  assert.equal(found[0].snippet, `grain 1 of ${near}`, 'the closest grain is the snippet');
+  assert.ok(Math.abs(found[1].distance - 0.2) < 1e-4);
+  assert.deepEqual(semantic({ limit: 1 }).map(h => h.saved_id), [savedOf(near)]);
+  assert.deepEqual(semantic({ exclude: [savedOf(near)], limit: 1 }).map(h => h.saved_id), [savedOf(mid)], 'keyword hits are excluded before the limit');
+  sql(`UPDATE saved_urls SET archived_at=now() WHERE id=${q(savedOf(near))}; UPDATE saved_urls SET tags=ARRAY['机器学习'] WHERE id=${q(savedOf(mid))}`);
+  assert.deepEqual(semantic({ limit: 1 }).map(h => h.saved_id), [savedOf(mid)], 'filters apply before the limit');
+  assert.deepEqual(semantic({ filters: { status: 'archived' } }).map(h => h.saved_id), [savedOf(near)]);
+  assert.deepEqual(semantic({ filters: { tag: '机器学习' } }).map(h => h.saved_id), [savedOf(mid)]);
+  assert.deepEqual(semantic({ filters: { tag: '其他' } }), []);
+  const wide = semantic({ max: 1.5 }).map(h => h.saved_id);
+  assert.equal(wide[0], savedOf(mid));
+  assert.ok(wide.includes(savedOf(far)), 'a larger distance admits farther articles');
+  newRevision(mid, 'Replaced body for mid '.repeat(10));
+  assert.deepEqual(semantic(), [], 'a superseded revision is not searched');
+  for (const role of ['anon', 'authenticated']) fails(semanticSql({ role }), /permission denied/);
+  fails(semanticSql({ vector: unit(1, 0).slice(1) }), /INVALID_INPUT/);
+  fails(semanticSql({ limit: 101 }), /INVALID_INPUT/);
+  fails(semanticSql({ filters: { status: 'gone' } }), /INVALID_INPUT/);
+  fails(`SET ROLE service_role; SELECT public.knowledge_semantic_search(${q(user)}::uuid, 'not a vector', 5, 0.6, '{}'::jsonb, '{}'::uuid[])`, /INVALID_INPUT/);
+  sql(file('../../../supabase/rollbacks/20261008120000_knowledge_semantic_search.sql'));
+  fails(semanticSql(), /does not exist/);
+
   // Rollback restores the unfiltered RPCs and removes the machinery.
   sql(file(rollback));
   assert.equal(sql(`SELECT to_regclass('public.knowledge_grain_job') IS NULL AND to_regprocedure('public.knowledge_grain_jobs_claim(integer,integer,integer)') IS NULL`), 't');

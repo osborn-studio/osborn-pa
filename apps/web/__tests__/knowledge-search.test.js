@@ -59,60 +59,54 @@ describe("orderSearchPage", () => {
 
 describe("semanticHits (knowledge loop item 7)", () => {
   const vector = Array.from({ length: 1024 }, () => 0.01);
-  const semanticDb = (rows, items, error = null) => {
-    const select = { calls: [] };
-    const chain = { select: vi.fn(() => chain), eq: vi.fn((c, v) => { select.calls.push(["eq", c, v]); return chain; }),
-      in: vi.fn(async (c, v) => { select.calls.push(["in", c, v]); return { data: items.filter(i => v.includes(i.id)), error: null }; }) };
-    return { select, rpc: vi.fn(async () => ({ data: rows, error })), from: vi.fn(() => chain) };
+  const hits = [{ saved_id: "s1", distance: 0.2, snippet: "最接近的事实" }, { saved_id: "s3", distance: 0.5, snippet: "较远但相关" }];
+  const semanticDb = (data, error = null) => {
+    const signals = [];
+    const request = { abortSignal: vi.fn((signal) => { signals.push(signal); return Promise.resolve({ data, error }); }) };
+    return { signals, rpc: vi.fn(() => request) };
   };
-  const rows = [
-    { content_item_id: "c1", text: "最接近的事实", distance: 0.2 },
-    { content_item_id: "c1", text: "同一篇的另一条", distance: 0.3 },
-    { content_item_id: "c2", text: "关键词已命中", distance: 0.25 },
-    { content_item_id: "c3", text: "较远但相关", distance: 0.55 },
-    { content_item_id: "c4", text: "太远", distance: 0.9 },
-  ];
-  const items = [{ id: "c1", saved_url_id: "s1" }, { id: "c2", saved_url_id: "s2" }, { id: "c3", saved_url_id: "s3" }, { id: "c4", saved_url_id: "s4" }];
 
-  it("embeds the query, keeps one hit per article within the distance, and skips keyword hits", async () => {
-    const db = semanticDb(rows, items);
+  it("embeds the query and asks the service RPC with filters, exclusions and one bounded deadline", async () => {
+    const db = semanticDb(hits);
     const embed = vi.fn(async () => vector);
-    const out = await semanticHits(db, OWNER, "  开源模型 ", { embed, exclude: new Set(["s2"]) });
+    const out = await semanticHits(db, OWNER, "  开源模型 ", { embed, exclude: new Set(["s2"]), filters: { status: "unread", tag: null } });
     expect(embed).toHaveBeenCalledWith("开源模型", expect.objectContaining({ signal: expect.any(AbortSignal) }));
-    expect(db.rpc).toHaveBeenCalledWith("search_grains_vector", { p_user_id: OWNER, p_embedding: `[${vector.join(",")}]`, p_limit: 60 });
-    expect(db.select.calls).toEqual([["eq", "user_id", OWNER], ["in", "id", ["c1", "c2", "c3"]]]);
+    expect(db.rpc).toHaveBeenCalledWith("knowledge_semantic_search", {
+      p_user: OWNER, p_embedding: `[${vector.join(",")}]`, p_limit: 30, p_max_distance: 0.6, p_filters: { status: "unread" }, p_exclude: ["s2"],
+    });
+    expect(db.signals[0]).toBe(embed.mock.calls[0][1].signal);
     expect(out).toEqual([
       { saved_id: "s1", rank: 0, fields: ["semantic"], snippet: "最接近的事实" },
       { saved_id: "s3", rank: 0, fields: ["semantic"], snippet: "较远但相关" },
     ]);
   });
 
-  it("is empty (keyword-only) when the query cannot be embedded, is blank or too long, or nothing is close", async () => {
-    expect(await semanticHits(semanticDb(rows, items), OWNER, "x", { embed: vi.fn(async () => null) })).toEqual([]);
-    expect(await semanticHits(semanticDb(rows, items), OWNER, "  ", { embed: vi.fn() })).toEqual([]);
-    expect(await semanticHits(semanticDb(rows, items), OWNER, "x".repeat(201), { embed: vi.fn() })).toEqual([]);
-    expect(await semanticHits(semanticDb([rows[4]], items), OWNER, "x", { embed: vi.fn(async () => vector) })).toEqual([]);
+  it("is empty (keyword-only) when the query cannot be embedded or is blank or too long", async () => {
+    expect(await semanticHits(semanticDb(hits), OWNER, "x", { embed: vi.fn(async () => null) })).toEqual([]);
+    expect(await semanticHits(semanticDb(hits), OWNER, "  ", { embed: vi.fn() })).toEqual([]);
+    expect(await semanticHits(semanticDb(hits), OWNER, "x".repeat(201), { embed: vi.fn() })).toEqual([]);
   });
 
-  it("caps the number of related articles and surfaces RPC errors", async () => {
-    const many = Array.from({ length: 50 }, (_, i) => ({ content_item_id: `c${i}`, text: `t${i}`, distance: 0.1 }));
-    const manyItems = many.map((r, i) => ({ id: r.content_item_id, saved_url_id: `s${i}` }));
-    expect(await semanticHits(semanticDb(many, manyItems), OWNER, "x", { embed: vi.fn(async () => vector), limit: 5 })).toHaveLength(5);
-    await expect(semanticHits(semanticDb(null, [], { code: "57014" }), OWNER, "x", { embed: vi.fn(async () => vector) })).rejects.toBeTruthy();
+  it("bounds the exclusion list and surfaces RPC errors", async () => {
+    const db = semanticDb([]);
+    await semanticHits(db, OWNER, "x", { embed: vi.fn(async () => vector), exclude: new Set(Array.from({ length: 600 }, (_, i) => `s${i}`)) });
+    expect(db.rpc.mock.calls[0][1].p_exclude).toHaveLength(500);
+    await expect(semanticHits(semanticDb(null, { code: "57014" }), OWNER, "x", { embed: vi.fn(async () => vector) })).rejects.toBeTruthy();
   });
 });
 
 describe("knowledge-list route wiring", () => {
   const SRC = readFileSync(new URL("../app/api/knowledge-list/route.js", import.meta.url), "utf8");
   it("uses ranked search for owner queries outside a workspace and keeps the title match otherwise", () => {
-    expect(SRC).toMatch(/searchKnowledge\(serviceDb, userId, q, \{ status, folder, tag/);
+    expect(SRC).toMatch(/const searchFilters = \{ status, folder, tag/);
+    expect(SRC).toMatch(/searchKnowledge\(serviceDb, userId, q, searchFilters,/);
     expect(SRC).toMatch(/machine: process\.env\.BRAIN_MACHINE_ENABLED === "owner"/);
     expect(SRC).toMatch(/query\.in\("id", searchIds\)/);
     expect(SRC).toMatch(/query\.ilike\("title", `%\$\{q\}%`\)/);
     expect(SRC).toMatch(/orderSearchPage\(/);
   });
   it("appends semantically related articles after the keyword hits, falling back to keyword-only on failure", () => {
-    expect(SRC).toMatch(/semanticHits\(serviceDb, userId, q, \{ exclude:/);
+    expect(SRC).toMatch(/semanticHits\(serviceDb, userId, q, \{ filters: searchFilters, exclude:/);
     expect(SRC).toMatch(/catch \{ semantic = \[\]; \}/);
     expect(SRC).toMatch(/searchHits = \[\.\.\.lexicalHits, \.\.\.semantic\]/);
   });

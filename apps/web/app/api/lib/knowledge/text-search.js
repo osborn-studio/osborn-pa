@@ -40,34 +40,26 @@ export function orderSearchPage(rows, hits, { page, limit }) {
   return { articles: ordered.slice(from, from + limit), total: ordered.length };
 }
 
-// Semantic search (knowledge loop item 7): grains of the current revision of non-removed articles,
-// nearest to the query embedding. One hit per article (its closest grain as the snippet), within
-// a cosine distance, after the keyword hits. Empty when the query cannot be embedded.
+// Semantic search (knowledge loop item 7): the service-only knowledge_semantic_search RPC returns
+// one hit per article (its closest current-revision grain as the snippet) within a cosine
+// distance, with the Reader filters and the keyword-hit exclusion applied before its limit.
+// One deadline bounds the query embedding and the database read. Empty when the query cannot be
+// embedded; errors surface so the caller falls back to keyword-only results.
 const SEMANTIC_MAX_DISTANCE = 0.6;
-const SEMANTIC_GRAINS = 60;
+const SEMANTIC_DEADLINE_MS = 6000;
 
-export async function semanticHits(db, userId, query, { exclude = new Set(), embed = embedText, limit = 30, maxDistance = SEMANTIC_MAX_DISTANCE } = {}) {
+export async function semanticHits(db, userId, query, { exclude = new Set(), filters = {}, embed = embedText, limit = 30, maxDistance = SEMANTIC_MAX_DISTANCE } = {}) {
   const q = typeof query === "string" ? query.trim() : "";
   if (!q || q.length > 200) return [];
-  const vector = await embed(q, { signal: AbortSignal.timeout(5000) });
+  const signal = AbortSignal.timeout(SEMANTIC_DEADLINE_MS);
+  const vector = await embed(q, { signal });
   if (!Array.isArray(vector) || vector.length === 0) return [];
-  const { data, error } = await db.rpc("search_grains_vector", { p_user_id: userId, p_embedding: `[${vector.join(",")}]`, p_limit: SEMANTIC_GRAINS });
+  const p_filters = Object.fromEntries(FILTER_KEYS.filter((k) => typeof filters[k] === "string" && filters[k] !== "").map((k) => [k, filters[k]]));
+  const request = db.rpc("knowledge_semantic_search", {
+    p_user: userId, p_embedding: `[${vector.join(",")}]`, p_limit: limit, p_max_distance: maxDistance,
+    p_filters, p_exclude: [...exclude].slice(0, 500),
+  });
+  const { data, error } = await (typeof request?.abortSignal === "function" ? request.abortSignal(signal) : request);
   if (error) throw Object.assign(new Error("KNOWLEDGE_SEMANTIC_UNAVAILABLE"), { cause: error });
-  const best = new Map();
-  for (const row of data || []) {
-    if (!(row?.distance <= maxDistance) || best.has(row.content_item_id)) continue;
-    best.set(row.content_item_id, row);
-  }
-  if (best.size === 0) return [];
-  const items = await db.from("content_item").select("id, saved_url_id").eq("user_id", userId).in("id", [...best.keys()]);
-  if (items.error) throw Object.assign(new Error("KNOWLEDGE_SEMANTIC_UNAVAILABLE"), { cause: items.error });
-  const savedOf = new Map((items.data || []).map((item) => [item.id, item.saved_url_id]));
-  const hits = [];
-  for (const [itemId, row] of best) {
-    const saved = savedOf.get(itemId);
-    if (!saved || exclude.has(saved)) continue;
-    hits.push({ saved_id: saved, rank: 0, fields: ["semantic"], snippet: typeof row.text === "string" ? row.text.slice(0, 160) : null });
-    if (hits.length >= limit) break;
-  }
-  return hits;
+  return (Array.isArray(data) ? data : []).map((hit) => ({ saved_id: hit.saved_id, rank: 0, fields: ["semantic"], snippet: hit.snippet ?? null }));
 }

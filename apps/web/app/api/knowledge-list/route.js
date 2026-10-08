@@ -90,15 +90,16 @@ export async function GET(request) {
     if (q && !workspaceIds) {
       try { serviceDb = getServiceSupabase(); } catch { serviceDb = null; } // anon-key-only setups keep the title match
     }
-    const lexicalHits = serviceDb ? await searchKnowledge(serviceDb, userId, q, { status, folder, tag,
-      corpus_state: lifecycleReady ? corpusState : null, action_state: lifecycleReady ? actionState : null },
+    const searchFilters = { status, folder, tag,
+      corpus_state: lifecycleReady ? corpusState : null, action_state: lifecycleReady ? actionState : null };
+    const lexicalHits = serviceDb ? await searchKnowledge(serviceDb, userId, q, searchFilters,
       { machine: process.env.BRAIN_MACHINE_ENABLED === "owner" }) : null;
     // Semantically related articles (knowledge loop item 7) follow the keyword hits; the list
     // filters below apply to both. Any embedding or retrieval failure keeps keyword-only results.
     let searchHits = lexicalHits;
     if (lexicalHits) {
       let semantic;
-      try { semantic = await semanticHits(serviceDb, userId, q, { exclude: new Set(lexicalHits.map((hit) => hit.saved_id)) }); } catch { semantic = []; }
+      try { semantic = await semanticHits(serviceDb, userId, q, { filters: searchFilters, exclude: new Set(lexicalHits.map((hit) => hit.saved_id)) }); } catch { semantic = []; }
       searchHits = [...lexicalHits, ...semantic];
     }
     const searchIds = searchHits ? (searchHits.length ? searchHits.map((hit) => hit.saved_id) : [NO_MATCH]) : null;

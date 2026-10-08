@@ -10,6 +10,8 @@ const rows = [
 ];
 const chain = () => { const q = new Proxy({}, { get: (_, k) => (k === 'then' ? (r) => r({ data: rows, error: null }) : () => q) }); return q; };
 const service = { rpc: vi.fn() };
+const store = new Map();
+vi.mock('@upstash/redis', () => ({ Redis: class { async get(k) { return store.get(k) ?? null; } async set(k, v) { store.set(k, structuredClone(v)); } } }));
 vi.mock('../app/api/lib/knowledge/supabase.js', () => ({ getSupabase: () => chain(), getServiceSupabase: () => service, applyReadScope: q => q }));
 const { GET } = await import('../app/api/knowledge-briefing/route.js');
 
@@ -22,6 +24,8 @@ beforeEach(() => {
   service.rpc.mockReset();
   service.rpc.mockResolvedValue({ data: sources, error: null });
   delete process.env.BRAIN_MACHINE_ENABLED;
+  delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN;
+  store.clear();
 });
 
 describe('knowledge briefing LLM call', () => {
@@ -58,5 +62,27 @@ describe('briefing sources from the new store (knowledge loop item 7)', () => {
     const body = await (await GET(new Request('https://pa.example/api/knowledge-briefing?mode=evening'))).json();
     expect(body.ok).toBe(true);
     expect(body.articles.map(a => [a.id, a.brief])).toEqual([['a', '旧摘要'], ['b', '']]);
+  });
+});
+
+describe('cached morning briefing revalidates Brain visibility', () => {
+  const morning = () => GET(new Request('https://pa.example/api/knowledge-briefing?mode=morning'));
+  beforeEach(() => { process.env.KV_REST_API_URL = 'https://kv.example'; process.env.KV_REST_API_TOKEN = 't'; process.env.BRAIN_MACHINE_ENABLED = 'owner'; });
+
+  it('serves the cache while the Brain summaries it used are unchanged, and never exposes the fingerprint', async () => {
+    const first = await (await morning()).json();
+    expect(chatCompletion).toHaveBeenCalledTimes(1);
+    expect(first._analysisKeys).toBeUndefined();
+    const second = await (await morning()).json();
+    expect(chatCompletion).toHaveBeenCalledTimes(1);
+    expect(second).toEqual(first);
+  });
+
+  it('regenerates when a cached Brain summary is no longer visible', async () => {
+    await morning();
+    service.rpc.mockResolvedValue({ data: sources.map(x => ({ ...x, analysis_summary: null })), error: null });
+    const again = await (await morning()).json();
+    expect(chatCompletion).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(again)).not.toContain('Brain 的分析摘要');
   });
 });
