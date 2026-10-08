@@ -4,7 +4,6 @@
 import { cronAuth } from "../lib/notion.js";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { providerKey } from "../lib/llm/providers.js";
-import { usageRecorder } from "../lib/llm/usage.js";
 import { runGrainWorker } from "../lib/knowledge/grain-worker.js";
 
 export const maxDuration = 60;
@@ -24,7 +23,7 @@ export async function GET(request) {
   // Without the embedding key every article would fail after a paid extraction: do not claim.
   if (!providerKey("openai")) return reply({ ok: false, error: "embedding_unconfigured" }, 503);
   try {
-    const stats = await runGrainWorker(getServiceSupabase(), { usage: usageRecorder(), dailyCap: cap, budgetMs: 50_000, concurrency: 3 });
+    const stats = await runGrainWorker(getServiceSupabase(), { dailyCap: cap, budgetMs: 50_000, concurrency: 3 });
     return reply({ ok: true, ...stats });
   } catch {
     return reply({ ok: false, error: "grain_worker_unavailable" }, 503);

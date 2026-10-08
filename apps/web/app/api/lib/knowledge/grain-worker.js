@@ -4,6 +4,7 @@
 // retries). Every paid attempt was counted against the daily cap when it was claimed.
 import { extractGrainsStrict } from "./grain-extract.js";
 import { embedBatch } from "./embed.js";
+import { usageRecorder } from "../llm/usage.js";
 
 const MIN_START_MS = 20_000;   // do not start an article that cannot finish (LLM + embedding)
 const RESERVE_MS = 4_000;      // keep time for the completion/failure RPC
@@ -15,7 +16,7 @@ const rpcData = async (db, name, args) => {
 };
 
 export async function runGrainWorker(db, {
-  extract = extractGrainsStrict, embed = embedBatch, usage, budgetMs = 50_000, concurrency = 3, dailyCap = 500, now = Date.now,
+  extract = extractGrainsStrict, embed = embedBatch, makeUsage = usageRecorder, budgetMs = 50_000, concurrency = 3, dailyCap = 500, now = Date.now,
 } = {}) {
   const deadline = now() + budgetMs;
   const stats = { claimed: 0, done: 0, skipped: 0, retried: 0, lost: 0 };
@@ -30,6 +31,8 @@ export async function runGrainWorker(db, {
   const fail = async (job, code) => { if (await settle(job, "knowledge_grain_job_fail", { p_code: code })) stats.retried++; };
 
   async function work(job) {
+    // One recorder per article (a few rows) so the recorder's row bound can never drop a paid attempt.
+    const usage = makeUsage();
     const signal = AbortSignal.timeout(Math.max(1_000, deadline - now() - RESERVE_MS));
     let grains;
     try {
@@ -59,7 +62,10 @@ export async function runGrainWorker(db, {
         p_daily_cap: dailyCap,
       });
       const jobs = Array.isArray(claimed?.jobs) ? claimed.jobs : [];
-      if (jobs.length === 0) { exhausted = true; break; }
+      if (jobs.length === 0) {
+        if (claimed?.discarded > 0) continue;   // only discarded candidates: the queue may still hold work
+        exhausted = true; break;
+      }
       stats.claimed += jobs.length;
       for (const job of jobs) {
         const task = work(job).catch((error) => { console.error("[grain-worker] settle failed", error?.code || "GRAIN_SETTLE_FAILED"); })

@@ -187,6 +187,14 @@ try {
   assert.equal(job(c).attempts, 0);
   assert.equal(complete(claim().jobs.find(j => j.item_id === c), 'done', grains(1)).grains, 1);
 
+  // Discarded candidates (removed articles) do not hide a valid due job behind them.
+  const removed = [article(), article(), article()];
+  for (const id of removed) sql(`UPDATE content_item SET removed_at=now() WHERE id=${q(id)}; UPDATE knowledge_grain_job SET next_run_at=now()-interval '1 hour' WHERE item_id=${q(id)}`);
+  const valid = article();
+  const scan = claim(1, 1000);
+  assert.deepEqual(scan.jobs.map(j => j.item_id), [valid]);
+  assert.equal(scan.discarded, 3);
+  assert.equal(complete(scan.jobs[0], 'done', grains(1)).grains, 1);
   // Five failed attempts are final.
   const d = article();
   for (let i = 1; i <= 5; i++) {
