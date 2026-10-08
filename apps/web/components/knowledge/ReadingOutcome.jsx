@@ -25,6 +25,7 @@ export default function ReadingOutcome({ savedId, onChange }) {
   const [flags, setFlags] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  const [reload, setReload] = useState(0);
   // Blind only if labelling mode was already on when this article opened and its verdict has
   // never been shown on this device (list badge, plan, verdict strip or cloud analysis).
   const openedInLabelling = useRef(false);
@@ -41,10 +42,11 @@ export default function ReadingOutcome({ savedId, onChange }) {
   useEffect(() => {
     let live = true;
     openedInLabelling.current = readLabellingMode();
-    setState({ outcome: null, counts: null, loaded: false }); setError(null);
-    call({ action: 'get', saved_id: savedId }).then((d) => live && apply(d)).catch(() => live && setState((s) => ({ ...s, loaded: true })));
+    setState({ outcome: null, counts: null, loaded: false, failed: false }); setError(null);
+    // An unreadable record is not an unlabelled article: offer a retry, never fresh labels.
+    call({ action: 'get', saved_id: savedId }).then((d) => live && apply(d)).catch(() => live && setState((s) => ({ ...s, failed: true })));
     return () => { live = false; };
-  }, [savedId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [savedId, reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = async (body) => {
     const id = savedId;
@@ -93,7 +95,8 @@ export default function ReadingOutcome({ savedId, onChange }) {
         {AFTER.map(([k, text]) => <button key={k} type="button" disabled={busy} aria-pressed={o?.after_label === k} style={chip(o?.after_label === k)} onClick={() => submit({ action: 'after', label: k, flags })}>{text}</button>)}
         {FLAGS.map(([f, text]) => <button key={f} type="button" disabled={busy} aria-checked={flags.includes(f)} role="checkbox" style={chip(flags.includes(f))} onClick={() => toggleFlag(f)}>{text}</button>)}
       </div>}
-      {!state.loaded && <span role="status" style={{ fontSize: 12 }}>正在读取标注…</span>}
+      {!state.loaded && !state.failed && <span role="status" style={{ fontSize: 12 }}>正在读取标注…</span>}
+      {state.failed && <p role="alert" style={{ margin: 0, fontSize: 12.5 }}>标注读取失败。 <button type="button" style={chip(false)} onClick={() => setReload((n) => n + 1)}>重试</button></p>}
       {error && <p role="alert" style={{ margin: 0, fontSize: 12.5 }}>{error}</p>}
     </section>
   );
