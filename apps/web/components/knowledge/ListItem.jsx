@@ -51,7 +51,7 @@ export default function ListItem({ article, active, onClick, onToggleRead, onTog
       )}
       <SearchMatch search={article.search} />
       <div style={S.itemMeta}>
-        <VerdictBadge machine={article.machine} />
+        <VerdictBadge machine={article.machine} savedId={article.id} />
         <span style={S.itemFolder}>{fl(article.obsidian_path?.split('/')[0] || '00-inbox')}</span>
         <span style={S.itemTime}>{ago(article.created_at)}</span>
       </div>

@@ -4,8 +4,20 @@
 import { useCallback, useEffect, useState } from 'react';
 
 export const LABELLING_KEY = 'pa.reader.labelling';
+export const SEEN_KEY = 'pa.reader.verdictSeen';
 const EVENT = 'pa-labelling-mode';
+const SEEN_LIMIT = 2000;
 const read = () => { try { return window.localStorage.getItem(LABELLING_KEY) === 'on'; } catch { return false; } };
+export const readLabellingMode = read;
+const seen = () => { try { const v = JSON.parse(window.localStorage.getItem(SEEN_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+/** Articles whose Brain verdict has been shown on this device; a later label is not blind. */
+export function wasVerdictSeen(savedId) { return !!savedId && seen().includes(savedId); }
+export function markVerdictSeen(savedId) {
+  if (!savedId) return;
+  const ids = seen();
+  if (ids.includes(savedId)) return;
+  try { window.localStorage.setItem(SEEN_KEY, JSON.stringify([...ids, savedId].slice(-SEEN_LIMIT))); } catch { /* convenience only */ }
+}
 
 export function useLabellingMode() {
   const [on, setOn] = useState(false);

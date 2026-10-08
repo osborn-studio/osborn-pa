@@ -84,4 +84,13 @@ describe("buildOutcomeReport", () => {
     expect(buildOutcomeReport(many).progress.sufficient).toBe(true);
     expect(buildOutcomeReport(many).note).not.toMatch(/样本不足/);
   });
+
+  it("attributes an outcome to the before-decision snapshot, even when that snapshot is empty", () => {
+    const later = published("read");
+    const r = buildOutcomeReport([{ before_label: "skim", before_blind: true, before_verdict: null, after_label: "useful", after_flags: [], after_verdict: later }]);
+    expect(r.byVerdict.none).toEqual({ n: 1, positive: 1, rate: 1 });
+    expect(r.byVerdict.read.n).toBe(0);
+    const afterOnly = buildOutcomeReport([{ before_label: null, after_label: "useful", after_flags: [], after_verdict: later }]);
+    expect(afterOnly.byVerdict.read.n).toBe(1);
+  });
 });

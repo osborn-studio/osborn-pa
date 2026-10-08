@@ -149,7 +149,7 @@ export default function BrainReadingToday(){
     {!!plan.unavailable_count&&<p>{plan.unavailable_count} 篇来源已更新或不可用，已隐藏。</p>}
     {!plan.selected.length&&<p>当前没有适合装入预算的资料。可以调整兴趣、包含已读或回资料库查看长文。</p>}
     <ol>{plan.selected.map(x=><li data-reading-hash={x.body_hash} className="card" key={x.canonical_id}><h2><a href={`/knowledge?open=${encodeURIComponent(x.saved_id)}`}>{x.title||'未命名资料'}</a></h2>
-     <p>{P[x.p]} · 质量：{x.c==='U'?'证据不足，暂未知':x.c} · {x.estimate_is_lower_bound?'至少约':'预计'} {x.minutes} 分钟 <VerdictBadge machine={x.machine}/></p>
+     <p>{P[x.p]} · 质量：{x.c==='U'?'证据不足，暂未知':x.c} · {x.estimate_is_lower_bound?'至少约':'预计'} {x.minutes} 分钟 <VerdictBadge machine={x.machine} savedId={x.saved_id}/></p>
      <p className="note">{x.source_id}</p>{x.matches?.[0]&&<p className="quote">匹配{x.matches[0].field==='title'?'标题':'原文'}：“{x.matches[0].quote}”</p>}
      <div className="row"><button disabled={busy} onClick={()=>event('article_value',x.body_hash,'useful',plan.plan_id)}>有帮助{current.values[x.body_hash]?.value==='useful'?' ✓':''}</button><button disabled={busy} onClick={()=>event('article_value',x.body_hash,'not_useful',plan.plan_id)}>帮助不大{current.values[x.body_hash]?.value==='not_useful'?' ✓':''}</button>
       <button disabled={busy} onClick={()=>event('article_completed',x.body_hash,!current.presentation.completed_hashes.includes(x.body_hash),plan.plan_id)}>{current.presentation.completed_hashes.includes(x.body_hash)?'标为未读':'已读完'}</button>

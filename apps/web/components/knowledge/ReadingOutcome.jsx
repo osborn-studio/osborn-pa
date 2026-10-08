@@ -2,8 +2,8 @@
 // Before/after reading labels (knowledge loop item 9). The before label is given once (optionally
 // blind to Brain's verdict); the after outcome can be changed. Positive outcome for calibration:
 // "useful", or a changed view / an action taken. Nothing here changes recommendations.
-import { useEffect, useState } from 'react';
-import { useLabellingMode } from './useLabellingMode.js';
+import { useEffect, useRef, useState } from 'react';
+import { readLabellingMode, useLabellingMode, wasVerdictSeen } from './useLabellingMode.js';
 
 const BEFORE = [['worth_reading', '值得读'], ['skim', '略读'], ['skip', '不读']];
 const AFTER = [['useful', '有用'], ['neutral', '一般'], ['not_useful', '没用']];
@@ -25,6 +25,9 @@ export default function ReadingOutcome({ savedId, onChange }) {
   const [flags, setFlags] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // Blind only if labelling mode was already on when this article opened and its verdict has
+  // never been shown on this device (list badge, plan, verdict strip or cloud analysis).
+  const openedInLabelling = useRef(false);
 
   const apply = (data) => {
     setState({ outcome: data.outcome, counts: data.counts, loaded: true });
@@ -33,6 +36,7 @@ export default function ReadingOutcome({ savedId, onChange }) {
   };
   useEffect(() => {
     let live = true;
+    openedInLabelling.current = readLabellingMode();
     setState({ outcome: null, counts: null, loaded: false }); setError(null);
     call({ action: 'get', saved_id: savedId }).then((d) => live && apply(d)).catch(() => live && setState((s) => ({ ...s, loaded: true })));
     return () => { live = false; };
@@ -45,7 +49,13 @@ export default function ReadingOutcome({ savedId, onChange }) {
     finally { setBusy(false); }
   };
   const o = state.outcome;
-  const toggleFlag = (f) => setFlags((xs) => (xs.includes(f) ? xs.filter((x) => x !== f) : [...xs, f]));
+  const toggleFlag = (f) => {
+    const next = flags.includes(f) ? flags.filter((x) => x !== f) : [...flags, f];
+    setFlags(next);
+    // With an outcome already saved, a flag change is saved immediately.
+    if (o?.after_label) submit({ action: 'after', label: o.after_label, flags: next });
+  };
+  const blindNow = () => labelling && openedInLabelling.current && !wasVerdictSeen(savedId);
 
   return (
     <section aria-label="读前读后标注" aria-busy={busy} style={box}>
@@ -60,7 +70,7 @@ export default function ReadingOutcome({ savedId, onChange }) {
         </span>
       </div>
       {state.loaded && !o?.before_label && !o?.after_label && <div role="group" aria-label="读前判断" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        {BEFORE.map(([k, text]) => <button key={k} type="button" disabled={busy} style={chip(false)} onClick={() => submit({ action: 'before', label: k, blind: labelling })}>{text}</button>)}
+        {BEFORE.map(([k, text]) => <button key={k} type="button" disabled={busy} style={chip(false)} onClick={() => submit({ action: 'before', label: k, blind: blindNow() })}>{text}</button>)}
         <span style={{ alignSelf: 'center', fontSize: 12, color: 'var(--text-muted, #8a97a8)' }}>{labelling ? '先判断，再看 Brain 结论' : '开启标注模式可在判断前隐藏 Brain 结论'}</span>
       </div>}
       {state.loaded && (o?.before_label || o?.after_label) && <div role="group" aria-label="读后结果" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>

@@ -21,7 +21,9 @@ export function verdictClass(snapshot) {
 }
 
 const rate = (n, positive) => ({ n, positive, rate: n ? positive / n : null });
-const verdictAtDecision = (row) => row.before_verdict ?? row.after_verdict ?? null;
+// The verdict at the moment of decision: the before snapshot whenever a before label exists (even
+// when it is empty), the after snapshot only for after-only records.
+const verdictAtDecision = (row) => (row.before_label ? row.before_verdict ?? null : row.after_verdict ?? null);
 
 export function buildOutcomeReport(rows = []) {
   const paired = rows.filter((r) => r.before_label && r.after_label);
