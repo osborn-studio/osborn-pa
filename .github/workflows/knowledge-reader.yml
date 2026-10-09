@@ -148,6 +148,16 @@ jobs:
         run: node apps/web/scripts/test-cross-user-references-db.mjs
       - name: Brain machine health (stall alert) PostgreSQL contract
         run: node apps/web/scripts/test-brain-machine-health-db.mjs
+      - name: Install PostgREST for the trust-boundary gate
+        run: |
+          curl -fsSL -o /tmp/postgrest.tar.xz https://github.com/PostgREST/postgrest/releases/download/v13.0.4/postgrest-v13.0.4-linux-static-x86-64.tar.xz
+          echo "a0052c8d4726f52349e0298f98da51140ef4941855548590ee88331afa617811  /tmp/postgrest.tar.xz" | sha256sum -c -
+          sudo tar -xJf /tmp/postgrest.tar.xz -C /usr/local/bin postgrest
+          postgrest --version
+      - name: Four-layer trust-boundary gate (HTTP, direct table, service RPC; browser on Node 24)
+        # Baseline-gated (apps/web/scripts/trust-boundary/baseline.json): a regressed pass, an unbaselined
+        # route/function, or an improvement that was not recorded fails the job. Never --update-baseline here.
+        run: node apps/web/scripts/test-trust-boundary.mjs --layer ${{ matrix.node == 24 && 'http,table,rpc,browser' || 'http,table,rpc' }}
       - name: Owner default observation PostgreSQL contract
         run: node apps/web/scripts/test-owner-default-observe-db.mjs
       - name: Brain machine model report PostgreSQL gates
