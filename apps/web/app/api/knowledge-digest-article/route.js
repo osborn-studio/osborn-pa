@@ -1,4 +1,5 @@
 import { resolveAuthorizedUser } from '../lib/auth/resolve-user.js';
+import { featureEnabled } from '../lib/auth/feature-flag.js';
 import { getServiceSupabase } from '../lib/knowledge/supabase.js';
 import { UUID, MAX_BODY, bytes, boundedJSON, digestRPC, generateDigest, fail, digestContract, digestProvenance } from '../lib/knowledge/digest-artifacts.js';
 import { resolveTask } from '../lib/llm/client.js';
@@ -17,7 +18,8 @@ export async function POST(request) {
     const action = input.action === undefined ? 'generate' : input.action;
     if (!['load', 'generate'].includes(action)) throw fail('DIGEST_INVALID_REQUEST', 400);
     // Cache-only reads remain available when manual paid work is disabled.
-    if (action === 'generate' && process.env.KNOWLEDGE_DIGEST_V2 !== 'owner') throw fail('DIGEST_DISABLED', 503);
+    const generationEnabled = await featureEnabled('KNOWLEDGE_DIGEST_V2', userId);
+    if (action === 'generate' && !generationEnabled) throw fail('DIGEST_DISABLED', 503);
     const sb = getServiceSupabase();
     // One snapshot spans load, claim, generation and publication (design §8). Provenance comes from
     // the configured primary model, so cache-only reads work without a provider key.
@@ -25,7 +27,7 @@ export async function POST(request) {
     if (!snapshot) throw fail('DIGEST_UNAVAILABLE');
     const provenance = digestProvenance(digestContract(snapshot.primary));
     const source = await digestRPC(sb, userId, input.id, 'load', provenance);
-    if (source.artifact || action === 'load') return reply({ ok: true, cached: !!source.artifact, state: source.artifact ? 'current' : 'unavailable', artifact: source.artifact, source_revision: source.pins, coverage: 'canonical_body', generation_enabled: process.env.KNOWLEDGE_DIGEST_V2 === 'owner' });
+    if (source.artifact || action === 'load') return reply({ ok: true, cached: !!source.artifact, state: source.artifact ? 'current' : 'unavailable', artifact: source.artifact, source_revision: source.pins, coverage: 'canonical_body', generation_enabled: generationEnabled });
     if (typeof source.body !== 'string' || !source.body.trim()) throw fail('DIGEST_NO_BODY', 422);
     if (bytes(source.body) > MAX_BODY) throw fail('DIGEST_SOURCE_TOO_LARGE', 413);
     if (input.source_revision !== undefined && (!input.source_revision || typeof input.source_revision !== 'object' || Array.isArray(input.source_revision) || Object.keys(input.source_revision).length !== 4 || ['item_id', 'revision_id', 'body_hash', 'capture_epoch'].some(k => input.source_revision[k] !== source.pins[k]))) throw fail('DIGEST_SOURCE_CONFLICT', 409);
@@ -34,7 +36,7 @@ export async function POST(request) {
     const claim = await digestRPC(sb, userId, input.id, 'claim', provenance, source.pins);
     if (claim.artifact) return reply({ ok: true, cached: true, state: 'current', artifact: claim.artifact, source_revision: claim.pins, coverage: 'canonical_body' });
     if (request.signal.aborted) throw fail('DIGEST_CANCELLED', 504);
-    const digest = await generateDigest(source.body, request.signal, snapshot);
+    const digest = await generateDigest(source.body, request.signal, snapshot, userId);
     const result = await digestRPC(sb, userId, input.id, 'publish', provenance, source.pins, claim.token, digest);
     return reply({ ok: true, cached: false, state: 'current', artifact: result.artifact, source_revision: result.pins, coverage: 'canonical_body' });
   } catch (error) {

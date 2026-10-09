@@ -70,3 +70,17 @@ it('exposure has its own strict schema and passes only owner-bound validated val
  for(const change of [{epoch:'1'},{body_hash:'bad'},{plan_id:null},{user_id:randomUUID()}])expect((await h(req({...input,...change}))).status).toBe(422);
  expect(exposure).toHaveBeenCalledTimes(1);
 });
+it('plan responses show each selected article\'s Brain verdict (display only, knowledge loop item 5)',async()=>{
+ const planned={ok:true,plan:{plan_id:randomUUID(),selected:[{saved_id:'s1',canonical_id:'c1',minutes:5},{saved_id:'s2',canonical_id:'c2',minutes:7}]}};
+ const plan=vi.fn(async()=>structuredClone(planned));
+ const body={action:'plan',epoch:1,runtime_generation:1,request_id:randomUUID(),budget_minutes:60,include_completed:false,refresh:false};
+ const machineBadges=vi.fn(async(user,items)=>items.map(x=>x.saved_id==='s1'?{...x,machine:{state:'published',score:80,verdict:'read',label:'值得精读'}}:x));
+ const out=await (await handler({service:()=>({plan}),machineBadges})(req(body))).json();
+ expect(machineBadges).toHaveBeenCalledWith(owner,planned.plan.selected);
+ expect(out.plan.selected[0].machine).toEqual({state:'published',score:80,verdict:'read',label:'值得精读'});
+ expect(out.plan.selected[1].machine).toBeUndefined();
+ expect(out.plan.plan_id).toBe(planned.plan.plan_id);
+ // A failed badge read never fails or changes the plan.
+ const broken=await (await handler({service:()=>({plan}),machineBadges:async()=>{throw new Error('down');}})(req(body))).json();
+ expect(broken).toEqual(planned);
+});

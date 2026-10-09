@@ -4,6 +4,7 @@
 // testable in the node vitest env (the repo has no jsdom). Thin wrappers over
 // the OSBORN Knowledge API workspace endpoints + active-workspace persistence.
 
+import { scopedGetItem, scopedSetItem, scopedRemoveItem } from "../../lib/local/scope.js";
 const ACTIVE_KEY = "osborn.activeWorkspaceId";
 
 /** Fetch the caller's workspaces (personal + org) with role. */
@@ -55,16 +56,17 @@ export async function assignArticleToWorkspace({ article, workspaceId }, hdrs, f
 }
 
 // ── active-workspace persistence (survives reloads; SSR-safe) ──────────────
+// Stored per signed-in user (`osborn.activeWorkspaceId:<uid>`, design §3.7); without a
+// session user nothing is read and the default workspace applies.
 export function getActiveWorkspaceId() {
   if (typeof window === "undefined") return null;
-  try { return window.localStorage.getItem(ACTIVE_KEY); } catch { return null; }
+  return scopedGetItem(ACTIVE_KEY);
 }
 export function setActiveWorkspaceId(id) {
   if (typeof window === "undefined") return;
-  try {
-    if (id) window.localStorage.setItem(ACTIVE_KEY, id);
-    else window.localStorage.removeItem(ACTIVE_KEY);
-  } catch { /* private mode / disabled storage — active workspace just won't persist */ }
+  // Private mode / disabled storage — active workspace just won't persist.
+  if (id) scopedSetItem(ACTIVE_KEY, id);
+  else scopedRemoveItem(ACTIVE_KEY);
 }
 
 /**

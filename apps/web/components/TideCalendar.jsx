@@ -28,6 +28,8 @@ import { applyGoalPatch } from "./goal-patch-state";
 import { buildGoalCreatePayload } from "./goal-create";
 import goalRepo from "../lib/local/repos/goal";
 import outbox from "../lib/local/outbox";
+import { getScopeUserId, onScopeChange, scopedGetItem, scopedSetItem, storageKey } from "../lib/local/scope";
+import { ensureScope } from "../lib/local/session-scope";
 
 // --- 演示数据 ---
 const DEMO_G = [
@@ -284,13 +286,15 @@ function SettingsDropdown({ tz, onTzChange, onClose, anchorRef }) {
 }
 
 // --- Goals 本地缓存（云端 Supabase 为权威数据源） ---
+// 按已验证的会话用户隔离：实际键为 `humaner_notion_goals_cache:<uid>`（设计 §3.7 / I10）。
+// 没有会话用户时不读、不写——首屏绝不渲染别的账号的缓存。
 const CACHE_KEY = "humaner_notion_goals_cache";
 const CACHE_TTL = 5 * 60 * 1000;
 const GOALS_API = "/api/life/goals";
 
 function readCache() {
   try {
-    const raw = localStorage.getItem(CACHE_KEY);
+    const raw = scopedGetItem(CACHE_KEY);
     if (!raw) return null;
     const { data, ts } = JSON.parse(raw);
     if (Date.now() - ts > CACHE_TTL) return null;
@@ -299,7 +303,7 @@ function readCache() {
 }
 
 function writeCache(data) {
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ data, ts: Date.now() })); } catch {}
+  scopedSetItem(CACHE_KEY, JSON.stringify({ data, ts: Date.now() }));
 }
 
 function splitGoals(all) {
@@ -376,16 +380,21 @@ export default function TideCalendar({ surface = "shell", queryView }) {
   //   2. goalRepo IDB（离线/弱网持久层，跨浏览器会话）
   const fetchNotionGoals = useCallback(async (silent = false) => {
     if (!inboxToken) return null;
+    // The response belongs to the account that made the request: if the browser
+    // switched accounts meanwhile, neither cache nor UI may receive it (I10).
+    const requester = getScopeUserId();
     try {
       const res = await fetch(GOALS_API, { headers: notionHeaders });
+      if (getScopeUserId() !== requester) return null;
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         if (!silent) setNotionToast({ type: "error", msg: err.message || "目标加载失败" });
         return null;
       }
       const all = await res.json();
+      if (getScopeUserId() !== requester) return null;
       writeCache(all);
-      goalRepo.replaceGoals(all || []).catch(() => {});
+      goalRepo.replaceGoals(all || [], { userId: requester }).catch(() => {});
       return splitGoals(all);
     } catch {
       if (!silent) setNotionToast({ type: "error", msg: "云端连接失败，显示本地缓存" });
@@ -435,40 +444,68 @@ export default function TideCalendar({ surface = "shell", queryView }) {
   }, [inboxToken, notionHeaders]);
 
   // ── 初始加载：stale-while-revalidate ─────────────────────────────────────
+  // 目标状态属于当前会话用户（§3.7 / I10）：先确定会话用户再读缓存；账号在别的标签页切换或退出时，
+  // 立即清空内存中的目标，再只为新账号重新加载。每次加载带 generation，过期结果一律丢弃。
+  const goalLoadGeneration = useRef(0);
+  const loadGoalsForScope = useCallback(async () => {
+    const generation = ++goalLoadGeneration.current;
+    const current = () => generation === goalLoadGeneration.current;
+    const uid = getScopeUserId();
+    if (!uid) { setLoaded(true); setTimeout(() => { if (current()) setAnimIn(true); }, 30); return; }
+    // localStorage 同步快路径
+    const cached = readCache();
+    if (cached) {
+      if (!current()) return;
+      const { active, archived: arch } = splitGoals(cached);
+      goalCollectionsRef.current = { active, archived: arch };
+      setGoals(active);
+      setArchived(arch);
+      setLoaded(true);
+      setTimeout(() => { if (current()) setAnimIn(true); }, 30);
+    } else {
+      // localStorage 没缓存（新浏览器/清过缓存）→ 试 IDB；都没有再用 DEMO
+      const idb = await goalRepo.getCachedGoals();
+      if (!current()) return;
+      if (idb && idb.length > 0) {
+        const { active, archived: arch } = splitGoals(idb);
+        goalCollectionsRef.current = { active, archived: arch };
+        setGoals(active);
+        setArchived(arch);
+      } else {
+        setGoals(DEMO_G);
+      }
+      setLoaded(true);
+      setTimeout(() => { if (current()) setAnimIn(true); }, 30);
+    }
+
+    // 后台拉取云端，静默更新（响应已绑定发起请求的账号）
+    const result = await fetchNotionGoals(!!cached);
+    if (result && current()) { setGoals(result.active); setArchived(result.archived); }
+  }, [fetchNotionGoals]);
+
   useEffect(() => {
+    let disposed = false;
     (async () => {
       const savedTz = await ld(SK.TZ, DEFAULT_TIMEZONE);
       setTZ(savedTz);
       setTzState(savedTz);
       setTimeMode(getTimeMode(savedTz));
 
-      // 立即显示缓存（零延迟）— localStorage 同步快路径
-      const cached = readCache();
-      if (cached) {
-        const { active, archived: arch } = splitGoals(cached);
-        setGoals(active);
-        setArchived(arch);
-        setLoaded(true);
-        setTimeout(() => setAnimIn(true), 30);
-      } else {
-        // localStorage 没缓存（新浏览器/清过缓存）→ 试 IDB；都没有再用 DEMO
-        const idb = await goalRepo.getCachedGoals();
-        if (idb && idb.length > 0) {
-          const { active, archived: arch } = splitGoals(idb);
-          setGoals(active);
-          setArchived(arch);
-        } else {
-          setGoals(DEMO_G);
-        }
-        setLoaded(true);
-        setTimeout(() => setAnimIn(true), 30);
-      }
-
-      // 后台拉取 Notion，静默更新
-      const result = await fetchNotionGoals(!!cached);
-      if (result) { setGoals(result.active); setArchived(result.archived); }
+      // 先确定会话用户（无会话则不读任何本地缓存）
+      await ensureScope();
+      if (!disposed) await loadGoalsForScope();
     })();
-  }, []);
+    // 账号切换 / 退出（本标签页或别的标签页）：先清空，再为新账号加载
+    const unsubscribe = onScopeChange(() => {
+      if (disposed) return;
+      goalLoadGeneration.current += 1;
+      goalCollectionsRef.current = { active: [], archived: [] };
+      setGoals([]);
+      setArchived([]);
+      loadGoalsForScope();
+    });
+    return () => { disposed = true; unsubscribe(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!inboxToken || typeof window === "undefined") return undefined;
@@ -498,7 +535,9 @@ export default function TideCalendar({ surface = "shell", queryView }) {
       if (document.visibilityState === "visible") scheduleRefresh();
     };
     const onStorage = (event) => {
-      if (event.key !== CACHE_KEY) return;
+      // Only this account's cache key; other accounts' writes are ignored.
+      const uid = getScopeUserId();
+      if (!uid || event.key !== storageKey(CACHE_KEY, uid)) return;
       applyFreshCache();
       scheduleRefresh();
     };

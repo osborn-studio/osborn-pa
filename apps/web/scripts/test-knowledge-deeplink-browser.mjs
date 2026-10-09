@@ -5,12 +5,13 @@ import {join,resolve} from 'node:path';
 import assert from 'node:assert/strict';
 import {build} from 'esbuild';
 import {chromium} from 'playwright';
+import {fixtureScopePrelude} from './lib/fixture-scope.mjs'; // per-user local storage (design §3.7)
 const id='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const missing='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const article={id,title:'不在第一页的文章',content:'这是一篇保留原文的测试文章。',tags:[],read_at:'2026-09-24',starred_at:null,bridge_revision:7,url:'https://example.org/source',created_at:'2026-09-24'};
 const temp=await mkdtemp(join(tmpdir(),'pa-deeplink-'));
 const reads=[],writes=[];
-await build({stdin:{contents:`import React from 'react';import {createRoot} from 'react-dom/client';import Page from ${JSON.stringify(resolve('apps/web/app/knowledge/page.js'))};createRoot(document.getElementById('root')).render(React.createElement(Page));`,resolveDir:resolve('apps/web'),loader:'jsx'},bundle:true,loader:{'.js':'jsx'},jsx:'automatic',define:{'process.env.NEXT_PUBLIC_INBOX_TOKEN':'"synthetic"','process.env.NODE_ENV':'"production"','process.env.NEXT_PUBLIC_PA_BRIDGE_ENABLED':'"off"','process.env.NEXT_PUBLIC_PA_READER_BRIDGE_ENABLED':'"off"','process.env.NEXT_PUBLIC_BRAIN_MACHINE_ENABLED':'"off"'},outfile:join(temp,'app.js')});
+await build({stdin:{contents:`${fixtureScopePrelude()}import React from 'react';import {createRoot} from 'react-dom/client';import Page from ${JSON.stringify(resolve('apps/web/app/knowledge/page.js'))};createRoot(document.getElementById('root')).render(React.createElement(Page));`,resolveDir:resolve('apps/web'),loader:'jsx'},bundle:true,loader:{'.js':'jsx'},jsx:'automatic',define:{'process.env.NEXT_PUBLIC_INBOX_TOKEN':'"synthetic"','process.env.NODE_ENV':'"production"','process.env.NEXT_PUBLIC_PA_BRIDGE_ENABLED':'"off"','process.env.NEXT_PUBLIC_PA_READER_BRIDGE_ENABLED':'"off"','process.env.NEXT_PUBLIC_BRAIN_MACHINE_ENABLED':'"off"'},outfile:join(temp,'app.js')});
 const server=createServer(async(req,res)=>{
  const url=new URL(req.url,'http://localhost');
  if(url.pathname==='/app.js'){res.setHeader('Content-Type','application/javascript');res.end(await readFile(join(temp,'app.js')));return;}

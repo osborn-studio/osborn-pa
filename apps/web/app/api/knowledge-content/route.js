@@ -7,6 +7,7 @@ import { hash, validatePins } from '../lib/brain-cloud/contract.js';
 import { NextResponse } from "next/server";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
+import { featureEnabled } from "../lib/auth/feature-flag.js";
 import { UUID, translationPreflight, translationContract } from "../lib/knowledge/translation-artifacts.js";
 import { resolveTask } from "../lib/llm/client.js";
 
@@ -50,7 +51,7 @@ export async function GET(request) {
     }
 
     let canonicalPins=null,contentStatus='legacy';
-    if(process.env.BRAIN_MACHINE_ENABLED==='owner') {
+    if(await featureEnabled('BRAIN_MACHINE_ENABLED', userId)) {
       // New captures deliberately keep a legacy placeholder. Project the exact
       // owned canonical revision for reading; never overwrite saved_urls.
       const {data:canonical,error:canonicalError}=await sb.rpc('brain_machine_access',{p_user:userId,p_action:'reader_source',p_input:{saved_id:id}});

@@ -6,6 +6,8 @@ import { useDigestReader } from '../../components/knowledge/useDigestReader.js';
 import { useTranslationReader } from '../../components/knowledge/useTranslationReader.js';
 import knowledgeRepo from '../../lib/local/repos/knowledge';
 import outbox from '../../lib/local/outbox';
+import { getScopeUserId } from '../../lib/local/scope';
+import { ensureScope } from '../../lib/local/session-scope';
 import { enqueueKnowledgeAction } from '../../lib/local/knowledge-bridge';
 import { TOKEN, hdrs } from '../../components/knowledge/helpers';
 import { I } from '../../components/knowledge/icons';
@@ -52,6 +54,9 @@ export default function KnowledgePage() {
   const [activeCorpusState, setActiveCorpusState] = useState('');
   const [activeActionState, setActiveActionState] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  // Spend admission (second-user design §3.5): when the embedding quota is used up the list keeps
+  // its keyword hits and the server says why the semantic half is missing.
+  const [semanticQuota, setSemanticQuota] = useState(null);
   const [searchInput, setSearchInput] = useState('');
   // Active workspace (from the switcher). Only ORG workspaces filter the list;
   // personal keeps the full library. Compare by id so the fetch memo is stable.
@@ -104,15 +109,21 @@ export default function KnowledgePage() {
       if (activeActionState) p.set('action_state', activeActionState);
       if (searchQuery) p.set('q', searchQuery);
       if (workspaceFilterId) p.set('workspace', workspaceFilterId);
+      // The response belongs to the account that made the request (I10): resolve the account first
+      // (a null requester would drop the very first list once the scope settles), drop it after a switch.
+      await ensureScope();
+      const requester = getScopeUserId();
       const res = await fetch(`/api/knowledge-list?${p}`, { headers: hdrs });
       if (!res.ok) throw new Error('fail');
       const data = await res.json();
+      if (getScopeUserId() !== requester) return;
       setArticles(data.articles || []);
+      setSemanticQuota(data.search?.semantic_quota || null);
       setTotal(data.total || 0);
       setPages(data.pages || 1);
       setFilters(data.filters || { tags: [], folders: [] });
       setPendingReviewCount(data.pending_review_count || 0);
-      knowledgeRepo.replaceArticles(data.articles || []).catch(() => {});
+      knowledgeRepo.replaceArticles(data.articles || [], { userId: requester }).catch(() => {});
     } catch (e) { console.error(e); }
     finally { setLoading(false); }
   }, [page, activeFolder, activeTag, activeStatus, activeCorpusState, activeActionState, searchQuery, workspaceFilterId]);
@@ -293,6 +304,11 @@ export default function KnowledgePage() {
 
         {/* Article list */}
         <div style={S.listScroll}>
+          {searchQuery && semanticQuota && !loading ? (
+            <div data-testid="semantic-quota" role="status" style={{ margin: '8px 12px 0', padding: '6px 10px', borderRadius: 6, background: '#fff7e6', color: '#8a5a00', fontSize: 12 }}>
+              {semanticQuota.message || '今日额度已用完'}：只显示关键词匹配，语义相关文章明天恢复。
+            </div>
+          ) : null}
           {loading ? (
             <div style={S.empty}>加载中...</div>
           ) : articles.length === 0 ? (

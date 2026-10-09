@@ -1,97 +1,105 @@
-// embed.js — text → embedding vector via SiliconFlow (OpenAI-compat
-// /embeddings, BAAI/bge-m3, 1024-dim). Injectable fetch + fail-safe: any
-// failure returns null so grain enrichment never breaks.
+// embed.js — text → 1024-dim embedding via OpenAI text-embedding-3-small (knowledge loop item 7).
+// The key comes from the LLM settings layer's provider registry; every call writes one usage row
+// (task "embed") with tokens and cost. Fail-safe: any failure returns null / nulls.
 
 import { describe, it, expect, vi } from "vitest";
-import { embedText, embedBatch, EMBEDDING_DIM } from "../app/api/lib/knowledge/embed.js";
+import { embedText, embedBatch, EMBEDDING_DIM, EMBEDDING_MODEL, EMBEDDING_PRICE } from "../app/api/lib/knowledge/embed.js";
 
-function fakeFetchOk(vectors) {
-  return vi.fn().mockResolvedValue({
-    ok: true,
-    json: async () => ({ data: vectors.map((v, i) => ({ embedding: v, index: i })) }),
-  });
-}
+const vec = (seed = 0) => Array.from({ length: EMBEDDING_DIM }, (_, i) => (i + seed) / EMBEDDING_DIM);
+const response = (data, usage = { prompt_tokens: 12, total_tokens: 12 }) =>
+  vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ data, model: EMBEDDING_MODEL, usage }) });
+const recorder = () => { const rows = []; return { rows, add: row => rows.push(row) }; };
 
 describe("embedText", () => {
-  it("posts to the embeddings endpoint with model + input and returns the vector", async () => {
-    const vec = Array.from({ length: EMBEDDING_DIM }, (_, i) => i / EMBEDDING_DIM);
-    const fetch = fakeFetchOk([vec]);
-    const out = await embedText("hello world", { apiKey: "k", fetch, apiUrl: "https://x/v1/embeddings", model: "BAAI/bge-m3" });
-
-    expect(out).toEqual(vec);
-    expect(fetch).toHaveBeenCalledOnce();
+  it("posts model, input and 1024 dimensions to OpenAI and records usage", async () => {
+    const fetch = response([{ index: 0, embedding: vec() }]);
+    const usage = recorder();
+    expect(await embedText("事实 fact", { apiKey: "k", fetch, usage })).toEqual(vec());
     const [url, init] = fetch.mock.calls[0];
-    expect(url).toBe("https://x/v1/embeddings");
+    expect(url).toBe("https://api.openai.com/v1/embeddings");
+    expect(init.method).toBe("POST");
     expect(init.headers.Authorization).toBe("Bearer k");
-    const body = JSON.parse(init.body);
-    expect(body.model).toBe("BAAI/bge-m3");
-    expect(body.input).toBe("hello world");
-  });
-
-  it("returns null (fail-safe) when no API key is configured", async () => {
-    const fetch = vi.fn();
-    const out = await embedText("hello", { apiKey: "", fetch, envKey: null });
-    expect(out).toBeNull();
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it("returns null when the HTTP call is not ok", async () => {
-    const fetch = vi.fn().mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
-    const out = await embedText("hello", { apiKey: "k", fetch });
-    expect(out).toBeNull();
-  });
-
-  it("returns null when fetch throws", async () => {
-    const fetch = vi.fn().mockRejectedValue(new Error("network"));
-    const out = await embedText("hello", { apiKey: "k", fetch });
-    expect(out).toBeNull();
-  });
-
-  it("rejects non-HTTPS provider URLs before sending private text", async () => {
-    const fetch = fakeFetchOk([Array(EMBEDDING_DIM).fill(0.1)]);
-    const out = await embedText("private text", {
-      apiKey: "k",
-      fetch,
-      apiUrl: "http://provider.example/v1/embeddings",
+    expect(JSON.parse(init.body)).toEqual({ model: "text-embedding-3-small", input: "事实 fact", dimensions: 1024, encoding_format: "float" });
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(usage.rows).toHaveLength(1);
+    expect(usage.rows[0]).toMatchObject({
+      attempt: 0, task: "embed", config_version: 0, provider_id: "openai", model: "text-embedding-3-small",
+      response_model: "text-embedding-3-small", ok: true, error_class: null, input_tokens: 12, output_tokens: 0,
+      unit_price_input: EMBEDDING_PRICE.input, unit_price_output: 0, price_version: EMBEDDING_PRICE.version,
+      cost_micro_cny: Math.round(12 * EMBEDDING_PRICE.input / 1_000_000),
     });
-    expect(out).toBeNull();
+    expect(usage.rows[0].call_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(Number.isInteger(usage.rows[0].latency_ms)).toBe(true);
+  });
+
+  it("uses the OpenAI key from the provider registry by default", async () => {
+    const before = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = "registry-key";
+    try {
+      const fetch = response([{ index: 0, embedding: vec() }]);
+      await embedText("x", { fetch, usage: recorder() });
+      expect(fetch.mock.calls[0][1].headers.Authorization).toBe("Bearer registry-key");
+    } finally {
+      if (before === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = before;
+    }
+  });
+
+  it("returns null without a key, without calling or recording", async () => {
+    const fetch = vi.fn(), usage = recorder();
+    expect(await embedText("hello", { apiKey: "", fetch, usage })).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
+    expect(usage.rows).toEqual([]);
   });
 
-  it("rejects malformed or wrong-dimension provider vectors", async () => {
-    expect(await embedText("hello", { apiKey: "k", fetch: fakeFetchOk([[0.1, 0.2]]) })).toBeNull();
-    const malformed = Array(EMBEDDING_DIM).fill(0.1);
-    malformed[4] = Number.NaN;
-    expect(await embedText("hello", { apiKey: "k", fetch: fakeFetchOk([malformed]) })).toBeNull();
+  it("returns null and records a failed attempt on HTTP errors, network errors and bad vectors", async () => {
+    const usage = recorder();
+    expect(await embedText("x", { apiKey: "k", usage, fetch: vi.fn().mockResolvedValue({ ok: false, status: 429, json: async () => ({}) }) })).toBeNull();
+    expect(await embedText("x", { apiKey: "k", usage, fetch: vi.fn().mockRejectedValue(new Error("down")) })).toBeNull();
+    expect(await embedText("x", { apiKey: "k", usage, fetch: response([{ index: 0, embedding: vec().slice(1) }]) })).toBeNull();
+    expect(await embedText("x", { apiKey: "k", usage, fetch: response([{ index: 0, embedding: [...vec().slice(1), Number.NaN] }]) })).toBeNull();
+    expect(usage.rows.map(r => [r.ok, r.error_class])).toEqual([[false, "rate_limited"], [false, "network"], [false, "invalid_output"], [false, "invalid_output"]]);
+    expect(usage.rows.every(r => r.cost_micro_cny === null || r.cost_micro_cny >= 0)).toBe(true);
   });
 
-  it("returns null for empty input without calling fetch", async () => {
+  it("ignores blank input", async () => {
     const fetch = vi.fn();
-    const out = await embedText("   ", { apiKey: "k", fetch });
-    expect(out).toBeNull();
+    expect(await embedText("  ", { apiKey: "k", fetch, usage: recorder() })).toBeNull();
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("combines the caller's signal with its own timeout", async () => {
+    const caller = new AbortController();
+    caller.abort();
+    const fetch = vi.fn(async (_url, init) => { if (init.signal.aborted) throw new DOMException("aborted", "AbortError"); return { ok: true }; });
+    const usage = recorder();
+    expect(await embedText("x", { apiKey: "k", fetch, usage, signal: caller.signal })).toBeNull();
+    expect(usage.rows[0].error_class).toBe("aborted");
   });
 });
 
 describe("embedBatch", () => {
-  it("returns one vector per input, preserving order", async () => {
-    const vecs = [Array(EMBEDDING_DIM).fill(0.1), Array(EMBEDDING_DIM).fill(0.2)];
-    const fetch = fakeFetchOk(vecs);
-    const out = await embedBatch(["a", "b"], { apiKey: "k", fetch });
-    expect(out).toEqual(vecs);
-    const body = JSON.parse(fetch.mock.calls[0][1].body);
-    expect(body.input).toEqual(["a", "b"]);
-    expect(fetch.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  it("maps vectors back by index even when the provider reorders them", async () => {
+    const fetch = response([{ index: 1, embedding: vec(1) }, { index: 0, embedding: vec(0) }]);
+    expect(await embedBatch(["a", "b"], { apiKey: "k", fetch, usage: recorder() })).toEqual([vec(0), vec(1)]);
+    expect(JSON.parse(fetch.mock.calls[0][1].body).input).toEqual(["a", "b"]);
   });
 
-  it("returns an array of nulls (same length) on failure — never throws", async () => {
-    const fetch = vi.fn().mockRejectedValue(new Error("down"));
-    const out = await embedBatch(["a", "b", "c"], { apiKey: "k", fetch });
-    expect(out).toEqual([null, null, null]);
+  it("rejects the whole response on missing, duplicate or out-of-range indices", async () => {
+    for (const data of [
+      [{ index: 0, embedding: vec() }],
+      [{ index: 0, embedding: vec() }, { index: 0, embedding: vec() }],
+      [{ index: 0, embedding: vec() }, { index: 2, embedding: vec() }],
+      [{ embedding: vec() }, { embedding: vec() }],
+      [{ index: 0, embedding: vec() }, { index: 1, embedding: vec().slice(2) }],
+    ]) {
+      const usage = recorder();
+      expect(await embedBatch(["a", "b"], { apiKey: "k", fetch: response(data), usage })).toEqual([null, null]);
+      expect(usage.rows[0]).toMatchObject({ ok: false, error_class: "invalid_output" });
+    }
   });
 
-  it("returns [] for an empty batch", async () => {
-    const out = await embedBatch([], { apiKey: "k", fetch: vi.fn() });
-    expect(out).toEqual([]);
+  it("returns [] for no input and nulls when unavailable", async () => {
+    expect(await embedBatch([], { apiKey: "k", fetch: vi.fn(), usage: recorder() })).toEqual([]);
+    expect(await embedBatch(["a"], { apiKey: "", fetch: vi.fn(), usage: recorder() })).toEqual([null]);
   });
 });

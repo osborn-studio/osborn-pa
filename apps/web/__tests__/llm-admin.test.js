@@ -54,3 +54,18 @@ describe('llm admin api', () => {
   });
 });
 
+
+describe('Brain analysis model (item 10)', () => {
+  it('load shows the model the cloud Brain reported, and still loads when that read fails', async () => {
+    const at = '2026-10-08T12:00:00Z';
+    const ok = vi.fn(async (name) => ({ data: name === 'brain_machine_model' ? { ok: true, model: 'deepseek-v4-pro', reported: true, reported_at: at } : { version: 7, config: structuredClone(SEED) } }));
+    const h = createLlmAdminHandler({ env: () => ({ OWNER_USER_ID: OWNER }), authenticate: async () => ({ userId: OWNER, source: 'session' }), supabase: () => ({ rpc: ok }), testModel });
+    const r = await (await h(req({ action: 'load' }))).json();
+    expect(r.brain).toEqual({ model: 'deepseek-v4-pro', reported: true, reported_at: at });
+    expect(ok).toHaveBeenCalledWith('brain_machine_model', { p_user: OWNER, p_action: 'get', p_input: {} });
+    const down = vi.fn(async (name) => (name === 'brain_machine_model' ? { data: null, error: { message: 'x' } } : { data: { version: 7, config: structuredClone(SEED) } }));
+    const h2 = createLlmAdminHandler({ env: () => ({ OWNER_USER_ID: OWNER }), authenticate: async () => ({ userId: OWNER, source: 'session' }), supabase: () => ({ rpc: down }), testModel });
+    const r2 = await (await h2(req({ action: 'load' }))).json();
+    expect(r2.ok).toBe(true); expect(r2.brain).toBeNull();
+  });
+});

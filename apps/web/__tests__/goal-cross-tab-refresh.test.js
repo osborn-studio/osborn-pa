@@ -18,7 +18,8 @@ describe("Goal board cross-tab refresh", () => {
 
   it("applies fresh localStorage snapshots from another workspace tab before cloud refresh", () => {
     expect(SRC).toMatch(/window\.addEventListener\("storage", onStorage\)/);
-    expect(SRC).toMatch(/event\.key !== CACHE_KEY/);
+    // The cache key is per signed-in user (design §3.7): only this account's key triggers a refresh.
+    expect(SRC).toMatch(/event\.key !== storageKey\(CACHE_KEY, uid\)/);
     expect(SRC).toMatch(/applyFreshCache\(\)/);
     expect(SRC).toMatch(/splitGoals\(cached\)/);
   });

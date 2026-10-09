@@ -19,14 +19,15 @@ concurrency:
 jobs:
   database-and-browser:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35   # DB + browser suite now ~19-20 min per Node version
     strategy:
       fail-fast: false
       matrix:
         node: [22, 24]
     services:
       postgres:
-        image: postgres:17
+        # Postgres 17 with pgvector (grain embeddings, knowledge loop item 7).
+        image: pgvector/pgvector:pg17
         env:
           # Disposable synthetic fixtures only; never uses application credentials.
           POSTGRES_HOST_AUTH_METHOD: trust
@@ -127,8 +128,44 @@ jobs:
         run: node apps/web/scripts/test-brain-machine-db.mjs
       - name: PostgreSQL IMA connector import (historical-import shape, Brain source)
         run: node apps/web/scripts/test-knowledge-ima-import-db.mjs
+      - name: PostgreSQL legacy-channel canonical import (Telegram/clipper saves Brain-ready)
+        run: node apps/web/scripts/test-knowledge-channel-import-db.mjs
       - name: PostgreSQL Reader list badges (article status mirrors load visibility)
         run: node apps/web/scripts/test-brain-machine-status-db.mjs
+      - name: PostgreSQL knowledge search over title, visible Brain analysis and body
+        run: node apps/web/scripts/test-knowledge-search-db.mjs
+      - name: PostgreSQL reading outcomes (immutable blind before labels, verdict snapshots, editable after outcomes)
+        run: node apps/web/scripts/test-knowledge-reading-outcome-db.mjs
+      - name: PostgreSQL access model (feature grants, hashed API tokens, service principals, admin bootstrap and rollback)
+        run: node apps/web/scripts/test-access-model-db.mjs
+      - name: PostgreSQL fenced actionize lifecycle (permitted convert under an active fence)
+        run: node apps/web/scripts/test-knowledge-lifecycle-convert-db.mjs
+      - name: PostgreSQL legacy fence cutover (plan, rehearsal, drift refusal, atomic apply)
+        run: node apps/web/scripts/test-knowledge-fence-cutover-db.mjs
+      - name: PostgreSQL grain jobs (enqueue, capped claims, lease-checked replacement, revision-scoped retrieval)
+        run: node apps/web/scripts/test-knowledge-grain-jobs-db.mjs
+      - name: PostgreSQL cross-user references (owner FKs and triggers, pre-check refusal, double-filtered grain retrieval)
+        run: node apps/web/scripts/test-cross-user-references-db.mjs
+      - name: Brain machine health (stall alert) PostgreSQL contract
+        run: node apps/web/scripts/test-brain-machine-health-db.mjs
+      - name: Install PostgREST for the trust-boundary gate
+        run: |
+          curl -fsSL -o /tmp/postgrest.tar.xz https://github.com/PostgREST/postgrest/releases/download/v13.0.4/postgrest-v13.0.4-linux-static-x86-64.tar.xz
+          echo "a0052c8d4726f52349e0298f98da51140ef4941855548590ee88331afa617811  /tmp/postgrest.tar.xz" | sha256sum -c -
+          sudo tar -xJf /tmp/postgrest.tar.xz -C /usr/local/bin postgrest
+          postgrest --version
+      - name: Four-layer trust-boundary gate (HTTP, direct table, service RPC; browser on Node 24)
+        # Baseline-gated (apps/web/scripts/trust-boundary/baseline.json): a regressed pass, an unbaselined
+        # route/function, or an improvement that was not recorded fails the job. Never --update-baseline here.
+        run: node apps/web/scripts/test-trust-boundary.mjs --layer ${{ matrix.node == 24 && 'http,table,rpc,browser' || 'http,table,rpc' }}
+      - name: Owner default observation PostgreSQL contract
+        run: node apps/web/scripts/test-owner-default-observe-db.mjs
+      - name: Browser-side isolation in Chromium (per-user caches, sign-out, offline/slow account switch, legacy quarantine)
+        run: node apps/web/scripts/test-browser-isolation.mjs
+      - name: Brain machine model report PostgreSQL gates
+        run: node apps/web/scripts/test-brain-machine-model-db.mjs
+      - name: Principal observation PostgreSQL gates
+        run: node apps/web/scripts/test-principal-observation-db.mjs
       - name: Machine analysis Reader and feedback in Chromium
         run: node apps/web/scripts/test-brain-machine-browser.mjs
       - name: Focused bounded canonical digest contracts
@@ -155,6 +192,8 @@ jobs:
         run: python3 apps/web/scripts/test_knowledge_materialize.py
       - name: PostgreSQL canonical Markdown materialization
         run: node apps/web/scripts/test-knowledge-materialization-db.mjs
+      - name: PostgreSQL imported-body materialization, pending scan and device grants
+        run: node apps/web/scripts/test-knowledge-materialization-imported-db.mjs
       - name: PostgreSQL source authorization and budget concurrency
         run: node apps/web/scripts/test-knowledge-source-budgets-db.mjs
       - name: Source settings responsive UI and account changes
@@ -213,6 +252,12 @@ jobs:
         run: node apps/web/scripts/test-life-horizon-db.mjs
       - name: Policy learning PostgreSQL gates
         run: node apps/web/scripts/test-brain-learning-db.mjs
+      - name: Spend admission wiring PostgreSQL gates
+        run: node apps/web/scripts/test-llm-spend-wiring-db.mjs
+      - name: Per-user spend accounting PostgreSQL gates
+        run: node apps/web/scripts/test-user-spend-db.mjs
+      - name: Channel binding PostgreSQL gates
+        run: node apps/web/scripts/test-channel-binding-db.mjs
       - name: Review source states in browser
         run: node apps/web/scripts/test-review-source-browser.mjs
       - name: Life Horizon CLI compatibility

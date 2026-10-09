@@ -36,3 +36,22 @@ it('learning evaluation verifies runtime and both artifacts before a trusted RPC
  const broken=make(async(_,{artifact})=>({manifest:{schema_version:artifact}}));
  await expect(broken('owner',{action:'learning_evaluate',runtime_generation:1})).rejects.toThrow();expect(calls).toHaveLength(1);
 });
+
+it('status shows the learner recommendation only for a bundled target and never depends on it',async()=>{
+ const {createPolicyControl}=await import('../app/api/lib/brain-reading/control.js');
+ const [baseline,candidate]=REGISTRY.map(p=>p.artifact);
+ const make=learning=>createPolicyControl({reading:async()=>({ok:true}),control:async()=>({ok:true,manifest_hash:MANIFEST_HASH,active:baseline}),ledger:{latest:async()=>1,generation:1},learning});
+ const rec={decision:'promote',from:baseline,target:candidate,request_id:randomUUID(),created_at:'2026-10-08T00:00:00Z'};
+ const seen=[];
+ const ok=await make(async(u,a,v)=>{seen.push([a,v]);return {ok:true,learning_enabled:false,learning_recommendation:rec};})('owner',{action:'status'});
+ expect(seen).toEqual([['status',{runtime_generation:1}]]);
+ expect(ok.learning_recommendation).toEqual(rec);
+ expect((await make(async()=>({ok:true,learning_recommendation:{...rec,target:'f'.repeat(64)}}))('owner',{action:'status'})).learning_recommendation).toBeNull();
+ const down=await make(async()=>{throw new Error('unavailable');})('owner',{action:'status'});
+ expect(down.ok).toBe(true);expect(down.learning_recommendation).toBeNull();
+});
+
+it('the learner migration never writes the policy artifact',()=>{
+ const text=readFileSync(new URL('../../../supabase/migrations/20261008140000_brain_learning_recommend.sql',import.meta.url),'utf8');
+ expect(text).not.toMatch(/set\s+artifact/i);expect(text).toContain("'applied',false");
+});

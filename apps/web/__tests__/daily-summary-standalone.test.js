@@ -103,6 +103,12 @@ describe('/summary page — standalone briefing surface', () => {
     expect(SRC).toMatch(/goalRepo\.replaceGoals/);
   });
 
+  it('calls the API with the session only — no NEXT_PUBLIC_INBOX_TOKEN, no bearer (P0-c §3.3)', () => {
+    expect(SRC).not.toContain('NEXT_PUBLIC_INBOX_TOKEN');
+    expect(SRC).not.toMatch(/Authorization/);
+    expect(SRC).toMatch(/credentials:\s*['"]same-origin['"]/);
+  });
+
   it('does NOT inline goal titles — no .map over goals to render <li>/divs', () => {
     // Critical contract from §2: counts only, no list of goal cards.
     // The danger pattern is iterating goals and rendering g.text or g.title.

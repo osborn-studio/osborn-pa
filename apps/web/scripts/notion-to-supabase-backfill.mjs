@@ -72,7 +72,16 @@ const {
   NOTION_TOKEN,
   NOTION_GOALS_DATABASE_ID,
   NOTION_SCHEDULE_DATABASE_ID,
+  OWNER_USER_ID,
 } = process.env;
+
+// Every row states its owner explicitly (second-user design §3.1, P0-a3): the goals and
+// calendar_events user_id column defaults are being observed and then dropped, so a backfill
+// that omitted user_id would start failing once P0-h lands. Mirrored Notion data belongs to the owner.
+if (!OWNER_USER_ID || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(OWNER_USER_ID)) {
+  console.error("✗ OWNER_USER_ID (uuid) is required: backfilled goals/calendar_events rows are stamped with it explicitly.");
+  process.exit(2);
+}
 
 if (!SUPABASE_URL) {
   console.error("✗ SUPABASE_URL is required (run `vercel env pull .env.local`).");
@@ -162,6 +171,7 @@ function mapGoalRow(page) {
     notes: plainText(props.Note?.rich_text),
     source_channel: selectName(props.Source) || "manual",
     notion_page_id: page.id,
+    user_id: OWNER_USER_ID,
     created_at: page.created_time,
     updated_at: page.last_edited_time,
   };
@@ -223,6 +233,7 @@ function mapScheduleRow(page) {
     notes: plainText(props.Notes?.rich_text),
     status: checkboxValue(props.Done) ? "done" : "scheduled",
     notion_page_id: page.id,
+    user_id: OWNER_USER_ID,
     created_at: page.created_time,
     updated_at: page.last_edited_time,
   };

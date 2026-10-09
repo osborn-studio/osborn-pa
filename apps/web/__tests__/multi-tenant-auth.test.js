@@ -126,8 +126,9 @@ describe('account settings page', () => {
   it('wires change-password via updateUser({ password })', () => {
     expect(src).toMatch(/updateUser\(\{\s*password:\s*pw\s*\}\)/);
   });
-  it('wires sign out', () => {
-    expect(src).toMatch(/supabase\.auth\.signOut\(\)/);
+  it('wires sign out through the scope-aware path (clears this user\'s browser caches first, design §3.7)', () => {
+    expect(src).toMatch(/signOutAndClear\(\{\s*auth:\s*getBrowserSupabase\(\)\.auth\s*\}\)/);
+    expect(src).not.toMatch(/supabase\.auth\.signOut\(\)/);
     expect(src).toMatch(/\/login/);
   });
 });

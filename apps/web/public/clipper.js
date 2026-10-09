@@ -27,7 +27,7 @@
   const fadeOut = (delay) => setTimeout(() => banner.remove(), delay || 3000);
 
   if (!TOKEN) {
-    setStatus("❌ 未配置 INBOX_TOKEN，请重建书签", "#c0392b");
+    setStatus("❌ 书签未带剪藏凭据，请在 /settings/clipper 重新生成", "#c0392b");
     fadeOut(5000);
     return;
   }

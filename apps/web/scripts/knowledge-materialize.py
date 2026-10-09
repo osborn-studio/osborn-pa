@@ -116,15 +116,66 @@ def vault_session(root, binding):
         os.close(fd)
 
 def validate_snapshot(snapshot, user, epoch, item):
-    require(isinstance(snapshot, dict) and snapshot.get('version') == 'canonical-markdown-v1', 'SNAPSHOT_INVALID')
+    require(isinstance(snapshot, dict) and snapshot.get('version') in ('canonical-markdown-v1', 'canonical-markdown-v2'), 'SNAPSHOT_INVALID')
+    # v2 names the only bytes it may replace: the deterministic v1 document of the same revision.
+    require(snapshot['version'] == 'canonical-markdown-v1' or HASH.fullmatch(str(snapshot.get('replaces_document_hash', ''))), 'SNAPSHOT_INVALID')
     require(snapshot.get('user_id') == user and type(snapshot.get('capture_epoch')) is int and snapshot.get('capture_epoch') == epoch and snapshot.get('item_id') == item, 'SNAPSHOT_SCOPE_INVALID')
     require(all(UUID.fullmatch(str(snapshot.get(k, ''))) for k in ('item_id', 'canonical_id', 'revision_id')), 'SNAPSHOT_INVALID')
-    require(type(snapshot.get('row_version')) is int and snapshot['row_version'] > 0 and snapshot.get('extraction_state') == 'complete', 'SNAPSHOT_INVALID')
+    require(type(snapshot.get('row_version')) is int and snapshot['row_version'] > 0 and snapshot.get('extraction_state') in ('complete', 'partial'), 'SNAPSHOT_INVALID')
     require(all(HASH.fullmatch(str(snapshot.get(k, ''))) for k in ('document_hash', 'snapshot_token')), 'SNAPSHOT_INVALID')
     require(isinstance(snapshot.get('markdown'), str), 'SNAPSHOT_INVALID')
     data = snapshot['markdown'].encode('utf-8', errors='strict')
     require(len(data) <= MAX_DOCUMENT and digest(data) == snapshot['document_hash'], 'SNAPSHOT_HASH_INVALID')
     return parts_for(snapshot.get('canonical_path')), data
+
+def open_child_dir(parent, name):
+    try:
+        os.mkdir(name, 0o700, dir_fd=parent)
+        os.fsync(parent)
+    except FileExistsError:
+        pass
+    return os.open(name, os.O_RDONLY | DIRECTORY | NOFOLLOW, dir_fd=parent)
+
+def backup_original(root_fd, item, data):
+    """Independent, verified, durable copy of replaced bytes: .pa-materializer-replaced/<item>/<sha256>.md"""
+    outer = open_child_dir(root_fd, '.pa-materializer-replaced')
+    try:
+        inner = open_child_dir(outer, item)
+        try:
+            create_or_verify(inner, digest(data) + '.md', data)
+            os.fsync(inner)
+        finally:
+            os.close(inner)
+        os.fsync(outer)
+    finally:
+        os.close(outer)
+    os.fsync(root_fd)
+
+def migrate_format(root_fd, parent, name, data, snapshot):
+    """canonical-markdown v1 -> v2 of the same revision: replace only the exact, unedited v1 bytes."""
+    replaces = snapshot['replaces_document_hash']
+    previous = read_regular(parent, name)
+    require(digest(previous) == replaces, 'LOCAL_CONTENT_CONFLICT')
+    backup_original(root_fd, snapshot['item_id'], previous)
+    temporary = '.pa-tmp-' + uuid.uuid4().hex
+    fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | NOFOLLOW, 0o600, dir_fd=parent)
+    try:
+        with os.fdopen(fd, 'wb', closefd=False) as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(fd)
+        # Last check before the atomic rename; a write landing after it is the documented residual risk.
+        require(digest(read_regular(parent, name)) == replaces, 'LOCAL_CONTENT_CONFLICT')
+        os.rename(temporary, name, src_dir_fd=parent, dst_dir_fd=parent)
+        temporary = None
+        os.fsync(parent)
+    finally:
+        os.close(fd)
+        if temporary is not None:
+            os.unlink(temporary, dir_fd=parent)
+            os.fsync(parent)
+    require(read_regular(parent, name) == data, 'LOCAL_CONTENT_CONFLICT')
+    return 'replaced'
 
 def write_snapshot(root_fd, snapshot, user, epoch, item):
     parts, data = validate_snapshot(snapshot, user, epoch, item)
@@ -139,7 +190,12 @@ def write_snapshot(root_fd, snapshot, user, epoch, item):
             nxt = os.open(name, os.O_RDONLY | DIRECTORY | NOFOLLOW, dir_fd=fd)
             os.close(fd)
             fd = nxt
-        result = create_or_verify(fd, parts[-1], data)
+        try:
+            result = create_or_verify(fd, parts[-1], data)
+        except MaterializationError as error:
+            if str(error) != 'LOCAL_CONTENT_CONFLICT' or snapshot['version'] != 'canonical-markdown-v2':
+                raise
+            result = migrate_format(root_fd, fd, parts[-1], data, snapshot)
         # Re-read before ACK; changes after this observation remain possible and
         # are why ACK explicitly means verified_at_ack, not continuous sync.
         require(read_regular(fd, parts[-1]) == data, 'LOCAL_CONTENT_CONFLICT')
@@ -147,18 +203,26 @@ def write_snapshot(root_fd, snapshot, user, epoch, item):
     finally:
         os.close(fd)
 
-def run_batch(rpc, root, user, epoch, device, project, max_items=100, start_after=None):
-    require(bool(UUID.fullmatch(user)) and bool(UUID.fullmatch(device)), 'CONFIG_INVALID')
-    require(type(epoch) is int and epoch >= 0 and type(max_items) is int and 1 <= max_items <= 1000, 'CONFIG_INVALID')
-    report = {'attempted': 0, 'verified': 0, 'created': 0, 'identical': 0, 'errors': [], 'more': False}
+# Imported (unverified) bodies arrive as 'partial' snapshots labelled in the document itself.
+# scan='pending' asks only for items this device has not acknowledged at their current version
+# (hourly); scan='full' re-lists everything to detect local deletion or edits (daily).
+FATAL = ('MATERIALIZATION_EPOCH_CHANGED', 'MATERIALIZATION_RPC_FAILED', 'RPC_RESPONSE_TOO_LARGE', 'MATERIALIZATION_GRANT_INACTIVE')
+
+def run_batch(rpc, root, user, epoch, device, project, max_items=100, start_after=None, scan='full'):
+    require(bool(UUID.fullmatch(user)) and bool(UUID.fullmatch(device)) and scan in ('full', 'pending'), 'CONFIG_INVALID')
+    require(type(epoch) is int and epoch >= 0 and type(max_items) is int and 1 <= max_items <= 5000, 'CONFIG_INVALID')
+    report = {'attempted': 0, 'verified': 0, 'created': 0, 'identical': 0, 'replaced': 0, 'errors': [], 'more': False}
     scope = {'p_user': user, 'p_epoch': epoch}
     require(start_after is None or bool(UUID.fullmatch(start_after)), 'CURSOR_INVALID')
     after = start_after
     with vault_session(root, {'user_id': user, 'device_id': device, 'project': project}) as root_fd:
         while report['attempted'] < max_items:
-            limit = min(25, max_items - report['attempted'])
+            limit = min(100, max_items - report['attempted'])
             try:
-                items = rpc('knowledge_materialization_list', {**scope, 'p_after': after, 'p_limit': limit})
+                if scan == 'pending':
+                    items = rpc('knowledge_materialization_list_pending', {**scope, 'p_device': device, 'p_after': after, 'p_limit': limit})
+                else:
+                    items = rpc('knowledge_materialization_list', {**scope, 'p_after': after, 'p_limit': limit})
             except MaterializationError as error:
                 report['errors'].append({'code': str(error)})
                 report.update(more=True, next_after=after)
@@ -181,7 +245,7 @@ def run_batch(rpc, root, user, epoch, device, project, max_items=100, start_afte
                 except (MaterializationError, OSError, UnicodeError) as error:
                     code = str(error) if isinstance(error, MaterializationError) else 'LOCAL_IO_FAILED'
                     report['errors'].append({'item_id': item, 'code': code})
-                    if code in ('MATERIALIZATION_EPOCH_CHANGED', 'MATERIALIZATION_RPC_FAILED', 'RPC_RESPONSE_TOO_LARGE'):
+                    if code in FATAL:
                         # Keep the last completed cursor so uncertain writes/ACKs
                         # are retried with identical bytes, never skipped.
                         report.update(more=True, next_after=after)
@@ -205,7 +269,7 @@ def rpc_client(url, key, *, scoped=False):
     base = url.rstrip('/')
     opener = urllib.request.build_opener(NoRedirect())
     def rpc(name, params):
-        require(name in ('knowledge_materialization_list', 'knowledge_materialization_snapshot', 'knowledge_materialization_ack'), 'RPC_INVALID')
+        require(name in ('knowledge_materialization_list', 'knowledge_materialization_list_pending', 'knowledge_materialization_snapshot', 'knowledge_materialization_ack'), 'RPC_INVALID')
         payload = {'version': 1, 'operation': name.removeprefix('knowledge_materialization_'), 'params': params} if scoped else params
         headers = {'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json'}
         if not scoped:
@@ -223,7 +287,7 @@ def rpc_client(url, key, *, scoped=False):
             allowed = {'MATERIALIZATION_EPOCH_CHANGED', 'MATERIALIZATION_UNAVAILABLE',
                        'MATERIALIZATION_PATH_CONFLICT', 'MATERIALIZATION_LEGACY_WRITER_ACTIVE',
                        'MATERIALIZATION_DEVICE_REQUIRED', 'MATERIALIZATION_SNAPSHOT_CHANGED',
-                       'MATERIALIZATION_QUEUE_CONFLICT'}
+                       'MATERIALIZATION_QUEUE_CONFLICT', 'MATERIALIZATION_GRANT_INACTIVE'}
             code = 'MATERIALIZATION_RPC_FAILED'
             try:
                 raw = error.read(4097)
@@ -257,7 +321,12 @@ def main():
         # Explicit operator-only compatibility path, never an automatic fallback.
         url = os.environ.get('SUPABASE_URL', '')
         rpc = rpc_client(url, os.environ.get('SUPABASE_SERVICE_ROLE_KEY', ''))
-    report = run_batch(rpc, root, user, int(epoch_string), device, url.rstrip('/'), start_after=os.environ.get('KNOWLEDGE_MATERIALIZER_AFTER') or None)
+    scan = os.environ.get('KNOWLEDGE_MATERIALIZER_SCAN', 'full')
+    require(scan in ('full', 'pending'), 'SCAN_INVALID')
+    max_string = os.environ.get('KNOWLEDGE_MATERIALIZER_MAX', '500' if scan == 'pending' else '2000')
+    require(bool(re.fullmatch(r'[1-9][0-9]{0,3}', max_string)) and int(max_string) <= 5000, 'MAX_INVALID')
+    report = run_batch(rpc, root, user, int(epoch_string), device, url.rstrip('/'), max_items=int(max_string),
+                       start_after=os.environ.get('KNOWLEDGE_MATERIALIZER_AFTER') or None, scan=scan)
     print(json.dumps(report, ensure_ascii=False))
     return 2 if report['errors'] or report['more'] else 0
 

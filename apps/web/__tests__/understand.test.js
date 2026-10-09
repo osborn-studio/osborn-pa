@@ -62,6 +62,16 @@ describe("POST /api/understand", () => {
     expect(res.status).toBe(400);
   });
 
+  it("额度用尽：明确告知，不降级为 unknown（second-user design §3.5）", async () => {
+    callLLM.mockResolvedValueOnce({ ok: false, error: "SPEND_LIMIT" });
+    const res = await POST(makeRequest({ input: "明天下午三点和李明开会" }));
+    expect(res.status).toBe(429);
+    const json = await res.json();
+    expect(json).toMatchObject({ status: "error", error: "SPEND_LIMIT", reply_text: "今日额度已用完，明天再试。" });
+    callLLM.mockResolvedValueOnce({ ok: false, error: "SPEND_LIMIT_MISSING" });
+    expect((await POST(makeRequest({ input: "加个目标" }))).status).toBe(403);
+  });
+
   it("创建日程", async () => {
     callLLM.mockResolvedValueOnce({
       ok: true,

@@ -6,6 +6,7 @@ import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import {fixtureScopePrelude} from './lib/fixture-scope.mjs'; // per-user local storage (design §3.7)
 
 // Actual hook + legacy ReadingPanel in Chromium. Synthetic HTTP, cache and
 // parent selection only; database behavior belongs to the separate PG harness.
@@ -21,7 +22,7 @@ const seen = async predicate => {
 };
 const responseA=()=>({content:'Original A',source_revision:source,translations:[artifact]});
 await build({
-  stdin:{contents:`import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
+  stdin:{contents:`${fixtureScopePrelude()}import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
     import ReadingPanel from ${JSON.stringify(resolve('apps/web/components/knowledge/ReadingPanel.jsx'))};
     import {useTranslationReader} from ${JSON.stringify(resolve('apps/web/components/knowledge/useTranslationReader.js'))};
     const repo={getCachedArticleContent:async()=>null,setArticleContent:async()=>{}};

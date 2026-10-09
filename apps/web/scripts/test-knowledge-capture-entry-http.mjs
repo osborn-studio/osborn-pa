@@ -55,7 +55,13 @@ const adapter = {
 const handler = createCaptureEntryHandler({ env: () => policy, database: () => { databaseCalls++; return adapter; },
   resolveIdentity: async (request, options) => {
     assert.equal(options.checkSession, true); assert.equal(options.inboxToken, null); assert.equal(options.cronSecret, null);
+    // P0-c: the entry declares the native kinds it accepts (personal clipper/ima_connector/bot tokens,
+    // the owner_integration principal); a personal clipper token resolves to ITS user.
+    assert.deepEqual(options.principals, { api_token: ['clipper', 'ima_connector', 'bot'], service_principal: ['owner_integration'] });
     const auth = request.headers.get('Authorization');
+    if (auth === 'Bearer synthetic-clipper-token-b') {
+      return { userId: users[1], source: 'api_token', principal: { principal_type: 'api_token', kind: 'clipper', user_id: users[1], provenance: 'native' } };
+    }
     const index = ['synthetic-session-a', 'synthetic-session-b', 'synthetic-session-denied'].findIndex(token => auth === `Bearer ${token}`);
     if (index >= 0) return { userId: users[index], source: 'session' };
     if (options.integrationToken && auth === `Bearer ${options.integrationToken}`) return { userId: users[0], source: 'integration_token' };
@@ -174,6 +180,17 @@ try {
   assert.notEqual(second.body.canonical.content_item_id, first.body.canonical.content_item_id);
   assert.equal(sql('SELECT count(*) FROM knowledge_collection_event'), '2');
 
+  // A personal clipper token (P0-c): the capture belongs to the token's user, as a manual collection,
+  // and the expected-principal check binds the clipper to that user — never to the owner.
+  await noChange(() => send(input(), { token: 'synthetic-clipper-token-b', principal: users[0] }), 409, 'PRINCIPAL_MISMATCH', true);
+  const clipperInput = input(); clipperInput.content += '/personal-clipper';
+  const clipped = await send(clipperInput, { token: 'synthetic-clipper-token-b', principal: users[1], headers: { Origin: 'https://clipper.invalid' } });
+  assert.equal(clipped.status, 200); assert.equal(clipped.principal, users[1]); assert.equal(clipped.body.status, 'queued');
+  assert.equal(sql(`SELECT origin_kind FROM knowledge_capture_receipt WHERE id=${quote(clipped.body.capture.receipt_id)}`), 'manual');
+  assert.equal(sql(`SELECT user_id FROM content_item WHERE id=${quote(clipped.body.canonical.content_item_id)}`), users[1]);
+  const clipperImport = structuredClone(clipperInput); clipperImport.content += '/import'; clipperImport.capture.intent = 'import';
+  await noChange(() => send(clipperImport, { token: 'synthetic-clipper-token-b', principal: users[1] }), 403, 'CAPTURE_INTENT_FORBIDDEN', true);
+
   const integration = input(); integration.content += '/integration'; integration.capture.intent = 'discovery_adoption';
   integration.capture.origin_kind = 'manual'; integration.user_id = users[1];
   const imported = await send(integration, { token: 'synthetic-private-http' });
@@ -223,7 +240,7 @@ try {
     entries: [{ source_id: 'synthetic-short-link', request: shortLink }] });
   assert.equal((await deliverCaptureBatch({ ...deliveryOptions, manifest: shortManifest })).accepted, 1);
   assert.equal(sql('SELECT count(*) FROM knowledge_collection_event'), eventsBeforeImport);
-  assert.equal(sql('SELECT count(*) FROM knowledge_collection_event'), '2');
+  assert.equal(sql('SELECT count(*) FROM knowledge_collection_event'), '3'); // two sessions + the personal clipper token
 
   sql(`UPDATE knowledge_capture_account SET capture_epoch=2 WHERE user_id=${quote(users[0])}`);
   const stale = await noChange(() => send(frozen), 409, 'CAPTURE_EPOCH_CHANGED');

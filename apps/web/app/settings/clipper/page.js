@@ -1,51 +1,29 @@
-// app/settings/clipper/page.js — bookmarklet installer (session-gated).
+// app/settings/clipper/page.js — personal clipper credentials (second-user design §3.3, P0-c).
 //
-// Replaces the former static /clipper-install.html, which embedded the
-// capture token in a publicly served file. This page sits behind the
-// Supabase-auth middleware and renders the CURRENT capture token from the
-// server environment at request time, so rotating INBOX_TOKEN immediately
-// rotates the bookmarklet built here. The token is a low-privilege,
-// revocable capture credential: it can only submit to canonical ingest.
+// The former page rendered the shared INBOX_TOKEN from the server environment into a bookmarklet.
+// Credentials are now personal `api_tokens` of kind `clipper`: the database keeps only the hash, the
+// plaintext is shown once in the response that issued it, and later visits list metadata with a
+// 吊销 button (components/settings/ClipperTokens.jsx). The page reads no token from the environment.
+
+import { redirect } from "next/navigation";
+import ClipperTokens from "../../../components/settings/ClipperTokens.jsx";
+import { resolveAuthorizedUser } from "../../api/lib/auth/resolve-user.js";
 
 export const dynamic = "force-dynamic";
 
-function buildBookmarklet(appUrl, token) {
-  return (
-    "javascript:(function(){window.__OSBORN_TOKEN__='" +
-    token +
-    "';var s=document.createElement('script');s.src='" +
-    appUrl +
-    "/clipper.js?'+Date.now();document.documentElement.appendChild(s);})();"
-  );
-}
-
-export default function ClipperSetupPage() {
-  const token = process.env.INBOX_TOKEN || "";
-  const appUrl = (process.env.APP_URL || "https://humaner.me").replace(/\/$/, "");
-  const bookmarklet = token ? buildBookmarklet(appUrl, token) : "";
+export default async function ClipperSetupPage() {
+  // Session only: no legacy bearer may stand in for the signed-in user here.
+  const identity = await resolveAuthorizedUser(undefined, { integrationToken: null, checkSession: true });
+  if (identity.source !== "session" || !identity.userId) redirect("/login");
+  const appUrl = (process.env.APP_URL || "").replace(/\/$/, "");
 
   return (
     <main style={{ maxWidth: 640, margin: "40px auto", padding: "0 20px", fontFamily: "system-ui" }}>
-      <h1 style={{ fontSize: 22 }}>网页剪藏书签（Clipper）</h1>
-      {token ? (
-        <>
-          <p>把下面的链接拖到书签栏，或复制后新建书签。旧书签在 token 轮换后会失效，需要用这里的新链接替换。</p>
-          <p>
-            <a href={bookmarklet} style={{ display: "inline-block", padding: "10px 16px", background: "#2c3e50", color: "#fff", borderRadius: 8, textDecoration: "none" }}>
-              📌 保存到 OSBORN PA
-            </a>
-          </p>
-          <details>
-            <summary>手动复制书签 URL</summary>
-            <textarea readOnly value={bookmarklet} style={{ width: "100%", height: 120, marginTop: 8, fontFamily: "monospace", fontSize: 12 }} />
-          </details>
-          <p style={{ color: "#666", fontSize: 13 }}>
-            书签内嵌的是仅限捕获的低权限凭据（可随时轮换撤销）。请勿分享此页面或书签 URL。
-          </p>
-        </>
-      ) : (
-        <p>服务端未配置捕获凭据（INBOX_TOKEN），请先在部署环境中设置。</p>
-      )}
+      <h1 style={{ fontSize: 22 }}>网页剪藏凭据（Clipper）</h1>
+      <p style={{ color: "#666", fontSize: 13 }}>
+        书签和浏览器扩展用这里生成的个人凭据保存网页。凭据只属于当前账号、只能剪藏，可随时吊销；请勿分享书签 URL。
+      </p>
+      <ClipperTokens principal={identity.userId.toLowerCase()} appUrl={appUrl} />
     </main>
   );
 }

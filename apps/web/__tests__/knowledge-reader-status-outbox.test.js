@@ -1,14 +1,16 @@
 import 'fake-indexeddb/auto';
 import Dexie from 'dexie';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { getDb, DB_NAME, _resetDbSingletonForTests } from '../lib/local/db.js';
+import { getDb, _resetDbSingletonForTests } from '../lib/local/db.js';
+import { dbName, setScope, _resetScopeForTests } from '../lib/local/scope.js';
 import { enqueue, replay, retry, discard, canDiscard, canRetry, gcSynced, listPending, listDead } from '../lib/local/outbox.js';
 import { knowledgeReaderMutation, createReaderEventUuid } from '../lib/local/knowledge-reader-status.js';
 const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const intent = (status, item = id) => knowledgeReaderMutation(item, status, { 'Content-Type': 'application/json' });
 const parsed = row => typeof row.request.body === 'string' ? JSON.parse(row.request.body) : row.request.body;
 const ok = () => ({ ok: true, status: 200 });
-beforeEach(async () => { _resetDbSingletonForTests(); await Dexie.delete(DB_NAME); });
+const USER = '11111111-1111-4111-8111-111111111111', DB_NAME = dbName(USER); // per-user queue (§3.7)
+beforeEach(async () => { _resetDbSingletonForTests(); _resetScopeForTests(); setScope({ userId: USER, verified: true }); await Dexie.delete(DB_NAME); });
 afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllGlobals(); getDb()?.close(); _resetDbSingletonForTests(); await Dexie.delete(DB_NAME); });
 async function legacy(status = 'pending', extra = {}) {
   const entry = intent('read'); delete entry.request.body.event_uuid;

@@ -3,6 +3,7 @@
 // Docs: https://open.feishu.cn/document/server-docs/im-v1/message/events/receive
 
 import { NextResponse } from "next/server";
+import { ownerIntegrationAuthorization } from "../../lib/auth/owner-integration.js";
 
 const FEISHU_APP_ID = () => (process.env.FEISHU_APP_ID || "").trim();
 const FEISHU_APP_SECRET = () => (process.env.FEISHU_APP_SECRET || "").trim();
@@ -117,13 +118,12 @@ async function whisperSTT(audioBuffer, filename) {
 }
 
 // ── Call /api/understand (NLU engine for goals/schedules) ──
+// Downstream calls act as the owner through the owner_integration bearer (P0-c), never INBOX_TOKEN.
 async function callUnderstand(text) {
-  const token = process.env.INTEGRATION_TOKEN;
-  if (!token) throw new Error("INTEGRATION_TOKEN is required for Life OS commands");
   const appUrl = process.env.APP_URL || "https://osbornpa.com";
   const res = await fetch(`${appUrl}/api/understand`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    headers: { "Content-Type": "application/json", Authorization: ownerIntegrationAuthorization() },
     body: JSON.stringify({ input: text, input_type: "text", context: { source: "feishu" } }),
   });
   return res.json();
@@ -131,21 +131,19 @@ async function callUnderstand(text) {
 
 // ── Knowledge Pipeline ──
 async function knowledgeSave(content, type, channel) {
-  const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
   const appUrl = process.env.APP_URL || "https://osbornpa.com";
   const res = await fetch(`${appUrl}/api/knowledge-save`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    headers: { "Content-Type": "application/json", Authorization: ownerIntegrationAuthorization() },
     body: JSON.stringify({ type, content, channel }),
   });
   return res.json();
 }
 
 async function knowledgeStats() {
-  const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
   const appUrl = process.env.APP_URL || "https://osbornpa.com";
   const res = await fetch(`${appUrl}/api/knowledge-stats`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: ownerIntegrationAuthorization() },
   });
   return res.json();
 }

@@ -3,6 +3,7 @@
 
 import { NextResponse } from "next/server";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { complete } from "../lib/llm/client.js";
 
@@ -33,6 +34,9 @@ export async function POST(request) {
   if (!(await privilegedAuth(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Billed tenant (spend admission): the same principal the gate accepted — integration bearer
+  // maps to the owner, a session to its user. The gate itself is unchanged.
+  const { userId } = await resolveAuthorizedUser(request);
   try {
     const { transcript } = await request.json();
 
@@ -43,9 +47,10 @@ export async function POST(request) {
     // Step 1: Parse intent via the voice_command task (unified client, JSON mode)
     let intent;
     try {
-      intent = (await complete({ task: "voice_command", signal: request.signal, messages: [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: transcript }] })).json;
+      intent = (await complete({ task: "voice_command", signal: request.signal, userId, messages: [{ role: "system", content: SYSTEM_PROMPT }, { role: "user", content: transcript }] })).json;
     } catch (error) {
       if (error.code === "LLM_NOT_CONFIGURED") return NextResponse.json({ error: "LLM_NOT_CONFIGURED" }, { status: 503 });
+      if (error.spend) return NextResponse.json({ error: error.code, message: error.code === "SPEND_LIMIT" ? "今日额度已用完" : "额度不可用" }, { status: error.status });
       if (error.cls === "invalid_output") {
         return NextResponse.json({ action: "unknown", params: {}, response: "抱歉，我没能理解您的指令。您可以说：加目标、记日记、查日程。" });
       }

@@ -1,0 +1,267 @@
+# Osborn PA production catalog, read-only, 2026-10-09 (project pmdexudremfmsanuvnze). Counts and names only; no row contents, no credentials.
+
+## observed_at
+             now              
+------------------------------
+ 2026-10-09 08:02:16.36183+00
+(1 row)
+
+## auth.users count (no emails)
+ count 
+-------
+     1
+(1 row)
+
+## user_id columns with a DEFAULT, all schemas
+          tbl           |                column_default                | is_nullable 
+------------------------+----------------------------------------------+-------------
+ public.app_state       | '9f250d89-20be-47bc-9e69-2d8e64ee88e9'::uuid | NO
+ public.calendar_events | '9f250d89-20be-47bc-9e69-2d8e64ee88e9'::uuid | NO
+ public.goals           | '9f250d89-20be-47bc-9e69-2d8e64ee88e9'::uuid | NO
+ public.saved_urls      | '9f250d89-20be-47bc-9e69-2d8e64ee88e9'::uuid | NO
+(4 rows)
+
+## user_id columns that are NULLABLE
+         ?column?          
+---------------------------
+ auth.flow_state
+ auth.oauth_authorizations
+ auth.refresh_tokens
+ auth.scim_users
+ auth.webauthn_challenges
+(5 rows)
+
+## RLS summary by schema: tables with user_id, rls on/off, with/without policies
+         nspname          | tables | rls_on | rls_on_no_policy 
+--------------------------+--------+--------+------------------
+ app_state_fence_private  |      1 |      1 |                1
+ article_personal_private |      1 |      1 |                1
+ auth                     |     12 |      6 |                6
+ brain_machine_private    |      6 |      6 |                6
+ brain_reading_private    |      9 |      9 |                9
+ knowledge_digest_private |      1 |      1 |                1
+ knowledge_fence_private  |      1 |      1 |                1
+ pa_lh_private            |      5 |      5 |                5
+ pa_materializer_private  |      1 |      1 |                1
+ public                   |     68 |     68 |               24
+(10 rows)
+
+## private schemas: tables without user_id (global state)
+                ?column?                
+----------------------------------------
+ brain_machine_private.execution
+ brain_machine_private.feedback_receipt
+ brain_machine_private.jev_revocation
+ brain_machine_private.result
+ brain_reading_private.learning_config
+ brain_reading_private.policy
+ brain_reading_private.policy_operation
+ llm_private.config_version
+ llm_private.test_reservation
+ llm_private.usage
+ public.agent_files
+ public.agent_history
+ public.feishu_debug_log
+ public.mac_command_queue
+ public.profiles
+ public.sync_log
+ public.workspace
+(17 rows)
+
+## SECURITY DEFINER functions in public callable by authenticated or anon
+          proname          
+---------------------------
+ my_workspace_ids
+ my_writable_workspace_ids
+ update_own_profile
+(3 rows)
+
+## public functions with a user-like parameter name (p_user, p_actor, p_user_id, p_owner)
+                proname                 |                                                                                    pg_get_function_identity_arguments                                                                                    
+----------------------------------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ activate_app_state_write_fence         | p_user_id uuid, p_key text
+ activate_knowledge_legacy_write_fence  | p_user uuid, p_expected_epoch bigint
+ app_state_apply_operation              | p_user_id uuid, p_key text, p_operation_id uuid, p_expected_revision uuid, p_create_only boolean, p_value jsonb
+ article_personal_access                | p_user uuid, p_saved uuid, p_command jsonb
+ brain_daily_access                     | p_user uuid, p_action text, p_input jsonb
+ brain_jev_access                       | p_user uuid, p_action text, p_input jsonb
+ brain_learning_access                  | p_actor uuid, p_action text, p_input jsonb
+ brain_machine_access                   | p_user uuid, p_action text, p_input jsonb
+ brain_machine_article_status           | p_user uuid, p_saved_ids uuid[]
+ brain_machine_feedback_pending         | p_user uuid, p_action text, p_input jsonb
+ brain_machine_health                   | p_user uuid
+ brain_machine_model                    | p_user uuid, p_action text, p_input jsonb
+ brain_policy_access                    | p_actor uuid, p_action text, p_input jsonb
+ brain_reading_access                   | p_user uuid, p_action text, p_input jsonb
+ knowledge_activity                     | p_user uuid, p_from date, p_to date
+ knowledge_briefing_sources             | p_user uuid, p_saved uuid[], p_machine boolean
+ knowledge_capture                      | p_user uuid, p_capture jsonb, p_origin_kind text
+ knowledge_capture_legacy               | p_user uuid, p_capture jsonb, p_options jsonb
+ knowledge_channel_import               | p_user uuid, p_channel text, p_article jsonb
+ knowledge_collected_on                 | p_user uuid, p_date date, p_limit integer, p_after uuid
+ knowledge_coverage_enqueue             | p_user uuid, p_item uuid
+ knowledge_coverage_reconcile           | p_user uuid, p_after uuid, p_limit integer
+ knowledge_digest_access                | p_user uuid, p_saved uuid, p_action text, p_recipe jsonb, p_pins jsonb, p_token uuid, p_digest jsonb
+ knowledge_goal_confirm                 | p_user uuid, p_saved uuid, p_review uuid, p_intent uuid, p_payload jsonb
+ knowledge_goal_preflight               | p_user uuid, p_saved uuid, p_review uuid
+ knowledge_grain_job_complete           | p_user uuid, p_item uuid, p_token uuid, p_outcome text, p_grains jsonb
+ knowledge_grain_job_fail               | p_user uuid, p_item uuid, p_token uuid, p_code text
+ knowledge_ima_import                   | p_user uuid, p_article jsonb
+ knowledge_legacy_import_apply          | p_user uuid, p_saved_id uuid, p_source_hash text, p_url_norm text, p_capture_epoch bigint
+ knowledge_legacy_import_plan           | p_user uuid, p_after uuid, p_limit integer
+ knowledge_legacy_reader_status         | p_user uuid, p_saved uuid, p_event uuid, p_status text
+ knowledge_lifecycle_convert            | p_user uuid, p_saved uuid, p_corpus_ready boolean
+ knowledge_materialization_ack          | p_user uuid, p_epoch bigint, p_device uuid, p_item uuid, p_snapshot_token text, p_document_hash text
+ knowledge_materialization_eligible     | p_user uuid, i content_item, r knowledge_content_revision
+ knowledge_materialization_list         | p_user uuid, p_epoch bigint, p_after uuid, p_limit integer
+ knowledge_materialization_list_pending | p_user uuid, p_epoch bigint, p_device uuid, p_after uuid, p_limit integer
+ knowledge_materialization_render       | p_user uuid, i content_item, r knowledge_content_revision, p_version text
+ knowledge_materialization_snapshot     | p_user uuid, p_epoch bigint, p_item uuid
+ knowledge_read_candidates              | p_user uuid, p_identity jsonb, p_limit integer, p_after_time timestamp with time zone, p_after_id uuid
+ knowledge_read_policy_activate         | p_user uuid, p_event uuid, p_expected_version bigint, p_payload jsonb
+ knowledge_read_policy_current          | p_user uuid
+ knowledge_reader_command               | p_user uuid, p_item uuid, p_event uuid, p_action text, p_payload jsonb, p_expected_version bigint
+ knowledge_reading_outcome              | p_user uuid, p_action text, p_input jsonb
+ knowledge_search                       | p_user uuid, p_query text, p_limit integer, p_filters jsonb, p_machine boolean
+ knowledge_semantic_search              | p_user uuid, p_embedding text, p_limit integer, p_max_distance real, p_filters jsonb, p_exclude uuid[], p_machine boolean
+ knowledge_source_budget_release        | p_user uuid, p_id uuid, p_evidence text
+ knowledge_source_budget_reserve        | p_user uuid, p_id uuid, p_source text, p_provider text, p_operation text, p_amount integer
+ knowledge_source_budget_settle         | p_user uuid, p_id uuid, p_actual bigint, p_outcome text, p_evidence text
+ knowledge_source_budget_start          | p_user uuid, p_id uuid
+ knowledge_source_policies_current      | p_user uuid
+ knowledge_source_policy_update         | p_user uuid, p_source text, p_expected_version integer, p_enabled boolean, p_ocr boolean, p_asr boolean, p_provider text, p_cap integer
+ knowledge_translation_preflight        | p_user uuid, p_saved_id uuid, p_recipe text
+ knowledge_translation_publish          | p_user uuid, p_saved_id uuid, p_item_id uuid, p_revision_id uuid, p_body_hash text, p_capture_epoch bigint, p_target text, p_recipe text, p_provider text, p_model text, p_prompt_hash text, p_body text
+ life_complete_command                  | p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_apply_links boolean
+ life_complete_command_core             | p_protocol integer, p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_predecessor_uuid uuid, p_apply_links boolean
+ life_complete_command_v2               | p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_predecessor_uuid uuid, p_apply_links boolean
+ llm_config_save                        | p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb
+ llm_test_reserve                       | p_actor uuid
+ pa_bridge_canonical_body               | p_user uuid, p_item uuid
+ pa_bridge_capture                      | p_user uuid, p_saved uuid, p_candidate uuid, p_title text, p_url text, p_channel text, p_signal text, p_workspace uuid, p_available boolean
+ pa_bridge_current_body_sha256          | p_user uuid, p_saved uuid
+ pa_bridge_event                        | p_user uuid, p_saved uuid, p_event uuid, p_type text, p_expected bigint, p_config jsonb, p_occurred_at timestamp with time zone
+ pa_bridge_event_apply                  | p_user uuid, p_saved uuid, p_event uuid, p_type text, p_expected bigint, p_config jsonb, p_occurred_at timestamp with time zone
+ pa_bridge_export_snapshot              | p_user uuid, p_saved uuid, p_version uuid, p_grant uuid
+ pa_bridge_link                         | p_user uuid, p_saved uuid, p_item uuid
+ pa_bridge_snapshot                     | p_user uuid, p_item uuid, p_saved uuid, p_raw text, p_available boolean
+ pa_lh_access                           | p_user uuid, p_action text, p_input jsonb
+ pa_reader_context                      | p_user uuid, p_saved uuid
+ pa_reader_delivery                     | p_user uuid, p_event uuid, p_hash text, p_status text, p_receipt jsonb, p_error text
+ pa_reader_delivery_state               | p_user uuid, p_workspace uuid
+ pa_reader_event_context                | p_user uuid, p_event uuid
+ pa_reader_pending                      | p_user uuid, p_workspace uuid, p_retry boolean
+ search_grains                          | p_user_id uuid, p_query text, p_limit integer
+ search_grains_vector                   | p_user_id uuid, p_embedding text, p_limit integer
+(74 rows)
+
+## public RPC-style functions WITHOUT any user-like parameter (service-callable, jsonb or no args)
+                 proname                 |                         pg_get_function_identity_arguments                         
+-----------------------------------------+------------------------------------------------------------------------------------
+ brain_learning_prune                    | 
+ handle_new_profile                      | 
+ knowledge_coverage_job_complete         | p_job_id uuid, p_lease_token uuid, p_result jsonb
+ knowledge_coverage_job_fail             | p_job_id uuid, p_lease_token uuid, p_error_code text
+ knowledge_coverage_job_input            | p_job_id uuid, p_lease_token uuid
+ knowledge_coverage_job_lock             | p_job_id uuid, p_lease_token uuid, p_allow_completed boolean
+ knowledge_coverage_job_renew            | p_job_id uuid, p_lease_token uuid, p_lease_seconds integer
+ knowledge_coverage_jobs_claim           | p_batch_size integer, p_lease_seconds integer
+ knowledge_coverage_on_current           | 
+ knowledge_coverage_validate             | r knowledge_content_revision, p jsonb
+ knowledge_extract_job_complete          | p_job_id uuid, p_lease_token uuid, p_result jsonb
+ knowledge_extract_job_fail              | p_job_id uuid, p_lease_token uuid, p_error_code text
+ knowledge_extract_job_input             | p_job_id uuid, p_lease_token uuid
+ knowledge_extract_job_lock              | p_job_id uuid, p_lease_token uuid, p_allow_completed boolean, p_for_update boolean
+ knowledge_extract_job_renew             | p_job_id uuid, p_lease_token uuid, p_lease_seconds integer
+ knowledge_extract_jobs_claim            | p_batch_size integer, p_lease_seconds integer
+ knowledge_grain_jobs_claim              | p_limit integer, p_lease_seconds integer, p_daily_cap integer
+ knowledge_materialization_device_access | p_token_hash text, p_operation text, p_params jsonb
+ knowledge_score_job_complete            | p_job_id uuid, p_lease_token uuid, p_result jsonb
+ knowledge_score_job_fail                | p_job_id uuid, p_lease_token uuid, p_error_code text
+ knowledge_score_job_input               | p_job_id uuid, p_lease_token uuid
+ knowledge_score_job_lock                | p_job_id uuid, p_lease_token uuid, p_allow_completed boolean
+ knowledge_score_job_renew               | p_job_id uuid, p_lease_token uuid, p_lease_seconds integer
+ knowledge_score_jobs_claim              | p_batch_size integer, p_lease_seconds integer
+ knowledge_validate_collection_event     | 
+ llm_config_current                      | 
+ llm_config_history                      | p_limit integer
+ llm_usage_record                        | p_rows jsonb
+ llm_usage_retention                     | 
+ llm_usage_summary                       | p_days integer
+ my_workspace_ids                        | 
+ my_writable_workspace_ids               | 
+ pa_bridge_scope_move_guard              | 
+ pa_lh_prune                             | 
+ sync_profile_email                      | 
+ update_own_profile                      | p_display_name text, p_locale text, p_timezone text
+(36 rows)
+
+
+## appended 2026-10-09 (round 2 evidence)
+### the invited address is absent (count where lower(email) = invitee)
+ count 
+-------
+     0
+(1 row)
+
+### profiles.role distribution (no ids)
+ role | count 
+------+-------
+ user |     1
+(1 row)
+
+### does the configured owner have role admin?
+ role 
+------
+ user
+(1 row)
+
+### DELETE-blocking triggers (table, trigger) in app schemas
+             relname             |            tgname             
+---------------------------------+-------------------------------
+ action_draft                    | withdraw_daily_action
+ app_state                       | app_state_00_write_fence
+ app_state_write_policies        | app_state_write_policy_guard
+ articles_queue                  | knowledge_legacy_write_guard
+ authorization_request           | immutable_authorization
+ claim                           | immutable_claim
+ config_version                  | config_version_append_only
+ execution                       | immutable_execution
+ feedback                        | immutable_feedback
+ feedback_receipt                | immutable_receipt
+ jev_grant                       | immutable_jev_grant
+ jev_revocation                  | immutable_jev_revocation
+ knowledge_legacy_write_policies | knowledge_legacy_policy_guard
+ pa_bridge_outbox                | immutable_bridge_event
+ pa_bridge_rejection             | immutable_bridge_rejection
+ pa_source_version               | immutable_source_version
+ result                          | immutable_result
+ saved_urls                      | knowledge_legacy_write_guard
+(18 rows)
+
+### tables in app schemas WITHOUT a user_id column (shared/global), all app schemas
+                ?column?                
+----------------------------------------
+ brain_machine_private.execution
+ brain_machine_private.feedback_receipt
+ brain_machine_private.jev_revocation
+ brain_machine_private.result
+ brain_reading_private.learning_config
+ brain_reading_private.policy
+ brain_reading_private.policy_operation
+ llm_private.config_version
+ llm_private.test_reservation
+ llm_private.usage
+ public.agent_files
+ public.agent_history
+ public.feishu_debug_log
+ public.mac_command_queue
+ public.profiles
+ public.sync_log
+ public.workspace
+(17 rows)
+
+
+## Vercel production environment variable NAMES (values never read), 2026-10-09
+ APP_URL BRAIN_AUTO_ANALYSIS BRAIN_DAILY_AUTOMATION BRAIN_DAILY_LOOP_ENABLED BRAIN_MACHINE_ENABLED BRAIN_MACHINE_WORKER_TOKEN BRAIN_READING_BACKUP_WINDOW_DAYS BRAIN_READING_ENABLED BRAIN_READING_LEDGER_INDEX_KEY BRAIN_READING_LEDGER_NAMESPACE BRAIN_READING_LEDGER_TOKEN BRAIN_READING_LEDGER_URL BRAIN_READING_LEDGER_VERIFIED BRAIN_READING_RUNTIME_GENERATION CALENDAR_FEED_TOKEN CRON_SECRET DASHSCOPE_API_KEY DASHSCOPE_TEXT_API_KEY DASHSCOPE_VL_API_KEY DEEPSEEK_API_KEY FEISHU_APP_ID FEISHU_APP_SECRET FEISHU_VERIFICATION_TOKEN GEMINI_API_KEY IMA_CONNECTOR_TOKEN INBOX_TOKEN INTEGRATION_TOKEN KV_REST_API_READ_ONLY_TOKEN KV_REST_API_TOKEN KV_REST_API_URL KV_URL LOCAL_FIRST_CANONICAL MINIMAX_API_KEY MINIMAX_GROUP_ID MULTI_TENANT_READS NEXT_PUBLIC_BRAIN_MACHINE_ENABLED NEXT_PUBLIC_INBOX_TOKEN NEXT_PUBLIC_SUPABASE_ANON_KEY NEXT_PUBLIC_SUPABASE_URL NOTION_GOALS_DATABASE_ID NOTION_SCHEDULE_DATABASE_ID NOTION_TOKEN OPENAI_API_KEY OSBORN_PA_URL OWNER_USER_ID PA_MATERIALIZER_DEVICE_ID PA_MATERIALIZER_ENABLED PA_MATERIALIZER_EPOCH PA_MATERIALIZER_EXPIRES_AT PA_MATERIALIZER_NOT_BEFORE PA_MATERIALIZER_TOKEN_SHA256 POWERSYNC_DB_PASSWORD REDIS_URL SITE_PASSWORD STRATEGIC_RADAR_TOKEN SUPABASE_ANON_KEY SUPABASE_SERVICE_ROLE_KEY SUPABASE_URL TELEGRAM_ALLOWED_CHAT_IDS TELEGRAM_BOT_TOKEN TELEGRAM_CHAT_ID TELEGRAM_WEBHOOK_SECRET 
+## Supabase Auth settings (disable_signup, OAuth providers) are dashboard-only and are verified by the owner, not by this export.

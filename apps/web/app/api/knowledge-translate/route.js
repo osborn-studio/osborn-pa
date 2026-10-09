@@ -128,7 +128,7 @@ export async function POST(request) {
         let outputBytes = byteLength(blocks.map(b => b.text).join('\n\n'));
 
         for (const { batch, numbered } of batches) {
-          const call = await complete({ snapshot, usage, signal: request.signal,
+          const call = await complete({ snapshot, usage, signal: request.signal, userId,
             messages: [{ role: "system", content: systemPrompt }, { role: "user", content: numbered }] })
             .catch(error => { throw new Error(error.code || 'TRANSLATION_PROVIDER_ERROR'); });
 

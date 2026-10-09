@@ -15,6 +15,7 @@ import { usageRecorder } from "../lib/llm/usage.js";
 import { getMemory, appendMemory } from "../lib/memory";
 import { createUnderstandActionService } from "../lib/runtime/composition.js";
 import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
+import { isSpendRefusal } from "../lib/llm/admission.js";
 import { isCanonicalEnabled } from "../life/_canonical-flag.js";
 import {
   buildUnderstandReply,
@@ -63,9 +64,12 @@ export async function POST(request) {
   const userMsg = memory.length > 0
     ? `[用户最新消息，请根据此消息分类] ${input.trim()}`
     : input.trim();
-  // One usage recorder and the request signal for classification and semantic matching.
+  // One usage recorder and the request signal for classification and semantic matching. The
+  // billed tenant is the authorized user; with the canonical flag off the gate above still holds
+  // and the same resolver names the tenant (integration bearer → owner, session → that user).
+  const billing = authorized.userId ? authorized : await resolveAuthorizedUser(request);
   const usage = usageRecorder();
-  const llm = (opts) => callLLM({ ...opts, signal: request.signal, usage });
+  const llm = (opts) => callLLM({ ...opts, signal: request.signal, usage, userId: billing.userId });
   const llmResult = await llm({
     task: "understand",
     system: buildUnderstandSystemPrompt(today),
@@ -82,6 +86,14 @@ export async function POST(request) {
         reply_text: "OSBORN 服务未配置，请联系管理员。",
         error: llmResult.error,
       }, { status: 503 });
+    }
+    // 额度用尽不是"没听懂"（second-user design §3.5）：明确告知，换个说法也无济于事。
+    if (isSpendRefusal({ code: llmResult.error })) {
+      return NextResponse.json({
+        status: "error",
+        reply_text: llmResult.error === "SPEND_LIMIT" ? "今日额度已用完，明天再试。" : "额度不可用，请联系管理员。",
+        error: llmResult.error,
+      }, { status: llmResult.error === "SPEND_LIMIT" ? 429 : llmResult.error === "SPEND_LIMIT_MISSING" ? 403 : 503 });
     }
     // 所有其他 LLM 失败（JSON 解析失败、超时、refusal 等）→ 降级为 unknown
     console.warn("[understand] LLM 失败，降级为 unknown:", llmResult.error);

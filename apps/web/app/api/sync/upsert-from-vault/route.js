@@ -12,6 +12,9 @@
 //   invalid JSON                                → 400 invalid_json
 //   payload missing required fields             → 400 missing_fields
 //   entity not in { knowledge, goal, schedule } → 400 invalid_entity
+//   entity = knowledge                          → 410 KNOWLEDGE_REVERSE_FLOW_RETIRED
+//     (saved_urls is behind the legacy write fence; Reader status changes go
+//      through /api/knowledge-read → knowledge_legacy_reader_status)
 //   ref_id not a uuid                           → 400 invalid_ref_id
 //   row not found in Supabase                   → 404 not_found
 //   no whitelist fields after filter            → 200 ok, applied:false + rejected list
@@ -33,7 +36,6 @@ import {
   applyWhitelist,
   detectConflict,
   mapGoalChanges,
-  mapKnowledgeChanges,
   mapScheduleChanges,
   mergeNotes,
 } from '../../../../lib/local/vault-reverse-flow.js';
@@ -53,14 +55,12 @@ function authorised(request) {
 }
 
 function tableFor(entity) {
-  if (entity === 'knowledge') return 'saved_urls';
   if (entity === 'goal') return 'goals';
   if (entity === 'schedule') return 'calendar_events';
   return null;
 }
 
 function mapChanges(entity, accepted, existingRow, nowIso) {
-  if (entity === 'knowledge') return mapKnowledgeChanges(accepted, existingRow, nowIso);
   if (entity === 'goal') return mapGoalChanges(accepted);
   if (entity === 'schedule') return mapScheduleChanges(accepted);
   return {};
@@ -129,6 +129,12 @@ export async function POST(request) {
 
   if (!VALID_ENTITIES.includes(entity)) {
     return NextResponse.json({ error: 'invalid_entity', entity }, { status: 400 });
+  }
+  if (entity === 'knowledge') {
+    return NextResponse.json(
+      { error: 'KNOWLEDGE_REVERSE_FLOW_RETIRED', use: '/api/knowledge-read' },
+      { status: 410 },
+    );
   }
   if (!UUID_RE.test(ref_id)) {
     return NextResponse.json({ error: 'invalid_ref_id', ref_id }, { status: 400 });

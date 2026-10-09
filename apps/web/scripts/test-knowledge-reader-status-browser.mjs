@@ -5,13 +5,14 @@ import { join, resolve } from 'node:path';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import {fixtureScopePrelude} from './lib/fixture-scope.mjs'; // per-user local storage (design §3.7)
 
 // Real Chromium + durable IndexedDB + synthetic HTTP receipt server. No account,
 // real data, external site, or production API. SQL invariants tested separately.
 const temp=await mkdtemp(join(tmpdir(),'pa-reader-status-'));
 const seen=[], receipts=new Map(); let loseResponse=true, state=null, holdResponse=false, releaseResponse, scheduleCalls=0;
 async function waitFor(predicate){for(let n=0;n<200;n++){if(predicate())return;await new Promise(r=>setTimeout(r,10));}throw new Error('Timed out waiting for synthetic request');}
-await build({stdin:{contents:`import outbox from ${JSON.stringify(resolve('apps/web/lib/local/outbox.js'))};
+await build({stdin:{contents:`${fixtureScopePrelude()}import outbox from ${JSON.stringify(resolve('apps/web/lib/local/outbox.js'))};
 import {getDb} from ${JSON.stringify(resolve('apps/web/lib/local/db.js'))};
 import React from 'react';import {createRoot} from 'react-dom/client';
 import KnowledgePage from ${JSON.stringify(resolve('apps/web/app/knowledge/page.js'))};

@@ -58,7 +58,7 @@ describe('production session resolver and provider configuration',()=>{
     getServerSupabase.mockRejectedValue(new Error('auth network failure'));
     expect((await resolveSourceSession(request())).userId).toBeNull();
     getServerSupabase.mockResolvedValue({auth:{getUser:async()=>({data:{user:{id:user}}})}});
-    expect(await resolveSourceSession(request())).toEqual({userId:user,source:'session'});
+    expect(await resolveSourceSession(request())).toMatchObject({userId:user,source:'session'});
   });
   it('has no provider defaults and fails closed for malformed operator configuration',()=>{
     const empty={wechat:[],xiaohongshu:[],xiaoyuzhou:[]};

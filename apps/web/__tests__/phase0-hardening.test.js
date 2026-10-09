@@ -59,7 +59,7 @@ describe("signups gate (middleware)", () => {
   });
 });
 
-// ── 2. Telegram webhook chat 白名单 ────────────────────────────────────────
+// ── 2. Telegram webhook 发送者授权（P0-e：按 from.id、只接受私聊、fail closed）────
 
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
@@ -68,8 +68,12 @@ vi.mock("../app/api/lib/stt", () => ({
   transcribeVoice: vi.fn(),
   recognizeImage: vi.fn(),
 }));
+// The owner has no channel_binding row yet → the env allowlist is the transition fallback.
+vi.mock("../app/api/lib/knowledge/supabase.js", () => ({
+  getServiceSupabase: () => ({ rpc: async () => ({ data: null, error: null }) }),
+}));
 
-describe("telegram webhook chat allowlist", () => {
+describe("telegram webhook sender authorization", () => {
   beforeEach(() => {
     mockFetch.mockReset();
     mockFetch.mockResolvedValue({
@@ -78,13 +82,16 @@ describe("telegram webhook chat allowlist", () => {
     });
     vi.stubEnv("TELEGRAM_WEBHOOK_SECRET", "test-webhook-secret");
     vi.stubEnv("INBOX_TOKEN", "test-token");
+    vi.stubEnv("INTEGRATION_TOKEN", "test-private-integration"); // P0-c: internal calls need the owner bearer
+    vi.stubEnv("OWNER_USER_ID", "9f250d89-20be-47bc-9e69-2d8e64ee88e9");
   });
 
   afterEach(() => {
     vi.unstubAllEnvs();
   });
 
-  const makeWebhookRequest = (chatId) =>
+  // A private chat: Telegram's chat id equals the sender's user id.
+  const makeWebhookRequest = (chatId, { type = "private", from = { id: chatId, is_bot: false } } = {}) =>
     new Request("http://localhost:3000/api/webhook", {
       method: "POST",
       headers: {
@@ -92,11 +99,11 @@ describe("telegram webhook chat allowlist", () => {
         "x-telegram-bot-api-secret-token": "test-webhook-secret",
       },
       body: JSON.stringify({
-        message: { chat: { id: chatId }, text: "hello" },
+        message: { chat: { id: chatId, type }, ...(from ? { from } : {}), text: "hello" },
       }),
     });
 
-  it("silently ignores messages from non-allowlisted chats (no reply, no understand call)", async () => {
+  it("silently ignores messages from non-allowlisted senders (no reply, no understand call)", async () => {
     vi.stubEnv("TELEGRAM_ALLOWED_CHAT_IDS", "12345");
     const { POST } = await import("../app/api/webhook/route");
     const res = await POST(makeWebhookRequest(666));
@@ -105,7 +112,7 @@ describe("telegram webhook chat allowlist", () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it("processes messages from allowlisted chats", async () => {
+  it("processes a private-chat message from an allowlisted sender", async () => {
     vi.stubEnv("TELEGRAM_ALLOWED_CHAT_IDS", "12345,67890");
     const { POST } = await import("../app/api/webhook/route");
     await POST(makeWebhookRequest(67890));
@@ -116,8 +123,20 @@ describe("telegram webhook chat allowlist", () => {
     vi.stubEnv("TELEGRAM_ALLOWED_CHAT_IDS", "");
     vi.stubEnv("TELEGRAM_CHAT_ID", "12345");
     const { POST } = await import("../app/api/webhook/route");
-    const res = await POST(makeWebhookRequest(999));
-    expect((await res.json()).ok).toBe(true);
+    expect((await (await POST(makeWebhookRequest(999))).json()).ok).toBe(true);
+    expect(mockFetch).not.toHaveBeenCalled();
+    await POST(makeWebhookRequest(12345));
+    expect(mockFetch).toHaveBeenCalled();
+  });
+
+  it("fails closed: no allowlist, a group chat, or a missing sender never reaches understand", async () => {
+    vi.stubEnv("TELEGRAM_ALLOWED_CHAT_IDS", "");
+    vi.stubEnv("TELEGRAM_CHAT_ID", "");
+    const { POST } = await import("../app/api/webhook/route");
+    expect((await (await POST(makeWebhookRequest(12345))).json()).ok).toBe(true);
+    vi.stubEnv("TELEGRAM_ALLOWED_CHAT_IDS", "12345,-100777");
+    expect((await (await POST(makeWebhookRequest(-100777, { type: "supergroup", from: { id: 12345 } }))).json()).ok).toBe(true);
+    expect((await (await POST(makeWebhookRequest(12345, { from: null }))).json()).ok).toBe(true);
     expect(mockFetch).not.toHaveBeenCalled();
   });
 });

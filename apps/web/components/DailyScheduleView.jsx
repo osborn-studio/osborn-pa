@@ -12,6 +12,8 @@ import { S, I, todayStr, enrichTitle } from "./lib";
 import MicButton from "./MicButton";
 import scheduleRepo from "../lib/local/repos/schedule";
 import outbox from "../lib/local/outbox";
+import { getScopeUserId } from "../lib/local/scope";
+import { ensureScope } from "../lib/local/session-scope";
 import EventActionMenu from "./schedule/EventActionMenu";
 import AddLinkedGoalModal from "./schedule/AddLinkedGoalModal";
 import {
@@ -401,12 +403,15 @@ export default function DailyScheduleView({ date = null, inboxToken, compact = f
     }
 
     try {
+      await ensureScope(); // the account must be known before the request (I10)
+      const requester = getScopeUserId(); // the response belongs to this account only
       const res = await fetch(`/api/notion-schedule?date=${targetDate}`, { headers });
       if (res.ok) {
         const data = await res.json();
+        if (getScopeUserId() !== requester) return;
         sortInPlace(data);
         setEvents(data);
-        scheduleRepo.replaceDate(data || [], targetDate).catch(() => {});
+        scheduleRepo.replaceDate(data || [], targetDate, { userId: requester }).catch(() => {});
       }
     } catch (err) {
       console.error("[DailyScheduleView] fetch error:", err.message);

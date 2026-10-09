@@ -23,3 +23,18 @@ it('shows analysis in progress without a score, and nothing without an analysis'
  await render({});
  expect(host.querySelector('[data-verdict]')).toBeNull();
 });
+it('search results show which fields matched and a snippet (knowledge loop item 5)',async()=>{
+ await render({search:{fields:['analysis','body'],snippet:'……讨论了大模型推理的成本结构……'}});
+ const match=host.querySelector('[data-search-match]');
+ expect(match.textContent).toContain('命中：Brain 分析、正文');
+ expect(match.textContent).toContain('讨论了大模型推理的成本结构');
+ await render({search:{fields:['title'],snippet:null}});
+ expect(host.querySelector('[data-search-match]').textContent).toBe('命中：标题');
+ await render({});
+ expect(host.querySelector('[data-search-match]')).toBeNull();
+});
+it('VerdictBadge is exported for the daily plan',async()=>{
+ const {VerdictBadge}=await import('../components/knowledge/ListItem.jsx');
+ await act(async()=>root.render(<VerdictBadge machine={{state:'published',score:60,verdict:'skim',label:'可略读'}}/>));
+ expect(host.querySelector('[data-verdict="skim"]').textContent).toContain('可略读');
+});

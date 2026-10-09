@@ -72,10 +72,11 @@ for (const protocol of [null, 'cas-v1', 'cas-v2']) describe(`fence mapping ${pro
     await expectError(await PUT(request(protocol, { key: 'other' })), 400, { error: 'invalid_key' });
     expect(mocks.db).not.toHaveBeenCalled();
   });
-  it('preserves session precedence over private bearer', async () => {
+  it('refuses another user\'s session next to the owner\'s private bearer (P0-b1, I9) and keeps the principal precondition', async () => {
     mocks.user.mockResolvedValue({ data: { user: { id: B } } });
     const req = request(protocol, { headers: { authorization: 'Bearer private', 'X-PA-Expected-Principal': A } });
-    await expectError(await PUT(req), 409, { error: 'principal_changed' });
+    await expectError(await PUT(req), 401, { error: 'unauthorized' });
+    await expectError(await PUT(request(protocol, { headers: { 'X-PA-Expected-Principal': A } })), 409, { error: 'principal_changed' });
     expect(mocks.db).not.toHaveBeenCalled();
   });
   it('maps a private bearer write after session absence', async () => {

@@ -2,6 +2,7 @@
 // Wiring PR — enqueue() must stamp user_id on articles_queue inserts
 // when a scope carries userId, so migration 0016 can drop the owner
 // default and RLS on articles_queue actually enforces isolation.
+// P0-a3: the default is gone, so a call with no user at all fails closed.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -47,17 +48,22 @@ describe('enqueue()', () => {
     expect(fake.calls.payload.user_id).toBe(OWNER);
   });
 
-  it('omits user_id when no scope (legacy call falls back to column default)', async () => {
-    await enqueue({ title: 't', content: 'c', folder: 'f', filename: 'x.md' });
-    expect(fake.calls.payload.user_id).toBeUndefined();
+  it('fails closed without any user: articles_queue has had no owner default since 20260703191800', async () => {
+    await expect(enqueue({ title: 't', content: 'c', folder: 'f', filename: 'x.md' }))
+      .rejects.toMatchObject({ code: 'USER_REQUIRED' });
+    expect(fake.calls.payload).toBeNull();
   });
 
-  it('does not stamp when scope has no userId', async () => {
+  it('falls back to article.userId when scope has no userId, and refuses when neither has one', async () => {
     await enqueue(
-      { title: 't', content: 'c', folder: 'f', filename: 'x.md' },
+      { title: 't', content: 'c', folder: 'f', filename: 'x.md', userId: OWNER },
       { userId: null, scopeReads: false },
     );
-    expect(fake.calls.payload.user_id).toBeUndefined();
+    expect(fake.calls.payload.user_id).toBe(OWNER);
+    await expect(enqueue(
+      { title: 't', content: 'c', folder: 'f', filename: 'x.md' },
+      { userId: null, scopeReads: false },
+    )).rejects.toMatchObject({ code: 'USER_REQUIRED' });
   });
 });
 

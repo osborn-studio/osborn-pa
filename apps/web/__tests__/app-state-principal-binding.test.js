@@ -88,16 +88,17 @@ for (const [method, handler] of [['GET', GET], ['PUT', PUT]]) {
       if (method === 'GET') expect(filters.user_id).toBe(A);
       else expect(writes[0].user_id).toBe(A);
     });
-    it('retains private bearer auth and gives session precedence', async () => {
+    it('retains private bearer auth; another user\'s session next to the owner\'s bearer is a conflict (P0-b1, I9)', async () => {
       mocks.user.mockResolvedValue({ data: { user: null } });
       expect((await handler(request(method, A, { token: 'test-private' }))).headers.get('x-pa-principal')).toBe(A);
       mocks.user.mockResolvedValue({ data: { user: { id: B } } });
       mocks.db.mockClear();
       const req = request(method, A, { token: 'test-private' });
-      await expectError(await handler(req), 409, 'principal_changed');
+      await expectError(await handler(req), 401, 'unauthorized');
       expect(mocks.db).not.toHaveBeenCalled();
       expect(req.json).not.toHaveBeenCalled();
-      expect((await handler(request(method, B, { token: 'test-private' }))).headers.get('x-pa-principal')).toBe(B);
+      await expectError(await handler(request(method, A)), 409, 'principal_changed');
+      expect((await handler(request(method, B))).headers.get('x-pa-principal')).toBe(B);
     });
     it('does not let the expected principal authenticate a public bearer', async () => {
       mocks.user.mockResolvedValue({ data: { user: null } });

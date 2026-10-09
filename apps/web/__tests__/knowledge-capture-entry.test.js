@@ -49,7 +49,8 @@ describe('knowledge-save protocol dispatch', () => {
   });
 });
 
-import { createCaptureEntryHandler } from '../app/api/lib/knowledge/capture-entry.js';
+import { CAPTURE_PRINCIPALS, createCaptureEntryHandler } from '../app/api/lib/knowledge/capture-entry.js';
+import { hashToken } from '../app/api/lib/auth/api-token.js';
 import { knowledgeCaptureEnabled } from '../app/api/lib/knowledge/capture-rollout.js';
 import { MAX_CAPTURE_BYTES, parseCapture } from '../app/api/lib/knowledge/capture-contract.js';
 const v2headers = { 'X-PA-Capture-Protocol': 'capture-v2', 'X-PA-Expected-Principal': owner };
@@ -122,7 +123,8 @@ describe('v2 boundary using real authorization resolver with synthetic auth/DB c
     const handler = createCaptureEntryHandler({ resolveIdentity, database: getServiceSupabase });
     vi.stubEnv('INTEGRATION_TOKEN', '   ');
     await expectError(await handler(request(body(), v2headers)), 401, 'UNAUTHORIZED');
-    expect(resolveIdentity.mock.calls[0][1]).toEqual({ checkSession: true, inboxToken: null, cronSecret: null, integrationToken: null, ownerUserId: owner });
+    expect(resolveIdentity.mock.calls[0][1]).toEqual({ checkSession: true, inboxToken: null, cronSecret: null, integrationToken: null, ownerUserId: owner,
+      principals: { api_token: ['clipper', 'ima_connector', 'bot'], service_principal: ['owner_integration'] } });
     expect(getServiceSupabase).not.toHaveBeenCalled();
   });
   it.each(['', 'not-uuid'])('requires a valid resolved identity when owner is %j', async id => {
@@ -175,15 +177,101 @@ describe('v2 boundary using real authorization resolver with synthetic auth/DB c
     expect(db.rpc.mock.calls[0][1].p_origin_kind).toBe('legacy_unknown');
     expect(db.rpc.mock.calls[0][1].p_capture.intent).toBe(intent);
   });
-  it('gates two identities independently and never uses the principal header as auth', async () => {
+  // Second-user design §3.1/§3.2, plan P0-b1 §5: the entry accepts session, the legacy private
+  // integration, personal api_tokens (kind fixes the intent) and the owner_integration service principal.
+  const identity = (source, kind) => async () => ({ userId: owner, source, principal: { principal_type: source, kind, user_id: owner, provenance: 'native' } });
+  const handlerFor = (source, kind) => createCaptureEntryHandler({ resolveIdentity: identity(source, kind), database: getServiceSupabase });
+  it('names exactly the four principal classes that may capture', () => {
+    expect(CAPTURE_PRINCIPALS).toEqual({ session: null, integration_token: null, api_token: ['clipper', 'ima_connector', 'bot'], service_principal: ['owner_integration'] });
+  });
+  it.each(['clipper', 'bot'])('api_token:%s captures manually without a browser origin and never imports', async kind => {
+    const handler = handlerFor('api_token', kind);
+    const res = await handler(request(body(), v2headers));
+    expect(res.status).toBe(200); expect(res.headers.get('X-PA-Principal')).toBe(owner);
+    expect(db.rpc).toHaveBeenCalledExactlyOnceWith('knowledge_capture', expect.objectContaining({ p_user: owner, p_origin_kind: 'manual' }));
+    const preflight = await (await handler(request(body(), v2headers, 'GET'))).json();
+    expect(preflight).toMatchObject({ accepted_intents: ['manual'], origin_kind: 'manual' });
+    getServiceSupabase.mockClear();
+    for (const intent of ['import', 'discovery_adoption']) {
+      const input = body(); input.capture.intent = intent;
+      await expectError(await handler(request(input, v2headers)), 403, 'CAPTURE_INTENT_FORBIDDEN');
+    }
+    expect(getServiceSupabase).not.toHaveBeenCalled();
+  });
+  it('api_token:ima_connector imports channel ima items, and only those', async () => {
+    const handler = handlerFor('api_token', 'ima_connector');
+    const input = body(); input.capture.intent = 'import'; input.channel = 'ima';
+    expect((await handler(request(input, v2headers))).status).toBe(200);
+    expect(db.rpc.mock.calls[0][1]).toMatchObject({ p_origin_kind: 'import', p_capture: expect.objectContaining({ channel: 'ima' }) });
+    expect(await (await handler(request(body(), v2headers, 'GET'))).json()).toMatchObject({ accepted_intents: ['import'], origin_kind: 'import' });
+    getServiceSupabase.mockClear();
+    for (const intent of ['manual', 'discovery_adoption']) {
+      const forbidden = body(); forbidden.capture.intent = intent; forbidden.channel = 'ima';
+      await expectError(await handler(request(forbidden, v2headers)), 403, 'CAPTURE_INTENT_FORBIDDEN');
+    }
+    // §3.1: the connector credential is confined to channel 'ima'.
+    for (const channel of ['telegram', 'manual', 'device-future', undefined]) {
+      const forbidden = body(); forbidden.capture.intent = 'import'; if (channel === undefined) delete forbidden.channel; else forbidden.channel = channel;
+      await expectError(await handler(request(forbidden, v2headers)), 403, 'CAPTURE_CHANNEL_FORBIDDEN');
+    }
+    expect(getServiceSupabase).not.toHaveBeenCalled();
+  });
+  it.each(['clipper', 'bot'])('api_token:%s is not confined to one channel', async kind => {
+    const handler = handlerFor('api_token', kind);
+    for (const channel of ['telegram', 'ima', 'manual']) {
+      const input = body(); input.channel = channel;
+      expect((await handler(request(input, v2headers))).status).toBe(200);
+    }
+  });
+  it.each(['manual', 'import', 'discovery_adoption'])('service_principal:owner_integration behaves exactly like the private integration token for %s', async intent => {
+    const handler = handlerFor('service_principal', 'owner_integration');
+    const input = body(); input.capture.intent = intent;
+    expect((await handler(request(input, v2headers))).status).toBe(200);
+    expect(db.rpc.mock.calls[0][1]).toMatchObject({ p_user: owner, p_origin_kind: 'legacy_unknown' });
+    expect(await (await handler(request(body(), v2headers, 'GET'))).json()).toMatchObject({ accepted_intents: ['manual', 'import', 'discovery_adoption'], origin_kind: 'legacy_unknown' });
+  });
+  it.each([['service_principal', 'brain_worker'], ['service_principal', 'materializer_device'], ['service_principal', 'scheduler'],
+    ['service_principal', null], ['api_token', null], ['api_token', 'calendar_feed'], ['legacy', 'inbox']])('rejects %s:%s', async (source, kind) => {
+    const handler = handlerFor(source, kind);
+    for (const method of ['GET', 'POST']) await expectError(await handler(request(body(), v2headers, method)), 401, 'UNAUTHORIZED');
+    expect(getServiceSupabase).not.toHaveBeenCalled();
+  });
+  it('a personal token reaches the entry through the real resolver, hashed, and the owner flag still applies', async () => {
+    const token = 'A'.repeat(43), user = other;
+    db.rpc.mockImplementation(async (name) => name === 'resolve_api_token'
+      ? { data: { ok: true, id: randomUUID(), user_id: user, kind: 'clipper' }, error: null } : { data: receipt(), error: null });
+    const headers = { ...v2headers, Authorization: `Bearer ${token}`, 'X-PA-Expected-Principal': user };
+    await expectError(await route.POST(request(body(), headers)), 403, 'CAPTURE_FORBIDDEN'); // KNOWLEDGE_CAPTURE_V2=owner, token belongs to other
+    vi.stubEnv('KNOWLEDGE_CAPTURE_V2', 'allowlist'); vi.stubEnv('KNOWLEDGE_CAPTURE_ALLOWLIST', user);
+    const res = await route.POST(request(body(), headers));
+    expect(res.status).toBe(200); expect(res.headers.get('X-PA-Principal')).toBe(user);
+    expect(db.rpc).toHaveBeenCalledWith('resolve_api_token', { p_hash: hashToken(token) });
+    expect(db.rpc.mock.lastCall).toEqual(['knowledge_capture', expect.objectContaining({ p_user: user, p_origin_kind: 'manual' })]);
+    expect(JSON.stringify(db.rpc.mock.calls)).not.toContain(token);
+  });
+  it('a session and a bearer naming different users is a 409 PRINCIPAL_CONFLICT, not a 401', async () => {
+    const resolveIdentity = async () => ({ userId: null, source: null, principal: null, error: { code: 'PRINCIPAL_CONFLICT', statusCode: 409 } });
+    const handler = createCaptureEntryHandler({ resolveIdentity, database: getServiceSupabase });
+    for (const method of ['GET', 'POST']) await expectError(await handler(request(body(), v2headers, method)), 409, 'PRINCIPAL_CONFLICT');
+    // Through the real resolver: another user's session next to the owner's private integration bearer.
     session(other);
-    await expectError(await route.POST(request(body(), { ...v2headers, Origin: 'https://pa.example' })), 403, 'CAPTURE_FORBIDDEN');
+    await expectError(await route.POST(request(body(), { ...v2headers, Origin: 'https://pa.example' })), 409, 'PRINCIPAL_CONFLICT');
+    const other401 = createCaptureEntryHandler({ resolveIdentity: async () => { throw new Error('cookies'); }, database: getServiceSupabase });
+    await expectError(await other401(request(body(), v2headers)), 401, 'UNAUTHORIZED');
+    expect(getServiceSupabase).not.toHaveBeenCalled();
+  });
+  it('gates two identities independently and never uses the principal header as auth', async () => {
+    // Browsers carry the public token, which this entry disables; the owner's private bearer next to
+    // another user's session would be a PRINCIPAL_CONFLICT (I9), tested above.
+    const browser = { ...v2headers, Origin: 'https://pa.example', Authorization: 'Bearer synthetic-public' };
+    session(other);
+    await expectError(await route.POST(request(body(), browser)), 403, 'CAPTURE_FORBIDDEN');
     expect(getServiceSupabase).not.toHaveBeenCalled();
     vi.stubEnv('KNOWLEDGE_CAPTURE_V2', 'allowlist'); vi.stubEnv('KNOWLEDGE_CAPTURE_ALLOWLIST', `${owner}, ${other}`);
-    await expectError(await route.POST(request(body(), { ...v2headers, Origin: 'https://pa.example' })), 409, 'PRINCIPAL_MISMATCH');
+    await expectError(await route.POST(request(body(), browser)), 409, 'PRINCIPAL_MISMATCH');
     for (const id of [owner, other]) {
       session(id);
-      const res = await route.POST(request(body(), { ...v2headers, 'X-PA-Expected-Principal': id, Origin: 'https://pa.example' }));
+      const res = await route.POST(request(body(), { ...browser, 'X-PA-Expected-Principal': id }));
       expect(res.headers.get('X-PA-Principal')).toBe(id);
       expect(db.rpc.mock.lastCall[1].p_user).toBe(id);
     }
@@ -259,7 +347,7 @@ describe('read-only capture metadata and CORS', () => {
     vi.stubEnv('KNOWLEDGE_CAPTURE_V2', 'allowlist'); vi.stubEnv('KNOWLEDGE_CAPTURE_ALLOWLIST', `${owner},${other}`);
     for (const [id, epoch] of [[owner, 3], [other, 8]]) {
       session(id); db.maybeSingle.mockResolvedValue({ data: { capture_epoch: epoch }, error: null });
-      const res = await route.GET(request(undefined, v2headers, 'GET'));
+      const res = await route.GET(request(undefined, { ...v2headers, Authorization: 'Bearer synthetic-public' }, 'GET'));
       expect(res.headers.get('X-PA-Principal')).toBe(id);
       expect(await res.json()).toMatchObject({ capture_epoch: epoch, accepted_intents: ['manual'] });
       expect(db.eq).toHaveBeenLastCalledWith('user_id', id);

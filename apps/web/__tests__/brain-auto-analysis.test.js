@@ -14,11 +14,32 @@ function db(replies) {
 }
 
 describe("autoAnalysisEnabled", () => {
-  it("needs both the machine and the explicit IMA standing authorization", () => {
-    expect(autoAnalysisEnabled({ BRAIN_MACHINE_ENABLED: "owner", BRAIN_AUTO_ANALYSIS: "ima" })).toBe(true);
-    expect(autoAnalysisEnabled({ BRAIN_MACHINE_ENABLED: "owner" })).toBe(false);
-    expect(autoAnalysisEnabled({ BRAIN_MACHINE_ENABLED: "owner", BRAIN_AUTO_ANALYSIS: "all" })).toBe(false);
-    expect(autoAnalysisEnabled({ BRAIN_AUTO_ANALYSIS: "ima" })).toBe(false);
+  const OTHER = "00000000-0000-4000-8000-00000000000b";
+  const grants = new Set([`${OWNER}:brain_auto_analysis`]);
+  const hasFeature = vi.fn(async (user, feature) => grants.has(`${user}:${feature}`));
+  const on = { BRAIN_AUTO_ANALYSIS: "ima", OWNER_USER_ID: OWNER };
+  it("needs the explicit IMA standing authorization AND the user's brain_auto_analysis grant (P0-c §3.3)", async () => {
+    expect(await autoAnalysisEnabled(OWNER, on, { hasFeature })).toBe(true);
+    expect(hasFeature).toHaveBeenCalledWith(OWNER, "brain_auto_analysis");
+    expect(await autoAnalysisEnabled(OWNER, { ...on, BRAIN_AUTO_ANALYSIS: undefined }, { hasFeature })).toBe(false);
+    expect(await autoAnalysisEnabled(OWNER, { ...on, BRAIN_AUTO_ANALYSIS: "all" }, { hasFeature })).toBe(false);
+  });
+  it("another user is off until granted; the owner's env flag never covers them", async () => {
+    expect(await autoAnalysisEnabled(OTHER, on, { hasFeature })).toBe(false);
+    grants.add(`${OTHER}:brain_auto_analysis`);
+    expect(await autoAnalysisEnabled(OTHER, on, { hasFeature })).toBe(true);
+    grants.delete(`${OTHER}:brain_auto_analysis`);
+  });
+  it("fails closed on a missing user, a lookup error or a non-boolean answer", async () => {
+    expect(await autoAnalysisEnabled(null, on, { hasFeature })).toBe(false);
+    expect(await autoAnalysisEnabled("not-a-uuid", on, { hasFeature })).toBe(false);
+    expect(await autoAnalysisEnabled(OWNER, on, { hasFeature: async () => { throw new Error("db"); } })).toBe(false);
+    expect(await autoAnalysisEnabled(OWNER, on, { hasFeature: async () => "yes" })).toBe(false);
+  });
+  it("the env flag is checked before any grant lookup", async () => {
+    const probe = vi.fn(async () => true);
+    expect(await autoAnalysisEnabled(OWNER, { BRAIN_AUTO_ANALYSIS: "owner" }, { hasFeature: probe })).toBe(false);
+    expect(probe).not.toHaveBeenCalled();
   });
 });
 
@@ -37,7 +58,9 @@ describe("autoAnalyzeSaved", () => {
     const out = await autoAnalyzeSaved({ db: client, userId: OWNER, savedId: SAVED });
     expect(out).toEqual({ state: "queued", job_id: "job-1" });
     expect(client.rpc).toHaveBeenNthCalledWith(1, "brain_machine_access", { p_user: OWNER, p_action: "source", p_input: { saved_id: SAVED } });
-    expect(client.rpc).toHaveBeenNthCalledWith(2, "brain_machine_access", {
+    // No model report yet: the default model (item 10 reads the reported model first).
+    expect(client.rpc).toHaveBeenNthCalledWith(2, "brain_machine_model", { p_user: OWNER, p_action: "get", p_input: { authorization_id: autoAnalysisAuthorizationId(PINS.revision_id) } });
+    expect(client.rpc).toHaveBeenNthCalledWith(3, "brain_machine_access", {
       p_user: OWNER, p_action: "enqueue",
       p_input: { saved_id: SAVED, pins: PINS, model: "deepseek-flash", authorize_external_processing: true,
         authorization_id: autoAnalysisAuthorizationId(PINS.revision_id) },
