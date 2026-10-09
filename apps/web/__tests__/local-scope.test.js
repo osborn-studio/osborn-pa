@@ -271,6 +271,24 @@ describe('ensureScope', () => {
     await vi.waitFor(() => expect(isScopeVerified()).toBe(true));
     expect(seen).toEqual([{ userId: A, verified: true }]);
   });
+  it('a session that appears while the first getUser is pending is resolved without a consumer asking', async () => {
+    const auth = stubAuth({ user: null });
+    let answer;
+    auth.getUser = vi.fn(() => new Promise((resolve) => { answer = () => resolve({ data: { user: null }, error: Object.assign(new Error('Auth session missing!'), { name: 'AuthSessionMissingError' }) }); }));
+    _configureSessionScopeForTests({ auth });
+    const first = ensureScope();
+    await vi.waitFor(() => expect(auth.getUser).toHaveBeenCalled());
+    auth.user = A; auth.getUser = vi.fn(async () => ({ data: { user: { id: A } }, error: null }));
+    auth.emit('SIGNED_IN', { user: { id: A } }); // sign-in completes while the stale answer is outstanding
+    answer();
+    expect(await first).toEqual({ userId: null, verified: false }); // the stale answer publishes nothing...
+    await vi.waitFor(() => expect(getScopeUserId()).toBe(A)); // ...and the new session resolves on its own
+    expect(isScopeVerified()).toBe(true);
+    // An account switch likewise establishes the new user's scope by itself.
+    auth.user = B; auth.getUser = vi.fn(async () => ({ data: { user: { id: B } }, error: null }));
+    auth.emit('SIGNED_IN', { user: { id: B } });
+    await vi.waitFor(() => expect(getScopeUserId()).toBe(B));
+  });
   it('a verified sign-in never moves health slots another account has claimed', async () => {
     localStorage.setItem('pa.local.legacyClaim', A);
     localStorage.setItem('osborn-pa:life-horizon:v1:profile', 'A-health');

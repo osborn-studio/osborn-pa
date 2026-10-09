@@ -4,7 +4,7 @@
 // Stored per signed-in user (`pa.reader.labelling:<uid>`, `pa.reader.verdictSeen:<uid>`, design §3.7):
 // which verdicts one account has seen must not leak into another account's blind labels.
 import { useCallback, useEffect, useState } from 'react';
-import { scopedGetItem, scopedSetItem } from '../../lib/local/scope.js';
+import { getScopeUserId, onScopeChange, scopedGetItem, scopedSetItem, storageKey } from '../../lib/local/scope.js';
 import { ensureScope } from '../../lib/local/session-scope.js';
 
 export const LABELLING_KEY = 'pa.reader.labelling';
@@ -29,10 +29,21 @@ export function useLabellingMode() {
   const [on, setOn] = useState(null);
   useEffect(() => {
     let disposed = false;
-    const sync = () => setOn(read());
+    let scoped = false; // no read (and no `ready`) until the session user is known
+    // Resolved with no session user: there is no per-user preference to protect (the Reader needs a
+    // session anyway); a later session re-syncs through onScopeChange.
+    const sync = () => { if (disposed || !scoped) return; setOn(getScopeUserId() ? read() : false); };
+    // Only this user's key (or a whole-storage clear) matters; other tabs' unrelated writes are ignored.
+    const onStorage = (event) => {
+      const uid = getScopeUserId();
+      if (!uid) return;
+      if (event.key == null || event.key === storageKey(LABELLING_KEY, uid)) sync();
+    };
+    const unsubscribe = onScopeChange(() => { scoped = true; sync(); });
     // The stored preference belongs to the session user: resolve the scope before the first read.
     ensureScope().then(() => {
       if (disposed) return;
+      scoped = true;
       // `?labelling=on` (the calibration page's "开始盲标" link) switches the mode on before the
       // first render resolves, so no verdict badge is ever shown on the way into the Reader.
       // The flag is consumed once (removed from the URL), so switching the mode off later sticks.
@@ -48,8 +59,8 @@ export function useLabellingMode() {
       sync();
     });
     window.addEventListener(EVENT, sync);
-    window.addEventListener('storage', sync);
-    return () => { disposed = true; window.removeEventListener(EVENT, sync); window.removeEventListener('storage', sync); };
+    window.addEventListener('storage', onStorage);
+    return () => { disposed = true; unsubscribe(); window.removeEventListener(EVENT, sync); window.removeEventListener('storage', onStorage); };
   }, []);
   const set = useCallback((value) => {
     scopedSetItem(LABELLING_KEY, value ? 'on' : 'off');
