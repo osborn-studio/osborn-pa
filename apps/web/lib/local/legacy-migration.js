@@ -260,7 +260,13 @@ async function migrate({ userId, replay, storage }) {
     await db.transaction('rw', db.table('outbox'), db.table('quarantine'), db.table('meta'), async () => {
       const current = await db.table('meta').get(META_KEY);
       if (current?.stage !== STAGES.copied) return; // another tab already quarantined
-      const dead = await db.table('outbox').filter((r) => r.legacy_migrated && r.status === 'dead').toArray();
+      const all = await db.table('outbox').toArray();
+      // An unresolved (ambiguous) legacy knowledge row with a NEWER non-legacy row for the same item
+      // stays in the queue as the ordering barrier prepareReader relies on (the same protection
+      // canDiscard gives): quarantining it would silently let the newer mutation overtake it.
+      const isBarrier = (r) => isOrderedRow(r) && blocksSuccessors(r)
+        && all.some((x) => !x.legacy_migrated && isOrderedRow(x) && orderedItem(x) === orderedItem(r) && x.seq > r.seq && x.status !== 'synced');
+      const dead = all.filter((r) => r.legacy_migrated && r.status === 'dead' && !isBarrier(r));
       const stamp = new Date().toISOString();
       for (const row of dead) {
         const { seq, ...rest } = row;
@@ -286,9 +292,12 @@ async function migrate({ userId, replay, storage }) {
 
 // Ordered knowledge rows — the same classification replay uses (outbox.js): bridge
 // events (`knowledge:event:` dedupe keys) and Reader status mutations (/api/knowledge-read).
-const isLegacyBridge = (r) => r.legacy_migrated && r.entity === 'knowledge' && String(r.dedupe_key || '').startsWith('knowledge:event:');
-const isLegacyReader = (r) => r.legacy_migrated && r.request?.url === '/api/knowledge-read' && !isLegacyBridge(r);
-const isLegacyOrdered = (r) => isLegacyBridge(r) || isLegacyReader(r);
+const isBridgeRow = (r) => r.entity === 'knowledge' && String(r.dedupe_key || '').startsWith('knowledge:event:');
+const isReaderRow = (r) => r.request?.url === '/api/knowledge-read' && !isBridgeRow(r);
+const isOrderedRow = (r) => isBridgeRow(r) || isReaderRow(r);
+const isLegacyBridge = (r) => r.legacy_migrated && isBridgeRow(r);
+const isLegacyReader = (r) => r.legacy_migrated && isReaderRow(r);
+const isLegacyOrdered = (r) => r.legacy_migrated && isOrderedRow(r);
 function orderedItem(r) {
   let body = r.request?.body;
   if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = null; } }

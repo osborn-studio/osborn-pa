@@ -308,6 +308,22 @@ describe('runLegacyMigration', () => {
     expect(sent).toEqual(['legacy', 'latest']); // the latest intent reaches the server last
   });
 
+  it('an unresolved legacy Reader row with a newer non-legacy successor stays as the ordering barrier', async () => {
+    const legacyReader = { entity: 'knowledge', op: 'patch', ref_id: 'item-r', status: 'dead', attempts: 3, knowledge_attempted: true, knowledge_ambiguous: true, dedupe_key: 'knowledge:patch:item-r:read', request: { url: '/api/knowledge-read', method: 'POST', headers: {}, body: JSON.stringify({ id: 'item-r', status: 'read', event_uuid: 'u1' }) } };
+    await seedLegacy({ outbox: [legacyReader] });
+    setScope({ userId: A, verified: true });
+    // A newer Reader change for the same item queued in the new namespace (before migration).
+    await getDbForUser(A).table('outbox').add({ entity: 'knowledge', op: 'patch', ref_id: 'item-r', user_id: A, status: 'pending', attempts: 0, dedupe_key: 'knowledge:patch:item-r:star', created_at: 't', updated_at: 't', request: { url: '/api/knowledge-read', method: 'POST', headers: {}, body: JSON.stringify({ id: 'item-r', status: 'star', event_uuid: 'u2' }) } });
+    const fetcher = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    const result = await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) });
+    expect(result).toMatchObject({ status: 'done', quarantined: 0, copied: 1 });
+    expect(fetcher).not.toHaveBeenCalled(); // the newer mutation never overtakes the unresolved one
+    const rows = await getDbForUser(A).table('outbox').toArray();
+    expect(rows.find((r) => r.legacy_migrated)).toMatchObject({ status: 'dead', knowledge_ambiguous: true });
+    expect(rows.find((r) => !r.legacy_migrated)).toMatchObject({ status: 'pending' });
+    expect(await listQuarantine(A)).toEqual([]);
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
