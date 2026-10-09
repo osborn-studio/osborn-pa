@@ -83,9 +83,13 @@ export function createKnowledgeService(scope = {}) {
       // repository still stamps user_id and applies scope on every write.
       const userId = context.userId || scope.userId || null;
       // Second-user design §3.3 (P0-c): a resolved user who is not the owner always takes the
-      // canonical ingest (knowledge_capture_legacy). The legacy path below — direct vault write,
-      // articles_queue, synchronous classification — is the owner's alone; a non-owner never
-      // reaches it, whatever the legacy-ingest flag or the legacy consumer state says.
+      // canonical ingest (knowledge_capture_legacy → knowledge_capture). The legacy path below —
+      // direct vault write, legacy `pending` articles_queue row, synchronous classification — is
+      // the owner's alone; a non-owner never reaches it, whatever the legacy-ingest flag or the
+      // legacy consumer state says. The canonical RPC's own `waiting_for_body` queue row is the
+      // per-user materialization contract (the same one the owner's capture-v2 captures get); it
+      // is consumed by that user's materializer transport, never by the owner's knowledge-sync,
+      // which dequeues only `status = 'pending' AND user_id = owner`.
       const nonOwner = isNonOwnerUser(userId);
       if (nonOwner || legacyCanonicalIngestEnabled(userId)) {
         return saveLegacyCapture(payload, { db: getServiceSupabase(), userId });

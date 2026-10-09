@@ -110,6 +110,8 @@
 ## 5. 非 owner 的行为（本 PR 的服务端规则）
 
 - `knowledge-save` 解析用户后，若不是 A（`OWNER_USER_ID`），`createKnowledgeService.save` 直接走 `saveLegacyCapture`（`knowledge_capture_legacy`）：不直写 vault、不进 `articles_queue`、不调分类/标题模型。`saveKnowledge` 内部还有第二道闸（`ownerSideEffects`），忘传时按环境自行推导。
-- `knowledge-sync` 的 `dequeue` 只取 `user_id = OWNER_USER_ID` 的行；若队列里出现非 owner 的 pending 行，日志记一条计数（不含内容）。
+- `knowledge-sync` 的 `dequeue` 只取 `status='pending' AND user_id = OWNER_USER_ID` 的行；若队列里出现非 owner 的 `pending` 行，日志记一条计数（不含内容）。
+- 规范入库（`knowledge_capture`）本身会给每个用户写一行 `status='waiting_for_body'` 的 `articles_queue`，并回 `materialization.sync_status='pending_sync'`：这是规范层按用户的物化合同（owner 的 capture-v2 入库同样如此），由该用户自己绑定的物化传输消费（P5），`knowledge-sync` 永远不取它。所以"非 owner 走 canonical"的含义是：不直写 owner 的 vault、不写旧的 `pending` 行、不调模型；不是"不留物化合同"。
+- 判定失败即关闭：解析出用户但 `OWNER_USER_ID` 缺失或格式不对时，该用户按非 owner 处理；只有"没有解析出用户"的旧单租户路径保持原样（I1 由 P0-b2 收口）。
 - 自动分析：`BRAIN_AUTO_ANALYSIS==='ima' && has_feature(userId,'brain_auto_analysis')`；A 持有该 grant（P0-a 引导），其他人默认关。
 - `null` 用户（`OWNER_USER_ID` 未配置的单租户旧部署）不算"非 owner"，旧路径不变；I1 由 P0-b2 收口。

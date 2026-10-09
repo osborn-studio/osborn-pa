@@ -50,7 +50,10 @@ describe('dequeue', () => {
     await dequeue(10, { log });
     expect(log).toHaveBeenCalledWith('[knowledge-sync] articles_queue has pending rows owned by a non-owner', { count: 2 });
     expect(JSON.stringify(log.mock.calls)).not.toContain('title');
-    expect(calls).toContainEqual(['neq', 'user_id', OWNER]);
+    // Only legacy `pending` rows are the invariant; the canonical RPC's per-user `waiting_for_body`
+    // rows (knowledge_capture) are a different contract and are neither counted nor dequeued.
+    const countIndex = calls.findIndex(c => c[0] === 'select' && c[1] === 'id');
+    expect(calls.slice(countIndex, countIndex + 3)).toEqual([['select', 'id', { count: 'exact', head: true }], ['eq', 'status', 'pending'], ['neq', 'user_id', OWNER]]);
   });
   it('dequeues nothing when OWNER_USER_ID is missing or malformed', async () => {
     const log = vi.fn();

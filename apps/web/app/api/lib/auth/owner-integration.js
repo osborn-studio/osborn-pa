@@ -31,13 +31,14 @@ export function isOwnerUser(userId, env = process.env) {
 
 /**
  * True for a resolved user who is not the owner: the §3.3 gate for the owner-only side effects
- * (direct vault write, articles_queue, synchronous classification). An unresolved user (null) or an
- * unprovisioned OWNER_USER_ID is NOT non-owner — those are the legacy single-tenant paths, which
- * P0-b2 retires separately (I1); this gate never widens them.
+ * (direct vault write, articles_queue, synchronous classification). Fails closed: a resolved user
+ * is non-owner unless OWNER_USER_ID is configured AND matches, so an unprovisioned or malformed
+ * owner id never lets a personal-token or session user onto the owner's path. Only an unresolved
+ * user (null) is not non-owner — that is the legacy single-tenant path, which P0-b2 retires
+ * separately (I1); this gate never widens it.
  */
 export function isNonOwnerUser(userId, env = process.env) {
   if (canonical(userId) === null) return false;
-  if (!canonical(env?.OWNER_USER_ID)) return false;
   return !isOwnerUser(userId, env);
 }
 

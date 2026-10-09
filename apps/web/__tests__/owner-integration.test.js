@@ -16,14 +16,19 @@ describe("isOwnerUser / isNonOwnerUser", () => {
     expect(isOwnerUser(OTHER, env)).toBe(false);
     expect(isNonOwnerUser(OTHER, env)).toBe(true);
   });
-  it("null, garbage and an unprovisioned OWNER_USER_ID are neither owner nor non-owner (legacy path unchanged)", () => {
+  it("null and garbage are neither owner nor non-owner (the unresolved legacy path is unchanged)", () => {
     for (const value of [null, undefined, "", "not-a-uuid"]) {
       expect(isOwnerUser(value, env)).toBe(false);
       expect(isNonOwnerUser(value, env)).toBe(false);
     }
-    expect(isOwnerUser(OTHER, {})).toBe(false);
-    expect(isNonOwnerUser(OTHER, {})).toBe(false);
-    expect(isNonOwnerUser(OTHER, { OWNER_USER_ID: "garbage" })).toBe(false);
+  });
+  it("fails closed: a resolved user is non-owner when OWNER_USER_ID is missing or malformed", () => {
+    for (const bad of [{}, { OWNER_USER_ID: "" }, { OWNER_USER_ID: "garbage" }]) {
+      expect(isOwnerUser(OTHER, bad)).toBe(false);
+      expect(isNonOwnerUser(OTHER, bad)).toBe(true);
+      expect(isOwnerUser(OWNER, bad)).toBe(false);
+      expect(isNonOwnerUser(OWNER, bad)).toBe(true);
+    }
   });
 });
 
