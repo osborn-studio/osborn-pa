@@ -65,7 +65,10 @@ export async function startLocalSupabase({ database, users = new Map(), log = ()
     'db-schemas = "public"', 'db-anon-role = "anon"', `jwt-secret = "${secret}"`,
     'server-host = "127.0.0.1"', `server-port = ${pgrstPort}`, 'log-level = "error"', 'db-pool = 4', 'db-extra-search-path = "public"',
   ].join('\n') + '\n');
-  const child = spawn(process.env.POSTGREST_BIN || 'postgrest', [config], { stdio: ['ignore', 'pipe', 'pipe'] });
+  // PostgREST reads PGRST_* (and libpq PG*) from its environment and would prefer them over the config file:
+  // the child gets only what it needs, so no inherited variable can point it anywhere but the disposable database.
+  const childEnv = { PATH: process.env.PATH || '/usr/local/bin:/usr/bin:/bin', HOME: process.env.HOME || '/', PGCONNECT_TIMEOUT: '5', PGPASSFILE: `/tmp/${database}.no-pgpass`, ...(process.env.PGPASSWORD ? { PGPASSWORD: process.env.PGPASSWORD } : {}) };
+  const child = spawn(process.env.POSTGREST_BIN || 'postgrest', [config], { stdio: ['ignore', 'pipe', 'pipe'], env: childEnv });
   child.stdout.on('data', chunk => log(String(chunk))); child.stderr.on('data', chunk => log(String(chunk)));
   const sessions = new Map(); // refresh_token → user id
   const gotrueUser = (id, email) => ({ id, aud: 'authenticated', role: 'authenticated', email, email_confirmed_at: '2026-01-01T00:00:00Z',
