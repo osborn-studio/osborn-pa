@@ -91,8 +91,15 @@ export const OVERRIDES = {
     body: { type: 'url', content: '$A.url', channel: 'manual', title: '$A.title' },
     control: { body: { type: 'url', content: 'https://bravo-own.synthetic.test/$B.nonce', channel: 'manual', title: 'bravo own save' }, expect: 'status' },
   } },
-  '/api/knowledge/items/[id]/reading': { PUT: { params: { id: '$A.item' }, body: { action: 'open', event_uuid: '$uuid', payload: {} } } },
-  '/api/knowledge/items/[id]/value': { PUT: { params: { id: '$A.item' }, body: { phase: 'before', value: 1, event_uuid: '$uuid' } }, POST: { params: { id: '$A.item' }, body: { phase: 'before', value: 1, event_uuid: '$uuid' } } },
+  // Reader commands (reader-api.js commandPayload): complete|reopen|progress with event_uuid + expected_version.
+  '/api/knowledge/items/[id]/reading': { PUT: { params: { id: '$A.item' }, body: { action: 'complete', event_uuid: '$uuid', expected_version: 0 },
+    control: { params: { id: '$B.item' }, body: { action: 'complete', event_uuid: '$uuid', expected_version: 1 }, expect: 'status' } } }, // the fixture reader_state row starts at row_version 1
+  '/api/knowledge/items/[id]/value': {
+    PUT: { params: { id: '$A.item' }, body: { phase: 'after_read', value: 50, event_uuid: '$uuid', expected_version: 0 },
+      control: { params: { id: '$B.item' }, body: { phase: 'after_read', value: 50, event_uuid: '$uuid', expected_version: 0 }, expect: 'status' } },
+    POST: { params: { id: '$A.item' }, body: { phase: 'after_read', value: 50, event_uuid: '$uuid', expected_version: 0 },
+      control: { params: { id: '$B.item' }, body: { phase: 'after_read', value: 50, event_uuid: '$uuid', expected_version: 0 }, expect: 'status' } },
+  },
   '/api/journal': { GET: { control: { query: { date: '$today' }, expect: '$B.journal' } } },
 };
 

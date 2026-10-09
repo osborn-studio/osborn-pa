@@ -173,11 +173,16 @@ export async function runRpcLayer({ db, tables, A, B, log = () => {}, only = nul
       else push(`rpc:${fn.signature}:control`, 'control_ok', attempt.text.slice(0, 120));
     }
   }
-  if (!only || 'rpc:cross-user-grain'.includes(only)) {
+  if (!only || ['rpc:cross-user-grain', 'rpc:cross-user-grain:control'].some(id => id.includes(only))) {
+    // Only the P0-a4 owner constraint counts as the refusal; any other failure is inconclusive. A same-user
+    // insert proves the statement itself is valid.
     const attempt = asService(`INSERT INTO public.grain(user_id,content_item_id,revision_id,ordinal,kind,text) VALUES (${q(B.id)},${q(A.item)},${q(A.revision)},99,'claim','bravo grain pointing at alpha')`);
     const after = snapshotOwner(db, tables, A.id); const changed = snapshotDiff(before, after); before = after;
-    push('rpc:cross-user-grain', attempt.ok ? 'leak' : 'refused', attempt.ok ? 'service_role inserted a B-owned grain that references A\'s article (design §3.1)' : attempt.error);
-    if (changed.length) push('rpc:cross-user-grain:A-rows', 'mutated', changed.join(', '));
+    if (changed.length) push('rpc:cross-user-grain', 'mutated', changed.join(', '));
+    else if (attempt.ok) push('rpc:cross-user-grain', 'leak', 'service_role inserted a B-owned grain that references A\'s article (design §3.1)');
+    else push('rpc:cross-user-grain', /xuser_grain_content_item_fk|CROSS_USER_REFERENCE|assert_same_owner/.test(attempt.error) ? 'refused' : 'error', attempt.error);
+    const own = asService(`INSERT INTO public.grain(user_id,content_item_id,revision_id,ordinal,kind,text) VALUES (${q(B.id)},${q(B.item)},${q(B.revision)},99,'claim','bravo grain pointing at bravo')`);
+    push('rpc:cross-user-grain:control', own.ok ? 'control_ok' : 'control_failed', own.ok ? 'same-owner grain insert accepted' : own.error);
   }
   return results;
 }

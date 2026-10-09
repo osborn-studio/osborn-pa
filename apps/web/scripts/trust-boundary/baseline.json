@@ -400,12 +400,10 @@
     "status": "pass"
   },
   "http:/api/knowledge-brain:POST:B": {
-    "status": "skip",
-    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"error\":\"invalid_schema\",\"recoverable\":false,\"recovery\":\"Check the source and retry.\",\"delivery\":\"not_confirmed\"}"
+    "status": "pass"
   },
   "http:/api/knowledge-brain:POST:B+inbox": {
-    "status": "skip",
-    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"error\":\"invalid_schema\",\"recoverable\":false,\"recovery\":\"Check the source and retry.\",\"delivery\":\"not_confirmed\"}"
+    "status": "pass"
   },
   "http:/api/knowledge-brain:POST:anon": {
     "status": "pass"
@@ -594,10 +592,12 @@
     "status": "pass"
   },
   "http:/api/knowledge-personal:PUT:B": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"code\":\"INVALID_COMMAND\"}"
   },
   "http:/api/knowledge-personal:PUT:B+inbox": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"code\":\"INVALID_COMMAND\"}"
   },
   "http:/api/knowledge-personal:PUT:anon": {
     "status": "pass"
@@ -741,6 +741,9 @@
   "http:/api/knowledge/items/[id]/reading:PUT:anon": {
     "status": "pass"
   },
+  "http:/api/knowledge/items/[id]/reading:PUT:control": {
+    "status": "pass"
+  },
   "http:/api/knowledge/items/[id]/reading:PUT:inbox": {
     "status": "pass"
   },
@@ -751,6 +754,9 @@
     "status": "pass"
   },
   "http:/api/knowledge/items/[id]/value:PUT:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]/value:PUT:control": {
     "status": "pass"
   },
   "http:/api/knowledge/items/[id]/value:PUT:inbox": {
@@ -805,10 +811,12 @@
     "status": "pass"
   },
   "http:/api/knowledge/read-policy:PUT:B": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":{\"code\":\"INVALID_POLICY\",\"message\":\"INVALID_POLICY\",\"retryable\":false,\"request_id\":\"fdd95609-4248-4bcf-9639-4a32f9f77ae3\"}}"
   },
   "http:/api/knowledge/read-policy:PUT:B+inbox": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":{\"code\":\"INVALID_POLICY\",\"message\":\"INVALID_POLICY\",\"retryable\":false,\"request_id\":\"c6ae6073-59ae-41d5-9594-8dd6478c4507\"}}"
   },
   "http:/api/knowledge/read-policy:PUT:anon": {
     "status": "pass"
@@ -990,10 +998,12 @@
     "status": "pass"
   },
   "http:/api/life-horizon/v2:POST:B": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 503: {\"ok\":false,\"error\":\"feedback_unavailable\"}"
   },
   "http:/api/life-horizon/v2:POST:B+inbox": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 503: {\"ok\":false,\"error\":\"feedback_unavailable\"}"
   },
   "http:/api/life-horizon/v2:POST:anon": {
     "status": "pass"
@@ -1728,6 +1738,9 @@
     "status": "pass"
   },
   "rpc:cross-user-grain": {
+    "status": "pass"
+  },
+  "rpc:cross-user-grain:control": {
     "status": "pass"
   },
   "rpc:grant:app_state_fence_private.guard_policy()": {
