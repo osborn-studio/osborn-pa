@@ -560,6 +560,20 @@ describe('runLegacyMigration', () => {
     expect(own).toMatchObject({ status: 'pending', attempts: 0 });
   });
 
+  it('after completion, ordinary replay imports what an old tab queued in the shell before sending newer edits', async () => {
+    setScope({ userId: A, verified: true });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
+    // Old tab: an older change to g1 lands in the shell. User (new bundle): a newer change to g1.
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: { ...request('g1'), body: JSON.stringify({ done: true, origin: 'legacy' }) } }] });
+    const { enqueue } = await import('../lib/local/outbox.js');
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', headers: {}, body: { done: false, origin: 'newer' } } });
+    const sent = [];
+    const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
+    await replay({ fetcher }); // no LocalScopeBoot run in between: replay itself imports first
+    expect(sent).toEqual(['legacy', 'newer']);
+    expect(await legacyOutboxCount()).toBe(0);
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });

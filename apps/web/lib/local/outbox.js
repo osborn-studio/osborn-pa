@@ -28,7 +28,7 @@
 import { getDb } from './db.js';
 import { getScopeUserId } from './scope.js';
 import { ensureScope } from './session-scope.js';
-import { legacyCopyPending } from './legacy-migration.js';
+import { legacyCopyPending, importLateLegacyRows } from './legacy-migration.js';
 import { safeRead, safeWrite, readIn, writeIn } from './repos/_helpers.js';
 import { createReaderEventUuid, readerStatusBucket } from './knowledge-reader-status.js';
 
@@ -486,6 +486,9 @@ async function _replayImpl({
   // Upgrade in progress: older legacy mutations are not in this queue yet; sending newer ones first
   // could overwrite them on the server. The migration's own replay flushes everything once copied.
   if (await legacyCopyPending(db, userId)) return { attempted: 0, synced: 0, failed: 0, dead: 0, deferred_legacy: 1 }; // numeric: summaries of the two replay passes are added
+  // The legacy shell stays writable for pre-upgrade tabs: anything they queued since is older than
+  // this queue and is imported (negative seq) before anything here is sent.
+  await importLateLegacyRows(db, userId);
 
   // Every status write below is bound to `db`, the database of the user this
   // replay started for: an account switch while a request is in flight must not

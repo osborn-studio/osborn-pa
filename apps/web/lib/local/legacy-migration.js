@@ -555,6 +555,33 @@ async function reconcileLateLegacyWrites(db, userId) {
   return late;
 }
 
+/**
+ * The legacy shell stays writable for tabs still running the pre-upgrade bundle.
+ * Before ordinary replay sends anything, rows found there are imported (they are
+ * older than the user's queue) so a newer mutation can never overtake them.
+ * Cheap when the shell does not exist or is empty; no-op for another account's
+ * claim or before the first copy (the migration gate handles that case).
+ * Returns the number of rows imported.
+ */
+export async function importLateLegacyRows(db, userId, storage) {
+  if (!db || !isUserId(userId)) return 0;
+  try {
+    if (!(await legacyDbExists())) return 0;
+    const meta = await db.table('meta').get(META_KEY);
+    if (!meta) return 0; // never copied yet: legacyCopyPending gates replay until the migration ran
+    storage = storeOf(storage);
+    let claim = null;
+    try { claim = storage?.getItem(CLAIM_KEY) || null; } catch { claim = null; }
+    if (claim ? claim !== userId : (await claimLegacySourceInDb(userId, { create: false })) === false) return 0;
+    const legacy = openLegacyDb();
+    if (!legacy) return 0;
+    let rows = 0;
+    try { await legacy.open(); rows = await legacy.table('outbox').count(); } finally { legacy.close(); }
+    if (!rows) return 0;
+    return await reconcileLateLegacyWrites(db, userId);
+  } catch { return 0; } // never wedge the queue on a broken shell
+}
+
 /** Rows in the user's quarantine store (never deleted automatically). */
 export async function listQuarantine(userId) {
   const db = getDbForUser(userId);
