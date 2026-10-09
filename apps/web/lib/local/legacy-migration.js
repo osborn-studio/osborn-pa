@@ -249,9 +249,9 @@ async function copyLegacyOutbox(db, userId, { _afterCopy } = {}) {
     const generation = await legacyGeneration(legacy);
     const rows = (await legacy.table('outbox').filter((r) => r.status !== 'synced').toArray()).sort((a, b) => a.seq - b.seq);
     const snapshot = rows.map((r) => ({ seq: r.seq, body: bodyOf(r), status: r.status }));
-    await db.transaction('rw', db.table('outbox'), db.table('meta'), async () => {
+    const copied = await db.transaction('rw', db.table('outbox'), db.table('meta'), async () => {
       // Another tab may have copied first; transactions on this database serialize, so this check is decisive.
-      if (await db.table('meta').get(META_KEY)) return;
+      if (await db.table('meta').get(META_KEY)) return false;
       // Legacy mutations are OLDER than anything already queued in this namespace (edits made under a
       // provisional session before verification). Replay sends in seq order, so they get negative
       // sequence numbers (-n … -1): before every existing row, in their original order.
@@ -272,7 +272,11 @@ async function copyLegacyOutbox(db, userId, { _afterCopy } = {}) {
       });
       await db.table('outbox').bulkAdd(rows);
       await db.table('meta').put({ key: META_KEY, stage: STAGES.copied, copied: rows.length, legacy_generation: generation, copied_at: new Date().toISOString() });
+      return true;
     });
+    // Lost the race to another tab: ITS snapshot was copied, not necessarily ours (an old tab may have
+    // added a row in between). Drain nothing; the winner's reconcile imports whatever it did not see.
+    if (!copied) return 0;
     if (typeof _afterCopy === 'function') await _afterCopy(); // test seam: an old tab acting between copy and drain
     // Durably copied: remove exactly these rows from the source, each only if it is still the row we
     // copied. Anything an old tab writes later has a new seq, and a row it changed meanwhile stays for
@@ -594,3 +598,6 @@ export async function exportQuarantine(userId) {
   const rows = await listQuarantine(userId);
   return JSON.stringify({ exported_at: new Date().toISOString(), user_id: userId, count: rows.length, rows }, null, 2);
 }
+
+/** Test seam: the copy stage alone (used to exercise the lost-race path). */
+export const _copyLegacyOutboxForTests = (db, userId) => copyLegacyOutbox(db, userId);

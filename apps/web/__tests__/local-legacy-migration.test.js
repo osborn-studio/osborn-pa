@@ -574,6 +574,27 @@ describe('runLegacyMigration', () => {
     expect(await legacyOutboxCount()).toBe(0);
   });
 
+  it('a copy that lost the race to another tab drains nothing: a row only it saw is imported by the winner\'s reconcile', async () => {
+    // Tab 1 already copied g1 (journal + copy present); an old tab then added g2; tab 2 now runs its own copy with the larger snapshot.
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: request('g1') }] });
+    setScope({ userId: A, verified: true });
+    const db = getDbForUser(A);
+    await db.table('outbox').add({ entity: 'goals', op: 'patch', ref_id: 'g1', user_id: A, status: 'pending', attempts: 0, seq: -1, legacy_seq: 1, legacy_generation: 'g', legacy_body: JSON.stringify({ done: true }), legacy_migrated: true, dedupe_key: 'goals:patch:g1:', request: request('g1') });
+    await db.table('meta').put({ key: META_KEY, stage: 'copied', copied: 1, legacy_generation: 'g' });
+    const legacy = openLegacyDb(); await legacy.open();
+    await legacy.table('sync_state').put({ entity: 'legacy_claim', user_id: A, generation: 'g' });
+    await legacy.table('outbox').add({ entity: 'goals', op: 'patch', ref_id: 'g2', status: 'pending', attempts: 0, dedupe_key: 'goals:patch:g2:', created_at: 't', updated_at: 't', request: request('g2') });
+    legacy.close();
+    const { _copyLegacyOutboxForTests } = await import('../lib/local/legacy-migration.js');
+    expect(await _copyLegacyOutboxForTests(db, A)).toBe(0); // lost: nothing copied by this tab...
+    expect(await legacyOutboxCount()).toBe(2); // ...and nothing drained (g1 and g2 still in the source)
+    const sent = [];
+    const fetcher = vi.fn(async (url) => { sent.push(url); return { ok: true, status: 200 }; });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done' });
+    expect(sent).toEqual(['/api/life/goals?id=g1', '/api/life/goals?id=g2']); // g2 was never lost
+    expect(await legacyOutboxCount()).toBe(0);
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
