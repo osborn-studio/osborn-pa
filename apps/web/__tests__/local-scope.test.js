@@ -240,6 +240,25 @@ describe('ensureScope', () => {
     expect(localStorage.getItem('osborn-pa:life-horizon:v1:profile')).toBeNull();
     expect(localStorage.getItem(durableStorageKey('osborn-pa:life-horizon:v1:profile', A))).toBe('{"version":1,"value":{"height":180}}');
   });
+  it('a provisional scope is re-verified when the network returns or the token refreshes', async () => {
+    vi.stubGlobal('window', new EventTarget());
+    const auth = stubAuth({ networkDown: true, stored: A, user: A });
+    _configureSessionScopeForTests({ auth });
+    expect(await ensureScope()).toEqual({ userId: A, verified: false });
+    expect(await ensureScope()).toEqual({ userId: A, verified: false }); // memoized while offline
+    auth.getUser = vi.fn(async () => ({ data: { user: { id: A } }, error: null }));
+    window.dispatchEvent(new Event('online'));
+    expect(await ensureScope()).toEqual({ userId: A, verified: true });
+    expect(auth.getUser).toHaveBeenCalledTimes(1);
+    // The same for a token refresh of the same user while provisional.
+    _resetScopeForTests(); _configureSessionScopeForTests({ auth: stubAuth({ networkDown: true, stored: A, user: A }) });
+    const auth2 = stubAuth({ networkDown: true, stored: A, user: A });
+    _configureSessionScopeForTests({ auth: auth2 });
+    expect(await ensureScope()).toEqual({ userId: A, verified: false });
+    auth2.getUser = async () => ({ data: { user: { id: A } }, error: null });
+    auth2.emit('TOKEN_REFRESHED', { user: { id: A } });
+    expect(await ensureScope()).toEqual({ userId: A, verified: true });
+  });
   it('a provisional (offline) scope leaves legacy data untouched', async () => {
     localStorage.setItem('osborn-pa:life-horizon:v1:profile', 'legacy');
     _configureSessionScopeForTests({ auth: stubAuth({ networkDown: true, stored: A }) });
@@ -297,6 +316,15 @@ describe('outbox user binding', () => {
     expect(summary).toMatchObject({ attempted: 1, synced: 1, refused: 1 });
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(await getDb().table('outbox').filter((r) => r.user_id === B && r.status === 'pending').count()).toBe(1);
+  });
+  it('enqueue stamps the owner captured with the database, not the scope after its IDB await', async () => {
+    setScope({ userId: A, verified: true });
+    const run = enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', body: { done: true } } });
+    setScope({ userId: B, verified: true }); // switch while the dedupe query is pending
+    expect(await run).toBe(1);
+    const [row] = await getDbForUser(A).table('outbox').toArray();
+    expect(row.user_id).toBe(A);
+    expect(await getDbForUser(B).table('outbox').count()).toBe(0);
   });
   it('enqueue without a session stores nothing and reports null', async () => {
     expect(await outbox.enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/x', method: 'PATCH' } })).toBeNull();

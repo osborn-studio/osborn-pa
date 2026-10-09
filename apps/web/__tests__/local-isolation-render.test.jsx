@@ -107,6 +107,33 @@ it('A, signed in, still gets the cache-first fast path from its own namespace', 
   expect(text()).not.toContain('legacy'); // the unsuffixed cache is never read
 });
 
+it('a goals response that lands after an account switch is dropped, not cached for the new account', async () => {
+  const { setScope } = await import('../lib/local/scope.js');
+  _configureSessionScopeForTests({ auth: stubAuth(A) });
+  await render(); await until(A_GOAL);
+  // The browser switches to B while A's request is still on the wire.
+  localStorage.removeItem(storageKey('humaner_notion_goals_cache', A));
+  setScope({ userId: B, verified: true });
+  fetchResolvers.splice(0).forEach((r) => r()); // answers with B_GOAL... for A's request
+  await flush(); await flush();
+  expect(localStorage.getItem(storageKey('humaner_notion_goals_cache', B))).toBeNull();
+  expect(localStorage.getItem(storageKey('humaner_notion_goals_cache', A))).toBeNull();
+  expect(await goalRepo.getCachedGoals()).toEqual([]); // B's IndexedDB cache untouched
+  expect(text()).not.toContain(B_GOAL);
+});
+
+it('another tab\'s write to this account\'s cache key refreshes; other keys are ignored', async () => {
+  _configureSessionScopeForTests({ auth: stubAuth(A) });
+  await render(); await until(A_GOAL);
+  await release(); await flush();
+  const calls = fetch.mock.calls.length;
+  await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: 'humaner_notion_goals_cache' })); await new Promise((r) => setTimeout(r, 300)); });
+  await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: storageKey('humaner_notion_goals_cache', B) })); await new Promise((r) => setTimeout(r, 300)); });
+  expect(fetch.mock.calls.length).toBe(calls);
+  await act(async () => { window.dispatchEvent(new StorageEvent('storage', { key: storageKey('humaner_notion_goals_cache', A) })); await new Promise((r) => setTimeout(r, 300)); });
+  expect(fetch.mock.calls.length).toBe(calls + 1);
+});
+
 it('without a session nothing cached is rendered', async () => {
   _configureSessionScopeForTests({ auth: stubAuth(null) });
   await render(); await flush();

@@ -18,7 +18,7 @@
 // runs inside the auth callback.
 
 import { getBrowserSupabase } from '../supabase/client.js';
-import { clearScope, clearUserCaches, getScope, getScopeUserId, isUserId, setScope } from './scope.js';
+import { clearScope, clearUserCaches, getScope, getScopeUserId, isScopeVerified, isUserId, setScope } from './scope.js';
 import { clearUserCacheTables } from './db.js';
 import { moveLegacyDurableKeys } from './legacy-migration.js';
 
@@ -93,7 +93,17 @@ function handleSignedOut() {
   if (previous) void purgeUserCaches(previous).catch(() => {});
 }
 
+/** A provisional (offline) scope is re-verified on the next read once there is a reason to expect the auth server. */
+function revalidateProvisional() {
+  if (getScopeUserId() && !isScopeVerified()) { generation += 1; resolving = null; }
+}
+
+let onlineTarget = null;
 function bindAuth(auth) {
+  if (!onlineTarget && typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    onlineTarget = window;
+    onlineTarget.addEventListener('online', revalidateProvisional);
+  }
   if (boundAuth === auth || typeof auth?.onAuthStateChange !== 'function') return;
   try { subscription?.unsubscribe(); } catch { /* old listener */ }
   boundAuth = auth;
@@ -109,6 +119,8 @@ function bindAuth(auth) {
       } else if (isUserId(next) && !current) {
         generation += 1;
         resolving = null; // a new session appeared; re-resolve on the next read
+      } else if (isUserId(next) && next === current) {
+        revalidateProvisional(); // a fresh token for the same user: verify it when next read
       }
     }));
   } catch { boundAuth = null; }
@@ -188,6 +200,8 @@ export function _configureSessionScopeForTests({ auth } = {}) {
   try { subscription?.unsubscribe(); } catch { /* ignore */ }
   subscription = null;
   boundAuth = null;
+  try { onlineTarget?.removeEventListener('online', revalidateProvisional); } catch { /* ignore */ }
+  onlineTarget = null;
   resolving = null;
   generation += 1;
   authFactory = auth === undefined

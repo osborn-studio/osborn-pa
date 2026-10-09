@@ -67,8 +67,9 @@ export default function HealthOverview({ onNavigate }) {
   const [error, setError] = useState(null);
   const [authorization, setAuthorization] = useState(null);
 
-  const { ready: scopeReady } = useLocalScope();
+  const { ready: scopeReady, userId: scopeUser } = useLocalScope();
   useEffect(() => {
+    setAuthorization(null); // per-user slot; reset when the user changes
     if (!scopeReady) return;
     setAuthorization(loadSlot('authorization') || null);
     let cancelled = false;
@@ -101,7 +102,7 @@ export default function HealthOverview({ onNavigate }) {
     return () => {
       cancelled = true;
     };
-  }, [scopeReady]);
+  }, [scopeReady, scopeUser]);
 
   const completeness = useMemo(() => {
     if (!decision || !decision.completeness) return null;

@@ -99,7 +99,7 @@ function readerAttempted(entry) {
   return !!(entry.knowledge_attempted || entry.attempts || entry.last_attempt_at
     || entry.status === OUTBOX_STATUS.inFlight || entry.status === OUTBOX_STATUS.dead);
 }
-async function enqueueReader(db, entry) {
+async function enqueueReader(db, entry, userId) {
   const body = parseBody(entry.request.body);
   const request = { ...entry.request, body: stringifyBody({ ...body, event_uuid: body.event_uuid || createReaderEventUuid() }) };
   let seq = null;
@@ -121,7 +121,7 @@ async function enqueueReader(db, entry) {
       seq = last.seq;
       await db.table('outbox').put({ ...last, request, updated_at: stamp });
     } else {
-      seq = await db.table('outbox').add({ ...entry, request, user_id: getScopeUserId(), status: OUTBOX_STATUS.pending,
+      seq = await db.table('outbox').add({ ...entry, request, user_id: userId, status: OUTBOX_STATUS.pending,
         attempts: 0, created_at: stamp, updated_at: stamp });
     }
   }));
@@ -188,13 +188,16 @@ export async function enqueue({ entity, op, ref_id = null, request, dedupeBucket
   if (!getScopeUserId()) await ensureScope();
   const db = getDb();
   if (!db) return null; // SSR / no IDB / no session user — caller should have already attempted optimistic UI
+  // Owner and database are captured together: an account switch during the
+  // dedupe query below must not stamp another user's id into this database.
+  const userId = getScopeUserId();
 
   const dedupeKey = makeDedupeKey({ entity, op, ref_id, dedupeBucket });
-  if (isReader({ request })) return enqueueReader(db, { entity, op, ref_id, request, dedupe_key: dedupeKey });
+  if (isReader({ request })) return enqueueReader(db, { entity, op, ref_id, request, dedupe_key: dedupeKey }, userId);
   const now = new Date().toISOString();
 
   let resultSeq = null;
-  await safeWrite(async (db2) => {
+  await writeIn(db, async (db2) => {
     // 2026-05-18 (design doc 35) — dedupe MUST include DEAD entries.
     //
     // The original code only matched status==='pending'. If a request
@@ -238,7 +241,7 @@ export async function enqueue({ entity, op, ref_id = null, request, dedupeBucket
       entity,
       op,
       ref_id,
-      user_id: getScopeUserId(),
+      user_id: userId,
       dedupe_key: dedupeKey,
       request: { ...request, body: stringifyBody(request.body) },
       status: OUTBOX_STATUS.pending,

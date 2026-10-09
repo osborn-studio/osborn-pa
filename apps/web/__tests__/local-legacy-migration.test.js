@@ -10,9 +10,10 @@ import { DB_NAME, openLegacyDb, getDbForUser, _resetDbSingletonForTests } from '
 import { dbName, durableStorageKey, setScope, _resetScopeForTests } from '../lib/local/scope.js';
 import { _configureSessionScopeForTests } from '../lib/local/session-scope.js';
 import { replay } from '../lib/local/outbox.js';
-import { runLegacyMigration, listQuarantine, exportQuarantine, LEGACY_CACHE_KEYS, LEGACY_DURABLE_KEYS, META_KEY } from '../lib/local/legacy-migration.js';
+import { runLegacyMigration, listQuarantine, exportQuarantine, LEGACY_CACHE_KEYS, LEGACY_DURABLE_KEYS, META_KEY, CLAIM_KEY } from '../lib/local/legacy-migration.js';
 
 const A = '11111111-1111-4111-8111-111111111111';
+const B = '22222222-2222-4222-8222-222222222222';
 
 class MemoryStorage {
   constructor() { this.map = new Map(); }
@@ -39,7 +40,7 @@ beforeEach(async () => {
   _configureSessionScopeForTests({ auth: null });
   storage = new MemoryStorage();
   vi.stubGlobal('localStorage', storage);
-  await Dexie.delete(DB_NAME); await Dexie.delete(dbName(A));
+  await Dexie.delete(DB_NAME); await Dexie.delete(dbName(A)); await Dexie.delete(dbName(B));
 });
 afterEach(async () => { _resetDbSingletonForTests(); _configureSessionScopeForTests({}); vi.unstubAllGlobals(); });
 
@@ -130,6 +131,25 @@ describe('runLegacyMigration', () => {
     expect(await runLegacyMigration({ userId: A, verified: true, replay })).toMatchObject({ status: 'done' });
     expect(storage.getItem(LEGACY_DURABLE_KEYS[1])).toBeNull();
     expect(storage.getItem(durableStorageKey(LEGACY_DURABLE_KEYS[1], A))).toBe('{"version":1,"value":{"steps":1}}');
+  });
+
+  it('the legacy source is claimed by the first verified user; another account never adopts it', async () => {
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: request('g1') }] });
+    setScope({ userId: A, verified: true });
+    // A's migration is deferred (offline) — the claim is already A's.
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: null }) })).toMatchObject({ status: 'deferred' });
+    expect(storage.getItem(CLAIM_KEY)).toBe(A);
+    // B signs in to the same browser before A completes.
+    setScope({ userId: B, verified: true });
+    const fetcher = vi.fn(async () => ({ ok: true, status: 200 }));
+    expect(await runLegacyMigration({ userId: B, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toEqual({ status: 'claimed-by-other', quarantined: 0, copied: 0 });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(await getDbForUser(B).table('outbox').count()).toBe(0);
+    expect(await Dexie.exists(DB_NAME)).toBe(true);
+    // A returns online and finishes.
+    setScope({ userId: A, verified: true });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done', copied: 1 });
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it('with nothing legacy present marks itself done without replaying', async () => {
