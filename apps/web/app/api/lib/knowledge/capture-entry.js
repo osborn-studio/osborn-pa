@@ -9,6 +9,8 @@ export const CAPTURE_PRINCIPALS = Object.freeze({
   session: null, integration_token: null, api_token: Object.freeze(['clipper', 'ima_connector', 'bot']), service_principal: Object.freeze(['owner_integration']),
 });
 const ANY_INTENT = Object.freeze(['manual', 'import', 'discovery_adoption']);
+// The native principal kinds this entry asks the resolver to accept (resolve-user.js deps.principals).
+const NATIVE_PRINCIPALS = Object.freeze({ api_token: CAPTURE_PRINCIPALS.api_token, service_principal: CAPTURE_PRINCIPALS.service_principal });
 // How each admitted principal's captures are labelled: the browser session and personal tokens
 // carry their trusted origin (a token's kind fixes its intent); the owner's private integration —
 // the legacy INTEGRATION_TOKEN or its service_principal successor — stays legacy_unknown.
@@ -18,8 +20,9 @@ function capturePolicy(identity) {
   if (kinds === undefined || (kinds !== null && !kinds.includes(kind))) return null;
   if (source === 'session') return { intents: ['manual'], originKind: 'manual', provenance: { source: 'session', originKind: 'manual' } };
   if (source === 'api_token') {
+    // §3.1: ima_connector may only import channel 'ima' items; clipper and bot capture manually.
     const intent = kind === 'ima_connector' ? 'import' : 'manual';
-    return { intents: [intent], originKind: intent, provenance: { source: 'api_token', originKind: intent } };
+    return { intents: [intent], originKind: intent, provenance: { source: 'api_token', originKind: intent }, channel: kind === 'ima_connector' ? 'ima' : null };
   }
   return { intents: ANY_INTENT, originKind: 'legacy_unknown', provenance: { source: 'legacy_unknown', originKind: 'legacy_unknown' } };
 }
@@ -77,7 +80,7 @@ export function createCaptureEntryHandler({ resolveIdentity = resolveUser, datab
     let identity;
     try {
       identity = await resolveIdentity(request, { checkSession: true, inboxToken: null, cronSecret: null,
-        integrationToken: privateCaptureCredential(policy), ownerUserId: policy.OWNER_USER_ID?.trim() || null });
+        integrationToken: privateCaptureCredential(policy), ownerUserId: policy.OWNER_USER_ID?.trim() || null, principals: NATIVE_PRINCIPALS });
     } catch { return captureError('UNAUTHORIZED', 401); }
     // One request, one tenant (I9): a session and a bearer naming different users is a conflict, not a missing login.
     if (identity?.error?.code === 'PRINCIPAL_CONFLICT') return captureError('PRINCIPAL_CONFLICT', 409);
@@ -109,6 +112,7 @@ export function createCaptureEntryHandler({ resolveIdentity = resolveUser, datab
       // normalizer/writer and owns the canonical receipt transaction.
       const capture = parseCapture(input);
       if (!entry.intents.includes(capture.intent)) return captureError('CAPTURE_INTENT_FORBIDDEN', 403);
+      if (entry.channel && capture.channel !== entry.channel) return captureError('CAPTURE_CHANNEL_FORBIDDEN', 403);
     } catch (error) { return captureError(error?.code === 'CAPTURE_TOO_LARGE' ? 'CAPTURE_TOO_LARGE' : 'INVALID_CAPTURE', error?.code === 'CAPTURE_TOO_LARGE' ? 413 : 400); }
     try {
       const receipt = await persistCapture({ db: await database(), userId, input, provenance: entry.provenance });

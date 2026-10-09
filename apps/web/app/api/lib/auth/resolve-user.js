@@ -16,6 +16,12 @@
 //   3. service_principal row      → its single tenant (tenant_scope.users of
 //      exactly one user). Multi-tenant principals do not resolve to a user
 //      (P3-a). None is registered yet, so this cannot fire today either.
+//   Steps 2–3 run only for callers that declare the principal kinds they
+//   accept (deps.principals = { api_token: [kinds], service_principal: [kinds] },
+//   §3.2 "routes authorize on principal_type and kind"); a caller without an
+//   allowlist never queries the credential tables and a resolved principal of
+//   an unlisted kind is not a credential for it. Today only the capture entry
+//   opts in; P0-b2 declares the allowlists of the other routes.
 //   4. Private INTEGRATION_TOKEN  → the OWNER account (server-side
 //      integrations only; never shipped to the browser, so it can rotate
 //      independently of the shared inbox token below).
@@ -98,18 +104,29 @@ async function defaultServiceSupabase() {
   return (await import("../knowledge/supabase.js")).getServiceSupabase();
 }
 
-/** Steps 2–3: the native credential tables. Only well-formed tokens are hashed; never throws. */
-async function nativePrincipal(tok, getServiceSupabaseImpl) {
-  if (!isTokenShape(tok)) return null;
+const acceptedKinds = (principals, type) => (Array.isArray(principals?.[type]) ? principals[type] : []);
+
+/**
+ * Steps 2–3: the native credential tables, for the kinds the caller accepts. Only well-formed
+ * tokens are hashed, only the tables with an accepted kind are queried; never throws.
+ */
+async function nativePrincipal(tok, getServiceSupabaseImpl, principals) {
+  const tokenKinds = acceptedKinds(principals, "api_token"), principalKinds = acceptedKinds(principals, "service_principal");
+  if ((!tokenKinds.length && !principalKinds.length) || !isTokenShape(tok)) return null;
   let db;
   try { db = await getServiceSupabaseImpl(); } catch { return null; }
-  const token = await resolveApiToken(db, tok);
-  if (token.ok) return apiTokenPrincipal(token.userId, token.kind);
-  const principal = await resolveServicePrincipal(db, tok);
-  if (!principal.ok) return null;
-  const users = principal.tenantScope?.users;
-  if (!Array.isArray(users) || users.length !== 1 || !isUuid(users[0])) return null; // multi-tenant: P3-a
-  return servicePrincipal(users[0], principal.kind);
+  if (tokenKinds.length) {
+    const token = await resolveApiToken(db, tok);
+    if (token.ok) return tokenKinds.includes(token.kind) ? apiTokenPrincipal(token.userId, token.kind) : null;
+  }
+  if (principalKinds.length) {
+    const principal = await resolveServicePrincipal(db, tok);
+    if (!principal.ok || !principalKinds.includes(principal.kind)) return null;
+    const users = principal.tenantScope?.users;
+    if (!Array.isArray(users) || users.length !== 1 || !isUuid(users[0])) return null; // multi-tenant: P3-a
+    return servicePrincipal(users[0], principal.kind);
+  }
+  return null;
 }
 
 /** Steps 4–5: the shared environment bearers, each mapped to the owner. */
@@ -147,6 +164,9 @@ function observe(observeImpl, request, provenance) {
  * Explicit deps.integrationToken: null disables private bearer authentication.
  * Omitted/undefined uses the environment default; do not replace explicit null
  * with a `??` default, which would silently re-enable the private bearer.
+ * deps.principals: the native principal kinds this caller accepts, e.g.
+ * { api_token: ['clipper'], service_principal: ['owner_integration'] }. Omitted
+ * means none: the credential tables are not consulted.
  * @returns {Promise<{ userId: string|null, source: string|null, principal: object, error?: { code: 'PRINCIPAL_CONFLICT', statusCode: 409 } }>}
  *   `error` is present only when the session and a credential name different users (userId is then null).
  */
@@ -162,6 +182,7 @@ export async function resolveUserId(request, deps = {}) {
     // it adds a Supabase auth round-trip to every request for no benefit
     // (single tenant resolves to owner regardless).
     checkSession = multiTenantReadsEnabled(),
+    principals = null,
     observe: observeImpl = observePrincipal,
   } = deps;
 
@@ -170,7 +191,7 @@ export async function resolveUserId(request, deps = {}) {
 
   // 2–6. One credential: native tables, then the legacy bearers, then the cron secret.
   const tok = bearerToken(request);
-  const credential = (tok && ((await nativePrincipal(tok, getServiceSupabaseImpl))
+  const credential = (tok && ((await nativePrincipal(tok, getServiceSupabaseImpl, principals))
     ?? legacyBearerPrincipal(tok, { integrationToken, inboxToken, ownerUserId })))
     || cronPrincipal(request, cronSecret, ownerUserId);
 
