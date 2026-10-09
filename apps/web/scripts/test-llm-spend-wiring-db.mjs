@@ -116,6 +116,8 @@ try {
     JSON.parse(sql(`SET ROLE service_role; SELECT public.knowledge_grain_jobs_claim(${limit},${lease},${cap}${userCap === null ? '' : ',' + userCap})`));
   const defer = (j, until = null, paid = null) => JSON.parse(sql(`SET ROLE service_role; SELECT public.knowledge_grain_job_defer(${q(j.user_id)},${q(j.item_id)},${q(j.lease_token)},${until === null ? 'NULL' : q(until)}${paid === null ? '' : ',' + paid})`));
   const attempts = (where = 'true') => Number(sql(`SELECT count(*) FROM knowledge_grain_attempt WHERE ${where}`));
+  // What the daily caps count: every claim except unpaid deferrals (SPEND_DEFERRED).
+  const counted = (where = 'true') => attempts(`(${where}) AND error_code IS DISTINCT FROM 'SPEND_DEFERRED'`);
   const settleAll = jobs => { for (const j of jobs) sql(`SET ROLE service_role; SELECT public.knowledge_grain_job_complete(${q(j.user_id)},${q(j.item_id)},${q(j.lease_token)},'skipped','[]'::jsonb)`); };
 
   const owned = [article(OWNER), article(OWNER), article(OWNER)];
@@ -183,7 +185,9 @@ try {
   assert.equal(new Date(d.next_run_at).toISOString(), new Date(until).toISOString());
   let j = job(leased.item_id);
   assert.deepEqual([j.state, j.attempts, j.lease_token, j.lease_until, j.error_code, new Date(j.next_run_at).toISOString()], ['queued', 0, null, null, 'SPEND_LIMIT', new Date(until).toISOString()]);
-  assert.equal(attempts(`lease_token=${q(leased.lease_token)}`), 0, 'a deferred claim is not a paid attempt');
+  assert.equal(counted(`lease_token=${q(leased.lease_token)}`), 0, 'a deferred claim is not a paid attempt');
+  assert.deepEqual(JSON.parse(sql(`SELECT jsonb_build_object('outcome', outcome, 'error_code', error_code, 'finished', finished_at IS NOT NULL) FROM knowledge_grain_attempt WHERE lease_token=${q(leased.lease_token)}`)), { outcome: 'retry', error_code: 'SPEND_DEFERRED', finished: true }, 'the row stays as scheduling history');
+  assert.equal(sql(`SELECT max(claimed_at) = (SELECT claimed_at FROM knowledge_grain_attempt WHERE lease_token=${q(leased.lease_token)}) FROM knowledge_grain_attempt WHERE user_id=${q(B)}`), 't', 'an unpaid deferral still advances the user\'s turn');
   assert.deepEqual(defer(leased, until), { ok: false, code: 'GRAIN_LEASE_LOST' });
   assert.deepEqual(claim(10, 100, 5).jobs.filter(x => x.item_id === leased.item_id), [], 'deferred job is not due');
   // Default p_until: next UTC day; an earlier p_until never schedules in the past.
@@ -199,10 +203,10 @@ try {
   // the article still gets its retry budget back.
   sql(`UPDATE knowledge_grain_job SET next_run_at=now() WHERE item_id=${q(leased.item_id)}`);
   const paidClaim = claim(1, 100, 5).jobs.find(x => x.item_id === leased.item_id);
-  const paidBefore = attempts(`user_id=${q(B)}`);
+  const paidBefore = counted(`user_id=${q(B)}`);
   d = defer(paidClaim, until, true);
   assert.deepEqual([d.ok, d.state, d.attempts, d.paid], [true, 'queued', 0, true]);
-  assert.equal(attempts(`user_id=${q(B)}`), paidBefore, 'a paid attempt stays counted');
+  assert.equal(counted(`user_id=${q(B)}`), paidBefore, 'a paid attempt stays counted');
   assert.deepEqual(JSON.parse(sql(`SELECT jsonb_build_object('outcome', outcome, 'error_code', error_code, 'finished', finished_at IS NOT NULL) FROM knowledge_grain_attempt WHERE lease_token=${q(paidClaim.lease_token)}`)), { outcome: 'retry', error_code: 'SPEND_LIMIT', finished: true });
   assert.deepEqual([job(leased.item_id).state, job(leased.item_id).attempts], ['queued', 0]);
   fails(`SET ROLE service_role; SELECT public.knowledge_grain_job_defer(NULL,${q(leased.item_id)},${q(randomUUID())},NULL)`, /GRAIN_INVALID_INPUT/);
@@ -269,7 +273,7 @@ try {
   assert.equal(bJobs().filter(x => x.error_code === 'SPEND_LIMIT' && new Date(x.next_run_at) > new Date()).length, 1);
   assert.ok(bJobs().every(x => x.state === 'queued' && x.attempts === 0), 'all 10 queued, attempts unchanged, none failed');
   const tenIds = `item_id IN (${ten.map(q).join(',')})`;
-  assert.equal(attempts(tenIds), 0, 'no deferred claim counts as an attempt');
+  assert.equal(counted(tenIds), 0, 'no deferred claim counts as an attempt'); assert.equal(attempts(tenIds), 1, 'but the deferral is on record');
   assert.equal(providerCalls.length, 0, 'no provider was contacted for B');
   // Next window: release the exhausting reservation (the day rolled over) and pull next_run_at forward.
   sql(`UPDATE user_spend_ledger SET state='released', settled_at=now() WHERE user_id=${q(B)} AND state='reserved'`);
@@ -277,7 +281,7 @@ try {
   stats = await worker(false);
   assert.deepEqual([stats.claimed, stats.done, stats.deferred, stats.retried], [10, 10, 0, 0]);
   assert.ok(bJobs().every(x => x.state === 'done' && x.attempts === 1 && x.error_code === null));
-  assert.equal(attempts(tenIds), 10);
+  assert.equal(counted(tenIds), 10); assert.equal(attempts(tenIds), 11);
   assert.equal(providerCalls.length, 20, '10 extractions + 10 embedding batches');
   const bLedger = JSON.parse(sql(`SELECT jsonb_object_agg(meter, n) FROM (SELECT meter, count(*) n FROM user_spend_ledger WHERE user_id=${q(B)} AND state='settled' GROUP BY meter) s`));
   assert.deepEqual(bLedger, { llm_text: 10, embedding: 10 });

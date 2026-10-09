@@ -5,8 +5,9 @@
 // Spend admission (second-user design §3.5): job.user_id is the billed tenant for extraction
 // (llm_text) and embedding. A quota refusal is not a failure: the job is deferred to the next UTC
 // day (knowledge_grain_job_defer) and never becomes `failed` for it. A refusal before any paid call
-// leaves no attempt at all; a refusal after one (a billed extraction attempt, or the embedding
-// step) keeps the attempt in the daily-cap ledger while still giving the article its retry back.
+// is recorded as SPEND_DEFERRED (ignored by the daily caps); a refusal after one (a billed
+// extraction attempt, or the embedding step) keeps the attempt counted. Either way the article gets
+// its retry back and the user's turn in the claim rotation advances.
 import { extractGrainsStrict } from "./grain-extract.js";
 import { embedBatch } from "./embed.js";
 import { usageRecorder } from "../llm/usage.js";

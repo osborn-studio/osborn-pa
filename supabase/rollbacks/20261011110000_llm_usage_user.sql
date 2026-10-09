@@ -1,7 +1,8 @@
 -- Rollback of 20261011110000_llm_usage_user: restores the 3-argument knowledge_grain_jobs_claim
 -- (no per-user cap, no quota skip), removes knowledge_grain_job_defer, restores llm_usage_record
 -- without user_id and drops llm_private.usage.user_id (attribution is lost). Jobs deferred with
--- error_code SPEND_LIMIT stay queued at their next_run_at. Safe to run twice.
+-- error_code SPEND_LIMIT stay queued at their next_run_at; attempt rows marked SPEND_DEFERRED (unpaid
+-- deferrals) then count toward the restored deployment-wide cap, which is conservative. Safe to run twice.
 BEGIN;
 DROP FUNCTION IF EXISTS public.knowledge_grain_job_defer(uuid, uuid, uuid, timestamptz, boolean);
 DROP FUNCTION IF EXISTS public.knowledge_grain_job_defer(uuid, uuid, uuid, timestamptz);

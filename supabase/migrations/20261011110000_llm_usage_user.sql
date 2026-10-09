@@ -11,10 +11,12 @@
 --                                      resolution stays unambiguous.
 --   * knowledge_grain_job_defer      — a quota refusal returns the leased job to `queued` at
 --                                      p_until (default: next UTC day) and gives the article its
---                                      retry back (attempts decremented). p_paid=false (refused
---                                      before any paid call) also removes the claim's attempt ledger
---                                      row; p_paid=true (extraction paid, embedding refused) keeps it
---                                      as a 'retry' so the daily caps still count the paid call.
+--                                      retry back (attempts decremented). The claim's attempt ledger
+--                                      row is kept either way (it carries the scheduling history the
+--                                      claim's rotation uses): p_paid=false (refused before any paid
+--                                      call) marks it SPEND_DEFERRED, which the daily caps ignore;
+--                                      p_paid=true (extraction paid, embedding refused) marks it
+--                                      SPEND_LIMIT so the caps still count the paid call.
 -- Structural only, so it applies to a fresh database. The deploy preconditions of spec §3.5 (every
 -- granted user has llm_text + embedding limit rows; every enabled model a task uses has prices) are
 -- checked read-only by apps/web/scripts/check-spend-preconditions.mjs before applying; the runtime
@@ -84,7 +86,8 @@ DECLARE
   v_key text;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('knowledge-grain-claim', 0));
-  SELECT count(*) INTO v_used FROM public.knowledge_grain_attempt WHERE claimed_at >= v_day;
+  -- Caps count paid attempts only: an unpaid deferral (SPEND_DEFERRED) stays for scheduling history.
+  SELECT count(*) INTO v_used FROM public.knowledge_grain_attempt WHERE claimed_at >= v_day AND error_code IS DISTINCT FROM 'SPEND_DEFERRED';
   -- Eligibility pass over the users with due work: a user at the per-user cap, or whose llm_text or
   -- embedding quota is exhausted or missing (§3.5), is skipped whole. Doing this before the candidate
   -- window means blocked users can never crowd eligible ones out of it.
@@ -94,7 +97,7 @@ BEGIN
   LOOP
     v_key := v_cand.user_id::text;
     IF v_user_cap IS NOT NULL THEN
-      SELECT count(*) INTO v_u_used FROM public.knowledge_grain_attempt WHERE user_id = v_cand.user_id AND claimed_at >= v_day;
+      SELECT count(*) INTO v_u_used FROM public.knowledge_grain_attempt WHERE user_id = v_cand.user_id AND claimed_at >= v_day AND error_code IS DISTINCT FROM 'SPEND_DEFERRED';
       v_user_used := v_user_used || jsonb_build_object(v_key, v_u_used);
       IF v_u_used >= v_user_cap THEN CONTINUE; END IF;
     END IF;
@@ -188,13 +191,11 @@ BEGIN
   UPDATE public.knowledge_grain_job SET state = 'queued', attempts = v_attempts, lease_token = NULL, lease_until = NULL,
     next_run_at = v_until, error_code = 'SPEND_LIMIT', updated_at = now()
     WHERE user_id = p_user AND item_id = p_item;
-  IF coalesce(p_paid, false) THEN
-    -- Extraction was paid: the claim stays in the daily-cap ledger as a retry.
-    UPDATE public.knowledge_grain_attempt SET outcome = 'retry', error_code = 'SPEND_LIMIT', finished_at = clock_timestamp() WHERE lease_token = p_token;
-  ELSE
-    -- Nothing was paid: it must not count against the deployment or per-user daily caps.
-    DELETE FROM public.knowledge_grain_attempt WHERE lease_token = p_token;
-  END IF;
+  -- The attempt row stays either way: it is the user's "last served" mark for claim rotation. Paid
+  -- (extraction billed) counts against the daily caps as SPEND_LIMIT; unpaid is SPEND_DEFERRED,
+  -- which the caps ignore.
+  UPDATE public.knowledge_grain_attempt SET outcome = 'retry', error_code = CASE WHEN coalesce(p_paid, false) THEN 'SPEND_LIMIT' ELSE 'SPEND_DEFERRED' END,
+    finished_at = clock_timestamp() WHERE lease_token = p_token;
   RETURN jsonb_build_object('ok', true, 'state', 'queued', 'attempts', v_attempts, 'next_run_at', v_until, 'paid', coalesce(p_paid, false));
 END $$;
 REVOKE ALL ON FUNCTION public.knowledge_grain_job_defer(uuid, uuid, uuid, timestamptz, boolean) FROM PUBLIC, anon, authenticated;
