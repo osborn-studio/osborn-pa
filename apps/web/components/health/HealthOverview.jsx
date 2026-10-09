@@ -8,6 +8,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toCloudSummary } from '@osborn-pa/life-horizon';
 import { loadSlot } from '../../lib/life-horizon-store';
+import { useLocalScope } from '../useLocalScope';
 
 const CARD = {
   background: 'var(--bg-2)',
@@ -66,7 +67,9 @@ export default function HealthOverview({ onNavigate }) {
   const [error, setError] = useState(null);
   const [authorization, setAuthorization] = useState(null);
 
+  const { ready: scopeReady } = useLocalScope();
   useEffect(() => {
+    if (!scopeReady) return;
     setAuthorization(loadSlot('authorization') || null);
     let cancelled = false;
     async function run() {
@@ -98,7 +101,7 @@ export default function HealthOverview({ onNavigate }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [scopeReady]);
 
   const completeness = useMemo(() => {
     if (!decision || !decision.completeness) return null;

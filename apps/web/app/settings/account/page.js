@@ -9,6 +9,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import AccountIdentitySettings from '../../../components/AccountIdentitySettings';
 import { stableAuthErrorCode } from '../../../lib/auth/errors';
 import { getBrowserSupabase } from '../../../lib/supabase/client';
+import { signOutAndClear } from '../../../lib/local/session-scope';
 import { AUTH_S, onInputFocus, onInputBlur } from '../../auth-ui';
 
 const MIN_PW = 8;
@@ -164,9 +165,10 @@ export default function AccountSettingsPage() {
   };
 
   const signOut = async () => {
+    // Clears this user's browser caches and in-memory scope first; pending offline
+    // mutations stay in their own namespace until the same user signs in again (§3.7).
     try {
-      const supabase = getBrowserSupabase();
-      await supabase.auth.signOut();
+      await signOutAndClear({ auth: getBrowserSupabase().auth });
     } catch {
       /* ignore */
     }

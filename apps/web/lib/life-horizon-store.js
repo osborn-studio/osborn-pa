@@ -4,14 +4,23 @@
 // metabolic baseline sensitive fields, local health profile, authorization
 // state). Only load/save/reset are exposed. Anything sent to PA Cloud goes
 // through life-horizon-adapter.js and is projected through toCloudSummary.
+//
+// Per-user (design §3.7 / I10): slots live under the signed-in user's durable
+// key `osborn-pa:life-horizon:v1:<slot>:keep:<uid>`. They are the only copy, so
+// they are never cleared on sign-out; without a session user nothing is read
+// or written. The unsuffixed legacy keys are moved by lib/local/legacy-migration.js.
+
+import { durableStorageKey, getScopeUserId } from "./local/scope.js";
 
 const STORAGE_VERSION = 1;
 const KEY_PREFIX = "osborn-pa:life-horizon";
 
 const SLOT_KEYS = ["profile", "signals", "authorization"];
 
-function storageKey(slot) {
-  return `${KEY_PREFIX}:v${STORAGE_VERSION}:${slot}`;
+function storageKey(slot, runtime = {}) {
+  const userId = runtime.userId === undefined ? getScopeUserId() : runtime.userId;
+  if (!userId) return null;
+  return durableStorageKey(`${KEY_PREFIX}:v${STORAGE_VERSION}:${slot}`, userId);
 }
 
 function getStorage(runtime = {}) {
@@ -47,9 +56,10 @@ function encodeEnvelope(value) {
 export function loadSlot(slot, runtime = {}) {
   assertSlot(slot);
   const storage = getStorage(runtime);
-  if (!storage) return null;
+  const key = storageKey(slot, runtime);
+  if (!storage || !key) return null;
   try {
-    return decodeEnvelope(storage.getItem(storageKey(slot)));
+    return decodeEnvelope(storage.getItem(key));
   } catch {
     return null;
   }
@@ -58,9 +68,10 @@ export function loadSlot(slot, runtime = {}) {
 export function saveSlot(slot, value, runtime = {}) {
   assertSlot(slot);
   const storage = getStorage(runtime);
-  if (!storage) return false;
+  const key = storageKey(slot, runtime);
+  if (!storage || !key) return false;
   try {
-    storage.setItem(storageKey(slot), encodeEnvelope(value));
+    storage.setItem(key, encodeEnvelope(value));
     return true;
   } catch {
     return false;
@@ -70,9 +81,10 @@ export function saveSlot(slot, value, runtime = {}) {
 export function resetSlot(slot, runtime = {}) {
   assertSlot(slot);
   const storage = getStorage(runtime);
-  if (!storage) return false;
+  const key = storageKey(slot, runtime);
+  if (!storage || !key) return false;
   try {
-    storage.removeItem(storageKey(slot));
+    storage.removeItem(key);
     return true;
   } catch {
     return false;

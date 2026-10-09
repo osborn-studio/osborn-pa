@@ -336,5 +336,10 @@
     "unavailable": "Data unavailable.",
     "unknown": "Data unavailable; counts are unknown.",
     "cached": "Local cache; not verified online."
+  },
+  "localData": {
+    "quarantineNotice": "{count} pre-upgrade offline changes could not be sent and are kept quarantined in this browser.",
+    "exportQuarantine": "Export JSON",
+    "dismiss": "Got it"
   }
 }

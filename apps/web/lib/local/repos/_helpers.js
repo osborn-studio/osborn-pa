@@ -6,16 +6,21 @@
 //   - replace*    — write a fresh snapshot of rows from a network fetch.
 //                   Never throws — repo failures must not break the UI.
 //   - All writes guard against missing IndexedDB so SSR + first-render are safe.
+//   - Every read/write first resolves the storage scope (lib/local/session-scope.js):
+//     without a session user there is no database and nothing is read (I10).
 //
 // Phase B will add `enqueueOutbox` + replay; not implemented here.
 
 import { getDb, writeSyncState } from '../db.js';
+import { getScopeUserId } from '../scope.js';
+import { ensureScope } from '../session-scope.js';
 
 /**
  * Run an IDB read inside a try/catch. Always resolves to `fallback` when the
  * DB is unavailable or throws.
  */
 export async function safeRead(fn, fallback) {
+  if (!getScopeUserId()) await ensureScope(); // no session user → no database → fallback
   const db = getDb();
   if (!db) return fallback;
   try {
@@ -32,6 +37,7 @@ export async function safeRead(fn, fallback) {
  * Run an IDB write inside a try/catch. Resolves regardless of failure.
  */
 export async function safeWrite(fn) {
+  if (!getScopeUserId()) await ensureScope();
   const db = getDb();
   if (!db) return false;
   try {

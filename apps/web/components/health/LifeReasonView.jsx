@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { loadSlot, saveSlot } from '../../lib/life-horizon-store';
+import { useLocalScope } from '../useLocalScope';
 
 const DEFAULTS = {
   wakeAnchor: '06:30',
@@ -125,14 +126,16 @@ export default function LifeReasonView() {
   const [savedAt, setSavedAt] = useState(null);
   const [hydrated, setHydrated] = useState(false);
 
+  const { ready: scopeReady } = useLocalScope();
   useEffect(() => {
+    if (!scopeReady) return;
     const stored = loadSlot('profile');
     if (stored && typeof stored === 'object') {
       setValues((current) => ({ ...current, ...stored }));
       if (typeof stored.updatedAt === 'string') setSavedAt(stored.updatedAt);
     }
     setHydrated(true);
-  }, []);
+  }, [scopeReady]);
 
   const set = useCallback((key, value) => {
     setValues((prev) => ({ ...prev, [key]: value }));

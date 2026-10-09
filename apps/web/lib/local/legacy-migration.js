@@ -1,0 +1,186 @@
+// apps/web/lib/local/legacy-migration.js
+// One-time move of the owner's pre-P0-f (unsuffixed) browser data into the
+// verified user's namespace (design §3.7 "legacy 数据迁移"). Runs only under a
+// VERIFIED session; without one legacy data is never touched.
+//
+// Order, journaled in the user's `meta` store so an interrupted run resumes:
+//   1. copy      every unsent legacy outbox row (pending / in_flight / dead) is
+//                copied, in seq order, into `osborn_pa_local_v1:<uid>`.outbox
+//                stamped with the user id (durable before anything is deleted);
+//                device-only durable keys are moved into the user's namespace.
+//   2. replay    the copied rows are replayed under the verified session until
+//                none is pending (or every one has exhausted its attempts).
+//                Offline / no fetch: stop here and resume on the next load.
+//   3. quarantine rows that still failed move to the user's `quarantine` store
+//                (never deleted; the UI offers a JSON export).
+//   4. delete    only now are the unsuffixed caches and the legacy Dexie
+//                database removed.
+
+import Dexie from 'dexie';
+import { DB_NAME, getDbForUser, openLegacyDb } from './db.js';
+import { isUserId, durableStorageKey } from './scope.js';
+
+export const META_KEY = 'legacy_migration';
+export const STAGES = Object.freeze({ copied: 'copied', quarantined: 'quarantined', done: 'done' });
+
+/** Unsuffixed cache keys deleted at the end of the migration (rebuildable from PA Cloud). */
+export const LEGACY_CACHE_KEYS = Object.freeze([
+  'humaner_notion_goals_cache',
+  'humaner_gcal_cache',
+  'pa.reader.labelling',
+  'pa.reader.verdictSeen',
+  'osborn.activeWorkspaceId',
+]);
+
+/** Unsuffixed device-only keys moved (never deleted) into the user's durable namespace. */
+export const LEGACY_DURABLE_KEYS = Object.freeze([
+  'osborn-pa:life-horizon:v1:profile',
+  'osborn-pa:life-horizon:v1:signals',
+  'osborn-pa:life-horizon:v1:authorization',
+]);
+
+const MAX_REPLAY_ROUNDS = 6;
+const DELETE_TIMEOUT_MS = 5_000;
+
+function hasLegacyKeys(storage) {
+  try {
+    return [...LEGACY_CACHE_KEYS, ...LEGACY_DURABLE_KEYS].some((k) => storage?.getItem(k) != null);
+  } catch { return false; }
+}
+
+function moveDurableKeys(storage, userId) {
+  for (const key of LEGACY_DURABLE_KEYS) {
+    try {
+      const value = storage?.getItem(key);
+      if (value == null) continue;
+      const target = durableStorageKey(key, userId);
+      if (storage.getItem(target) == null) storage.setItem(target, value);
+      storage.removeItem(key);
+    } catch { /* leave the legacy key in place; retried on the next run */ }
+  }
+}
+
+function removeLegacyCaches(storage) {
+  for (const key of LEGACY_CACHE_KEYS) { try { storage?.removeItem(key); } catch { /* best effort */ } }
+}
+
+// `indexedDB.databases()` is a pure existence check. (Dexie.exists opens the
+// database in dynamic mode, which creates-then-deletes a missing one and can
+// interfere with a concurrent schema open; it is deliberately not used here.)
+// Browsers without `databases()` report true: opening the legacy database then
+// creates an empty one at worst, which the final step deletes again.
+async function legacyDbExists() {
+  try {
+    if (typeof indexedDB === 'undefined') return false;
+    if (typeof indexedDB.databases !== 'function') return true;
+    return (await indexedDB.databases()).some((d) => d.name === DB_NAME);
+  } catch { return true; }
+}
+
+async function deleteLegacyDb() {
+  let timer;
+  try {
+    await Promise.race([
+      Dexie.delete(DB_NAME),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('legacy delete blocked')), DELETE_TIMEOUT_MS); }),
+    ]);
+    return true;
+  } catch { return false; } finally { clearTimeout(timer); }
+}
+
+async function copyLegacyOutbox(db, userId) {
+  if (!(await legacyDbExists())) return 0;
+  const legacy = openLegacyDb();
+  if (!legacy) return 0;
+  try {
+    await legacy.open();
+    const rows = (await legacy.table('outbox').filter((r) => r.status !== 'synced').toArray()).sort((a, b) => a.seq - b.seq);
+    await db.transaction('rw', db.table('outbox'), db.table('meta'), async () => {
+      for (const row of rows) {
+        const { seq, ...rest } = row;
+        await db.table('outbox').add({
+          ...rest,
+          user_id: userId,
+          legacy_seq: seq,
+          legacy_migrated: true,
+          // An interrupted in-flight attempt is unresolved; recoverInFlight semantics apply on replay.
+          status: row.status === 'in_flight' ? 'pending' : row.status,
+        });
+      }
+      await db.table('meta').put({ key: META_KEY, stage: STAGES.copied, copied: rows.length, copied_at: new Date().toISOString() });
+    });
+    return rows.length;
+  } finally { legacy.close(); }
+}
+
+/**
+ * Run (or resume) the migration for `userId`. `replay` is the outbox replay
+ * function (injected to avoid a module cycle). Returns
+ * `{ status: 'none'|'deferred'|'done'|'unavailable', quarantined, copied }`.
+ */
+export async function runLegacyMigration({ userId, verified = true, replay, storage = globalThis.localStorage } = {}) {
+  if (!verified || !isUserId(userId)) return { status: 'unavailable', quarantined: 0, copied: 0 };
+  const db = getDbForUser(userId);
+  if (!db) return { status: 'unavailable', quarantined: 0, copied: 0 };
+
+  let meta = await db.table('meta').get(META_KEY);
+  if (meta?.stage === STAGES.done) return { status: 'done', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
+
+  if (!meta) {
+    if (!(await legacyDbExists()) && !hasLegacyKeys(storage)) {
+      await db.table('meta').put({ key: META_KEY, stage: STAGES.done, copied: 0, quarantined: 0, done_at: new Date().toISOString() });
+      return { status: 'none', quarantined: 0, copied: 0 };
+    }
+    const copied = await copyLegacyOutbox(db, userId);
+    meta = await db.table('meta').get(META_KEY);
+    if (!meta) { // no legacy database: only unsuffixed keys to handle
+      meta = { key: META_KEY, stage: STAGES.copied, copied, copied_at: new Date().toISOString() };
+      await db.table('meta').put(meta);
+    }
+    moveDurableKeys(storage, userId);
+  }
+
+  if (meta.stage === STAGES.copied) {
+    const legacyPending = () => db.table('outbox').filter((r) => r.legacy_migrated && (r.status === 'pending' || r.status === 'in_flight')).count();
+    for (let round = 0; round < MAX_REPLAY_ROUNDS && (await legacyPending()) > 0; round++) {
+      if (typeof replay !== 'function') break;
+      let summary = null;
+      try { summary = await replay({ ignoreBackoff: true }); } catch { summary = null; }
+      if (!summary || !summary.attempted) break; // no fetcher / no scope / nothing sendable: resume on the next load
+    }
+    if ((await legacyPending()) > 0) return { status: 'deferred', quarantined: 0, copied: meta.copied || 0 };
+
+    const dead = await db.table('outbox').filter((r) => r.legacy_migrated && r.status === 'dead').toArray();
+    await db.transaction('rw', db.table('outbox'), db.table('quarantine'), db.table('meta'), async () => {
+      const stamp = new Date().toISOString();
+      for (const row of dead) {
+        const { seq, ...rest } = row;
+        await db.table('quarantine').add({ ...rest, outbox_seq: seq, quarantined_at: stamp });
+        await db.table('outbox').delete(seq);
+      }
+      await db.table('meta').put({ ...meta, stage: STAGES.quarantined, quarantined: dead.length, quarantined_at: stamp });
+    });
+    meta = await db.table('meta').get(META_KEY);
+  }
+
+  if (meta.stage === STAGES.quarantined) {
+    removeLegacyCaches(storage);
+    const exists = await legacyDbExists();
+    if (exists && !(await deleteLegacyDb())) return { status: 'deferred', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
+    await db.table('meta').put({ ...meta, stage: STAGES.done, done_at: new Date().toISOString() });
+  }
+  return { status: 'done', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
+}
+
+/** Rows in the user's quarantine store (never deleted automatically). */
+export async function listQuarantine(userId) {
+  const db = getDbForUser(userId);
+  if (!db) return [];
+  try { return await db.table('quarantine').toArray(); } catch { return []; }
+}
+
+/** JSON export of the quarantine store for the user to keep. */
+export async function exportQuarantine(userId) {
+  const rows = await listQuarantine(userId);
+  return JSON.stringify({ exported_at: new Date().toISOString(), user_id: userId, count: rows.length, rows }, null, 2);
+}
