@@ -32,10 +32,13 @@ function idField(key) {
 /** The default request body/query aimed at `who`'s data (A for the probe, B for controls). */
 export function defaultRequest(who) {
   const ids = idsFor(who);
+  const idsWithoutScopes = Object.fromEntries(Object.entries(ids).filter(([key]) => !/^workspace/i.test(key)));
   const search = `$${who}.secret`;
   return {
     params: { id: `$${who}.saved` },
-    query: { ...ids, q: search, query: search, search, mode: 'all', date: '$today', from: '$today', to: '$today', limit: '50', key: 'project-priority-v2', path: 'Knowledge/x.md', period: 'week', status: 'all', type: 'url', tag: 'x', folder: 'Knowledge', page: '1', corpus_id: `$${who}.saved`, agentId: 'x', hub: 'x' },
+    // No narrowing filters (tag, folder, workspace, status, type): a list route must be given the chance to
+    // return A's rows, otherwise an unfiltered query that merely matched nothing would look isolated.
+    query: { ...idsWithoutScopes, q: search, query: search, search, mode: 'all', date: '$today', from: '$today', to: '$today', limit: '50', key: 'project-priority-v2', path: 'Knowledge/x.md', period: 'week', page: '1', corpus_id: `$${who}.saved`, agentId: 'x', hub: 'x' },
     body: { ...ids, q: search, query: search, search, text: search, title: `$${who}.title`, url: `$${who}.url`, content: `$${who}.url`, type: 'url', channel: 'manual',
       ids: [`$${who}.saved`], saved_ids: [`$${who}.saved`], items: [`$${who}.saved`], key: 'project-priority-v2', value: { probe: true }, action: 'get', command: { action: 'get' },
       date: '$today', from: '$today', to: '$today', status: 'open', done: true, path: 'Knowledge/x.md', payload: {}, input: {}, filters: {}, target: 'zh', recipe: 'default',
@@ -47,18 +50,22 @@ export function defaultRequest(who) {
 /**
  * Per-route overrides: { [path]: { [METHOD]: { query?, body?, params?, headers?, strict?, control?: { body?, query?, params?, expect?: '$B.<marker field>' | 'status' } } } }.
  * `query`/`body` merge onto the default request; `strict: true` makes `query` replace it (routes that reject unknown keys).
- * `control` drives the same handler as B with B's own data and expects a 2xx (and the marker when given).
+ * `control` drives the same handler as B with B's own data and expects a 2xx (and the marker when given). When the
+ * control expects a marker, the probe request is also sent as A (`:owner`): A must see its own data, which proves the
+ * probe's filters reach the rows B is being tested against.
  */
 export const OVERRIDES = {
   '/api/knowledge-list': { GET: { control: { query: { mode: 'all', limit: '50' }, expect: '$B.title' } } },
-  '/api/knowledge/items': { GET: { control: { query: {}, expect: '$B.title' } } },
+  // The reader list filters by date/cursor; the probe is the plain list so A's rows are reachable.
+  '/api/knowledge/items': { GET: { strict: true, query: {}, control: { query: {}, expect: '$B.title' } } },
   // These routes look up content_item ids, not saved_urls ids: aim the probe at A's real item.
   '/api/knowledge/items/[id]': { GET: { params: { id: '$A.item' }, control: { params: { id: '$B.item' }, expect: '$B.title' } } },
   '/api/knowledge-read': { GET: { control: { query: { id: '$B.saved' }, expect: '$B.title' } } },
   '/api/knowledge-content': { GET: { control: { query: { id: '$B.saved' }, expect: '$B.title' } } },
   '/api/knowledge-stats': { GET: { control: { query: {}, expect: 'status' } } },
   '/api/life/goals': { GET: { control: { query: {}, expect: '$B.goalTitle' } } },
-  '/api/life/tasks': { GET: { control: { query: {}, expect: '$B.taskTitle' } } },
+  // Tasks are filtered by from/to; the fixture tasks are undated, so the probe is the plain list.
+  '/api/life/tasks': { GET: { strict: true, query: {}, control: { query: {}, expect: '$B.taskTitle' } } },
   '/api/life/calendar': { GET: { control: { query: { from: '$today', to: '$today' }, expect: 'status' } } },
   '/api/app-state': {
     GET: { query: { key: 'project-priority-v2' }, control: { query: { key: 'project-priority-v2' }, expect: '$B.stateMarker' } },
