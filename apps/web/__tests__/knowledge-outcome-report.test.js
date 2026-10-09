@@ -1,7 +1,7 @@
 // Calibration report over before/after reading labels (knowledge loop item 9). Pure function; the
 // SQL contract is proven by scripts/test-knowledge-reading-outcome-db.mjs.
 import { describe, expect, it } from "vitest";
-import { buildOutcomeReport, isPositiveOutcome, verdictClass, OUTCOME_TARGET } from "../app/api/lib/knowledge/outcome-report.js";
+import { buildOutcomeReport, isPositiveOutcome, verdictClass, OUTCOME_TARGET, MIN_READ_SECONDS } from "../app/api/lib/knowledge/outcome-report.js";
 
 const published = (conclusion, values = [3, 3, 2, 2, 2, 2, 2, 2]) => ({ state: "published", conclusion, values });
 const row = (before, after, flags = [], verdict = published("read"), blind = true) => ({
@@ -41,7 +41,7 @@ describe("buildOutcomeReport", () => {
 
   it("counts progress toward the blind paired target", () => {
     expect(OUTCOME_TARGET).toBe(20);
-    expect(report.progress).toEqual({ before: 6, after: 6, paired: 5, paired_blind: 4, target: 20, sufficient: false });
+    expect(report.progress).toEqual({ before: 6, after: 6, paired: 5, too_quick: 0, paired_blind: 4, target: 20, sufficient: false });
   });
 
   it("builds the before-label × Brain-verdict agreement matrix from blind before labels", () => {
@@ -92,5 +92,31 @@ describe("buildOutcomeReport", () => {
     expect(r.byVerdict.read.n).toBe(0);
     const afterOnly = buildOutcomeReport([{ before_label: null, after_label: "useful", after_flags: [], after_verdict: later }]);
     expect(afterOnly.byVerdict.read.n).toBe(1);
+  });
+});
+
+describe("minimum reading time", () => {
+  const at = (sec) => new Date(Date.parse("2026-10-09T06:00:00Z") + sec * 1000).toISOString();
+  const pair = (gap, after = "useful") => ({ before_label: "worth_reading", before_blind: true, before_verdict: published("read"), before_at: at(0),
+    after_label: after, after_flags: [], after_verdict: published("read"), after_at: at(gap) });
+
+  it("counts a pair only when the after label came at least a minute after the before label", () => {
+    expect(MIN_READ_SECONDS).toBe(60);
+    const r = buildOutcomeReport([pair(2.5), pair(59), pair(60), pair(600)]);
+    expect(r.progress).toMatchObject({ paired: 4, paired_blind: 2, too_quick: 2, sufficient: false });
+  });
+
+  it("leaves too-quick outcomes out of the usefulness rates and dimensions, not out of the blind agreement", () => {
+    const r = buildOutcomeReport([pair(2, "useful"), pair(120, "not_useful")]);
+    expect(r.byVerdict.read).toEqual({ n: 1, positive: 0, rate: 0 });
+    expect(r.byBefore.worth_reading).toEqual({ n: 1, positive: 0, rate: 0 });
+    expect(r.agreement.n).toBe(2);
+    expect(r.dimensions.find((d) => d.id === "relevance").positive.n).toBe(0);
+  });
+
+  it("keeps after-only outcomes, which have no before label to measure from", () => {
+    const r = buildOutcomeReport([{ before_label: null, after_label: "useful", after_flags: [], after_verdict: published("read"), after_at: at(1) }]);
+    expect(r.byVerdict.read.n).toBe(1);
+    expect(r.progress.too_quick).toBe(0);
   });
 });
