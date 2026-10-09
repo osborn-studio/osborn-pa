@@ -31,13 +31,13 @@ vi.mock("@supabase/supabase-js", () => ({
   createClient: () => globalThis.__fakeSb,
 }));
 
-let checkDuplicate, recordSavedUrl, getUnreadStats, getWeeklyStats, applyReadScope, _resetClient;
+let checkDuplicate, recordSavedUrl, enqueue, getUnreadStats, getWeeklyStats, applyReadScope, _resetClient;
 let fake;
 
 beforeEach(async () => {
   vi.stubEnv("SUPABASE_URL", "http://localhost");
   vi.stubEnv("SUPABASE_ANON_KEY", "anon");
-  ({ checkDuplicate, recordSavedUrl, getUnreadStats, getWeeklyStats, applyReadScope, _resetClient } =
+  ({ checkDuplicate, recordSavedUrl, enqueue, getUnreadStats, getWeeklyStats, applyReadScope, _resetClient } =
     await import("../app/api/lib/knowledge/supabase.js"));
   fake = makeFakeSupabase([]);
   globalThis.__fakeSb = fake.sb;
@@ -81,12 +81,45 @@ describe("recordSavedUrl scope", () => {
     expect(fake.calls.insertPayload.user_id).toBe(OWNER);
   });
 
-  it("omits user_id without scope (column default applies)", async () => {
+  it("stamps user_id from the input's userId when scope has none", async () => {
     fake = makeFakeSupabase([{ id: "k1" }]);
     globalThis.__fakeSb = fake.sb;
     _resetClient();
-    await recordSavedUrl({ url: "https://x.com/a", title: "t" });
-    expect(fake.calls.insertPayload.user_id).toBeUndefined();
+    await recordSavedUrl({ url: "https://x.com/a", title: "t", userId: OWNER }, {});
+    expect(fake.calls.insertPayload.user_id).toBe(OWNER);
+  });
+
+  it("fails closed without a user instead of leaning on the column default (P0-a3)", async () => {
+    fake = makeFakeSupabase([{ id: "k1" }]);
+    globalThis.__fakeSb = fake.sb;
+    _resetClient();
+    await expect(recordSavedUrl({ url: "https://x.com/a", title: "t" })).rejects.toMatchObject({ code: "USER_REQUIRED" });
+    await expect(recordSavedUrl({ url: "https://x.com/a", title: "t" }, { userId: null })).rejects.toMatchObject({ code: "USER_REQUIRED" });
+    expect(fake.calls.insertPayload).toBeNull();
+    expect(fake.calls.from).toEqual([]);
+  });
+});
+
+describe("enqueue scope", () => {
+  it("stamps user_id from scope, else from the article", async () => {
+    fake = makeFakeSupabase([{ id: "q1" }]);
+    globalThis.__fakeSb = fake.sb;
+    _resetClient();
+    await enqueue({ title: "t", content: "c", folder: "f", filename: "n" }, { userId: OWNER });
+    expect(fake.calls.insertPayload.user_id).toBe(OWNER);
+    fake = makeFakeSupabase([{ id: "q2" }]);
+    globalThis.__fakeSb = fake.sb;
+    _resetClient();
+    await enqueue({ title: "t", content: "c", folder: "f", filename: "n", userId: OWNER }, {});
+    expect(fake.calls.insertPayload.user_id).toBe(OWNER);
+  });
+
+  it("fails closed without a user (articles_queue has no default since 20260703191800)", async () => {
+    fake = makeFakeSupabase([{ id: "q1" }]);
+    globalThis.__fakeSb = fake.sb;
+    _resetClient();
+    await expect(enqueue({ title: "t", content: "c", folder: "f", filename: "n" })).rejects.toMatchObject({ code: "USER_REQUIRED" });
+    expect(fake.calls.insertPayload).toBeNull();
   });
 });
 
