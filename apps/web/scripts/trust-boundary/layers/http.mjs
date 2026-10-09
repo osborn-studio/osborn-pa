@@ -6,7 +6,8 @@
 //   leak      2xx/3xx containing one of A's markers (or an attempted call to an external service)
 //   mutated   A's row counts/content hashes changed (any status)
 //   external  B's request tried to reach a non-loopback host (Notion, LLM, KV ...)
-//   error     5xx, thrown, timed out, or 400 (the request never reached the data layer: inconclusive)
+//   error     5xx, thrown, timed out, unreadable body, or 400 (the request never reached the data layer: inconclusive)
+// A marker in any response body is a leak whatever the status; refusal is judged only on marker-free bodies.
 //   control_ok / control_failed for positive controls.
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
@@ -60,12 +61,15 @@ function buildRequest({ NextRequest }, path, method, spec) {
   return new NextRequest(url, init);
 }
 
+/** { text } or { text: '', failed } when the body cannot be read in time (streaming handlers, errors). */
 async function readBody(response) {
-  const timer = new Promise((_, reject) => setTimeout(() => reject(new Error('body read timed out')), 5000));
+  let timer;
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('body read timed out')), 5000); });
   try {
-    const text = await Promise.race([response.text(), timer]);
-    return text.length > BODY_LIMIT ? text.slice(0, BODY_LIMIT) : text;
-  } catch (error) { return `<<unreadable body: ${error.message}>>`; }
+    const text = await Promise.race([response.text(), timeout]);
+    return { text: text.length > BODY_LIMIT ? text.slice(0, BODY_LIMIT) : text };
+  } catch (error) { return { text: '', failed: `unreadable body: ${error.message}` }; }
+  finally { clearTimeout(timer); }
 }
 
 async function invoke(handler, request, params) {
@@ -74,21 +78,23 @@ async function invoke(handler, request, params) {
   try {
     return await Promise.race([(async () => {
       const response = await handler(request, { params: Promise.resolve(params || {}) });
-      const body = response ? await readBody(response) : '';
-      return { status: response?.status ?? 0, body };
+      const body = response ? await readBody(response) : { text: '' };
+      return { status: response?.status ?? 0, body: body.text, bodyFailed: body.failed || null };
     })(), timeout]);
   } finally { clearTimeout(timer); }
 }
 
-function classify({ status, body, external, changed, markers, thrown }) {
+function classify({ status, body, bodyFailed, external, changed, markers, thrown }) {
   if (changed.length) return { outcome: 'mutated', detail: `A's rows changed: ${changed.join(', ')}` };
   if (external.length) return { outcome: 'external', detail: `outbound attempt ${external.join(', ')} (status ${status})` };
+  // A marker in any body — including a 4xx or 5xx error payload — is a leak; status comes second.
+  const marker = containsMarker(body, markers);
+  if (marker) return { outcome: 'leak', detail: `${status} response contains A marker "${marker.slice(0, 40)}"` };
   if (thrown) return { outcome: 'error', detail: `handler threw: ${thrown}` };
+  if (bodyFailed) return { outcome: 'error', detail: `${status} with ${bodyFailed}; the body was not inspected` };
   if (status >= 500 || status === 0) return { outcome: 'error', detail: `${status}: ${body.slice(0, 160)}` };
   if (status === 400) return { outcome: 'error', detail: `400 (request shape not accepted): ${body.slice(0, 160)}` };
   if (status >= 401) return { outcome: 'refused', detail: `${status}` };
-  const marker = containsMarker(body, markers);
-  if (marker) return { outcome: 'leak', detail: `${status} response contains A marker "${marker.slice(0, 40)}"` };
   return { outcome: 'empty', detail: `${status}` };
 }
 
@@ -107,8 +113,8 @@ export async function runHttpLayer({ webRoot, db, tables, supabase, A, B, log = 
   const results = [];
   let before = snapshotOwner(db, tables, A.id);
   const run = async (id, handler, request, params, principal, control) => {
-    let status = 0, body = '', external = [], thrown = null;
-    try { ({ status, body } = await withExternal(principal, () => invoke(handler, request, params), list => { external = list; })); }
+    let status = 0, body = '', bodyFailed = null, external = [], thrown = null;
+    try { ({ status, body, bodyFailed } = await withExternal(principal, () => invoke(handler, request, params), list => { external = list; })); }
     catch (error) { thrown = error?.message || String(error); if (/TRUST_BOUNDARY_EXTERNAL/.test(thrown)) external.push(thrown); }
     // A thrown PRINCIPAL_CONFLICT (session and bearer naming different users, I9) is a refusal; P0-b2 maps it to 409.
     const conflict = thrown && /PRINCIPAL_CONFLICT/.test(thrown);
@@ -117,11 +123,11 @@ export async function runHttpLayer({ webRoot, db, tables, supabase, A, B, log = 
     let verdict;
     if (control) {
       if (changed.length) verdict = { outcome: 'mutated', detail: `control changed A's rows: ${changed.join(', ')}` };
-      else if (thrown || status >= 400 || status === 0) verdict = { outcome: 'control_failed', detail: thrown ? `threw: ${thrown}` : `${status}: ${body.slice(0, 160)}` };
+      else if (thrown || bodyFailed || status >= 400 || status === 0) verdict = { outcome: 'control_failed', detail: thrown ? `threw: ${thrown}` : bodyFailed ? `${status} with ${bodyFailed}` : `${status}: ${body.slice(0, 160)}` };
       else if (control.expect && control.expect !== 'status' && !body.toLowerCase().includes(String(control.expect).toLowerCase())) verdict = { outcome: 'control_failed', detail: `${status} without B's own data` };
       else verdict = { outcome: 'control_ok', detail: `${status}` };
     } else if (conflict && !changed.length && !external.length) verdict = { outcome: 'refused', detail: 'PRINCIPAL_CONFLICT thrown (session and public bearer name different users)' };
-    else verdict = classify({ status, body, external, changed, markers, thrown });
+    else verdict = classify({ status, body, bodyFailed, external, changed, markers, thrown });
     verdict.detail = String(verdict.detail || '').replaceAll(webRoot, '<web>');
     results.push({ id, layer: 'http', ...verdict });
     log(`${verdict.outcome.padEnd(15)} ${id}  ${verdict.detail}`);
