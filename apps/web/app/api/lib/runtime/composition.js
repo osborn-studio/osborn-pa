@@ -1,9 +1,10 @@
 import { legacyKnowledgeConsumerState } from "../../../../lib/local/legacy-knowledge-consumer-policy.js";
 import { legacyCanonicalIngestEnabled, saveLegacyCapture } from "../knowledge/legacy-capture-adapter.js";
+import { isNonOwnerUser } from "../auth/owner-integration.js";
 import { getServiceSupabase } from "../knowledge/supabase.js";
+import { channelImportEligible, guardLegacySave, importChannelArticle } from "../knowledge/channel-import.js";
 import { createActivityRepository } from "../repositories/activity-supabase.js";
 import { persistCanonical } from "../knowledge/canonical-store.js";
-import { extractAndStoreGrains } from "../knowledge/grain-store.js";
 import { createKnowledgeRepository } from "../repositories/knowledge-supabase.js";
 import { createReviewRepository } from "../repositories/review-supabase.js";
 import { createNotionGoalRepository } from "../repositories/notion-goals.js";
@@ -72,14 +73,25 @@ export function createLifeLinkService() {
   };
 }
 
+const refusal = (code) => ({ error: code, code, statusCode: 409 });
+
 export function createKnowledgeService(scope = {}) {
   return {
-    save: (payload, context = {}) => {
+    save: async (payload, context = {}) => {
       // Production enables owner-only RLS on saved_urls and articles_queue,
       // so a user-scoped save must go through the service client; the
       // repository still stamps user_id and applies scope on every write.
       const userId = context.userId || scope.userId || null;
-      if (legacyCanonicalIngestEnabled(userId)) {
+      // Second-user design §3.3 (P0-c): a resolved user who is not the owner always takes the
+      // canonical ingest (knowledge_capture_legacy → knowledge_capture). The legacy path below —
+      // direct vault write, legacy `pending` articles_queue row, synchronous classification — is
+      // the owner's alone; a non-owner never reaches it, whatever the legacy-ingest flag or the
+      // legacy consumer state says. The canonical RPC's own `waiting_for_body` queue row is the
+      // per-user materialization contract (the same one the owner's capture-v2 captures get); it
+      // is consumed by that user's materializer transport, never by the owner's knowledge-sync,
+      // which dequeues only `status = 'pending' AND user_id = owner`.
+      const nonOwner = isNonOwnerUser(userId);
+      if (nonOwner || legacyCanonicalIngestEnabled(userId)) {
         return saveLegacyCapture(payload, { db: getServiceSupabase(), userId });
       }
       // Do not acknowledge new legacy writes when their consumer is retired.
@@ -91,20 +103,47 @@ export function createKnowledgeService(scope = {}) {
           ? "KNOWLEDGE_INGEST_PAUSED" : consumer.code;
         return { error: code, code, statusCode: 503 };
       }
+      // Legacy-channel saves with a body take the canonical channel import (same shape as IMA),
+      // so Brain, translation and scoring can use them. Bookmarks, overwrite/ask and a database
+      // without the migration fall back to the legacy path below. A retired legacy
+      // consumer pauses both, before any database access (checked above).
+      let preExtracted;
+      if (userId && channelImportEligible(payload)) {
+        const imported = await importChannelArticle(payload, { db: getServiceSupabase(), userId });
+        if (!imported.fallback) return imported;
+        preExtracted = imported.extracted;
+      }
+      // The legacy writes below must never rewrite or re-point an item that already carries a
+      // canonical body (overwrite, URL variants): the guard answers those saves instead.
+      if (userId) {
+        const guarded = await guardLegacySave(payload, { db: getServiceSupabase(), userId });
+        if (guarded) return guarded;
+      }
       const sb = userId ? getServiceSupabase() : null;
       const effScope = userId ? { userId, scopeReads: true } : scope;
       const repo = createKnowledgeRepository(effScope, { supabase: sb });
       const reviewRepo = sb ? createReviewRepository(sb) : null;
       const activityRepo = sb ? createActivityRepository(sb) : null;
-      return saveKnowledge(payload, {
-        repo,
-        reviewRepo,
-        activityRepo,
-        persistCanonical: (args) => persistCanonical(args, effScope),
-        enrichGrains: (args) => extractAndStoreGrains(args, effScope),
-        userId,
-        signal: context.signal,
-      });
+      try {
+        return await saveKnowledge(payload, {
+          repo,
+          reviewRepo,
+          activityRepo,
+          persistCanonical: (args) => persistCanonical(args, effScope),
+          userId,
+          // Defence in depth: the non-owner branch above never gets here, and the service re-derives
+          // the gate from the environment if a caller forgets it.
+          ownerSideEffects: !nonOwner,
+          signal: context.signal,
+          preExtracted,
+        });
+      } catch (error) {
+        // An account behind the legacy write fence (PAK01) or a refused overwrite of an imported
+        // item is a conflict for the caller, not a server error.
+        if (error?.code === "PAK01") return refusal("KNOWLEDGE_CANONICAL_WRITE_REQUIRED");
+        if (error?.code === "CANONICAL_OVERWRITE_UNSUPPORTED") return refusal("CANONICAL_OVERWRITE_UNSUPPORTED");
+        throw error;
+      }
     },
   };
 }

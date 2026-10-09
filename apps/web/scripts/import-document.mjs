@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // import-document.mjs — Import document files (PDF/Word/Excel/PPT) into knowledge base
+// RETIRED: refuses with KNOWLEDGE_LEGACY_WRITER_RETIRED (see main()); kept for reference.
 // Runs on Mac mini (same as extract-article.mjs)
 // Usage: node scripts/import-document.mjs <file-path>
 //
@@ -136,6 +137,12 @@ async function classify(title, content) {
 // ── Main ──
 
 async function main() {
+  // Retired (knowledge loop item 6): this script wrote saved_urls directly, outside the
+  // canonical capture path, which the legacy write fence refuses. Capture via /api/knowledge-save.
+  console.error(JSON.stringify({ ok: false, code: "KNOWLEDGE_LEGACY_WRITER_RETIRED", use: "/api/knowledge-save" }));
+  process.exitCode = 2;
+  return;
+  // eslint-disable-next-line no-unreachable
   loadScriptEnv();
   const VAULT = getVaultRoot();
   const sb = getSupabaseClient();

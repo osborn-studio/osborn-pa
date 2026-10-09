@@ -90,12 +90,16 @@ for (const [method, handler] of [['GET', GET], ['PUT', PUT]]) describe(`${method
     mocks.user.mockResolvedValue({ data: { user: null } });
     await expectEarly(handler, request(method, { headers: { authorization: 'Bearer test-public' } }), 401, 'unauthorized');
   });
-  it('keeps private bearer and session precedence', async () => {
+  it('keeps private bearer auth; another user\'s session next to the owner\'s bearer is a conflict', async () => {
     mocks.user.mockResolvedValue({ data: { user: null } });
     expect((await handler(request(method, { headers: { ...MATCH, authorization: 'Bearer test-private' } }))).status).toBe(200);
+    // P0-b1 (I9): a session and a bearer naming different users is a PRINCIPAL_CONFLICT refusal; the owner's
+    // private bearer always maps to the owner, so session B can no longer "win" over it (resolve-user.test.js).
     mocks.user.mockResolvedValue({ data: { user: { id: B } } });
     mocks.db.mockClear();
-    await expectEarly(handler, request(method, { headers: { ...MATCH, authorization: 'Bearer test-private' } }), 409, 'principal_changed');
+    await expectEarly(handler, request(method, { headers: { ...MATCH, authorization: 'Bearer test-private' } }), 401, 'unauthorized');
+    mocks.db.mockClear();
+    await expectEarly(handler, request(method, { headers: MATCH }), 409, 'principal_changed');
   });
   it.each([{'if-match': ''}, MATCH, {'if-none-match': '*'}, {'if-none-match': 'invalid'}])('never downgrades condition-only requests %j', async headers => {
     await expectEarly(handler, request(method, { protocol: null, principal: null, headers }), 400, 'protocol_required');

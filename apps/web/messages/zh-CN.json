@@ -186,7 +186,26 @@
     "connectionFailed": "连接失败",
     "signOut": "退出登录",
     "language": "语言 / Language",
-    "languageHint": "切换后界面立即生效"
+    "languageHint": "切换后界面立即生效",
+    "channelsTitle": "渠道绑定",
+    "channels": "渠道绑定",
+    "channelsHint": "绑定你的 Telegram，让 bot 只响应你本人，摘要与提醒只发到你的私聊。",
+    "manageChannels": "管理渠道绑定 →",
+    "telegramBinding": "Telegram",
+    "telegramBindingHint": "绑定后，bot 只响应这个 Telegram 账号在私聊里发的消息；每周知识摘要与 Brain 提醒也只发到这里。",
+    "telegramBound": "已绑定 Telegram 用户：",
+    "telegramUnverified": "绑定待重新验证：",
+    "telegramNotBound": "尚未绑定 Telegram。",
+    "bindTelegram": "绑定 Telegram",
+    "unbindTelegram": "解除绑定",
+    "telegramUnbound": "已解除 Telegram 绑定",
+    "linkInstructions": "在 Telegram 里私聊 bot，发送下面这条命令（10 分钟内有效，只能用一次）：",
+    "copyCommand": "复制命令",
+    "copied": "已复制",
+    "linkExpires": "{time} 前有效",
+    "linkOnceHint": "这段命令只显示一次；离开本页后需要重新生成。",
+    "channelLoadFailed": "无法读取渠道绑定，请刷新重试",
+    "channelActionFailed": "操作失败，请稍后重试"
   },
   "strategicRadar": {
     "title": "战略盲区雷达",
@@ -336,5 +355,10 @@
     "unavailable": "数据暂不可用。",
     "unknown": "数据暂不可用，不能据此判断为零。",
     "cached": "本地缓存，尚未联网验证。"
+  },
+  "localData": {
+    "quarantineNotice": "升级前有 {count} 条未同步的变更无法发送，已隔离保存在本浏览器。",
+    "exportQuarantine": "导出 JSON",
+    "dismiss": "知道了"
   }
 }

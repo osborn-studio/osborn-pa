@@ -6,8 +6,9 @@
 // the daily decision engine (via the adapter) may project a subset into
 // PA Cloud through toCloudSummary.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadSlot, saveSlot } from '../../lib/life-horizon-store';
+import { useLocalScope } from '../useLocalScope';
 
 const DEFAULTS = {
   sleepMinutes: 420,
@@ -146,15 +147,29 @@ export default function SignalsView() {
   const [values, setValues] = useState(DEFAULTS);
   const [savedAt, setSavedAt] = useState(null);
   const [hydrated, setHydrated] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
 
+  const { ready: scopeReady, userId: scopeUser, verified: scopeVerified } = useLocalScope();
+  // Per-user slots (design §3.7): hydrate for the current account; start over when the account
+  // changes (another tab may have switched). When the SAME account merely becomes verified
+  // (reconnect adopts the legacy slot), re-hydrate only a pristine form: unsaved edits are kept.
+  const latestValues = useRef(values);
+  latestValues.current = values;
+  const hydratedFor = useRef(undefined);
+  const hydratedSnapshot = useRef(null);
   useEffect(() => {
+    if (!scopeReady) { setHydrated(false); return; }
+    const userChanged = hydratedFor.current !== scopeUser;
+    const pristine = hydratedSnapshot.current === null || JSON.stringify(latestValues.current) === hydratedSnapshot.current;
+    if (!userChanged && !pristine) return;
     const stored = loadSlot('signals');
-    if (stored && typeof stored === 'object') {
-      setValues((current) => ({ ...current, ...stored }));
-      if (typeof stored.updatedAt === 'string') setSavedAt(stored.updatedAt);
-    }
+    const next = stored && typeof stored === 'object' ? { ...DEFAULTS, ...stored } : DEFAULTS;
+    setValues(next);
+    setSavedAt(stored && typeof stored.updatedAt === 'string' ? stored.updatedAt : null);
     setHydrated(true);
-  }, []);
+    hydratedFor.current = scopeUser;
+    hydratedSnapshot.current = JSON.stringify(next);
+  }, [scopeReady, scopeUser, scopeVerified]); // verified: legacy device-only slots were adopted
 
   const set = useCallback((key, value) => {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -172,7 +187,10 @@ export default function SignalsView() {
     (event) => {
       if (event && typeof event.preventDefault === 'function') event.preventDefault();
       const nextAt = new Date().toISOString();
-      saveSlot('signals', { ...values, updatedAt: nextAt });
+      // Slots are per signed-in user: without a known account nothing is stored, and that is reported.
+      const saved = saveSlot('signals', { ...values, updatedAt: nextAt });
+      setSaveFailed(!saved);
+      if (!saved) return;
       setSavedAt(nextAt);
     },
     [values],
@@ -359,9 +377,10 @@ export default function SignalsView() {
       </section>
 
       <div style={SAVE_ROW}>
-        <button type="submit" style={SAVE_BUTTON} aria-label="将今日信号保存到本地设备">
+        <button type="submit" style={SAVE_BUTTON} aria-label="将今日信号保存到本地设备" disabled={!hydrated || !scopeUser}>
           保存到本地
         </button>
+        {saveFailed && <p role="alert" style={HINT}>未保存：尚未确认登录账号，请稍后重试。</p>}
         <p style={HINT}>
           {hydrated
             ? savedAt

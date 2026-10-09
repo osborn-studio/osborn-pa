@@ -1,7 +1,15 @@
 'use client';
+// app/clip/page.js — quick clip page for a signed-in browser (second-user design §3.3, P0-c).
+// The page embeds no bearer: /api/knowledge-save is called with the session cookie from this
+// same-origin page, and the server resolves the signed-in user (a non-owner is saved canonical-only).
 import { useState, useEffect } from 'react';
 
-const TOKEN = process.env.NEXT_PUBLIC_INBOX_TOKEN;
+const SAVE_OPTIONS = (body) => ({
+  method: 'POST',
+  credentials: 'same-origin',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(body),
+});
 
 export default function ClipPage() {
   const [url, setUrl] = useState('');
@@ -20,15 +28,15 @@ export default function ClipPage() {
     }
   }, []);
 
-  const saveUrl = async (targetUrl) => {
-    if (!targetUrl || !TOKEN) return;
+  const save = async (body) => {
     setStatus('saving');
     try {
-      const res = await fetch('/api/knowledge-save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
-        body: JSON.stringify({ type: 'url', content: targetUrl, channel: 'mobile_clip' }),
-      });
+      const res = await fetch('/api/knowledge-save', SAVE_OPTIONS(body));
+      if (res.status === 401) {
+        setResult({ error: '请先登录', login: true });
+        setStatus('error');
+        return;
+      }
       const data = await res.json();
       setResult(data);
       if (data.ok) {
@@ -42,23 +50,8 @@ export default function ClipPage() {
     }
   };
 
-  const saveText = async (text) => {
-    if (!text || !TOKEN) return;
-    setStatus('saving');
-    try {
-      const res = await fetch('/api/knowledge-save', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TOKEN}` },
-        body: JSON.stringify({ type: 'text', content: text, channel: 'mobile_clip' }),
-      });
-      const data = await res.json();
-      setResult(data);
-      setStatus(data.ok ? 'saved' : 'error');
-    } catch (err) {
-      setResult({ error: err.message });
-      setStatus('error');
-    }
-  };
+  const saveUrl = (targetUrl) => { if (targetUrl) return save({ type: 'url', content: targetUrl, channel: 'mobile_clip' }); };
+  const saveText = (text) => { if (text) return save({ type: 'text', content: text, channel: 'mobile_clip' }); };
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -138,7 +131,12 @@ export default function ClipPage() {
                 )}
               </>
             )}
-            {status === 'error' && <p style={{ ...S.resultTitle, color: 'var(--red)' }}>❌ {result.error || '保存失败'}</p>}
+            {status === 'error' && (
+              <>
+                <p style={{ ...S.resultTitle, color: 'var(--red)' }}>❌ {result.error || '保存失败'}</p>
+                {result.login && <a href="/login?next=/clip" style={S.resultLink}>去登录 →</a>}
+              </>
+            )}
           </div>
         )}
 

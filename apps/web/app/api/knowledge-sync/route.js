@@ -1,6 +1,9 @@
 // app/api/knowledge-sync/route.js — Queue consumer: sync pending articles to Obsidian
 // Called by Mac mini cron every 5 minutes (or manually)
-// POST /api/knowledge-sync  (Authorization: Bearer INBOX_TOKEN)
+// POST /api/knowledge-sync  (Authorization: Bearer INTEGRATION_TOKEN, its registered
+// service_principal:owner_integration successor, or the owner session — privilegedAuth; the public
+// INBOX_TOKEN is refused). The consumer writes the OWNER's vault: `dequeue` takes only the owner's
+// rows and logs a counter if a non-owner row ever appears (second-user design §3.3, P0-c).
 
 import { resolveLegacyVaultFile } from "../../../lib/local/legacy-vault-path.js";
 import { legacyKnowledgeConsumerState } from "../../../lib/local/legacy-knowledge-consumer-policy.js";

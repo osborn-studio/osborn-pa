@@ -1,9 +1,10 @@
 import { machineBadge } from './verdict.js';
+import { featureEnabled } from '../auth/feature-flag.js';
 
 // Reader list badges: the overall score and reading verdict of each listed article's latest
 // live analysis. Best effort — a failed status read leaves the list exactly as it was.
 export async function attachMachineBadges(articles, { db, getDb, userId, env = process.env, timeoutMs = 3000 }) {
-  if (env.BRAIN_MACHINE_ENABLED !== 'owner' || !userId || !articles?.length) return articles;
+  if (!articles?.length || !(await featureEnabled('BRAIN_MACHINE_ENABLED', userId, env))) return articles;
   let timer;
   try {
     const request = (db ?? getDb()).rpc('brain_machine_article_status', {

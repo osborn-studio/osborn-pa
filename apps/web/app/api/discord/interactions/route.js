@@ -4,6 +4,7 @@
 // Docs: https://discord.com/developers/docs/interactions/receiving-and-responding
 
 import { NextResponse } from "next/server";
+import { ownerIntegrationAuthorization } from "../../lib/auth/owner-integration.js";
 
 // ── Ed25519 verification ──
 async function verifyDiscordSignature(req) {
@@ -45,22 +46,21 @@ function hexToUint8Array(hex) {
 }
 
 // ── Knowledge Pipeline calls ──
+// Downstream calls act as the owner through the owner_integration bearer (P0-c), never INBOX_TOKEN.
 async function knowledgeSave(content, type, channel) {
-  const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
   const appUrl = process.env.APP_URL || "https://osbornpa.com";
   const res = await fetch(`${appUrl}/api/knowledge-save`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    headers: { "Content-Type": "application/json", Authorization: ownerIntegrationAuthorization() },
     body: JSON.stringify({ type, content, channel }),
   });
   return res.json();
 }
 
 async function knowledgeStats() {
-  const token = process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
   const appUrl = process.env.APP_URL || "https://osbornpa.com";
   const res = await fetch(`${appUrl}/api/knowledge-stats`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: ownerIntegrationAuthorization() },
   });
   return res.json();
 }

@@ -14,9 +14,12 @@ const reply = (body,status=200) => {
   return new Response(serialized,{status,headers:{'Content-Type':'application/json','Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'}});
 };
 const errors = new Set(['MATERIALIZATION_EPOCH_CHANGED','MATERIALIZATION_UNAVAILABLE','MATERIALIZATION_PATH_CONFLICT',
-  'MATERIALIZATION_LEGACY_WRITER_ACTIVE','MATERIALIZATION_DEVICE_REQUIRED','MATERIALIZATION_SNAPSHOT_CHANGED','MATERIALIZATION_QUEUE_CONFLICT']);
+  'MATERIALIZATION_LEGACY_WRITER_ACTIVE','MATERIALIZATION_DEVICE_REQUIRED','MATERIALIZATION_SNAPSHOT_CHANGED','MATERIALIZATION_QUEUE_CONFLICT',
+  'MATERIALIZATION_GRANT_INACTIVE']);
+// An owner/device grant lasts at most 90 days (database and deployment windows both apply).
+const MAX_WINDOW_SECONDS=90*86400;
 
-// A single short-lived owner/device grant. Never forward arbitrary RPC names or scope.
+// A single owner/device grant. Never forward arbitrary RPC names or scope.
 export function createMaterializationHandler({env=()=>process.env, rpc, now=()=>Date.now()}) {
   return async request => {
     try {
@@ -26,21 +29,22 @@ export function createMaterializationHandler({env=()=>process.env, rpc, now=()=>
         || !integer(e.PA_MATERIALIZER_NOT_BEFORE) || !integer(e.PA_MATERIALIZER_EXPIRES_AT)
         || Number(e.PA_MATERIALIZER_NOT_BEFORE)>at || Number(e.PA_MATERIALIZER_EXPIRES_AT)<=at
         || Number(e.PA_MATERIALIZER_EXPIRES_AT)<=Number(e.PA_MATERIALIZER_NOT_BEFORE)
-        || Number(e.PA_MATERIALIZER_EXPIRES_AT)-Number(e.PA_MATERIALIZER_NOT_BEFORE)>86400) fail('MATERIALIZATION_TRANSPORT_UNAVAILABLE',503);
+        || Number(e.PA_MATERIALIZER_EXPIRES_AT)-Number(e.PA_MATERIALIZER_NOT_BEFORE)>MAX_WINDOW_SECONDS) fail('MATERIALIZATION_TRANSPORT_UNAVAILABLE',503);
       if (request.headers.has('origin')) fail('MATERIALIZATION_UNAUTHORIZED',401);
       const token=/^Bearer ([A-Za-z0-9_-]{43,128})$/.exec(request.headers.get('authorization')||'')?.[1];
       if (!token || !timingSafeEqual(createHash('sha256').update(token).digest(),Buffer.from(e.PA_MATERIALIZER_TOKEN_SHA256,'hex'))) fail('MATERIALIZATION_UNAUTHORIZED',401);
       const body=await readJSON(request);
       exact(body,['version','operation','params']);
       if(body.version!==1) fail('MATERIALIZATION_INPUT_INVALID');
-      const fields={list:['p_user','p_epoch','p_after','p_limit'],snapshot:['p_user','p_epoch','p_item'],ack:['p_user','p_epoch','p_device','p_item','p_snapshot_token','p_document_hash']};
+      const fields={list:['p_user','p_epoch','p_after','p_limit'],list_pending:['p_user','p_epoch','p_device','p_after','p_limit'],snapshot:['p_user','p_epoch','p_item'],ack:['p_user','p_epoch','p_device','p_item','p_snapshot_token','p_document_hash']};
       if(typeof body.operation!=='string' || !Object.hasOwn(fields,body.operation)) fail('MATERIALIZATION_INPUT_INVALID');
       const p=body.params; exact(p,fields[body.operation]);
       if(p.p_user!==e.OWNER_USER_ID || p.p_epoch!==Number(e.PA_MATERIALIZER_EPOCH)
-        || (body.operation==='ack' && p.p_device!==e.PA_MATERIALIZER_DEVICE_ID)) fail('MATERIALIZATION_SCOPE_MISMATCH',403);
+        || ((body.operation==='ack' || body.operation==='list_pending') && p.p_device!==e.PA_MATERIALIZER_DEVICE_ID)) fail('MATERIALIZATION_SCOPE_MISMATCH',403);
       const params={p_user:e.OWNER_USER_ID,p_epoch:Number(e.PA_MATERIALIZER_EPOCH)};
-      if(body.operation==='list') {
-        if((p.p_after!==null && !uuid(p.p_after)) || !Number.isInteger(p.p_limit) || p.p_limit<1 || p.p_limit>25) fail('MATERIALIZATION_INPUT_INVALID');
+      if(body.operation==='list' || body.operation==='list_pending') {
+        if((p.p_after!==null && !uuid(p.p_after)) || !Number.isInteger(p.p_limit) || p.p_limit<1 || p.p_limit>100) fail('MATERIALIZATION_INPUT_INVALID');
+        if(body.operation==='list_pending') params.p_device=e.PA_MATERIALIZER_DEVICE_ID;
         Object.assign(params,{p_after:p.p_after,p_limit:p.p_limit});
       } else {
         if(!uuid(p.p_item)) fail('MATERIALIZATION_INPUT_INVALID');

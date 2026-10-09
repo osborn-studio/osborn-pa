@@ -101,6 +101,21 @@ describe("privilegedBearerAuth / privilegedAuth", () => {
     expect(await privilegedAuth(req(null), { resolveAuthorizedUserImpl: sessionNo })).toBe(false);
   });
 
+  it("privilegedAuth accepts the owner_integration service principal resolved to the owner, and asks the resolver for exactly that kind", async () => {
+    const resolver = vi.fn(async () => ({ userId: "user-1", source: "service_principal" }));
+    expect(await privilegedAuth(req("Bearer AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"), { resolveAuthorizedUserImpl: resolver })).toBe(true);
+    expect(resolver.mock.calls[0][1]).toMatchObject({ inboxToken: null, integrationToken: null, cronSecret: null,
+      principals: { service_principal: ["owner_integration"] } });
+    expect(resolver.mock.calls[0][1].principals.api_token).toBeUndefined();
+  });
+
+  it("privilegedAuth rejects a service principal or personal token that does not resolve to the owner", async () => {
+    const other = async () => ({ userId: "user-2", source: "service_principal" });
+    expect(await privilegedAuth(req("Bearer x"), { resolveAuthorizedUserImpl: other })).toBe(false);
+    const token = async () => ({ userId: "user-1", source: "api_token" });
+    expect(await privilegedAuth(req("Bearer x"), { resolveAuthorizedUserImpl: token })).toBe(false);
+  });
+
   it("privilegedAuth fails closed when session resolution throws", async () => {
     const boom = async () => { throw new Error("no cookie context"); };
     expect(await privilegedAuth(req(null), { resolveAuthorizedUserImpl: boom })).toBe(false);

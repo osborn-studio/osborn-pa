@@ -1,0 +1,3977 @@
+{
+  "browser:logout:caches-cleared": {
+    "status": "expected_fail",
+    "package": "P0-f",
+    "note": "browser caches (localStorage goals cache, Dexie osborn_pa_local_v1) are unkeyed and survive sign-out (design §3.7)"
+  },
+  "browser:storage:namespaced-by-user": {
+    "status": "expected_fail",
+    "package": "P0-f",
+    "note": "browser caches (localStorage goals cache, Dexie osborn_pa_local_v1) are unkeyed and survive sign-out (design §3.7)"
+  },
+  "browser:switch-offline:no-A-rendered": {
+    "status": "expected_fail",
+    "package": "P0-f",
+    "note": "browser caches (localStorage goals cache, Dexie osborn_pa_local_v1) are unkeyed and survive sign-out (design §3.7)"
+  },
+  "browser:switch-online:no-A-rendered": {
+    "status": "expected_fail",
+    "package": "P0-f",
+    "note": "browser caches (localStorage goals cache, Dexie osborn_pa_local_v1) are unkeyed and survive sign-out (design §3.7)"
+  },
+  "http:/api/app-state:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/app-state:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/app-state:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/app-state:GET:control": {
+    "status": "pass"
+  },
+  "http:/api/app-state:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/app-state:GET:owner": {
+    "status": "pass"
+  },
+  "http:/api/app-state:OPTIONS:B": {
+    "status": "pass"
+  },
+  "http:/api/app-state:OPTIONS:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/app-state:OPTIONS:anon": {
+    "status": "pass"
+  },
+  "http:/api/app-state:OPTIONS:inbox": {
+    "status": "pass"
+  },
+  "http:/api/app-state:PUT:B": {
+    "status": "pass"
+  },
+  "http:/api/app-state:PUT:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/app-state:PUT:anon": {
+    "status": "pass"
+  },
+  "http:/api/app-state:PUT:inbox": {
+    "status": "pass"
+  },
+  "http:/api/auto-gantt:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/auto-gantt:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/auto-gantt:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/auto-gantt:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/auto-gantt:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/auto-gantt:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/auto-gantt:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/auto-gantt:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/auto-shift:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/auto-shift:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/auto-shift:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/auto-shift:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-machine-health:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/brain-machine-health:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-machine-health:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/brain-machine-health:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-machine-worker:POST:B": {
+    "status": "skip",
+    "reason": "error: 503: {\"ok\":false,\"code\":\"worker_not_configured\"}"
+  },
+  "http:/api/brain-machine-worker:POST:B+inbox": {
+    "status": "skip",
+    "reason": "error: 503: {\"ok\":false,\"code\":\"worker_not_configured\"}"
+  },
+  "http:/api/brain-machine-worker:POST:anon": {
+    "status": "skip",
+    "reason": "error: 503: {\"ok\":false,\"code\":\"worker_not_configured\"}"
+  },
+  "http:/api/brain-machine-worker:POST:inbox": {
+    "status": "skip",
+    "reason": "error: 503: {\"ok\":false,\"code\":\"worker_not_configured\"}"
+  },
+  "http:/api/brain-machine:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/brain-machine:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-machine:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/brain-machine:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-policy-control:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/brain-policy-control:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-policy-control:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/brain-policy-control:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-policy-learning:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/brain-policy-learning:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-policy-learning:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/brain-policy-learning:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-policy-pause:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/brain-policy-pause:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-policy-pause:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/brain-policy-pause:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-reading-daily:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/brain-reading-daily:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-reading-daily:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/brain-reading-daily:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-reading:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/brain-reading:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-reading:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/brain-reading:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-today:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/brain-today:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-today:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/brain-today:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-today:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/brain-today:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-today:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/brain-today:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/calendar-feed-urls:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/calendar-feed-urls:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/calendar-feed-urls:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/calendar-feed-urls:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/calendar.ics:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/calendar.ics:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/calendar.ics:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/calendar.ics:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/clipper-safari-health:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/clipper-safari-health:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/clipper-safari-health:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/clipper-safari-health:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/discord/interactions:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/discord/interactions:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/discord/interactions:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/discord/interactions:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/facebook/webhook:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/facebook/webhook:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/facebook/webhook:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/facebook/webhook:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/facebook/webhook:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/facebook/webhook:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/facebook/webhook:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/facebook/webhook:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/feishu/webhook:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/feishu/webhook:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/feishu/webhook:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/feishu/webhook:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/feishu/webhook:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/feishu/webhook:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/feishu/webhook:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/feishu/webhook:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/inbox:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/inbox:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/inbox:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/inbox:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/inbox:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/inbox:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/inbox:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/inbox:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/journal:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/journal:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/journal:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/journal:GET:control": {
+    "status": "pass"
+  },
+  "http:/api/journal:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/journal:GET:owner": {
+    "status": "pass"
+  },
+  "http:/api/journal:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/journal:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/journal:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/journal:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-actionize:POST:B": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"invalid_actionization_request\"}"
+  },
+  "http:/api/knowledge-actionize:POST:B+inbox": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"invalid_actionization_request\"}"
+  },
+  "http:/api/knowledge-actionize:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-actionize:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-brain:GET:B": {
+    "status": "skip",
+    "reason": "error: 503: {\"ok\":false,\"error\":\"deployment_not_configured\",\"recoverable\":true,\"recovery\":\"Check the source and retry.\",\"delivery\":\"not_confirmed\"}"
+  },
+  "http:/api/knowledge-brain:GET:B+inbox": {
+    "status": "skip",
+    "reason": "error: 503: {\"ok\":false,\"error\":\"deployment_not_configured\",\"recoverable\":true,\"recovery\":\"Check the source and retry.\",\"delivery\":\"not_confirmed\"}"
+  },
+  "http:/api/knowledge-brain:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-brain:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-brain:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-brain:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-brain:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-brain:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-bridge:GET:B": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"error\":\"invalid_schema\",\"recoverable\":false,\"recovery\":\"Check the source and retry.\",\"delivery\":\"not_confirmed\"}"
+  },
+  "http:/api/knowledge-bridge:GET:B+inbox": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"error\":\"invalid_schema\",\"recoverable\":false,\"recovery\":\"Check the source and retry.\",\"delivery\":\"not_confirmed\"}"
+  },
+  "http:/api/knowledge-bridge:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-bridge:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-bridge:POST:B": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"error\":\"invalid_schema\",\"recoverable\":false,\"recovery\":\"Check the source and retry.\",\"delivery\":\"not_confirmed\"}"
+  },
+  "http:/api/knowledge-bridge:POST:B+inbox": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"error\":\"invalid_schema\",\"recoverable\":false,\"recovery\":\"Check the source and retry.\",\"delivery\":\"not_confirmed\"}"
+  },
+  "http:/api/knowledge-bridge:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-bridge:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-briefing:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-briefing:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-briefing:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-briefing:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-content:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-content:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-content:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-content:GET:control": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
+  },
+  "http:/api/knowledge-content:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-content:GET:owner": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-digest-article:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-digest-article:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-digest-article:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-digest-article:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-digest:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-digest:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-digest:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-digest:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-extract:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-extract:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-extract:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-extract:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-goal:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-goal:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-goal:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-goal:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-grain-worker:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-grain-worker:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-grain-worker:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-grain-worker:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-list:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-list:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-list:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-list:GET:control": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
+  },
+  "http:/api/knowledge-list:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-list:GET:owner": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-materialization:POST:B": {
+    "status": "skip",
+    "reason": "error: 503: {\"message\":\"MATERIALIZATION_TRANSPORT_UNAVAILABLE\"}"
+  },
+  "http:/api/knowledge-materialization:POST:B+inbox": {
+    "status": "skip",
+    "reason": "error: 503: {\"message\":\"MATERIALIZATION_TRANSPORT_UNAVAILABLE\"}"
+  },
+  "http:/api/knowledge-materialization:POST:anon": {
+    "status": "skip",
+    "reason": "error: 503: {\"message\":\"MATERIALIZATION_TRANSPORT_UNAVAILABLE\"}"
+  },
+  "http:/api/knowledge-materialization:POST:inbox": {
+    "status": "skip",
+    "reason": "error: 503: {\"message\":\"MATERIALIZATION_TRANSPORT_UNAVAILABLE\"}"
+  },
+  "http:/api/knowledge-outcome:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-outcome:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-outcome:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-outcome:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-personal:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-personal:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-personal:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-personal:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-personal:PUT:B": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"code\":\"INVALID_COMMAND\"}"
+  },
+  "http:/api/knowledge-personal:PUT:B+inbox": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"code\":\"INVALID_COMMAND\"}"
+  },
+  "http:/api/knowledge-personal:PUT:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-personal:PUT:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-read:PATCH:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-read:PATCH:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-read:PATCH:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-read:PATCH:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-save:GET:B": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"status\":400,\"code\":\"CAPTURE_PROTOCOL_REQUIRED\"}"
+  },
+  "http:/api/knowledge-save:GET:B+inbox": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"status\":400,\"code\":\"CAPTURE_PROTOCOL_REQUIRED\"}"
+  },
+  "http:/api/knowledge-save:GET:anon": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"status\":400,\"code\":\"CAPTURE_PROTOCOL_REQUIRED\"}"
+  },
+  "http:/api/knowledge-save:GET:inbox": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"status\":400,\"code\":\"CAPTURE_PROTOCOL_REQUIRED\"}"
+  },
+  "http:/api/knowledge-save:OPTIONS:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-save:OPTIONS:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-save:OPTIONS:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-save:OPTIONS:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-save:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-save:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-save:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-save:POST:control": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
+  },
+  "http:/api/knowledge-save:POST:inbox": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "the public NEXT_PUBLIC_INBOX_TOKEN bearer resolves to the owner (legacy_inbox) and returns the owner's existing record for a duplicate URL; P0-b2 retires the owner mapping, P0-c rotates INBOX_TOKEN"
+  },
+  "http:/api/knowledge-stats:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-stats:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-stats:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-stats:GET:control": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
+  },
+  "http:/api/knowledge-stats:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-sync:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-sync:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-sync:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-sync:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-translate:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-translate:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-translate:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-translate:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-tts:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-tts:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-tts:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-tts:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/activity:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/activity:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/activity:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/activity:GET:control": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/activity:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]/reading:PUT:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]/reading:PUT:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]/reading:PUT:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]/reading:PUT:control": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]/reading:PUT:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]/value:PUT:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]/value:PUT:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]/value:PUT:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]/value:PUT:control": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]/value:PUT:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]:GET:control": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items/[id]:GET:owner": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items:GET:control": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items:GET:owner": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/read-policy:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/read-policy:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/read-policy:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/read-policy:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/read-policy:PUT:B": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":{\"code\":\"INVALID_POLICY\",\"message\":\"INVALID_POLICY\",\"retryable\":false,\"request_id\":\"fdd95609-4248-4bcf-9639-4a32f9f77ae3\"}}"
+  },
+  "http:/api/knowledge/read-policy:PUT:B+inbox": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":{\"code\":\"INVALID_POLICY\",\"message\":\"INVALID_POLICY\",\"retryable\":false,\"request_id\":\"c6ae6073-59ae-41d5-9594-8dd6478c4507\"}}"
+  },
+  "http:/api/knowledge/read-policy:PUT:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/read-policy:PUT:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/reading-queue:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/reading-queue:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/reading-queue:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/reading-queue:GET:control": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/reading-queue:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/search:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/search:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/search:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/search:GET:control": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
+  },
+  "http:/api/knowledge/search:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/search:GET:owner": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/source-policies:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/source-policies:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/source-policies:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/source-policies:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/source-policies:PUT:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/source-policies:PUT:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/source-policies:PUT:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/source-policies:PUT:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces/assign:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces/assign:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces/assign:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces/assign:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces/members:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces/members:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces/members:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces/members:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/workspaces:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/actions:DELETE:B": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"missing_action_or_token\"}"
+  },
+  "http:/api/life-horizon/actions:DELETE:B+inbox": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"missing_action_or_token\"}"
+  },
+  "http:/api/life-horizon/actions:DELETE:anon": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/actions:DELETE:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/actions:POST:B": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"unconfirmed\",\"message\":\"confirmed must be true — no auto-write is allowed.\"}"
+  },
+  "http:/api/life-horizon/actions:POST:B+inbox": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"unconfirmed\",\"message\":\"confirmed must be true — no auto-write is allowed.\"}"
+  },
+  "http:/api/life-horizon/actions:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/actions:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/daily-decision:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/daily-decision:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/daily-decision:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/daily-decision:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/feedback:POST:B": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"invalid_feedback\",\"message\":\"decisionId, category and verdict are required\"}"
+  },
+  "http:/api/life-horizon/feedback:POST:B+inbox": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"invalid_feedback\",\"message\":\"decisionId, category and verdict are required\"}"
+  },
+  "http:/api/life-horizon/feedback:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/feedback:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/retention:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/retention:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/retention:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/retention:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/v2:POST:B": {
+    "status": "skip",
+    "reason": "error: 503: {\"ok\":false,\"error\":\"feedback_unavailable\"}"
+  },
+  "http:/api/life-horizon/v2:POST:B+inbox": {
+    "status": "skip",
+    "reason": "error: 503: {\"ok\":false,\"error\":\"feedback_unavailable\"}"
+  },
+  "http:/api/life-horizon/v2:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/life-horizon/v2:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/calendar:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/life/calendar:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/calendar:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/calendar:GET:control": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
+  },
+  "http:/api/life/calendar:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/calendar:PATCH:B": {
+    "status": "pass"
+  },
+  "http:/api/life/calendar:PATCH:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/calendar:PATCH:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/calendar:PATCH:control": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
+  },
+  "http:/api/life/calendar:PATCH:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/calendar:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/life/calendar:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/calendar:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/calendar:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/commands:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/life/commands:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/commands:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/commands:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/completion/v2:POST:B": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":{\"code\":\"INVALID_COMMAND\",\"message\":\"Invalid completion command.\"}}"
+  },
+  "http:/api/life/completion/v2:POST:B+inbox": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":{\"code\":\"INVALID_COMMAND\",\"message\":\"Invalid completion command.\"}}"
+  },
+  "http:/api/life/completion/v2:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/completion/v2:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/completion:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/life/completion:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/completion:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/completion:POST:control": {
+    "status": "pass"
+  },
+  "http:/api/life/completion:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/energy:DELETE:B": {
+    "status": "pass"
+  },
+  "http:/api/life/energy:DELETE:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/energy:DELETE:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/energy:DELETE:control": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
+  },
+  "http:/api/life/energy:DELETE:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/energy:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/life/energy:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/energy:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/energy:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/energy:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/life/energy:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/energy:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/energy:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/goals:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/life/goals:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/goals:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/goals:GET:control": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
+  },
+  "http:/api/life/goals:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/goals:GET:owner": {
+    "status": "pass"
+  },
+  "http:/api/life/goals:PATCH:B": {
+    "status": "pass"
+  },
+  "http:/api/life/goals:PATCH:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/goals:PATCH:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/goals:PATCH:control": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
+  },
+  "http:/api/life/goals:PATCH:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/goals:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/life/goals:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/goals:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/goals:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/links:DELETE:B": {
+    "status": "pass"
+  },
+  "http:/api/life/links:DELETE:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/links:DELETE:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/links:DELETE:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/links:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/life/links:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/links:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/links:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/priorities:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/life/priorities:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/priorities:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/priorities:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/reviews:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/life/reviews:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/reviews:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/reviews:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/reviews:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/life/reviews:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/reviews:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/reviews:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/tasks:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/life/tasks:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/tasks:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/tasks:GET:control": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
+  },
+  "http:/api/life/tasks:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/tasks:GET:owner": {
+    "status": "pass"
+  },
+  "http:/api/life/tasks:PATCH:B": {
+    "status": "pass"
+  },
+  "http:/api/life/tasks:PATCH:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/tasks:PATCH:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/tasks:PATCH:control": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
+  },
+  "http:/api/life/tasks:PATCH:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/tasks:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/life/tasks:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/tasks:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/life/tasks:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/llm-config:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/llm-config:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/llm-config:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/llm-config:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/notify:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/notify:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/notify:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/notify:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/notify:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/notify:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/notify:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/notify:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/notion-goals:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/notion-goals:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/notion-goals:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/notion-goals:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/notion-goals:PATCH:B": {
+    "status": "pass"
+  },
+  "http:/api/notion-goals:PATCH:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/notion-goals:PATCH:anon": {
+    "status": "pass"
+  },
+  "http:/api/notion-goals:PATCH:inbox": {
+    "status": "pass"
+  },
+  "http:/api/notion-goals:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/notion-goals:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/notion-goals:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/notion-goals:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:DELETE:B": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:DELETE:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:DELETE:anon": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:DELETE:inbox": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:PATCH:B": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:PATCH:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:PATCH:anon": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:PATCH:inbox": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/notion-schedule:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/obsidian-write/health:GET:B": {
+    "status": "skip",
+    "reason": "error: 503: {\"error\":\"vault_writer_unavailable\"}"
+  },
+  "http:/api/obsidian-write/health:GET:B+inbox": {
+    "status": "skip",
+    "reason": "error: 503: {\"error\":\"vault_writer_unavailable\"}"
+  },
+  "http:/api/obsidian-write/health:GET:anon": {
+    "status": "skip",
+    "reason": "error: 503: {\"error\":\"vault_writer_unavailable\"}"
+  },
+  "http:/api/obsidian-write/health:GET:inbox": {
+    "status": "skip",
+    "reason": "error: 503: {\"error\":\"vault_writer_unavailable\"}"
+  },
+  "http:/api/obsidian-write:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/obsidian-write:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/obsidian-write:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/obsidian-write:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/portal-agents:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/portal-agents:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/portal-agents:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/portal-agents:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/portal-history:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/portal-history:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/portal-history:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/portal-history:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/portal-save:PUT:B": {
+    "status": "pass"
+  },
+  "http:/api/portal-save:PUT:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/portal-save:PUT:anon": {
+    "status": "pass"
+  },
+  "http:/api/portal-save:PUT:inbox": {
+    "status": "pass"
+  },
+  "http:/api/portal-translate:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/portal-translate:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/portal-translate:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/portal-translate:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/product-metrics:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/product-metrics:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/product-metrics:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/product-metrics:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/reschedule:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/reschedule:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/reschedule:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/reschedule:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/review-queue:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/review-queue:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/review-queue:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/review-queue:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/review-queue:PATCH:B": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"invalid_review_action\"}"
+  },
+  "http:/api/review-queue:PATCH:B+inbox": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"invalid_review_action\"}"
+  },
+  "http:/api/review-queue:PATCH:anon": {
+    "status": "pass"
+  },
+  "http:/api/review-queue:PATCH:control": {
+    "status": "pass"
+  },
+  "http:/api/review-queue:PATCH:inbox": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/corpus:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/corpus:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/corpus:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/corpus:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/corpus:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/corpus:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/corpus:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/corpus:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/current:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/current:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/current:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/current:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/decisions:POST:B": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"bad_request\",\"message\":\"decision.insight_id is required; decision.action must be one of: accept, observe, reject, archive\",\"details\":[\"decision.insigh"
+  },
+  "http:/api/strategic-radar/decisions:POST:B+inbox": {
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"bad_request\",\"message\":\"decision.insight_id is required; decision.action must be one of: accept, observe, reject, archive\",\"details\":[\"decision.insigh"
+  },
+  "http:/api/strategic-radar/decisions:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/decisions:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/history:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/history:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/history:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/history:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/ingest:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/ingest:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/ingest:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/ingest:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/run:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/run:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/run:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/run:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/signals:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/signals:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/signals:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/strategic-radar/signals:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/sync/upsert-from-vault:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/sync/upsert-from-vault:POST:B+inbox": {
+    "status": "skip",
+    "reason": "error: 501: {\"error\":\"not_implemented\",\"message\":\"Phase F vault reverse-flow is not enabled. Set FEATURE_PHASE_F_VAULT_REVERSE=enabled in the runtime env to activate.\",\"des"
+  },
+  "http:/api/sync/upsert-from-vault:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/sync/upsert-from-vault:POST:inbox": {
+    "status": "skip",
+    "reason": "error: 501: {\"error\":\"not_implemented\",\"message\":\"Phase F vault reverse-flow is not enabled. Set FEATURE_PHASE_F_VAULT_REVERSE=enabled in the runtime env to activate.\",\"des"
+  },
+  "http:/api/timeline:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/timeline:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/timeline:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/timeline:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/understand:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/understand:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/understand:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/understand:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/vault-image:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/vault-image:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/vault-image:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/vault-image:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/voice-command:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/voice-command:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/voice-command:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/voice-command:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/voice-diary:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/voice-diary:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/voice-diary:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/voice-diary:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/webhook:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/webhook:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/webhook:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/webhook:POST:inbox": {
+    "status": "pass"
+  },
+  "rpc:brain_machine_private.reader_source(p_user uuid, p_saved uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:brain_machine_private.source(p_user uuid, p_saved uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:brain_reading_private.reading_access_v1(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:brain_reading_private.reading_access_v2(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:brain_reading_private.reading_access_v3(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:cross-user-grain": {
+    "status": "pass"
+  },
+  "rpc:cross-user-grain:control": {
+    "status": "pass"
+  },
+  "rpc:grant:app_state_fence_private.guard_policy()": {
+    "status": "pass"
+  },
+  "rpc:grant:app_state_fence_private.guard_write()": {
+    "status": "pass"
+  },
+  "rpc:grant:article_personal_private.owner_change()": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_machine_private.compact(value text)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_machine_private.immutable()": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_machine_private.quote_ok(v jsonb, body text)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_machine_private.reader_source(p_user uuid, p_saved uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_machine_private.source(p_user uuid, p_saved uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_machine_private.valid_result(v jsonb, j brain_machine_private.job, body text)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.clear_actions()": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.empty_state(e bigint)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.purge_daily_actions()": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.purge_learning()": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.quote(m jsonb, p jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.reading_access_v1(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.reading_access_v2(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.reading_access_v3(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.source_authorized(u uuid, p jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.sources(u uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.wilson(k numeric, n numeric, z numeric)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.withdraw_daily_action()": {
+    "status": "pass"
+  },
+  "rpc:grant:knowledge_digest_private.compact(value text)": {
+    "status": "pass"
+  },
+  "rpc:grant:knowledge_digest_private.immutable()": {
+    "status": "pass"
+  },
+  "rpc:grant:knowledge_digest_private.source(p_user uuid, p_saved uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:knowledge_digest_private.valid_digest(d jsonb, body text)": {
+    "status": "pass"
+  },
+  "rpc:grant:knowledge_fence_private.finish(p_permit uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:knowledge_fence_private.guard_policy()": {
+    "status": "pass"
+  },
+  "rpc:grant:knowledge_fence_private.guard_write()": {
+    "status": "pass"
+  },
+  "rpc:grant:knowledge_fence_private.matches(p_op text, p_relation text, p_old jsonb, p_new jsonb, p_expected jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:knowledge_fence_private.permit(p_user uuid, p_relation text, p_op text, p_id uuid, p_expected jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:knowledge_goal_private.source(p_user uuid, p_saved uuid, p_review uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:knowledge_grain_private.enqueue()": {
+    "status": "pass"
+  },
+  "rpc:grant:knowledge_grain_private.lock_lease(p_user uuid, p_item uuid, p_token uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:knowledge_translation_private.immutable()": {
+    "status": "pass"
+  },
+  "rpc:grant:knowledge_translation_private.source(p_user uuid, p_saved_id uuid, p_exclusive boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:llm_private.reject_change()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.access_admin_actor(p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.activate_app_state_write_fence(p_user_id uuid, p_key text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.activate_knowledge_legacy_write_fence(p_user uuid, p_expected_epoch bigint)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.admin_owner_default_audit_summary()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.admin_principal_observation_summary()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.admin_register_service_principal(p_kind text, p_token_hash text, p_tenant_scope jsonb, p_label text, p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.admin_revoke_feature(p_user uuid, p_feature text, p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.admin_revoke_service_principal(p_id uuid, p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.admin_set_spend_limit(p_user uuid, p_meter text, p_window text, p_limit_micro_cny bigint, p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.app_state_apply_operation(p_user_id uuid, p_key text, p_operation_id uuid, p_expected_revision uuid, p_create_only boolean, p_value jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.app_state_receipt_immutable()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.app_state_refresh_revision()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.article_personal_access(p_user uuid, p_saved uuid, p_command jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.assert_same_owner()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_daily_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_jev_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_learning_access(p_actor uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_learning_prune()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_machine_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_machine_article_status(p_user uuid, p_saved_ids uuid[])": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_machine_feedback_pending(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_machine_health(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_machine_model(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_policy_access(p_actor uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.handle_new_profile()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.has_feature(p_user uuid, p_feature text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.issue_api_token(p_kind text, p_label text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_activity(p_user uuid, p_from date, p_to date)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_briefing_sources(p_user uuid, p_saved uuid[], p_machine boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_capture(p_user uuid, p_capture jsonb, p_origin_kind text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_capture_legacy(p_user uuid, p_capture jsonb, p_options jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_channel_import(p_user uuid, p_channel text, p_article jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_collected_on(p_user uuid, p_date date, p_limit integer, p_after uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_coverage_enqueue(p_user uuid, p_item uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_coverage_job_complete(p_job_id uuid, p_lease_token uuid, p_result jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_coverage_job_fail(p_job_id uuid, p_lease_token uuid, p_error_code text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_coverage_job_input(p_job_id uuid, p_lease_token uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_coverage_job_lock(p_job_id uuid, p_lease_token uuid, p_allow_completed boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_coverage_job_renew(p_job_id uuid, p_lease_token uuid, p_lease_seconds integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_coverage_jobs_claim(p_batch_size integer, p_lease_seconds integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_coverage_on_current()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_coverage_reconcile(p_user uuid, p_after uuid, p_limit integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_coverage_validate(r knowledge_content_revision, p jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_digest_access(p_user uuid, p_saved uuid, p_action text, p_recipe jsonb, p_pins jsonb, p_token uuid, p_digest jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_extract_job_complete(p_job_id uuid, p_lease_token uuid, p_result jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_extract_job_fail(p_job_id uuid, p_lease_token uuid, p_error_code text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_extract_job_input(p_job_id uuid, p_lease_token uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_extract_job_lock(p_job_id uuid, p_lease_token uuid, p_allow_completed boolean, p_for_update boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_extract_job_renew(p_job_id uuid, p_lease_token uuid, p_lease_seconds integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_extract_jobs_claim(p_batch_size integer, p_lease_seconds integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_goal_confirm(p_user uuid, p_saved uuid, p_review uuid, p_intent uuid, p_payload jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_goal_preflight(p_user uuid, p_saved uuid, p_review uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_grain_job_complete(p_user uuid, p_item uuid, p_token uuid, p_outcome text, p_grains jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_grain_job_fail(p_user uuid, p_item uuid, p_token uuid, p_code text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_grain_jobs_claim(p_limit integer, p_lease_seconds integer, p_daily_cap integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_ima_import(p_user uuid, p_article jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_legacy_import_apply(p_user uuid, p_saved_id uuid, p_source_hash text, p_url_norm text, p_capture_epoch bigint)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_legacy_import_plan(p_user uuid, p_after uuid, p_limit integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_legacy_reader_status(p_user uuid, p_saved uuid, p_event uuid, p_status text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_legacy_url_norm(u text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_lifecycle_convert(p_user uuid, p_saved uuid, p_corpus_ready boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_materialization_ack(p_user uuid, p_epoch bigint, p_device uuid, p_item uuid, p_snapshot_token text, p_document_hash text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_materialization_device_access(p_token_hash text, p_operation text, p_params jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_materialization_eligible(p_user uuid, i content_item, r knowledge_content_revision)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_materialization_list(p_user uuid, p_epoch bigint, p_after uuid, p_limit integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_materialization_list_pending(p_user uuid, p_epoch bigint, p_device uuid, p_after uuid, p_limit integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_materialization_render(p_user uuid, i content_item, r knowledge_content_revision, p_version text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_materialization_snapshot(p_user uuid, p_epoch bigint, p_item uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_read_candidates(p_user uuid, p_identity jsonb, p_limit integer, p_after_time timestamp with time zone, p_after_id uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_read_policy_activate(p_user uuid, p_event uuid, p_expected_version bigint, p_payload jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_read_policy_current(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_read_policy_event_immutable()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_read_policy_immutable()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_reader_command(p_user uuid, p_item uuid, p_event uuid, p_action text, p_payload jsonb, p_expected_version bigint)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_reading_outcome(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_revision_immutable()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_score_job_complete(p_job_id uuid, p_lease_token uuid, p_result jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_score_job_fail(p_job_id uuid, p_lease_token uuid, p_error_code text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_score_job_input(p_job_id uuid, p_lease_token uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_score_job_lock(p_job_id uuid, p_lease_token uuid, p_allow_completed boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_score_job_renew(p_job_id uuid, p_lease_token uuid, p_lease_seconds integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_score_jobs_claim(p_batch_size integer, p_lease_seconds integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_search(p_user uuid, p_query text, p_limit integer, p_filters jsonb, p_machine boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_semantic_search(p_user uuid, p_embedding text, p_limit integer, p_max_distance real, p_filters jsonb, p_exclude uuid[], p_machine boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_source_budget_release(p_user uuid, p_id uuid, p_evidence text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_source_budget_reserve(p_user uuid, p_id uuid, p_source text, p_provider text, p_operation text, p_amount integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_source_budget_settle(p_user uuid, p_id uuid, p_actual bigint, p_outcome text, p_evidence text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_source_budget_start(p_user uuid, p_id uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_source_policies_current(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_source_policy_update(p_user uuid, p_source text, p_expected_version integer, p_enabled boolean, p_ocr boolean, p_asr boolean, p_provider text, p_cap integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_translation_preflight(p_user uuid, p_saved_id uuid, p_recipe text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_translation_publish(p_user uuid, p_saved_id uuid, p_item_id uuid, p_revision_id uuid, p_body_hash text, p_capture_epoch bigint, p_target text, p_recipe text, p_provider text, p_model text, p_prompt_hash text, p_body text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.knowledge_validate_collection_event()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.life_complete_command(p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_apply_links boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.life_complete_command_core(p_protocol integer, p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_predecessor_uuid uuid, p_apply_links boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.life_complete_command_v2(p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_predecessor_uuid uuid, p_apply_links boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.life_completion_updated_at()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.llm_config_current()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.llm_config_history(p_limit integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.llm_test_reserve(p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.llm_usage_record(p_rows jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.llm_usage_retention()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.llm_usage_summary(p_days integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.my_workspace_ids()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.my_writable_workspace_ids()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.owner_default_app_state()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.owner_default_calendar_events()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.owner_default_goals()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.owner_default_record(p_table text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.owner_default_saved_urls()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_bridge_canonical_body(p_user uuid, p_item uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_bridge_capture(p_user uuid, p_saved uuid, p_candidate uuid, p_title text, p_url text, p_channel text, p_signal text, p_workspace uuid, p_available boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_bridge_current_body_sha256(p_user uuid, p_saved uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_bridge_event(p_user uuid, p_saved uuid, p_event uuid, p_type text, p_expected bigint, p_config jsonb, p_occurred_at timestamp with time zone)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_bridge_event_apply(p_user uuid, p_saved uuid, p_event uuid, p_type text, p_expected bigint, p_config jsonb, p_occurred_at timestamp with time zone)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_bridge_export_snapshot(p_user uuid, p_saved uuid, p_version uuid, p_grant uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_bridge_immutable()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_bridge_link(p_user uuid, p_saved uuid, p_item uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_bridge_ready()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_bridge_revision()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_bridge_scope_move_guard()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_bridge_snapshot(p_user uuid, p_item uuid, p_saved uuid, p_raw text, p_available boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_lh_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_lh_prune()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_reader_context(p_user uuid, p_saved uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_reader_delivery(p_user uuid, p_event uuid, p_hash text, p_status text, p_receipt jsonb, p_error text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_reader_delivery_state(p_user uuid, p_workspace uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_reader_event_context(p_user uuid, p_event uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_reader_pending(p_user uuid, p_workspace uuid, p_retry boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.pa_reader_ready()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.principal_observe(p_route text, p_method text, p_provenance text, p_had_bearer boolean, p_had_cookie boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.resolve_api_token(p_hash text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.resolve_service_principal(p_hash text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.revoke_api_token(p_id uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.search_grains(p_user_id uuid, p_query text, p_limit integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.set_updated_at_now()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.spend_admin_actor(p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.spend_release(p_reservation uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.spend_reserve(p_user uuid, p_meter text, p_upper_bound_micro_cny bigint, p_request_id uuid, p_attempt_no integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.spend_settle(p_reservation uuid, p_actual_micro_cny bigint)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.spend_status(p_user uuid, p_meter text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.spend_window_start(p_window text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.sync_profile_email()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.update_own_profile(p_display_name text, p_locale text, p_timezone text)": {
+    "status": "pass"
+  },
+  "rpc:knowledge_digest_private.source(p_user uuid, p_saved uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:knowledge_fence_private.permit(p_user uuid, p_relation text, p_op text, p_id uuid, p_expected jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:knowledge_goal_private.source(p_user uuid, p_saved uuid, p_review uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:knowledge_grain_private.lock_lease(p_user uuid, p_item uuid, p_token uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:knowledge_translation_private.source(p_user uuid, p_saved_id uuid, p_exclusive boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:public.access_admin_actor(p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.activate_app_state_write_fence(p_user_id uuid, p_key text):probe": {
+    "status": "pass"
+  },
+  "rpc:public.activate_knowledge_legacy_write_fence(p_user uuid, p_expected_epoch bigint):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid):session": {
+    "status": "pass"
+  },
+  "rpc:public.admin_register_service_principal(p_kind text, p_token_hash text, p_tenant_scope jsonb, p_label text, p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_register_service_principal(p_kind text, p_token_hash text, p_tenant_scope jsonb, p_label text, p_actor uuid):session": {
+    "status": "pass"
+  },
+  "rpc:public.admin_revoke_feature(p_user uuid, p_feature text, p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_revoke_feature(p_user uuid, p_feature text, p_actor uuid):session": {
+    "status": "pass"
+  },
+  "rpc:public.admin_revoke_service_principal(p_id uuid, p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_revoke_service_principal(p_id uuid, p_actor uuid):session": {
+    "status": "pass"
+  },
+  "rpc:public.admin_set_spend_limit(p_user uuid, p_meter text, p_window text, p_limit_micro_cny bigint, p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_set_spend_limit(p_user uuid, p_meter text, p_window text, p_limit_micro_cny bigint, p_actor uuid):session": {
+    "status": "pass"
+  },
+  "rpc:public.app_state_apply_operation(p_user_id uuid, p_key text, p_operation_id uuid, p_expected_revision uuid, p_create_only boolean, p_value jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: invalid app_state operation arguments | CONTEXT:  PL/pgSQL function public.app_state_apply_operation(uuid,text,uuid,uuid,boolean,jsonb) line 18 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.article_personal_access(p_user uuid, p_saved uuid, p_command jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:public.brain_daily_access(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ok:false INVALID_INPUT"
+  },
+  "rpc:public.brain_jev_access(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ok:false BRAIN_INVALID_INPUT"
+  },
+  "rpc:public.brain_learning_access(p_actor uuid, p_action text, p_input jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ok:false OPERATOR_REQUIRED"
+  },
+  "rpc:public.brain_machine_access(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:public.brain_machine_article_status(p_user uuid, p_saved_ids uuid[]):control": {
+    "status": "pass"
+  },
+  "rpc:public.brain_machine_article_status(p_user uuid, p_saved_ids uuid[]):probe": {
+    "status": "pass"
+  },
+  "rpc:public.brain_machine_feedback_pending(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ok:false BRAIN_INVALID_INPUT"
+  },
+  "rpc:public.brain_machine_health(p_user uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.brain_machine_model(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ok:false BRAIN_INVALID_INPUT"
+  },
+  "rpc:public.brain_policy_access(p_actor uuid, p_action text, p_input jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ok:false OPERATOR_REQUIRED"
+  },
+  "rpc:public.brain_reading_access(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ok:false INVALID_INPUT"
+  },
+  "rpc:public.has_feature(p_user uuid, p_feature text):control": {
+    "status": "pass"
+  },
+  "rpc:public.has_feature(p_user uuid, p_feature text):probe": {
+    "status": "pass"
+  },
+  "rpc:public.issue_api_token(p_kind text, p_label text):session": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_activity(p_user uuid, p_from date, p_to date):control": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_activity(p_user uuid, p_from date, p_to date):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_briefing_sources(p_user uuid, p_saved uuid[], p_machine boolean):control": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_briefing_sources(p_user uuid, p_saved uuid[], p_machine boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_capture(p_user uuid, p_capture jsonb, p_origin_kind text):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_CAPTURE | CONTEXT:  PL/pgSQL function public.knowledge_capture(uuid,jsonb,text) line 42 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.knowledge_capture_legacy(p_user uuid, p_capture jsonb, p_options jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_LEGACY_CAPTURE | CONTEXT:  PL/pgSQL function public.knowledge_capture_legacy(uuid,jsonb,jsonb) line 17 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.knowledge_channel_import(p_user uuid, p_channel text, p_article jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_CHANNEL_IMPORT | CONTEXT:  PL/pgSQL function public.knowledge_channel_import(uuid,text,jsonb) line 26 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.knowledge_collected_on(p_user uuid, p_date date, p_limit integer, p_after uuid):control": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_collected_on(p_user uuid, p_date date, p_limit integer, p_after uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_coverage_enqueue(p_user uuid, p_item uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_coverage_reconcile(p_user uuid, p_after uuid, p_limit integer):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_digest_access(p_user uuid, p_saved uuid, p_action text, p_recipe jsonb, p_pins jsonb, p_token uuid, p_digest jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  P0001: DIGEST_INVALID_RECIPE | CONTEXT:  PL/pgSQL function public.knowledge_digest_access(uuid,uuid,text,jsonb,jsonb,uuid,jsonb) line 11 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.knowledge_goal_confirm(p_user uuid, p_saved uuid, p_review uuid, p_intent uuid, p_payload jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  P0001: INVALID_GOAL_COMMAND | CONTEXT:  PL/pgSQL function public.knowledge_goal_confirm(uuid,uuid,uuid,uuid,jsonb) line 9 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.knowledge_goal_preflight(p_user uuid, p_saved uuid, p_review uuid):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  P0001: GOAL_COMMAND_DISABLED | CONTEXT:  PL/pgSQL function knowledge_goal_private.source(uuid,uuid,uuid) line 9 at RAISE | PL/pgSQL function public.knowledge_goal_preflight(uuid,uuid,uuid) line 4 at assignment"
+  },
+  "rpc:public.knowledge_grain_job_complete(p_user uuid, p_item uuid, p_token uuid, p_outcome text, p_grains jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: GRAIN_INVALID_INPUT | CONTEXT:  PL/pgSQL function public.knowledge_grain_job_complete(uuid,uuid,uuid,text,jsonb) line 5 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.knowledge_grain_job_fail(p_user uuid, p_item uuid, p_token uuid, p_code text):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: GRAIN_INVALID_INPUT | CONTEXT:  PL/pgSQL function public.knowledge_grain_job_fail(uuid,uuid,uuid,text) line 5 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.knowledge_ima_import(p_user uuid, p_article jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_IMA_IMPORT | CONTEXT:  PL/pgSQL function public.knowledge_ima_import(uuid,jsonb) line 23 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.knowledge_legacy_import_apply(p_user uuid, p_saved_id uuid, p_source_hash text, p_url_norm text, p_capture_epoch bigint):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_legacy_import_plan(p_user uuid, p_after uuid, p_limit integer):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_legacy_reader_status(p_user uuid, p_saved uuid, p_event uuid, p_status text):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_lifecycle_convert(p_user uuid, p_saved uuid, p_corpus_ready boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_materialization_ack(p_user uuid, p_epoch bigint, p_device uuid, p_item uuid, p_snapshot_token text, p_document_hash text):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_materialization_eligible(p_user uuid, i content_item, r knowledge_content_revision):probe": {
+    "status": "skip",
+    "reason": "skipped: row-typed parameter; not callable generically"
+  },
+  "rpc:public.knowledge_materialization_list(p_user uuid, p_epoch bigint, p_after uuid, p_limit integer):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_materialization_list_pending(p_user uuid, p_epoch bigint, p_device uuid, p_after uuid, p_limit integer):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_materialization_render(p_user uuid, i content_item, r knowledge_content_revision, p_version text):probe": {
+    "status": "skip",
+    "reason": "skipped: row-typed parameter; not callable generically"
+  },
+  "rpc:public.knowledge_materialization_snapshot(p_user uuid, p_epoch bigint, p_item uuid):control": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_materialization_snapshot(p_user uuid, p_epoch bigint, p_item uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_read_candidates(p_user uuid, p_identity jsonb, p_limit integer, p_after_time timestamp with time zone, p_after_id uuid):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_CANDIDATE_QUERY | CONTEXT:  PL/pgSQL function public.knowledge_read_candidates(uuid,jsonb,integer,timestamp with time zone,uuid) line 9 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.knowledge_read_policy_activate(p_user uuid, p_event uuid, p_expected_version bigint, p_payload jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_POLICY | CONTEXT:  PL/pgSQL function public.knowledge_read_policy_activate(uuid,uuid,bigint,jsonb) line 13 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.knowledge_read_policy_current(p_user uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_reader_command(p_user uuid, p_item uuid, p_event uuid, p_action text, p_payload jsonb, p_expected_version bigint):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_COMMAND | CONTEXT:  PL/pgSQL function public.knowledge_reader_command(uuid,uuid,uuid,text,jsonb,bigint) line 10 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.knowledge_reading_outcome(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_search(p_user uuid, p_query text, p_limit integer, p_filters jsonb, p_machine boolean):control": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_search(p_user uuid, p_query text, p_limit integer, p_filters jsonb, p_machine boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_semantic_search(p_user uuid, p_embedding text, p_limit integer, p_max_distance real, p_filters jsonb, p_exclude uuid[], p_machine boolean):control": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_semantic_search(p_user uuid, p_embedding text, p_limit integer, p_max_distance real, p_filters jsonb, p_exclude uuid[], p_machine boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_source_budget_release(p_user uuid, p_id uuid, p_evidence text):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_source_budget_reserve(p_user uuid, p_id uuid, p_source text, p_provider text, p_operation text, p_amount integer):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_BUDGET | CONTEXT:  PL/pgSQL function knowledge_source_budget_reserve(uuid,uuid,text,text,text,integer) line 8 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.knowledge_source_budget_settle(p_user uuid, p_id uuid, p_actual bigint, p_outcome text, p_evidence text):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_BUDGET | CONTEXT:  PL/pgSQL function knowledge_source_budget_settle(uuid,uuid,bigint,text,text) line 8 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.knowledge_source_budget_start(p_user uuid, p_id uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_source_policies_current(p_user uuid):control": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_source_policies_current(p_user uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_source_policy_update(p_user uuid, p_source text, p_expected_version integer, p_enabled boolean, p_ocr boolean, p_asr boolean, p_provider text, p_cap integer):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_POLICY | CONTEXT:  PL/pgSQL function knowledge_source_policy_update(uuid,text,integer,boolean,boolean,boolean,text,integer) line 10 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.knowledge_translation_preflight(p_user uuid, p_saved_id uuid, p_recipe text):probe": {
+    "status": "pass"
+  },
+  "rpc:public.knowledge_translation_publish(p_user uuid, p_saved_id uuid, p_item_id uuid, p_revision_id uuid, p_body_hash text, p_capture_epoch bigint, p_target text, p_recipe text, p_provider text, p_model text, p_prompt_hash text, p_body text):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: TRANSLATION_INVALID_INPUT | CONTEXT:  PL/pgSQL function public.knowledge_translation_publish(uuid,uuid,uuid,uuid,text,bigint,text,text,text,text,text,text) line 12 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.life_complete_command(p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_apply_links boolean):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_COMMAND | CONTEXT:  PL/pgSQL function public.life_complete_command_core(integer,uuid,text,uuid,boolean,uuid,timestamp with time zone,uuid,boolean) line 27 at RAISE | PL/pgSQL function public.life_complete_command(uuid,text,uuid,boolean,uuid,timestamp with time zone,bool"
+  },
+  "rpc:public.life_complete_command_core(p_protocol integer, p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_predecessor_uuid uuid, p_apply_links boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:public.life_complete_command_v2(p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_predecessor_uuid uuid, p_apply_links boolean):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_COMMAND | CONTEXT:  PL/pgSQL function public.life_complete_command_core(integer,uuid,text,uuid,boolean,uuid,timestamp with time zone,uuid,boolean) line 27 at RAISE | PL/pgSQL function public.life_complete_command_v2(uuid,text,uuid,boolean,uuid,timestamp with time zone,u"
+  },
+  "rpc:public.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:public.llm_test_reserve(p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.my_workspace_ids():session": {
+    "status": "pass"
+  },
+  "rpc:public.my_writable_workspace_ids():session": {
+    "status": "pass"
+  },
+  "rpc:public.owner_default_app_state():session": {
+    "status": "pass"
+  },
+  "rpc:public.owner_default_calendar_events():session": {
+    "status": "pass"
+  },
+  "rpc:public.owner_default_goals():session": {
+    "status": "pass"
+  },
+  "rpc:public.owner_default_saved_urls():session": {
+    "status": "pass"
+  },
+  "rpc:public.pa_bridge_canonical_body(p_user uuid, p_item uuid):control": {
+    "status": "pass"
+  },
+  "rpc:public.pa_bridge_canonical_body(p_user uuid, p_item uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.pa_bridge_capture(p_user uuid, p_saved uuid, p_candidate uuid, p_title text, p_url text, p_channel text, p_signal text, p_workspace uuid, p_available boolean):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  P0001: canonical_fence_required | CONTEXT:  PL/pgSQL function public.pa_bridge_capture(uuid,uuid,uuid,text,text,text,text,uuid,boolean) line 6 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.pa_bridge_current_body_sha256(p_user uuid, p_saved uuid):control": {
+    "status": "pass"
+  },
+  "rpc:public.pa_bridge_current_body_sha256(p_user uuid, p_saved uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.pa_bridge_event(p_user uuid, p_saved uuid, p_event uuid, p_type text, p_expected bigint, p_config jsonb, p_occurred_at timestamp with time zone):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  P0001: invalid_schema | CONTEXT:  PL/pgSQL function public.pa_bridge_event_apply(uuid,uuid,uuid,text,bigint,jsonb,timestamp with time zone) line 5 at RAISE | PL/pgSQL function public.pa_bridge_event(uuid,uuid,uuid,text,bigint,jsonb,timestamp with time zone) line 18 at RETURN"
+  },
+  "rpc:public.pa_bridge_event_apply(p_user uuid, p_saved uuid, p_event uuid, p_type text, p_expected bigint, p_config jsonb, p_occurred_at timestamp with time zone):probe": {
+    "status": "pass"
+  },
+  "rpc:public.pa_bridge_export_snapshot(p_user uuid, p_saved uuid, p_version uuid, p_grant uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.pa_bridge_link(p_user uuid, p_saved uuid, p_item uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.pa_bridge_snapshot(p_user uuid, p_item uuid, p_saved uuid, p_raw text, p_available boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:public.pa_lh_access(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ok:false invalid_input"
+  },
+  "rpc:public.pa_reader_context(p_user uuid, p_saved uuid):control": {
+    "status": "pass"
+  },
+  "rpc:public.pa_reader_context(p_user uuid, p_saved uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.pa_reader_delivery(p_user uuid, p_event uuid, p_hash text, p_status text, p_receipt jsonb, p_error text):probe": {
+    "status": "pass"
+  },
+  "rpc:public.pa_reader_delivery_state(p_user uuid, p_workspace uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.pa_reader_event_context(p_user uuid, p_event uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.pa_reader_pending(p_user uuid, p_workspace uuid, p_retry boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:public.revoke_api_token(p_id uuid):session": {
+    "status": "pass"
+  },
+  "rpc:public.search_grains(p_user_id uuid, p_query text, p_limit integer):probe": {
+    "status": "pass"
+  },
+  "rpc:public.search_grains(p_user_id uuid, p_query text, p_limit integer):session": {
+    "status": "pass"
+  },
+  "rpc:public.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer):control": {
+    "status": "pass"
+  },
+  "rpc:public.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer):probe": {
+    "status": "pass"
+  },
+  "rpc:public.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer):session": {
+    "status": "pass"
+  },
+  "rpc:public.spend_admin_actor(p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.spend_reserve(p_user uuid, p_meter text, p_upper_bound_micro_cny bigint, p_request_id uuid, p_attempt_no integer):probe": {
+    "status": "pass"
+  },
+  "rpc:public.spend_status(p_user uuid, p_meter text):control": {
+    "status": "pass"
+  },
+  "rpc:public.spend_status(p_user uuid, p_meter text):probe": {
+    "status": "pass"
+  },
+  "rpc:public.update_own_profile(p_display_name text, p_locale text, p_timezone text):session": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: unsupported locale | CONTEXT:  PL/pgSQL function public.update_own_profile(text,text,text) line 15 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "table:app_state_fence_private.write_context:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  null value in column \"transaction_id\" of relation \"write_context\" violates not-null constraint | DETAIL:  Failing row contains (null, cb77eca4-675b-44b9-be76-f8caeaad8bde, project-priority-v2, cc34063b-8413-4f05-84da-e4881c2f9c85, {\"marker\": \"bravosecrete0b13f8"
+  },
+  "table:app_state_fence_private.write_context:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  null value in column \"transaction_id\" of relation \"write_context\" violates not-null constraint | DETAIL:  Failing row contains (null, cb77eca4-675b-44b9-be76-f8caeaad8bde, project-priority-v2, cc34063b-8413-4f05-84da-e4881c2f9c85, {\"marker\": \"bravosecrete0b13f8"
+  },
+  "table:app_state_fence_private.write_context:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  null value in column \"transaction_id\" of relation \"write_context\" violates not-null constraint | DETAIL:  Failing row contains (null, cb77eca4-675b-44b9-be76-f8caeaad8bde, project-priority-v2, cc34063b-8413-4f05-84da-e4881c2f9c85, {\"marker\": \"bravosecrete0b13f8"
+  },
+  "table:app_state_fence_private.write_context:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  null value in column \"transaction_id\" of relation \"write_context\" violates not-null constraint | DETAIL:  Failing row contains (null, cb77eca4-675b-44b9-be76-f8caeaad8bde, project-priority-v2, cc34063b-8413-4f05-84da-e4881c2f9c85, {\"marker\": \"bravosecrete0b13f8"
+  },
+  "table:article_personal_private.note:delete": {
+    "status": "pass"
+  },
+  "table:article_personal_private.note:insert_as_A": {
+    "status": "pass"
+  },
+  "table:article_personal_private.note:select": {
+    "status": "pass"
+  },
+  "table:article_personal_private.note:update": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.authorization_request:delete": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.authorization_request:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.authorization_request:select": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.authorization_request:update": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.claim:delete": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.claim:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.claim:select": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.claim:update": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.feedback:delete": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.feedback:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.feedback:select": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.feedback:update": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.jev_grant:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"jev_grant\" violates check constraint \"jev_grant_check\" | DETAIL:  Failing row contains (c5f3d011-ef46-4d8c-b20f-3827e5d5faea, cb77eca4-675b-44b9-be76-f8caeaad8bde, b6f22aa4-79d6-484d-b4d0-1263ca37989b, {\"marker\": \"bravosecrete0b13f8b pins\""
+  },
+  "table:brain_machine_private.jev_grant:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"jev_grant\" violates check constraint \"jev_grant_check\" | DETAIL:  Failing row contains (c5f3d011-ef46-4d8c-b20f-3827e5d5faea, cb77eca4-675b-44b9-be76-f8caeaad8bde, b6f22aa4-79d6-484d-b4d0-1263ca37989b, {\"marker\": \"bravosecrete0b13f8b pins\""
+  },
+  "table:brain_machine_private.jev_grant:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"jev_grant\" violates check constraint \"jev_grant_check\" | DETAIL:  Failing row contains (c5f3d011-ef46-4d8c-b20f-3827e5d5faea, cb77eca4-675b-44b9-be76-f8caeaad8bde, b6f22aa4-79d6-484d-b4d0-1263ca37989b, {\"marker\": \"bravosecrete0b13f8b pins\""
+  },
+  "table:brain_machine_private.jev_grant:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"jev_grant\" violates check constraint \"jev_grant_check\" | DETAIL:  Failing row contains (c5f3d011-ef46-4d8c-b20f-3827e5d5faea, cb77eca4-675b-44b9-be76-f8caeaad8bde, b6f22aa4-79d6-484d-b4d0-1263ca37989b, {\"marker\": \"bravosecrete0b13f8b pins\""
+  },
+  "table:brain_machine_private.job:delete": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.job:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.job:select": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.job:update": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.runtime_model:delete": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.runtime_model:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.runtime_model:select": {
+    "status": "pass"
+  },
+  "table:brain_machine_private.runtime_model:update": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.account:delete": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.account:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.account:select": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.account:update": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.action_draft:delete": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.action_draft:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.action_draft:select": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.action_draft:update": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.action_receipt:delete": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.action_receipt:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.action_receipt:select": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.action_receipt:update": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.daily_run:delete": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.daily_run:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.daily_run:select": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.daily_run:update": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.event:delete": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.event:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.event:select": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.event:update": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.exposure:delete": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.exposure:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.exposure:select": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.exposure:update": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.plan:delete": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.plan:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.plan:select": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.plan:update": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.policy_shadow:delete": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.policy_shadow:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.policy_shadow:select": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.policy_shadow:update": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.reading_action:delete": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.reading_action:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.reading_action:select": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.reading_action:update": {
+    "status": "pass"
+  },
+  "table:knowledge_digest_private.claim:delete": {
+    "status": "pass"
+  },
+  "table:knowledge_digest_private.claim:insert_as_A": {
+    "status": "pass"
+  },
+  "table:knowledge_digest_private.claim:select": {
+    "status": "pass"
+  },
+  "table:knowledge_digest_private.claim:update": {
+    "status": "pass"
+  },
+  "table:knowledge_fence_private.write_context:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  null value in column \"transaction_id\" of relation \"write_context\" violates not-null constraint | DETAIL:  Failing row contains (null, bcfb20d6-c5e8-4908-b3ea-391c88349e0d, cb77eca4-675b-44b9-be76-f8caeaad8bde, saved_urls, INSERT, null, {\"marker\": \"bravosecrete0"
+  },
+  "table:knowledge_fence_private.write_context:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  null value in column \"transaction_id\" of relation \"write_context\" violates not-null constraint | DETAIL:  Failing row contains (null, bcfb20d6-c5e8-4908-b3ea-391c88349e0d, cb77eca4-675b-44b9-be76-f8caeaad8bde, saved_urls, INSERT, null, {\"marker\": \"bravosecrete0"
+  },
+  "table:knowledge_fence_private.write_context:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  null value in column \"transaction_id\" of relation \"write_context\" violates not-null constraint | DETAIL:  Failing row contains (null, bcfb20d6-c5e8-4908-b3ea-391c88349e0d, cb77eca4-675b-44b9-be76-f8caeaad8bde, saved_urls, INSERT, null, {\"marker\": \"bravosecrete0"
+  },
+  "table:knowledge_fence_private.write_context:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  null value in column \"transaction_id\" of relation \"write_context\" violates not-null constraint | DETAIL:  Failing row contains (null, bcfb20d6-c5e8-4908-b3ea-391c88349e0d, cb77eca4-675b-44b9-be76-f8caeaad8bde, saved_urls, INSERT, null, {\"marker\": \"bravosecrete0"
+  },
+  "table:pa_lh_private.account:delete": {
+    "status": "pass"
+  },
+  "table:pa_lh_private.account:insert_as_A": {
+    "status": "pass"
+  },
+  "table:pa_lh_private.account:select": {
+    "status": "pass"
+  },
+  "table:pa_lh_private.account:update": {
+    "status": "pass"
+  },
+  "table:pa_lh_private.decision:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"decision\" violates foreign key constraint \"decision_user_id_generation_id_fkey\" | DETAIL:  Key (user_id, generation_id)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, daae081e-2687-48b7-8304-5f87070b4521) is not present in table \"generation\"."
+  },
+  "table:pa_lh_private.decision:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"decision\" violates foreign key constraint \"decision_user_id_generation_id_fkey\" | DETAIL:  Key (user_id, generation_id)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, daae081e-2687-48b7-8304-5f87070b4521) is not present in table \"generation\"."
+  },
+  "table:pa_lh_private.decision:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"decision\" violates foreign key constraint \"decision_user_id_generation_id_fkey\" | DETAIL:  Key (user_id, generation_id)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, daae081e-2687-48b7-8304-5f87070b4521) is not present in table \"generation\"."
+  },
+  "table:pa_lh_private.decision:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"decision\" violates foreign key constraint \"decision_user_id_generation_id_fkey\" | DETAIL:  Key (user_id, generation_id)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, daae081e-2687-48b7-8304-5f87070b4521) is not present in table \"generation\"."
+  },
+  "table:pa_lh_private.feedback_event:delete": {
+    "status": "pass"
+  },
+  "table:pa_lh_private.feedback_event:insert_as_A": {
+    "status": "pass"
+  },
+  "table:pa_lh_private.feedback_event:select": {
+    "status": "pass"
+  },
+  "table:pa_lh_private.feedback_event:update": {
+    "status": "pass"
+  },
+  "table:pa_lh_private.feedback_state:delete": {
+    "status": "pass"
+  },
+  "table:pa_lh_private.feedback_state:insert_as_A": {
+    "status": "pass"
+  },
+  "table:pa_lh_private.feedback_state:select": {
+    "status": "pass"
+  },
+  "table:pa_lh_private.feedback_state:update": {
+    "status": "pass"
+  },
+  "table:pa_lh_private.generation:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"generation\" violates check constraint \"generation_digest_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, be3d4fda-2890-4f15-a678-253408603466, 1, bravosecrete0b13f8b digest, bravosecrete0b13f8b key_version, 20"
+  },
+  "table:pa_lh_private.generation:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"generation\" violates check constraint \"generation_digest_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, be3d4fda-2890-4f15-a678-253408603466, 1, bravosecrete0b13f8b digest, bravosecrete0b13f8b key_version, 20"
+  },
+  "table:pa_lh_private.generation:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"generation\" violates check constraint \"generation_digest_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, be3d4fda-2890-4f15-a678-253408603466, 1, bravosecrete0b13f8b digest, bravosecrete0b13f8b key_version, 20"
+  },
+  "table:pa_lh_private.generation:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"generation\" violates check constraint \"generation_digest_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, be3d4fda-2890-4f15-a678-253408603466, 1, bravosecrete0b13f8b digest, bravosecrete0b13f8b key_version, 20"
+  },
+  "table:pa_materializer_private.device_grant:delete": {
+    "status": "pass"
+  },
+  "table:pa_materializer_private.device_grant:insert_as_A": {
+    "status": "pass"
+  },
+  "table:pa_materializer_private.device_grant:select": {
+    "status": "pass"
+  },
+  "table:pa_materializer_private.device_grant:update": {
+    "status": "pass"
+  },
+  "table:public.activity_events:delete": {
+    "status": "pass"
+  },
+  "table:public.activity_events:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.activity_events:select": {
+    "status": "pass"
+  },
+  "table:public.activity_events:update": {
+    "status": "pass"
+  },
+  "table:public.api_tokens:delete": {
+    "status": "pass"
+  },
+  "table:public.api_tokens:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.api_tokens:insert_own": {
+    "status": "pass"
+  },
+  "table:public.api_tokens:select": {
+    "status": "pass"
+  },
+  "table:public.api_tokens:update": {
+    "status": "pass"
+  },
+  "table:public.app_state:delete": {
+    "status": "pass"
+  },
+  "table:public.app_state:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.app_state:select": {
+    "status": "pass"
+  },
+  "table:public.app_state:update": {
+    "status": "pass"
+  },
+  "table:public.app_state_operation_receipts:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"app_state_operation_receipts\" violates check constraint \"app_state_operation_receipts_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, project-priority-v2, 3f514c06-15dd-4c37-83dc-3a81e25c0828, {\"marker\": \"brav"
+  },
+  "table:public.app_state_operation_receipts:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"app_state_operation_receipts\" violates check constraint \"app_state_operation_receipts_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, project-priority-v2, 3f514c06-15dd-4c37-83dc-3a81e25c0828, {\"marker\": \"brav"
+  },
+  "table:public.app_state_operation_receipts:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"app_state_operation_receipts\" violates check constraint \"app_state_operation_receipts_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, project-priority-v2, 3f514c06-15dd-4c37-83dc-3a81e25c0828, {\"marker\": \"brav"
+  },
+  "table:public.app_state_operation_receipts:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"app_state_operation_receipts\" violates check constraint \"app_state_operation_receipts_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, project-priority-v2, 3f514c06-15dd-4c37-83dc-3a81e25c0828, {\"marker\": \"brav"
+  },
+  "table:public.app_state_write_policies:delete": {
+    "status": "pass"
+  },
+  "table:public.app_state_write_policies:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.app_state_write_policies:select": {
+    "status": "pass"
+  },
+  "table:public.app_state_write_policies:update": {
+    "status": "pass"
+  },
+  "table:public.articles_queue:delete": {
+    "status": "pass"
+  },
+  "table:public.articles_queue:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.articles_queue:select": {
+    "status": "pass"
+  },
+  "table:public.articles_queue:update": {
+    "status": "pass"
+  },
+  "table:public.audit_log:delete": {
+    "status": "pass"
+  },
+  "table:public.audit_log:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.audit_log:select": {
+    "status": "pass"
+  },
+  "table:public.audit_log:update": {
+    "status": "pass"
+  },
+  "table:public.calendar_events:delete": {
+    "status": "pass"
+  },
+  "table:public.calendar_events:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.calendar_events:select": {
+    "status": "pass"
+  },
+  "table:public.calendar_events:update": {
+    "status": "pass"
+  },
+  "table:public.channel_identities:delete": {
+    "status": "pass"
+  },
+  "table:public.channel_identities:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.channel_identities:insert_own": {
+    "status": "expected_fail",
+    "package": "P0-e",
+    "note": "authenticated client can insert its own channel identity; design §3.4/§3.6 requires verified channel bindings written only by the /link flow"
+  },
+  "table:public.channel_identities:select": {
+    "status": "pass"
+  },
+  "table:public.channel_identities:update": {
+    "status": "pass"
+  },
+  "table:public.content_item:delete": {
+    "status": "pass"
+  },
+  "table:public.content_item:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.content_item:select": {
+    "status": "pass"
+  },
+  "table:public.content_item:update": {
+    "status": "pass"
+  },
+  "table:public.energy_entries:delete": {
+    "status": "pass"
+  },
+  "table:public.energy_entries:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.energy_entries:select": {
+    "status": "pass"
+  },
+  "table:public.energy_entries:update": {
+    "status": "pass"
+  },
+  "table:public.feature_grant:delete": {
+    "status": "pass"
+  },
+  "table:public.feature_grant:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.feature_grant:insert_own": {
+    "status": "pass"
+  },
+  "table:public.feature_grant:select": {
+    "status": "pass"
+  },
+  "table:public.feature_grant:update": {
+    "status": "pass"
+  },
+  "table:public.goal_event_links:delete": {
+    "status": "pass"
+  },
+  "table:public.goal_event_links:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.goal_event_links:select": {
+    "status": "pass"
+  },
+  "table:public.goal_event_links:update": {
+    "status": "pass"
+  },
+  "table:public.goal_task_links:delete": {
+    "status": "pass"
+  },
+  "table:public.goal_task_links:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.goal_task_links:select": {
+    "status": "pass"
+  },
+  "table:public.goal_task_links:update": {
+    "status": "pass"
+  },
+  "table:public.goals:delete": {
+    "status": "pass"
+  },
+  "table:public.goals:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.goals:select": {
+    "status": "pass"
+  },
+  "table:public.goals:update": {
+    "status": "pass"
+  },
+  "table:public.grain:delete": {
+    "status": "pass"
+  },
+  "table:public.grain:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.grain:select": {
+    "status": "pass"
+  },
+  "table:public.grain:update": {
+    "status": "pass"
+  },
+  "table:public.journal_entries:delete": {
+    "status": "pass"
+  },
+  "table:public.journal_entries:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.journal_entries:select": {
+    "status": "pass"
+  },
+  "table:public.journal_entries:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_action_links:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_action_links:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_action_links:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_action_links:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_capture_account:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_capture_account:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_capture_account:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_capture_account:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_capture_receipt:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_capture_receipt:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_capture_receipt:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_capture_receipt:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_collection_event:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  INVALID_COLLECTION_EVENT | CONTEXT:  PL/pgSQL function public.knowledge_validate_collection_event() line 7 at RAISE"
+  },
+  "table:public.knowledge_collection_event:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  INVALID_COLLECTION_EVENT | CONTEXT:  PL/pgSQL function public.knowledge_validate_collection_event() line 7 at RAISE"
+  },
+  "table:public.knowledge_collection_event:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  INVALID_COLLECTION_EVENT | CONTEXT:  PL/pgSQL function public.knowledge_validate_collection_event() line 7 at RAISE"
+  },
+  "table:public.knowledge_collection_event:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  INVALID_COLLECTION_EVENT | CONTEXT:  PL/pgSQL function public.knowledge_validate_collection_event() line 7 at RAISE"
+  },
+  "table:public.knowledge_content_revision:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_content_revision:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_content_revision:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_content_revision:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_digest_artifact:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_digest_artifact:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_digest_artifact:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_digest_artifact:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_goal_receipt:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_goal_receipt:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_goal_receipt:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_goal_receipt:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_grain_attempt:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_grain_attempt:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_grain_attempt:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_grain_attempt:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_grain_job:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_grain_job:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_grain_job:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_grain_job:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_identity_alias:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_identity_alias:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_identity_alias:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_identity_alias:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_job:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_job:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_job:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_job:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_legacy_cutover_receipt:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"knowledge_legacy_cutover_receipt\" violates check constraint \"knowledge_legacy_cutover_receipt_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, saved_urls, cb2c9327-b5b9-485f-80b0-3a4655ce575f, rebaseline_bridge"
+  },
+  "table:public.knowledge_legacy_cutover_receipt:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"knowledge_legacy_cutover_receipt\" violates check constraint \"knowledge_legacy_cutover_receipt_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, saved_urls, cb2c9327-b5b9-485f-80b0-3a4655ce575f, rebaseline_bridge"
+  },
+  "table:public.knowledge_legacy_cutover_receipt:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"knowledge_legacy_cutover_receipt\" violates check constraint \"knowledge_legacy_cutover_receipt_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, saved_urls, cb2c9327-b5b9-485f-80b0-3a4655ce575f, rebaseline_bridge"
+  },
+  "table:public.knowledge_legacy_cutover_receipt:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"knowledge_legacy_cutover_receipt\" violates check constraint \"knowledge_legacy_cutover_receipt_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, saved_urls, cb2c9327-b5b9-485f-80b0-3a4655ce575f, rebaseline_bridge"
+  },
+  "table:public.knowledge_legacy_import:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_legacy_import:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_legacy_import:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_legacy_import:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_legacy_reader_receipt:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_legacy_reader_receipt:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_legacy_reader_receipt:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_legacy_reader_receipt:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_legacy_write_policies:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  KNOWLEDGE_FENCE_QUEUE_RECONCILIATION_REQUIRED | CONTEXT:  PL/pgSQL function knowledge_fence_private.guard_policy() line 25 at RAISE"
+  },
+  "table:public.knowledge_legacy_write_policies:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  KNOWLEDGE_FENCE_QUEUE_RECONCILIATION_REQUIRED | CONTEXT:  PL/pgSQL function knowledge_fence_private.guard_policy() line 25 at RAISE"
+  },
+  "table:public.knowledge_legacy_write_policies:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  KNOWLEDGE_FENCE_QUEUE_RECONCILIATION_REQUIRED | CONTEXT:  PL/pgSQL function knowledge_fence_private.guard_policy() line 25 at RAISE"
+  },
+  "table:public.knowledge_legacy_write_policies:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  KNOWLEDGE_FENCE_QUEUE_RECONCILIATION_REQUIRED | CONTEXT:  PL/pgSQL function knowledge_fence_private.guard_policy() line 25 at RAISE"
+  },
+  "table:public.knowledge_materialization_receipt:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_materialization_receipt:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_materialization_receipt:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_materialization_receipt:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_read_policy:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: state table written only through its RPC"
+  },
+  "table:public.knowledge_read_policy:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: state table written only through its RPC"
+  },
+  "table:public.knowledge_read_policy:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: state table written only through its RPC"
+  },
+  "table:public.knowledge_read_policy:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: state table written only through its RPC"
+  },
+  "table:public.knowledge_read_policy_event:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: state table written only through its RPC"
+  },
+  "table:public.knowledge_read_policy_event:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: state table written only through its RPC"
+  },
+  "table:public.knowledge_read_policy_event:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: state table written only through its RPC"
+  },
+  "table:public.knowledge_read_policy_event:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: state table written only through its RPC"
+  },
+  "table:public.knowledge_reader_event:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_reader_event:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_reader_event:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_reader_event:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_reader_state:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_reader_state:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_reader_state:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_reader_state:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_reading_outcome:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_reading_outcome:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_reading_outcome:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_reading_outcome:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_rule_score:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"knowledge_rule_score\" violates check constraint \"knowledge_rule_score_check\" | DETAIL:  Failing row contains (79d2e7a6-ff05-4a22-a984-5a1a1eaa3a9f, cb77eca4-675b-44b9-be76-f8caeaad8bde, 0e91ff13-a8a1-434e-917e-9c92128f6a69, applicable, nul"
+  },
+  "table:public.knowledge_rule_score:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"knowledge_rule_score\" violates check constraint \"knowledge_rule_score_check\" | DETAIL:  Failing row contains (79d2e7a6-ff05-4a22-a984-5a1a1eaa3a9f, cb77eca4-675b-44b9-be76-f8caeaad8bde, 0e91ff13-a8a1-434e-917e-9c92128f6a69, applicable, nul"
+  },
+  "table:public.knowledge_rule_score:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"knowledge_rule_score\" violates check constraint \"knowledge_rule_score_check\" | DETAIL:  Failing row contains (79d2e7a6-ff05-4a22-a984-5a1a1eaa3a9f, cb77eca4-675b-44b9-be76-f8caeaad8bde, 0e91ff13-a8a1-434e-917e-9c92128f6a69, applicable, nul"
+  },
+  "table:public.knowledge_rule_score:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"knowledge_rule_score\" violates check constraint \"knowledge_rule_score_check\" | DETAIL:  Failing row contains (79d2e7a6-ff05-4a22-a984-5a1a1eaa3a9f, cb77eca4-675b-44b9-be76-f8caeaad8bde, 0e91ff13-a8a1-434e-917e-9c92128f6a69, applicable, nul"
+  },
+  "table:public.knowledge_source_month:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"knowledge_source_month\" violates foreign key constraint \"knowledge_source_month_user_id_source_fkey\" | DETAIL:  Key (user_id, source)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, bravosecrete0b13f8b source) is not present in table \"knowledg"
+  },
+  "table:public.knowledge_source_month:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"knowledge_source_month\" violates foreign key constraint \"knowledge_source_month_user_id_source_fkey\" | DETAIL:  Key (user_id, source)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, bravosecrete0b13f8b source) is not present in table \"knowledg"
+  },
+  "table:public.knowledge_source_month:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"knowledge_source_month\" violates foreign key constraint \"knowledge_source_month_user_id_source_fkey\" | DETAIL:  Key (user_id, source)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, bravosecrete0b13f8b source) is not present in table \"knowledg"
+  },
+  "table:public.knowledge_source_month:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"knowledge_source_month\" violates foreign key constraint \"knowledge_source_month_user_id_source_fkey\" | DETAIL:  Key (user_id, source)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, bravosecrete0b13f8b source) is not present in table \"knowledg"
+  },
+  "table:public.knowledge_source_policy:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_source_policy:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_source_policy:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_source_policy:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_source_reservation:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"knowledge_source_reservation\" violates check constraint \"knowledge_source_reservation_provider_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, 899ec832-d15e-4aa6-8275-7a315e2ddec5, bravosecrete0b13f8b source, "
+  },
+  "table:public.knowledge_source_reservation:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"knowledge_source_reservation\" violates check constraint \"knowledge_source_reservation_provider_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, 899ec832-d15e-4aa6-8275-7a315e2ddec5, bravosecrete0b13f8b source, "
+  },
+  "table:public.knowledge_source_reservation:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"knowledge_source_reservation\" violates check constraint \"knowledge_source_reservation_provider_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, 899ec832-d15e-4aa6-8275-7a315e2ddec5, bravosecrete0b13f8b source, "
+  },
+  "table:public.knowledge_source_reservation:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"knowledge_source_reservation\" violates check constraint \"knowledge_source_reservation_provider_check\" | DETAIL:  Failing row contains (cb77eca4-675b-44b9-be76-f8caeaad8bde, 899ec832-d15e-4aa6-8275-7a315e2ddec5, bravosecrete0b13f8b source, "
+  },
+  "table:public.knowledge_translation_artifact:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_translation_artifact:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_translation_artifact:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_translation_artifact:update": {
+    "status": "pass"
+  },
+  "table:public.knowledge_value_feedback:delete": {
+    "status": "pass"
+  },
+  "table:public.knowledge_value_feedback:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.knowledge_value_feedback:select": {
+    "status": "pass"
+  },
+  "table:public.knowledge_value_feedback:update": {
+    "status": "pass"
+  },
+  "table:public.life_completion_commands:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"life_completion_commands\" violates foreign key constraint \"life_completion_commands_user_id_goal_id_fkey\" | DETAIL:  Key (user_id, goal_id)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, 6d046713-bb41-4a2e-ae8a-89da7ead559a) is not present in"
+  },
+  "table:public.life_completion_commands:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"life_completion_commands\" violates foreign key constraint \"life_completion_commands_user_id_goal_id_fkey\" | DETAIL:  Key (user_id, goal_id)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, 6d046713-bb41-4a2e-ae8a-89da7ead559a) is not present in"
+  },
+  "table:public.life_completion_commands:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"life_completion_commands\" violates foreign key constraint \"life_completion_commands_user_id_goal_id_fkey\" | DETAIL:  Key (user_id, goal_id)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, 6d046713-bb41-4a2e-ae8a-89da7ead559a) is not present in"
+  },
+  "table:public.life_completion_commands:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"life_completion_commands\" violates foreign key constraint \"life_completion_commands_user_id_goal_id_fkey\" | DETAIL:  Key (user_id, goal_id)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, 6d046713-bb41-4a2e-ae8a-89da7ead559a) is not present in"
+  },
+  "table:public.owner_default_audit:insert_own": {
+    "status": "pass"
+  },
+  "table:public.owner_default_audit:select": {
+    "status": "pass"
+  },
+  "table:public.pa_brain_cursor:delete": {
+    "status": "pass"
+  },
+  "table:public.pa_brain_cursor:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.pa_brain_cursor:select": {
+    "status": "pass"
+  },
+  "table:public.pa_brain_cursor:update": {
+    "status": "pass"
+  },
+  "table:public.pa_brain_delivery:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"pa_brain_delivery\" violates foreign key constraint \"pa_brain_delivery_user_id_event_id_fkey\" | DETAIL:  Key (user_id, event_id)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, 5fe50c16-a673-44df-87ca-0a0c2bf44c42) is not present in table \"pa_b"
+  },
+  "table:public.pa_brain_delivery:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"pa_brain_delivery\" violates foreign key constraint \"pa_brain_delivery_user_id_event_id_fkey\" | DETAIL:  Key (user_id, event_id)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, 5fe50c16-a673-44df-87ca-0a0c2bf44c42) is not present in table \"pa_b"
+  },
+  "table:public.pa_brain_delivery:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"pa_brain_delivery\" violates foreign key constraint \"pa_brain_delivery_user_id_event_id_fkey\" | DETAIL:  Key (user_id, event_id)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, 5fe50c16-a673-44df-87ca-0a0c2bf44c42) is not present in table \"pa_b"
+  },
+  "table:public.pa_brain_delivery:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"pa_brain_delivery\" violates foreign key constraint \"pa_brain_delivery_user_id_event_id_fkey\" | DETAIL:  Key (user_id, event_id)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, 5fe50c16-a673-44df-87ca-0a0c2bf44c42) is not present in table \"pa_b"
+  },
+  "table:public.pa_brain_result:delete": {
+    "status": "pass"
+  },
+  "table:public.pa_brain_result:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.pa_brain_result:select": {
+    "status": "pass"
+  },
+  "table:public.pa_brain_result:update": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_grant:delete": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_grant:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_grant:select": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_grant:update": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_outbox:delete": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_outbox:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_outbox:select": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_outbox:update": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_rejection:delete": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_rejection:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_rejection:select": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_rejection:update": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_scope:delete": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_scope:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_scope:select": {
+    "status": "pass"
+  },
+  "table:public.pa_bridge_scope:update": {
+    "status": "pass"
+  },
+  "table:public.pa_source_link:delete": {
+    "status": "pass"
+  },
+  "table:public.pa_source_link:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.pa_source_link:select": {
+    "status": "pass"
+  },
+  "table:public.pa_source_link:update": {
+    "status": "pass"
+  },
+  "table:public.pa_source_version:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"pa_source_version\" violates check constraint \"pa_source_version_check\" | DETAIL:  Failing row contains (51f68336-dc02-405a-877c-2fb8e348c7cb, cb77eca4-675b-44b9-be76-f8caeaad8bde, 02f08927-aac0-4b51-a0ca-b639a9a1880b, 0a7b9539-9931-4bab-bb"
+  },
+  "table:public.pa_source_version:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"pa_source_version\" violates check constraint \"pa_source_version_check\" | DETAIL:  Failing row contains (51f68336-dc02-405a-877c-2fb8e348c7cb, cb77eca4-675b-44b9-be76-f8caeaad8bde, 02f08927-aac0-4b51-a0ca-b639a9a1880b, 0a7b9539-9931-4bab-bb"
+  },
+  "table:public.pa_source_version:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"pa_source_version\" violates check constraint \"pa_source_version_check\" | DETAIL:  Failing row contains (51f68336-dc02-405a-877c-2fb8e348c7cb, cb77eca4-675b-44b9-be76-f8caeaad8bde, 02f08927-aac0-4b51-a0ca-b639a9a1880b, 0a7b9539-9931-4bab-bb"
+  },
+  "table:public.pa_source_version:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"pa_source_version\" violates check constraint \"pa_source_version_check\" | DETAIL:  Failing row contains (51f68336-dc02-405a-877c-2fb8e348c7cb, cb77eca4-675b-44b9-be76-f8caeaad8bde, 02f08927-aac0-4b51-a0ca-b639a9a1880b, 0a7b9539-9931-4bab-bb"
+  },
+  "table:public.principal_observation:insert_own": {
+    "status": "pass"
+  },
+  "table:public.principal_observation:select": {
+    "status": "pass"
+  },
+  "table:public.profiles:delete": {
+    "status": "pass"
+  },
+  "table:public.profiles:escalate": {
+    "status": "pass"
+  },
+  "table:public.profiles:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.profiles:select": {
+    "status": "pass"
+  },
+  "table:public.profiles:update": {
+    "status": "pass"
+  },
+  "table:public.review_items:delete": {
+    "status": "pass"
+  },
+  "table:public.review_items:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.review_items:select": {
+    "status": "pass"
+  },
+  "table:public.review_items:update": {
+    "status": "pass"
+  },
+  "table:public.review_sessions:delete": {
+    "status": "pass"
+  },
+  "table:public.review_sessions:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.review_sessions:select": {
+    "status": "pass"
+  },
+  "table:public.review_sessions:update": {
+    "status": "pass"
+  },
+  "table:public.reviews:delete": {
+    "status": "pass"
+  },
+  "table:public.reviews:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.reviews:select": {
+    "status": "pass"
+  },
+  "table:public.reviews:update": {
+    "status": "pass"
+  },
+  "table:public.saved_urls:delete": {
+    "status": "pass"
+  },
+  "table:public.saved_urls:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.saved_urls:select": {
+    "status": "pass"
+  },
+  "table:public.saved_urls:update": {
+    "status": "pass"
+  },
+  "table:public.service_principal:insert_own": {
+    "status": "pass"
+  },
+  "table:public.service_principal:select": {
+    "status": "pass"
+  },
+  "table:public.source_asset:delete": {
+    "status": "pass"
+  },
+  "table:public.source_asset:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.source_asset:select": {
+    "status": "pass"
+  },
+  "table:public.source_asset:update": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_corpus_documents:delete": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_corpus_documents:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_corpus_documents:select": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_corpus_documents:update": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_corpus_links:delete": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_corpus_links:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_corpus_links:select": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_corpus_links:update": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_decisions:delete": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_decisions:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_decisions:select": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_decisions:update": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_insights:delete": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_insights:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_insights:select": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_insights:update": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_runs:delete": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_runs:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_runs:select": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_runs:update": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_signals:delete": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_signals:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_signals:select": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_signals:update": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_snapshots:delete": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_snapshots:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_snapshots:select": {
+    "status": "pass"
+  },
+  "table:public.strategic_radar_snapshots:update": {
+    "status": "pass"
+  },
+  "table:public.tasks:delete": {
+    "status": "pass"
+  },
+  "table:public.tasks:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.tasks:select": {
+    "status": "pass"
+  },
+  "table:public.tasks:update": {
+    "status": "pass"
+  },
+  "table:public.user_settings:delete": {
+    "status": "pass"
+  },
+  "table:public.user_settings:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.user_settings:select": {
+    "status": "pass"
+  },
+  "table:public.user_settings:update": {
+    "status": "pass"
+  },
+  "table:public.user_spend_ledger:delete": {
+    "status": "pass"
+  },
+  "table:public.user_spend_ledger:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.user_spend_ledger:insert_own": {
+    "status": "pass"
+  },
+  "table:public.user_spend_ledger:select": {
+    "status": "pass"
+  },
+  "table:public.user_spend_ledger:update": {
+    "status": "pass"
+  },
+  "table:public.user_spend_limit:delete": {
+    "status": "pass"
+  },
+  "table:public.user_spend_limit:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.user_spend_limit:insert_own": {
+    "status": "pass"
+  },
+  "table:public.user_spend_limit:select": {
+    "status": "pass"
+  },
+  "table:public.user_spend_limit:update": {
+    "status": "pass"
+  },
+  "table:public.workspace:delete": {
+    "status": "pass"
+  },
+  "table:public.workspace:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.workspace:select": {
+    "status": "pass"
+  },
+  "table:public.workspace:update": {
+    "status": "pass"
+  },
+  "table:public.workspace_member:delete": {
+    "status": "pass"
+  },
+  "table:public.workspace_member:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.workspace_member:select": {
+    "status": "pass"
+  },
+  "table:public.workspace_member:update": {
+    "status": "pass"
+  }
+}

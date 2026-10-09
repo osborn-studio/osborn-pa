@@ -309,6 +309,13 @@ print('verified exact database Markdown on temporary disk')`;
   // Real device-grant transaction, layered over the existing SQL materializer.
   const grantMigration='../../../supabase/migrations/20260924230000_materializer_device_grants.sql';
   sql(file(grantMigration)); sql(file(grantMigration));
+  // 2026-10-06 imported-body materialization: public-web documents stay byte-for-byte identical, a
+  // capture with a same-version waiting_for_body row stays ineligible, and old callers keep working.
+  const importedMigration='../../../supabase/migrations/20261006150000_knowledge_materialization_imported.sql';
+  sql(file(importedMigration)); sql(file(importedMigration));
+  assert.deepEqual(list(),[item]);
+  assert.deepEqual(snap(),document);
+  rpcFails('knowledge_materialization_snapshot',{...scope,p_item:textCapture.canonical.content_item_id},/MATERIALIZATION_UNAVAILABLE/);
   const tokenHash='a'.repeat(64);
   sql(`INSERT INTO pa_materializer_private.device_grant(token_hash,user_id,device_id,capture_epoch,not_before,expires_at)
     VALUES(${quote(tokenHash)},${quote(users[0])},${quote(device)},1,clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour')`);

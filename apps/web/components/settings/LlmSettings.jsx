@@ -77,6 +77,10 @@ export default function LlmSettings() {
     <main style={{ padding: 24, maxWidth: 1080, margin: '0 auto' }}>
       <h1 style={{ fontSize: 20 }}>大语言模型配置 <small style={{ color: 'var(--text-muted, #8a97a8)' }}>当前版本 {state.version}</small></h1>
       <nav style={{ display: 'flex', gap: 8, margin: '12px 0' }}>{tabs.map(([k, l]) => <button key={k} onClick={() => setTab(k)} aria-pressed={tab === k}>{l}</button>)}</nav>
+      {state.brain && <p data-brain-model style={{ fontSize: 13, color: 'var(--text-muted, #8a97a8)' }}>
+        Brain 分析模型：<strong style={{ color: 'var(--text, #e0e6ed)' }}>{state.brain.model}</strong>
+        {state.brain.reported ? `（Brain 于 ${new Date(state.brain.reported_at).toLocaleString()} 上报）` : '（Brain 尚未上报，按默认值）'}
+        。只读：在 Brain 主机上通过预算迁移切换，PA 的新分析任务随之使用该模型。</p>}
       {message && <p role="status">{message}</p>}
       {details.length > 0 && <ul role="alert">{details.map(d => <li key={d}>{d}</li>)}</ul>}
       <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>

@@ -30,7 +30,8 @@ describe('owner legacy reader command API', () => {
     mocks.session.mockResolvedValue({ data: { user: null } });
     for (const token of ['public', undefined]) expect((await PATCH(request(body(), token))).status).toBe(401);
     mocks.session.mockResolvedValue({ data: { user: { id: other } } });
-    expect((await PATCH(request(body(), 'private'))).status).toBe(401);
+    expect((await PATCH(request(body(), 'private'))).status).toBe(401); // another user's session + owner bearer: PRINCIPAL_CONFLICT refusal
+    expect((await PATCH(request(body(), 'public'))).status).toBe(401);
     mocks.session.mockResolvedValue({ data: { user: { id: owner } } }); vi.stubEnv('OWNER_USER_ID', '');
     expect((await PATCH(request())).status).toBe(401); expect(mocks.db).not.toHaveBeenCalled();
   });

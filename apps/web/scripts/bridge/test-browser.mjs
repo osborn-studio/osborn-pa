@@ -21,7 +21,13 @@ await symlink(resolve(root, 'node_modules'), resolve(temp, 'web/node_modules'));
 // The isolated copy cannot load the developer's .env.local or production credentials.
 const uid = '11111111-1111-4111-8111-111111111111';
 const user = { id: uid, aud: 'authenticated', role: 'authenticated', email: 'synthetic@example.test', app_metadata: {}, user_metadata: {} };
+// The browser client verifies the session with GET /auth/v1/user (design §3.7: local storage is
+// scoped to the verified user), cross-origin from the app: answer with CORS and the synthetic user.
 const auth = createServer((req, res) => {
+  res.setHeader('Access-Control-Allow-Origin', req.headers.origin || '*');
+  res.setHeader('Access-Control-Allow-Headers', req.headers['access-control-request-headers'] || 'authorization, apikey, content-type, x-client-info, x-supabase-api-version');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   if (req.url !== '/auth/v1/user') { res.writeHead(404); return res.end('{}'); }
   res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify(user));
 });
@@ -52,6 +58,7 @@ try {
   let failNext = true, conflict = false, brainStatus = 'current';
   await context.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url());
+    if (url.origin === authURL) return route.continue(); // the synthetic auth server (session verification)
     if (url.origin !== base) return route.fulfill({ status: 200, body: '' }); // no external browser traffic
     if (!url.pathname.startsWith('/api/')) return route.continue();
     apiHeaders.push({ path: url.pathname, authorization: req.headers().authorization || null });
@@ -75,10 +82,11 @@ try {
   const title = page.getByRole('heading', { name: article.title, exact: true });
   await title.waitFor(); checks.push('session-only reader opens without NEXT_PUBLIC_INBOX_TOKEN');
   const row = title.locator('..');
-  const rows = () => page.evaluate(() => new Promise((resolve, reject) => {
-    const open = indexedDB.open('osborn_pa_local_v1'); open.onerror = () => reject(open.error);
+  // Local storage is per verified user since P0-f: the queue lives in `osborn_pa_local_v1:<uid>`.
+  const rows = () => page.evaluate((name) => new Promise((resolve, reject) => {
+    const open = indexedDB.open(name); open.onerror = () => reject(open.error);
     open.onsuccess = () => { const db = open.result; const req = db.transaction('outbox').objectStore('outbox').getAll(); req.onsuccess = () => { db.close(); resolve(req.result); }; req.onerror = () => reject(req.error); };
-  }));
+  }), `osborn_pa_local_v1:${uid}`);
   async function until(predicate) { for (let i=0;i<200;i++) { if (await predicate()) return; await new Promise(r=>setTimeout(r,50)); } throw new Error('Browser assertion timed out'); }
   await row.getByRole('button').first().click();
   await until(async () => (await rows()).some(r => r.status === 'pending' && r.attempts === 1));
@@ -105,6 +113,8 @@ try {
   assert.ok((await title.boundingBox()).x < 100, 'conflict alert must not displace the reader columns');
   const dead = (await rows()).find(r => r.status === 'dead'); assert.equal(dead.last_error, 'revision_conflict: refresh_then_new_event');
   checks.push('terminal conflict becomes dead and displays recovery guidance');
+  // The fixed conflict alert spans the header: dismiss it before using the header buttons.
+  await page.getByRole('alert').getByRole('button', { name: '关闭', exact: true }).click();
   await page.getByRole('button', { name: '全部载入', exact: true }).click();
   await page.getByText('✓ 已载入 1 篇', { exact: true }).waitFor(); checks.push('session-only bulk content cache works');
   assert.deepEqual(errors, []);

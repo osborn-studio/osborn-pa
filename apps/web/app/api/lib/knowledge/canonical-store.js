@@ -33,7 +33,8 @@ export async function resolveOrCreateContentItem({ title, url, content, channel,
   }
   let ownedSavedUrlId = null;
   if (savedUrlId && scope.userId) {
-    const { data, error } = await getServiceSupabase()
+    const sb = getServiceSupabase();
+    const { data, error } = await sb
       .from("saved_urls")
       .select("id")
       .eq("id", savedUrlId)
@@ -41,6 +42,25 @@ export async function resolveOrCreateContentItem({ title, url, content, channel,
       .maybeSingle();
     if (error) throw error;
     ownedSavedUrlId = data?.id || null;
+    // One content_item per saved row (the legacy fence's import invariant): reuse the
+    // existing mapping instead of deriving a second identity from changed metadata.
+    if (ownedSavedUrlId) {
+      const mapped = await sb.from("content_item").select("id, canonical_id")
+        .eq("user_id", scope.userId).eq("saved_url_id", ownedSavedUrlId).maybeSingle();
+      if (mapped.error) throw mapped.error;
+      if (mapped.data) return mapped.data;
+    }
+  }
+
+  if (scope.userId) {
+    const target = await getServiceSupabase().from("content_item")
+      .select("id, canonical_id, saved_url_id, current_revision_id")
+      .eq("user_id", scope.userId).eq("canonical_id", identity.canonicalId).maybeSingle();
+    if (target.error) throw target.error;
+    // An imported (revisioned) item belongs to the canonical layer: no metadata refresh.
+    if (target.data?.current_revision_id) return { id: target.data.id, canonical_id: target.data.canonical_id };
+    // Never re-point an item that already maps another saved row.
+    if (target.data?.saved_url_id && target.data.saved_url_id !== ownedSavedUrlId) ownedSavedUrlId = null;
   }
 
   const item = await upsertContentItem(
@@ -182,6 +202,7 @@ export async function persistCanonical(args, scope = {}) {
     }
 
 
+    let linkSavedUrlId = savedUrlId;
     // Reuse the persisted owner's identity when titles or paths change.
     let stableIdentity = identity.canonicalId;
     if (scope.userId && (savedUrlId || urlNorm)) {
@@ -197,6 +218,19 @@ export async function persistCanonical(args, scope = {}) {
       }
       stableIdentity = data?.canonical_id || stableIdentity;
     }
+    // An item that already carries a canonical body (revision) belongs to the canonical import:
+    // a legacy save must neither re-point its saved_url_id nor refresh its metadata.
+    if (scope.userId) {
+      const { data: target, error } = await getServiceSupabase().from("content_item").select("id, current_revision_id, saved_url_id")
+        .eq("user_id", scope.userId).eq("canonical_id", stableIdentity).maybeSingle();
+      if (error) throw error;
+      if (target?.current_revision_id) {
+        console.warn("[canonical] legacy save left an imported item unchanged");
+        return null;
+      }
+      // One content_item per saved row: never re-point an item that maps another saved row.
+      if (target?.saved_url_id && target.saved_url_id !== savedUrlId) linkSavedUrlId = null;
+    }
     const item = await upsertContentItem(
       {
         canonicalId: stableIdentity,
@@ -205,7 +239,7 @@ export async function persistCanonical(args, scope = {}) {
         contentHash: hash,
         channel,
         identitySignal: identity.signal,
-        savedUrlId,
+        savedUrlId: linkSavedUrlId,
       },
       scope,
     );

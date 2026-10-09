@@ -71,6 +71,7 @@ try {
   sql(file('../../../supabase/migrations/20260924130000_brain_policy_learning.sql'));
   sql(file('../../../supabase/migrations/20260925120000_brain_reading_actions.sql'));
   sql(file('../../../supabase/migrations/20260925140000_brain_daily_actions.sql'));
+  sql(file('../../../supabase/migrations/20261008140000_brain_learning_recommend.sql'));
   sql(`UPDATE brain_reading_private.policy SET enabled=true,traffic_class='synthetic',operator_id=${q(user)}`);
   const {MANIFEST_HASH,CANDIDATE,BASELINE}=await import('../app/api/lib/brain-reading/policy.js');
   for(const role of ['anon','authenticated','service_role'])fails(`SET ROLE ${role}; SELECT brain_reading_private.reading_access_v1(${q(user)},'state','{}')`);

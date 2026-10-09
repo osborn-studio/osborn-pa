@@ -1,24 +1,34 @@
 // apps/web/lib/local/db.js
 // L1 Local Operational Store — IndexedDB via Dexie.
-// Phase A schema v1: read cache for knowledge / goals / schedule.
-// outbox + sync_state are declared in v1 so Phase B can populate them
-// without a schema migration.
+//
+// Design 2026-10-09 §3.7 (I10): one database per verified user,
+// `osborn_pa_local_v1:<uid>`. `getDb()` returns the database of the current
+// scope (lib/local/scope.js) or null when no user is known — nothing is read
+// from IndexedDB without a session. The unsuffixed `osborn_pa_local_v1` is the
+// legacy single-owner database; `openLegacyDb()` opens it for migration only.
+//
+// Two classes of stores:
+//   caches   knowledge / goals / schedule / sync_state — rebuildable from PA
+//            Cloud, cleared on sign-out (`clearUserCacheTables`).
+//   durable  outbox (pending mutations: the IDB write is the user's durable
+//            acknowledgement and may be the only copy), quarantine (legacy
+//            mutations that could not be replayed), meta (migration state).
+//            Never cleared automatically.
 //
 // SSR safety: Dexie touches IndexedDB on construction. We lazy-resolve the
-// db singleton so importing this module on the Next.js server (e.g. during
-// route compilation) does not blow up. Browser-only consumers always get a
-// real Dexie instance; non-browser callers receive `null` and must guard.
+// instances so importing this module on the Next.js server does not blow up;
+// non-browser callers receive `null` and must guard.
 //
-// Test safety: vitest runs in a Node environment. Tests should import
-// `fake-indexeddb/auto` before the first repo call to install a global
-// IndexedDB shim. `getDb()` will then create a real Dexie database against
-// the shim.
+// Test safety: vitest runs in a Node environment. Tests import
+// `fake-indexeddb/auto` and call `setScope({ userId })` before repo calls.
 
 import Dexie from 'dexie';
+import { DB_BASE_NAME, dbName, getScopeUserId, isUserId } from './scope.js';
 
-export const DB_NAME = 'osborn_pa_local_v1';
+export const DB_NAME = DB_BASE_NAME; // legacy (unsuffixed) database name
 export const DB_VERSION = 1;
 
+// Legacy single-owner schema (also the first five stores of every user database).
 export const STORES = Object.freeze({
   knowledge: 'id, status, folder, created_at, updated_at, _dirty',
   goals: 'id, column, done, archived, updated_at, _dirty',
@@ -27,30 +37,43 @@ export const STORES = Object.freeze({
   sync_state: 'entity',
 });
 
-let _db = null;
+export const USER_STORES = Object.freeze({
+  ...STORES,
+  quarantine: '++id, legacy_seq, entity, status',
+  meta: 'key',
+});
+
+export const CACHE_TABLES = Object.freeze(['knowledge', 'goals', 'schedule', 'sync_state']);
+export const DURABLE_TABLES = Object.freeze(['outbox', 'quarantine', 'meta']);
+
+const instances = new Map(); // uid → Dexie
 let _failed = false;
 
 function hasIndexedDB() {
   return typeof indexedDB !== 'undefined';
 }
 
-function buildDb() {
-  const db = new Dexie(DB_NAME);
-  db.version(DB_VERSION).stores(STORES);
+function buildUserDb(userId) {
+  const db = new Dexie(dbName(userId));
+  db.version(DB_VERSION).stores(USER_STORES);
   return db;
 }
 
 /**
- * Returns the singleton Dexie instance, or null if IndexedDB is not present
- * (e.g. SSR, or a previous open() crashed and we want to fail fast in repos).
+ * Returns the Dexie instance of `userId` (default: the current scope user), or
+ * null when IndexedDB is absent (SSR), no user is known, or a previous open
+ * crashed (fail fast in repos).
  */
-export function getDb() {
+export function getDbForUser(userId) {
   if (_failed) return null;
-  if (_db) return _db;
+  if (!isUserId(userId)) return null;
   if (!hasIndexedDB()) return null;
+  let db = instances.get(userId);
+  if (db) return db;
   try {
-    _db = buildDb();
-    return _db;
+    db = buildUserDb(userId);
+    instances.set(userId, db);
+    return db;
   } catch (err) {
     _failed = true;
     if (typeof console !== 'undefined') {
@@ -60,12 +83,48 @@ export function getDb() {
   }
 }
 
+export function getDb() {
+  return getDbForUser(getScopeUserId());
+}
+
 /**
- * Test helper: drop the singleton (does NOT delete IDB rows). Real test
- * isolation should also call `Dexie.delete(DB_NAME)` from the test setup.
+ * The legacy unsuffixed database, opened exactly as the pre-upgrade bundle
+ * opens it (schema v1 → native version 10). Not cached: callers close it.
+ * Used by legacy-migration.js; tests also use it to seed legacy data and to
+ * stand in for an old tab. (Dexie 4 heals a missing table on reopen, so a
+ * version or schema change cannot fence old bundles; the migration therefore
+ * never deletes this database — it drains it, see legacy-migration.js.)
+ */
+export function openLegacyDb() {
+  if (!hasIndexedDB()) return null;
+  const db = new Dexie(DB_NAME);
+  db.version(DB_VERSION).stores(STORES);
+  return db;
+}
+
+
+/** Clear the user's cache tables; pending mutations, quarantine and meta stay. */
+export async function clearUserCacheTables(userId) {
+  const db = getDbForUser(userId);
+  if (!db) return false;
+  try {
+    await db.transaction('rw', CACHE_TABLES.map((t) => db.table(t)), async () => {
+      for (const t of CACHE_TABLES) await db.table(t).clear();
+    });
+    return true;
+  } catch (err) {
+    if (typeof console !== 'undefined') console.warn('[local/db] cache clear failed:', err?.message || err);
+    return false;
+  }
+}
+
+/**
+ * Test helper: drop the instances (does NOT delete IDB rows). Real test
+ * isolation should also call `Dexie.delete(dbName(uid))` from the test setup.
  */
 export function _resetDbSingletonForTests() {
-  _db = null;
+  for (const db of instances.values()) { try { db.close(); } catch { /* already closed */ } }
+  instances.clear();
   _failed = false;
 }
 

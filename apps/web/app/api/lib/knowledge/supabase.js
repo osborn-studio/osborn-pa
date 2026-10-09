@@ -1,5 +1,6 @@
 // app/api/lib/knowledge/supabase.js — Supabase client for knowledge pipeline
 import { createClient } from "@supabase/supabase-js";
+import { requireUserId } from "../auth/require-user-id.js";
 
 let _client = null;
 let _serviceClient = null;
@@ -105,6 +106,9 @@ export async function recordSavedUrl({
   userId,
   external,
 }, scope = {}, client = null) {
+  // Fail closed: the row's owner is always stated by the caller, never by the
+  // saved_urls.user_id column default (second-user design §3.1, P0-a3).
+  const effectiveUserId = requireUserId(scope.userId || userId, "recordSavedUrl");
   const sb = client || getSupabase();
   // For text notes without a URL, generate a unique pseudo-URL
   // (saved_urls.url has NOT NULL constraint)
@@ -118,13 +122,12 @@ export async function recordSavedUrl({
     channel: channel || null,
     content: content || null,
     source_type: sourceType || null,
-    ...(userId ? { user_id: userId } : {}),
+    user_id: effectiveUserId,
     ...(external?.id ? { external_id: external.id } : {}),
     ...(external?.source_path ? { source_path: external.source_path } : {}),
     ...(external?.source_name ? { source_name: external.source_name } : {}),
     ...(external?.imported_at ? { imported_at: external.imported_at } : {}),
   };
-  if (scope.userId) payload.user_id = scope.userId;
 
   const { data, error } = await sb
     .from("saved_urls")
@@ -159,12 +162,12 @@ export async function generateDigestOnSave() {
 /**
  * Enqueue article for offline sync.
  *
- * `scope.userId`, when present, stamps `user_id` on the insert so the
- * row is owned by the caller instead of falling back to the `articles_queue`
- * owner default (migration 0014). Once every caller passes a real user
- * the default can be dropped from the column.
+ * `user_id` is required (scope.userId wins over article.userId): the
+ * `articles_queue` owner default was dropped in 20260703191800, and no PA
+ * writer may rely on a column default for ownership (second-user design §3.1).
  */
 export async function enqueue(article, scope = {}, client = null) {
+  const effectiveUserId = requireUserId(scope.userId || article.userId, "enqueue");
   const sb = client || getSupabase();
   const payload = {
     source_url: article.sourceUrl || null,
@@ -176,9 +179,8 @@ export async function enqueue(article, scope = {}, client = null) {
     tags: article.tags || [],
     input_type: article.inputType || "article",
     channel: article.channel || "telegram",
+    user_id: effectiveUserId,
   };
-  if (article.userId) payload.user_id = article.userId;
-  if (scope.userId) payload.user_id = scope.userId;
   const { data, error } = await sb
     .from("articles_queue")
     .insert(payload)
@@ -189,26 +191,60 @@ export async function enqueue(article, scope = {}, client = null) {
   return data;
 }
 
+const OWNER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
- * Dequeue pending articles for sync
+ * Non-owner rows pending in `articles_queue` must not exist (second-user design §3.3: a non-owner
+ * capture is canonical-only and never enqueues). Count them — never their content — so the owner
+ * sees the invariant break in the logs. Best effort: a counting failure never blocks the sync.
  */
-export async function dequeue(limit = 10) {
+async function observeNonOwnerQueueRows(sb, ownerUserId, log = console.warn) {
+  try {
+    const { count, error } = await sb
+      .from("articles_queue")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "pending")
+      .neq("user_id", ownerUserId);
+    if (!error && typeof count === "number" && count > 0) {
+      log("[knowledge-sync] articles_queue has pending rows owned by a non-owner", { count });
+    }
+  } catch {
+    // observation only
+  }
+}
+
+/**
+ * Dequeue pending articles for sync.
+ *
+ * The consumer writes the OWNER's local vault, so only the owner's rows are dequeued
+ * (`user_id = OWNER_USER_ID`, §3.3). Without a configured owner nothing is dequeued: the
+ * materializer must never write another user's note into the owner's vault.
+ */
+export async function dequeue(limit = 10, { ownerUserId = process.env.OWNER_USER_ID, log } = {}) {
+  const owner = typeof ownerUserId === "string" && OWNER_UUID.test(ownerUserId.trim()) ? ownerUserId.trim() : null;
+  if (!owner) {
+    (log || console.warn)("[knowledge-sync] OWNER_USER_ID is not configured; nothing dequeued");
+    return [];
+  }
   const sb = getSupabase();
+  await observeNonOwnerQueueRows(sb, owner, log);
   const { data, error } = await sb
     .from("articles_queue")
     .select("*")
     .eq("status", "pending")
+    .eq("user_id", owner)
     .order("created_at", { ascending: true })
     .limit(limit);
 
   if (error) throw error;
   if (!data?.length) return [];
 
-  // Mark as processing
+  // Mark as processing (owner rows only, matching the select above)
   const ids = data.map((r) => r.id);
   await sb
     .from("articles_queue")
     .update({ status: "processing" })
+    .eq("user_id", owner)
     .in("id", ids);
 
   return data;

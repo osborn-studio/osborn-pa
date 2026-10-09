@@ -39,7 +39,13 @@ export function createLlmAdminHandler({ env, authenticate, supabase, testModel }
         case 'load': {
           const current = await rpcData(sb, 'llm_config_current');
           const providers = Object.entries(PROVIDERS).map(([id, p]) => { const k = providerKey(id, config); return { id, base: p.base, key_names: [...p.keys], key_in_use: k?.name ?? null, configured: !!k }; });
-          return reply({ ok: true, version: current.version, config: current.config, providers, tasks: TASKS });
+          // Read-only: the model the cloud Brain worker reported (switched on the Brain host, item 10).
+          let brain = null;
+          try {
+            const { data, error } = await sb.rpc('brain_machine_model', { p_user: identity.userId, p_action: 'get', p_input: {} });
+            if (!error && data?.ok === true) brain = { model: data.model, reported: data.reported === true, reported_at: data.reported_at ?? null };
+          } catch { brain = null; }
+          return reply({ ok: true, version: current.version, config: current.config, providers, tasks: TASKS, brain });
         }
         case 'save': case 'restore': {
           if (!Number.isSafeInteger(input.expected_version) || (input.note != null && (typeof input.note !== 'string' || input.note.length > 500))) throw fail('INVALID_INPUT', 422);
@@ -71,7 +77,7 @@ export function createLlmAdminHandler({ env, authenticate, supabase, testModel }
           if (!reserved.ok) return reply(reserved, 429);
           const started = Date.now();
           try {
-            const r = await testModel(input.model_id, usageRecorder(), request.signal);
+            const r = await testModel(input.model_id, usageRecorder(), request.signal, identity.userId);
             const current = await rpcData(sb, 'llm_config_current');
             const price = current.config.models[input.model_id]?.price;
             const cost = price ? costMicroCny({ input: r.usage?.input ?? null, output: r.usage?.output ?? null }, price.input, price.output) : null;

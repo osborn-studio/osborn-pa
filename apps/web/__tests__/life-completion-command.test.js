@@ -294,7 +294,9 @@ describe('actual POST and service with injected auth and RPC (not HTTP/PostgreSQ
     const deps = { getServerSupabaseImpl: async () => ({ auth: { getUser } }), ownerUserId: OWNER,
       integrationToken: 'private-integration' };
     mocks.auth.mockImplementation(req => resolveAuthorizedUser(req, deps));
-    await expectError(request(command(), { Authorization: 'Bearer private-integration' }), 404, 'NOT_FOUND');
+    // P0-b1 (I9): OTHER's session next to the owner's private bearer is a PRINCIPAL_CONFLICT refusal, never the owner.
+    await expectError(request(command(), { Authorization: 'Bearer private-integration' }), 401, 'UNAUTHORIZED');
+    await expectError(request(command()), 404, 'NOT_FOUND');
     getUser.mockRejectedValue(new Error('secret auth failure'));
     await expectError(request(), 401, 'UNAUTHORIZED');
     expect(mocks.rpc).not.toHaveBeenCalled();

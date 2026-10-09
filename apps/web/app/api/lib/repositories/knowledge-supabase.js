@@ -30,6 +30,12 @@ export function createKnowledgeRepository(scope = {}, { supabase = null } = {}) 
     replaceOwned: async (id, input) => {
       if (!scope.userId) throw new Error("user_scope_required");
       const sb = supabase || getSupabase();
+      // A row imported into the canonical layer keeps its body: Brain requires the revision body
+      // to equal saved_urls.content, so a legacy overwrite would orphan the analysis source.
+      const imported = await sb.from("content_item").select("id").eq("user_id", scope.userId).eq("saved_url_id", id)
+        .not("current_revision_id", "is", null).limit(1).maybeSingle();
+      if (imported.error) throw imported.error;
+      if (imported.data) throw Object.assign(new Error("CANONICAL_OVERWRITE_UNSUPPORTED"), { code: "CANONICAL_OVERWRITE_UNSUPPORTED" });
       const { data, error } = await sb.from("saved_urls").update({
         title: input.title, tags: input.tags || [], obsidian_path: input.obsidianPath,
         summary: input.summary || null, content: input.content || null, source_type: input.sourceType || null,
@@ -47,17 +53,33 @@ export function createKnowledgeRepository(scope = {}, { supabase = null } = {}) 
       if (error) throw error;
       return { ok: true };
     },
-    updateLifecycle: async (id, patch, lifecycleScope = {}) => {
+    ownsSaved: async (id, ownerScope = {}) => {
+      const userId = ownerScope.userId || scope.userId || null;
+      if (!userId) throw new Error("user_scope_required");
       const sb = supabase || getSupabase();
-      // Lifecycle writes go through the service client (RLS bypass), so always
-      // scope by user_id when known — independent of the read-only scopeReads
-      // flag — to keep one user's actionize from touching another's row.
-      const scopedUserId = lifecycleScope.userId || scope.userId || null;
-      let query = sb.from("saved_urls").update(patch).eq("id", id);
-      if (scopedUserId) query = query.eq("user_id", scopedUserId);
-      const { error } = await query;
+      const { data, error } = await sb.from("saved_urls").select("id").eq("id", id).eq("user_id", userId).maybeSingle();
       if (error) throw error;
-      return { ok: true };
+      return !!data;
+    },
+    updateLifecycle: async (id, patch, lifecycleScope = {}) => {
+      // saved_urls sits behind the legacy write fence; the only lifecycle transition is
+      // "converted" (optionally corpus ready), applied by a permitted service RPC.
+      const userId = lifecycleScope.userId || scope.userId || null;
+      if (!userId) throw new Error("user_scope_required");
+      const keys = Object.keys(patch || {});
+      if (patch?.action_state !== "converted"
+        || keys.some((key) => !["action_state", "actionized_at", "corpus_state"].includes(key))
+        || (patch.corpus_state !== undefined && patch.corpus_state !== "ready")) {
+        throw new Error("unsupported_lifecycle_patch");
+      }
+      const sb = supabase || getSupabase();
+      const { data, error } = await sb.rpc("knowledge_lifecycle_convert", {
+        p_user: userId, p_saved: id, p_corpus_ready: patch.corpus_state === "ready",
+      });
+      if (error) throw error;
+      if (data?.code === "NOT_FOUND") throw new Error("knowledge_not_found");
+      if (data?.ok !== true) throw new Error("knowledge_lifecycle_failed");
+      return data;
     },
     enqueue: async (article) => enqueue(article, scope, supabase),
   };

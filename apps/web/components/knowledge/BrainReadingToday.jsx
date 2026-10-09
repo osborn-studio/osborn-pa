@@ -1,4 +1,5 @@
 'use client';
+import {VerdictBadge} from './VerdictBadge.jsx';
 import {useState,useEffect,useRef} from 'react';
 import DailyActionPanel from './DailyActionPanel.jsx';
 const TOPICS=[['ai-engineering','AI 工程'],['investment-research','投资研究'],['knowledge-systems','知识系统']];
@@ -16,7 +17,7 @@ export default function BrainReadingToday(){
  const [question,setQuestion]=useState(''),[keywords,setKeywords]=useState(''),[expiry,setExpiry]=useState(()=>new Date(Date.now()+14*86400000).toISOString().slice(0,10));
  const [questionId,setQuestionId]=useState(null),[deadline,setDeadline]=useState(''),[timeSensitive,setTimeSensitive]=useState(false);
  const actionFence=useRef(0);
- const pending=useRef(null),snapshotRef=useRef(null),pauseRequested=useRef(false);
+ const pending=useRef(null),snapshotRef=useRef(null),pauseRequested=useRef(false),pauseInFlight=useRef(false);
  useEffect(()=>{snapshotRef.current=snapshot;},[snapshot]);const current=snapshot?.state;
  useEffect(()=>{
   if(!snapshot?.learning_enabled||!plan||typeof IntersectionObserver==='undefined')return;
@@ -33,8 +34,8 @@ export default function BrainReadingToday(){
   return()=>{observer.disconnect();timers.forEach(clearTimeout);};
  },[plan,snapshot?.learning_enabled,snapshot?.runtime_generation]);
  async function emergencyPause(){
-  actionFence.current++;pauseRequested.current=true;setPauseBusy(true);setActions([]);setLoop(null);setPlan(null);setError('');
-  try{const r=await fetch('/api/brain-policy-pause',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'pause',request_id:crypto.randomUUID(),reason:'owner_emergency'})});const d=await r.json();if(!r.ok||!d.ok)throw new Error();setSnapshot(s=>s?{...s,policy_enabled:false}:s);setError('推荐已暂停。版本切换不会解除暂停。');}catch{setError('暂停尚未确认，请重试或联系维护。');}finally{setPauseBusy(false);}
+  actionFence.current++;pauseRequested.current=true;pauseInFlight.current=true;setPauseBusy(true);setActions([]);setLoop(null);setPlan(null);setError('');
+  try{const r=await fetch('/api/brain-policy-pause',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'pause',request_id:crypto.randomUUID(),reason:'owner_emergency'})});const d=await r.json();if(!r.ok||!d.ok)throw new Error();setSnapshot(s=>s?{...s,policy_enabled:false}:s);setError('推荐已暂停。版本切换不会解除暂停。');}catch{pauseRequested.current=false;setError('暂停尚未确认，正在重新检查服务状态。');setLoadAttempt(n=>n+1);}finally{pauseInFlight.current=false;setPauseBusy(false);}
  }
  async function loadActions(s,reconcile=true){
   const fence=actionFence.current;
@@ -57,8 +58,15 @@ export default function BrainReadingToday(){
  useEffect(()=>{let active=true;setBusy(true);setError('');(async()=>{try{const s=await api({action:'state'});if(!active)return;setSnapshot(s);if(s.state){if(s.daily_loop_enabled&&s.policy_enabled!==false){try{await api({action:'daily',epoch:s.state.profile.epoch,runtime_generation:s.runtime_generation});}catch{setError('今日自动准备暂不可用，你仍可手动阅读或重试。');}}await loadActions(s);await loadPlan(s);}}catch(e){if(active)setError(ERR[e.code]||'暂时无法载入推荐，请继续使用资料库。');}finally{if(active)setBusy(false);}})();return()=>{active=false;};},[loadAttempt]);
  useEffect(()=>{
   let alive=true;
-  const invalidate=()=>{actionFence.current++;pending.current=null;setRetry(false);setUndo(null);setPlan(null);setSnapshot(null);setActions([]);setLoop(null);setUnavailableActions(0);setActionText({});};
-  const refreshFence=async()=>{try{const s=await api({action:'state'});if(!alive)return;const old=snapshotRef.current;if(s.clearing||s.runtime_generation!==old?.runtime_generation||s.state?.profile.epoch!==old?.state?.profile.epoch){invalidate();setSnapshot(s);}}catch{if(alive)invalidate();}};
+  const invalidate=(preservePending=false)=>{actionFence.current++;if(!preservePending)pending.current=null;setRetry(!!pending.current);setUndo(null);setPlan(null);setSnapshot(null);setActions([]);setLoop(null);setUnavailableActions(0);setActionText({});};
+  const refreshFence=async()=>{const fence=actionFence.current;try{const s=await api({action:'state'});if(!alive)return;const old=snapshotRef.current;
+   const changed=s.clearing||s.runtime_generation!==old?.runtime_generation||s.state?.profile.epoch!==old?.state?.profile.epoch;
+   if(fence!==actionFence.current){if(changed||s.policy_enabled===false)invalidate(true);return;}
+   if(s.policy_enabled===false){pauseRequested.current=true;invalidate(true);setSnapshot(s);setError('推荐已暂停；仍可查看设置并清除个人数据。');}
+   else if(!pauseInFlight.current&&(pauseRequested.current||old?.policy_enabled===false)){
+    pauseRequested.current=false;invalidate(true);setSnapshot(s);setLoadAttempt(n=>n+1);
+   }else if(changed){invalidate();setSnapshot(s);}
+  }catch{if(alive&&fence===actionFence.current)invalidate(true);}};
   const onVisible=()=>{if(document.visibilityState==='visible')refreshFence();};
   const channel=typeof BroadcastChannel==='undefined'?null:new BroadcastChannel('brain-personal-clear');
   if(channel)channel.onmessage=e=>{if(e.data?.kind==='cleared'){invalidate();refreshFence();}};
@@ -69,8 +77,12 @@ export default function BrainReadingToday(){
   if(pending.current&&pending.current!==body&&body.action!=='clear')return false;
   const operationFence=++actionFence.current;setBusy(true);setError('');setRetry(false);pending.current=body;
   let r;
-  try{r=await api(body);if(operationFence!==actionFence.current){setBusy(false);return false;}}catch(e){
-   if(operationFence!==actionFence.current){setBusy(false);return false;}
+  try{r=await api(body);if(operationFence!==actionFence.current){
+   if(pending.current===body){pending.current=null;setRetry(false);}setUndo(null);
+   if(body.action==='clear'){setConfirmClear(false);setSnapshot(null);setPlan(null);setActions([]);setLoop(null);setActionText({});const channel=typeof BroadcastChannel==='undefined'?null:new BroadcastChannel('brain-personal-clear');channel?.postMessage({kind:'cleared'});channel?.close();}
+   setBusy(false);return false;
+  }}catch(e){
+   if(operationFence!==actionFence.current){if(pending.current===body)setRetry(true);setBusy(false);return false;}
    setError(ERR[e.code]||'操作未确认，请检查连接后重试。');
    const transient=!e.status||e.status>=500;
    setRetry(transient);
@@ -137,7 +149,7 @@ export default function BrainReadingToday(){
     {!!plan.unavailable_count&&<p>{plan.unavailable_count} 篇来源已更新或不可用，已隐藏。</p>}
     {!plan.selected.length&&<p>当前没有适合装入预算的资料。可以调整兴趣、包含已读或回资料库查看长文。</p>}
     <ol>{plan.selected.map(x=><li data-reading-hash={x.body_hash} className="card" key={x.canonical_id}><h2><a href={`/knowledge?open=${encodeURIComponent(x.saved_id)}`}>{x.title||'未命名资料'}</a></h2>
-     <p>{P[x.p]} · 质量：{x.c==='U'?'证据不足，暂未知':x.c} · {x.estimate_is_lower_bound?'至少约':'预计'} {x.minutes} 分钟</p>
+     <p>{P[x.p]} · 质量：{x.c==='U'?'证据不足，暂未知':x.c} · {x.estimate_is_lower_bound?'至少约':'预计'} {x.minutes} 分钟 <VerdictBadge machine={x.machine} savedId={x.saved_id}/></p>
      <p className="note">{x.source_id}</p>{x.matches?.[0]&&<p className="quote">匹配{x.matches[0].field==='title'?'标题':'原文'}：“{x.matches[0].quote}”</p>}
      <div className="row"><button disabled={busy} onClick={()=>event('article_value',x.body_hash,'useful',plan.plan_id)}>有帮助{current.values[x.body_hash]?.value==='useful'?' ✓':''}</button><button disabled={busy} onClick={()=>event('article_value',x.body_hash,'not_useful',plan.plan_id)}>帮助不大{current.values[x.body_hash]?.value==='not_useful'?' ✓':''}</button>
       <button disabled={busy} onClick={()=>event('article_completed',x.body_hash,!current.presentation.completed_hashes.includes(x.body_hash),plan.plan_id)}>{current.presentation.completed_hashes.includes(x.body_hash)?'标为未读':'已读完'}</button>
@@ -147,7 +159,7 @@ export default function BrainReadingToday(){
      <small className="note">读完与暂缓同时适用于同一正文的副本。“帮助不大”不会改变主题偏好。摘要纠错请在原阅读面板提交。</small>
     </li>)}</ol>
    </section>}
-   {snapshot.daily_loop_enabled&&<DailyActionPanel key={`${current.profile.epoch}:${snapshot.runtime_generation}`} loop={loop} actions={actions} busy={busy||retry} submit={(action,input)=>request({action,epoch:current.profile.epoch,runtime_generation:snapshot.runtime_generation,...input})}/>}
+   {snapshot.daily_loop_enabled&&snapshot.policy_enabled!==false&&<DailyActionPanel key={`${current.profile.epoch}:${snapshot.runtime_generation}`} loop={loop} actions={actions} busy={busy||retry} submit={(action,input)=>request({action,epoch:current.profile.epoch,runtime_generation:snapshot.runtime_generation,...input})}/>}
    <section className="card" aria-label="读后行动"><h2>读后行动</h2><p className="note">由你明确采纳后才记为行动；采纳不代表执行完成，也不会自动下单或发送任务。{snapshot.daily_loop_enabled?'采纳后可继续确认创建执行任务。重新打开或删除草稿会移除关联任务与结果。清除个人推荐数据会同时删除这些记录。':'清除个人推荐数据会同时删除这些草稿。'}</p>
     {!!unavailableActions&&<p>{unavailableActions} 条行动的原文已变化或不可用，内容已隐藏。</p>}
     {!actions.length&&<p>阅读后写下下一步，保存到这里。</p>}
