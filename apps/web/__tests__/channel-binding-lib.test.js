@@ -9,7 +9,8 @@ describe('channelBindingFor', () => {
   it('returns null for no row or a malformed user id, throws on lookup errors or malformed rows', async () => {
     expect(await channelBindingFor(OWNER, 'telegram', forRow(null))).toBe(null);
     expect(await channelBindingFor('nope', 'telegram', forRow({ external_id: '1' }))).toBe(null);
-    expect(await channelBindingFor(OWNER, 'telegram', forRow({ external_id: '1' }))).toEqual({ external_id: '1', verified_at: null });
+    expect(await channelBindingFor(OWNER, 'telegram', forRow({ external_id: '1' }))).toEqual({ external_id: '1', verified_at: null, revoked_at: null });
+    expect(await channelBindingFor(OWNER, 'telegram', forRow({ external_id: '1', verified_at: null, revoked_at: 'r' }))).toEqual({ external_id: '1', verified_at: null, revoked_at: 'r' });
     await expect(channelBindingFor(OWNER, 'telegram', db(async () => ({ data: null, error: { message: 'x' } })))).rejects.toThrow('channel_binding_unavailable');
     await expect(channelBindingFor(OWNER, 'telegram', forRow({ external_id: 'bad id!' }))).rejects.toThrow('channel_binding_unavailable');
     await expect(channelBindingFor(OWNER, 'telegram', forRow('string'))).rejects.toThrow('channel_binding_unavailable');
@@ -20,6 +21,8 @@ describe('telegramDestination', () => {
     expect(await telegramDestination(OWNER, env, forRow({ external_id: '31337', verified_at: 'x' }))).toEqual({ chatId: '31337', source: 'binding' });
     expect(await telegramDestination(OWNER, env, forRow({ external_id: '31337', verified_at: null }))).toBe(null);
     expect(await telegramDestination(OWNER, env, forRow(null))).toEqual({ chatId: '99999', source: 'env_fallback' });
+    // Regression (Codex P1): an explicit unbind leaves a revoked row, so the env fallback never returns.
+    expect(await telegramDestination(OWNER, env, forRow({ external_id: '99999', verified_at: null, revoked_at: '2026-10-11T00:00:00Z' }))).toBe(null);
     expect(await telegramDestination(OWNER.toUpperCase(), env, forRow(null))).toEqual({ chatId: '99999', source: 'env_fallback' });
     expect(await telegramDestination(OWNER, { ...env, TELEGRAM_CHAT_ID: ' ' }, forRow(null))).toBe(null);
     expect(await telegramDestination(B, env, forRow(null))).toBe(null);
@@ -34,6 +37,10 @@ describe('ownerTelegramSenderAuthorized', () => {
     expect(await ownerTelegramSenderAuthorized({ senderId: '12345', chatId: 12345 }, env, deps)).toBe(true);
     expect(await ownerTelegramSenderAuthorized({ senderId: 99999, chatId: 99999 }, env, deps)).toBe(false);
     expect(await ownerTelegramSenderAuthorized({ senderId: 12345, chatId: 12345 }, env, forRow({ external_id: '12345', verified_at: null }))).toBe(false);
+    // Regression (Codex P1): after unbind the revoked row blocks both the old sender and the env allowlist.
+    const revoked = forRow({ external_id: '99999', verified_at: null, revoked_at: '2026-10-11T00:00:00Z' });
+    expect(await ownerTelegramSenderAuthorized({ senderId: 99999, chatId: 99999 }, env, revoked)).toBe(false);
+    expect(await ownerTelegramSenderAuthorized({ senderId: 12345, chatId: 12345 }, env, revoked)).toBe(false);
   });
   it('unbound owner: sender and chat must both be in a non-empty env allowlist; nothing else passes', async () => {
     const deps = forRow(null);

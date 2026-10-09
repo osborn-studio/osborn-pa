@@ -39,11 +39,16 @@ CREATE TABLE IF NOT EXISTS public.channel_binding (
   external_id text NOT NULL CHECK (external_id ~ '^[A-Za-z0-9_:.-]{1,64}$'),
   verified_at timestamptz,
   verified_by_nonce text CHECK (verified_by_nonce IS NULL OR verified_by_nonce ~ '^[0-9a-f]{64}$'),
+  -- Explicit revocation (channel_unbind). The row is kept so "the owner once bound and then
+  -- unbound" is distinguishable from "never bound": the env transition fallback applies only to
+  -- the latter. A revoked row never verifies and never blocks another user from the same id.
+  revoked_at timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (user_id, channel)
+  PRIMARY KEY (user_id, channel),
+  CHECK (revoked_at IS NULL OR verified_at IS NULL)
 );
--- One external identity belongs to at most one user (mirrors uq_channel_identities).
-CREATE UNIQUE INDEX IF NOT EXISTS uq_channel_binding_external ON public.channel_binding(channel, external_id);
+-- One external identity belongs to at most one live binding (mirrors uq_channel_identities).
+CREATE UNIQUE INDEX IF NOT EXISTS uq_channel_binding_external ON public.channel_binding(channel, external_id) WHERE revoked_at IS NULL;
 ALTER TABLE public.channel_binding ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.channel_binding FROM PUBLIC, anon, authenticated, service_role;
 
@@ -86,7 +91,7 @@ RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS
 DECLARE
   v_row public.channel_binding;
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.channel_binding b WHERE b.channel = p_channel AND b.external_id = p_external_id AND b.user_id <> p_user)
+  IF EXISTS (SELECT 1 FROM public.channel_binding b WHERE b.channel = p_channel AND b.external_id = p_external_id AND b.user_id <> p_user AND b.revoked_at IS NULL)
      OR EXISTS (SELECT 1 FROM public.channel_identities i WHERE i.channel = p_channel AND i.external_id = p_external_id AND i.user_id <> p_user) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'CHANNEL_BINDING_CONFLICT');
   END IF;
@@ -95,11 +100,11 @@ BEGIN
   INSERT INTO public.channel_identities (user_id, channel, external_id)
     VALUES (p_user, p_channel, p_external_id)
     ON CONFLICT (channel, external_id) DO NOTHING;
-  INSERT INTO public.channel_binding (user_id, channel, external_id, verified_at, verified_by_nonce, updated_at)
-    VALUES (p_user, p_channel, p_external_id, now(), p_nonce_hash, now())
+  INSERT INTO public.channel_binding (user_id, channel, external_id, verified_at, verified_by_nonce, revoked_at, updated_at)
+    VALUES (p_user, p_channel, p_external_id, now(), p_nonce_hash, NULL, now())
     ON CONFLICT (user_id, channel) DO UPDATE
       SET external_id = EXCLUDED.external_id, verified_at = EXCLUDED.verified_at,
-          verified_by_nonce = EXCLUDED.verified_by_nonce, updated_at = now()
+          verified_by_nonce = EXCLUDED.verified_by_nonce, revoked_at = NULL, updated_at = now()
     RETURNING * INTO v_row;
   RETURN jsonb_build_object('ok', true, 'user_id', v_row.user_id, 'channel', v_row.channel,
                             'external_id', v_row.external_id, 'verified_at', v_row.verified_at);
@@ -172,11 +177,12 @@ REVOKE ALL ON FUNCTION public.channel_link_complete(text, text, text) FROM PUBLI
 GRANT EXECUTE ON FUNCTION public.channel_link_complete(text, text, text) TO service_role;
 
 -- ── channel_binding_for (service): the binding row or SQL NULL ────────────────────────────────
--- Returns {external_id, verified_at} even when verified_at is NULL (un-verified by the trigger):
--- callers must require verified_at. NULL means no row at all.
+-- Returns {external_id, verified_at, revoked_at} even when verified_at is NULL (un-verified by
+-- the trigger, or revoked by channel_unbind): callers must require verified_at. NULL means no
+-- row at all, i.e. the user never bound this channel.
 CREATE OR REPLACE FUNCTION public.channel_binding_for(p_user uuid, p_channel text)
 RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path = '' AS $$
-  SELECT jsonb_build_object('external_id', b.external_id, 'verified_at', b.verified_at)
+  SELECT jsonb_build_object('external_id', b.external_id, 'verified_at', b.verified_at, 'revoked_at', b.revoked_at)
     FROM public.channel_binding b
    WHERE p_user IS NOT NULL AND p_channel IS NOT NULL AND b.user_id = p_user AND b.channel = p_channel
 $$;
@@ -192,12 +198,12 @@ BEGIN
   IF v_uid IS NULL THEN RAISE EXCEPTION 'ACCESS_AUTH_REQUIRED' USING errcode = '42501'; END IF;
   IF p_channel IS NULL OR p_channel NOT IN ('telegram') THEN RAISE EXCEPTION 'INVALID_INPUT' USING errcode = '22023'; END IF;
   RETURN (SELECT jsonb_build_object('external_id', b.external_id, 'verified_at', b.verified_at)
-            FROM public.channel_binding b WHERE b.user_id = v_uid AND b.channel = p_channel);
+            FROM public.channel_binding b WHERE b.user_id = v_uid AND b.channel = p_channel AND b.revoked_at IS NULL);
 END $$;
 REVOKE ALL ON FUNCTION public.channel_binding_status(text) FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION public.channel_binding_status(text) TO authenticated;
 
--- ── channel_unbind (signed-in user) ───────────────────────────────────────────────────────────
+-- ── channel_unbind (signed-in user): explicit revocation, the row is kept ────────────────────
 CREATE OR REPLACE FUNCTION public.channel_unbind(p_channel text)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '2s' AS $$
 DECLARE
@@ -207,7 +213,9 @@ DECLARE
 BEGIN
   IF v_uid IS NULL THEN RAISE EXCEPTION 'ACCESS_AUTH_REQUIRED' USING errcode = '42501'; END IF;
   IF p_channel IS NULL OR p_channel NOT IN ('telegram') THEN RAISE EXCEPTION 'INVALID_INPUT' USING errcode = '22023'; END IF;
-  DELETE FROM public.channel_binding b WHERE b.user_id = v_uid AND b.channel = p_channel;
+  UPDATE public.channel_binding b
+     SET verified_at = NULL, verified_by_nonce = NULL, revoked_at = now(), updated_at = now()
+   WHERE b.user_id = v_uid AND b.channel = p_channel AND b.revoked_at IS NULL;
   GET DIAGNOSTICS v_bindings = ROW_COUNT;
   DELETE FROM public.channel_identities i WHERE i.user_id = v_uid AND i.channel = p_channel;
   GET DIAGNOSTICS v_identities = ROW_COUNT;

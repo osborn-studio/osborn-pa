@@ -149,7 +149,7 @@ try {
   // ── trigger: a change to channel_identities.external_id un-verifies, a delete too ──────────
   sql(as(null, 'service_role', `UPDATE public.channel_identities SET external_id = '4444' WHERE user_id = ${q(B)} AND channel = 'telegram'`));
   binding = json(null, 'service_role', `SELECT public.channel_binding_for(${q(B)}, 'telegram')`);
-  assert.deepEqual(binding, { external_id: '4343', verified_at: null }); // row stays, verification is gone
+  assert.deepEqual(binding, { external_id: '4343', verified_at: null, revoked_at: null }); // row stays, verification is gone
   assert.equal(sql(`SELECT verified_by_nonce IS NULL FROM public.channel_binding WHERE user_id = ${q(B)}`), 't');
   // Metadata-only updates do not un-verify.
   sql(as(null, 'service_role', `UPDATE public.channel_identities SET metadata = '{"note":1}' WHERE user_id = ${q(A)}`));
@@ -157,13 +157,26 @@ try {
   sql(as(null, 'service_role', `DELETE FROM public.channel_identities WHERE user_id = ${q(A)}`));
   assert.equal(json(null, 'service_role', `SELECT public.channel_binding_for(${q(A)}, 'telegram')`).verified_at, null);
 
-  // ── channel_unbind: own rows only ──────────────────────────────────────────────────────────
+  // ── channel_unbind: explicit revocation keeps the row (never "never bound" again) ───────────
   assert.deepEqual(json(B, 'authenticated', `SELECT public.channel_unbind('telegram')`), { ok: true, channel: 'telegram', removed: true });
-  assert.equal(json(null, 'service_role', `SELECT public.channel_binding_for(${q(B)}, 'telegram')`), null);
+  binding = json(null, 'service_role', `SELECT public.channel_binding_for(${q(B)}, 'telegram')`);
+  assert.equal(binding.external_id, '4343'); assert.equal(binding.verified_at, null); assert.ok(binding.revoked_at);
+  assert.equal(json(B, 'authenticated', `SELECT public.channel_binding_status('telegram')`), null); // the settings page shows "not bound"
   assert.equal(sql(`SELECT count(*) FROM public.channel_identities WHERE user_id = ${q(B)}`), '0');
   assert.deepEqual(json(B, 'authenticated', `SELECT public.channel_unbind('telegram')`), { ok: true, channel: 'telegram', removed: false });
   assert.equal(sql(`SELECT count(*) FROM public.audit_log WHERE user_id = ${q(B)} AND event = 'channel.unlinked'`), '1');
-  assert.equal(sql(`SELECT count(*) FROM public.channel_binding WHERE user_id = ${q(A)}`), '1'); // untouched
+  assert.equal(sql(`SELECT count(*) FROM public.channel_binding WHERE user_id = ${q(A)} AND revoked_at IS NULL`), '1'); // untouched
+  // A revoked id is free for another user, and re-linking clears the revocation.
+  const begunA3 = json(A, 'authenticated', `SELECT public.channel_link_begin('telegram')`);
+  assert.equal(json(null, 'service_role', `SELECT public.channel_link_complete('telegram', ${q(begunA3.nonce)}, '4343')`).ok, true);
+  const begunB4 = json(B, 'authenticated', `SELECT public.channel_link_begin('telegram')`);
+  assert.deepEqual(json(null, 'service_role', `SELECT public.channel_link_complete('telegram', ${q(begunB4.nonce)}, '4343')`), { ok: false, code: 'CHANNEL_BINDING_CONFLICT' });
+  const begunB5 = json(B, 'authenticated', `SELECT public.channel_link_begin('telegram')`);
+  assert.equal(json(null, 'service_role', `SELECT public.channel_link_complete('telegram', ${q(begunB5.nonce)}, '4545')`).ok, true);
+  binding = json(null, 'service_role', `SELECT public.channel_binding_for(${q(B)}, 'telegram')`);
+  assert.equal(binding.external_id, '4545'); assert.ok(binding.verified_at); assert.equal(binding.revoked_at, null);
+  json(B, 'authenticated', `SELECT public.channel_unbind('telegram')`);
+  sql(as(A, 'authenticated', `SELECT public.channel_unbind('telegram')`));
 
   // ── admin_bind_channel: operator bootstrap for the owner ───────────────────────────────────
   sql(`UPDATE public.profiles SET role = 'admin' WHERE id = ${q(OWNER)}`);
@@ -176,15 +189,18 @@ try {
   fails(as(OWNER, 'authenticated', adminBind(OWNER, 'authenticated', OWNER, 'bad id!')), /INVALID_INPUT/);
   assert.equal(sql(`SELECT count(*) FROM public.channel_binding WHERE user_id = ${q(OWNER)}`), '0');
   assert.deepEqual(json(OWNER, 'authenticated', adminBind(OWNER, 'authenticated', randomUUID(), '1001')), { ok: false, code: 'CHANNEL_USER_NOT_FOUND' });
-  assert.deepEqual(json(OWNER, 'authenticated', adminBind(OWNER, 'authenticated', OWNER, '5555')), { ok: false, code: 'CHANNEL_BINDING_CONFLICT' }); // A's id
+  assert.deepEqual(json(OWNER, 'authenticated', adminBind(OWNER, 'authenticated', A, '5555')).ok, true); // A re-bound by the admin
+  assert.deepEqual(json(OWNER, 'authenticated', adminBind(OWNER, 'authenticated', OWNER, '5555')), { ok: false, code: 'CHANNEL_BINDING_CONFLICT' }); // A's live id
+  assert.deepEqual(json(OWNER, 'authenticated', adminBind(OWNER, 'authenticated', OWNER, '4545')).ok, true); // B's revoked id is free
+  assert.equal(sql(`SELECT revoked_at IS NULL AND verified_at IS NOT NULL FROM public.channel_binding WHERE user_id = ${q(OWNER)}`), 't');
   let bound = json(OWNER, 'authenticated', adminBind(OWNER, 'authenticated', OWNER, '1001'));
   assert.equal(bound.ok, true); assert.equal(bound.user_id, OWNER); assert.ok(bound.verified_at);
   assert.equal(sql(`SELECT verified_by_nonce IS NULL FROM public.channel_binding WHERE user_id = ${q(OWNER)}`), 't');
   bound = json(null, 'service_role', adminBind(null, 'service_role', OWNER, '1001', OWNER)); // service acting for the admin, idempotent
   assert.equal(bound.ok, true);
   assert.deepEqual(json(null, 'service_role', `SELECT public.channel_binding_for(${q(OWNER)}, 'telegram')`).external_id, '1001');
-  assert.equal(sql(`SELECT count(*) FROM public.audit_log WHERE user_id = ${q(OWNER)} AND event = 'channel.admin_bound'`), '2');
-  assert.deepEqual(JSON.parse(sql(`SELECT payload FROM public.audit_log WHERE event = 'channel.admin_bound' ORDER BY id LIMIT 1`)), { user_id: OWNER, channel: 'telegram', external_id: '1001' });
+  assert.equal(sql(`SELECT count(*) FROM public.audit_log WHERE user_id = ${q(OWNER)} AND event = 'channel.admin_bound'`), '4');
+  assert.deepEqual(JSON.parse(sql(`SELECT payload FROM public.audit_log WHERE event = 'channel.admin_bound' ORDER BY id LIMIT 1`)), { user_id: A, channel: 'telegram', external_id: '5555' });
 
   // ── feature_grant_users ────────────────────────────────────────────────────────────────────
   sql(`INSERT INTO public.feature_grant(user_id, feature, granted_by) VALUES (${q(A)}, 'brain_reading', ${q(OWNER)}), (${q(B)}, 'brain_machine', ${q(OWNER)})`);
@@ -204,6 +220,6 @@ try {
   assert.equal(sql(`SELECT count(*) FROM pg_tables WHERE tablename IN ('channel_binding', 'channel_link_nonce')`), '0');
   assert.equal(sql(`SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_channel_identities_unverify'`), '0');
   sql(as(B, 'authenticated', `INSERT INTO public.channel_identities(user_id, channel, external_id) VALUES (${q(B)}, 'telegram', 'after-rollback')`));
-  assert.equal(sql(`SELECT count(*) FROM public.audit_log WHERE event LIKE 'channel.%'`), '8');
+  assert.equal(sql(`SELECT count(*) FROM public.audit_log WHERE event LIKE 'channel.%'`), '14');
   console.log('PASS: channel_identities is read-only for clients, /link codes are hashed, single-use and expire in 10 minutes, bindings are RPC-only and un-verified on external_id change, admin_bind_channel is admin-only and audited, feature_grant_users is service-only, and the rollback is complete.');
 } finally { if (created) call('postgres', `DROP DATABASE ${database} WITH (FORCE)`); }

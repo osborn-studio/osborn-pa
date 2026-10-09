@@ -5,7 +5,9 @@
 //                              wins; the TELEGRAM_CHAT_ID env fallback applies to the OWNER ONLY
 //                              and only while the owner has no binding row at all (transition: the
 //                              deploy must not break the owner before the operator binds them).
-//                              Never returns the env chat for a non-owner.
+//                              An unbound-by-choice owner keeps a revoked row, so the fallback is
+//                              gone for good once any binding existed. Never returns the env chat
+//                              for a non-owner.
 //   * ownerTelegramSenderAuthorized — webhook sender gate: the sender must be the owner's verified
 //                              Telegram id; same owner-only transition fallback to the env allowlist.
 //   * completeTelegramLink   — consumes a /link code (service RPC).
@@ -36,7 +38,10 @@ export function envTelegramAllowlist(env = process.env) {
 }
 
 /**
- * @returns {Promise<{external_id: string, verified_at: string|null}|null>} null when no row exists
+ * @returns {Promise<{external_id: string, verified_at: string|null, revoked_at: string|null}|null>}
+ *   null only when the user never bound the channel. A row with verified_at null is either
+ *   un-verified (external_id changed) or explicitly revoked (channel_unbind): both fail closed and
+ *   neither re-enables the owner-only env fallback.
  * @throws when the lookup itself fails (callers must fail closed)
  */
 export async function channelBindingFor(userId, channel = TELEGRAM, deps = {}) {
@@ -49,7 +54,7 @@ export async function channelBindingFor(userId, channel = TELEGRAM, deps = {}) {
   if (typeof data !== 'object' || typeof data.external_id !== 'string' || !EXTERNAL_ID.test(data.external_id)) {
     throw new Error('channel_binding_unavailable');
   }
-  return { external_id: data.external_id, verified_at: data.verified_at ?? null };
+  return { external_id: data.external_id, verified_at: data.verified_at ?? null, revoked_at: data.revoked_at ?? null };
 }
 
 /**
