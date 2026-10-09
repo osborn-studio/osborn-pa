@@ -178,6 +178,8 @@ jobs:
         run: node apps/web/scripts/test-knowledge-reader-status-db.mjs
       - name: Bridge trigger ACL and legacy pack regression
         run: env -u PGUSER -u PGHOST -u PGPORT npm run test:bridge:postgres --workspace apps/web
+      - name: Candidate revocation producer transaction invariants
+        run: env -u PGUSER -u PGHOST -u PGPORT bash apps/web/scripts/revocation/test-producer.sh
       - name: PostgreSQL Brain bridge canonical fence and durable receipt integration
         run: node apps/web/scripts/test-pa-bridge-canonical-db.mjs
       - name: Reader status lost response, reload and two-tab ordering in Chromium
