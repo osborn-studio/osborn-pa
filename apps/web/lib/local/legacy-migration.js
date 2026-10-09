@@ -6,15 +6,23 @@
 // Order, journaled in the user's `meta` store so an interrupted run resumes:
 //   1. copy      every unsent legacy outbox row (pending / in_flight / dead) is
 //                copied, in seq order, into `osborn_pa_local_v1:<uid>`.outbox
-//                stamped with the user id (durable before anything is deleted);
-//                device-only durable keys are moved into the user's namespace.
+//                stamped with the user id; only after that commit are exactly
+//                those rows (by seq) removed from the legacy outbox. Device-only
+//                durable keys are moved into the user's namespace.
 //   2. replay    the copied rows are replayed under the verified session until
 //                none is pending (or every one has exhausted its attempts).
 //                Offline / no fetch: stop here and resume on the next load.
 //   3. quarantine rows that still failed move to the user's `quarantine` store
 //                (never deleted; the UI offers a JSON export).
-//   4. delete    only now are the unsuffixed caches and the legacy Dexie
-//                database removed.
+//   4. drain     only now are the unsuffixed caches removed: the legacy cache
+//                tables and localStorage keys are cleared. The legacy database
+//                itself is kept as an emptied shell. A tab still running the
+//                pre-upgrade bundle cannot be fenced (Dexie 4 recreates a missing
+//                table and tolerates a higher version), so deleting the database
+//                could lose a mutation such a tab acknowledged a moment earlier.
+//                Instead every verified load reconciles the shell: rows found
+//                there are imported (older than anything queued here) and then
+//                removed by seq. Nothing acknowledged is ever deleted uncopied.
 
 import Dexie from 'dexie';
 import { DB_NAME, getDbForUser, openLegacyDb } from './db.js';
@@ -47,7 +55,6 @@ export const LEGACY_DURABLE_KEYS = Object.freeze([
 ]);
 
 const MAX_REPLAY_ROUNDS = 6;
-const DELETE_TIMEOUT_MS = 5_000;
 
 // Accessing `localStorage` itself can throw (SecurityError under some browser
 // policies). A storage failure must only defer the migration, never surface as
@@ -197,15 +204,25 @@ async function legacyDbExists() {
   } catch { return true; }
 }
 
-async function deleteLegacyDb() {
-  let timer;
+/**
+ * Clear the legacy database's cache tables (rebuildable from PA Cloud) and its
+ * bookkeeping rows except the claim/generation row. The database shell stays:
+ * see step 4 above. Returns false when the shell could not be opened (retried).
+ */
+async function drainLegacyCacheTables() {
+  if (!(await legacyDbExists())) return true;
+  const legacy = openLegacyDb();
+  if (!legacy) return false;
   try {
-    await Promise.race([
-      Dexie.delete(DB_NAME),
-      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('legacy delete blocked')), DELETE_TIMEOUT_MS); }),
-    ]);
+    await legacy.open();
+    await legacy.transaction('rw', ['knowledge', 'goals', 'schedule', 'sync_state'].map((t) => legacy.table(t)), async () => {
+      for (const t of ['knowledge', 'goals', 'schedule']) await legacy.table(t).clear();
+      const keep = new Set(['legacy_claim']);
+      const stale = (await legacy.table('sync_state').toCollection().primaryKeys()).filter((k) => !keep.has(k));
+      if (stale.length) await legacy.table('sync_state').bulkDelete(stale);
+    });
     return true;
-  } catch { return false; } finally { clearTimeout(timer); }
+  } catch { return false; } finally { legacy.close(); }
 }
 
 // Each legacy database instance carries a generation id in its own sync_state
@@ -255,8 +272,16 @@ async function copyLegacyOutbox(db, userId) {
       await db.table('outbox').bulkAdd(rows);
       await db.table('meta').put({ key: META_KEY, stage: STAGES.copied, copied: rows.length, legacy_generation: generation, copied_at: new Date().toISOString() });
     });
+    // Durably copied: remove exactly these rows from the source. Anything an old tab writes later has
+    // a new seq and is picked up by the next reconcile; nothing is ever removed before being copied.
+    await drainCopiedLegacyRows(legacy, rows.map((r) => r.legacy_seq));
     return rows.length;
   } finally { legacy.close(); }
+}
+
+async function drainCopiedLegacyRows(legacy, seqs) {
+  if (!seqs.length) return;
+  try { await legacy.table('outbox').bulkDelete(seqs); } catch { /* re-reconciled by identity on the next run */ }
 }
 
 /**
@@ -291,9 +316,9 @@ async function migrate({ userId, replay, storage }) {
 
   let meta = await db.table('meta').get(META_KEY);
   if (meta?.stage === STAGES.done) {
-    // Finished earlier — unless an old tab re-created the legacy database with new rows since.
+    // Finished earlier — unless a tab still running the pre-upgrade bundle wrote to the shell since.
     if (!(await legacyDbExists()) || !(await reconcileLateLegacyWrites(db, userId))) return { status: 'done', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
-    meta = await db.table('meta').get(META_KEY); // back to `copied`: replay, quarantine, delete again below
+    meta = await db.table('meta').get(META_KEY); // back to `copied`: replay, quarantine, drain again below
   }
 
   if (!meta) {
@@ -368,11 +393,10 @@ async function migrate({ userId, replay, storage }) {
     if (moveLegacyDurableKeys(userId, storage) === 0 && LEGACY_DURABLE_KEYS.some((k) => { try { return storage?.getItem(k) != null; } catch { return false; } })) {
       return { status: 'deferred', quarantined: meta.quarantined || 0, copied: meta.copied || 0 }; // storage write failed; keep the legacy keys
     }
-    // Last look before deleting: anything an old tab wrote after our snapshot is imported first.
+    // Last look: anything written to the legacy outbox since our snapshot is imported first.
     if (await reconcileLateLegacyWrites(db, userId)) return { status: 'deferred', quarantined: meta.quarantined || 0, copied: (meta.copied || 0) + 1 };
     removeLegacyCaches(storage);
-    const exists = await legacyDbExists();
-    if (exists && !(await deleteLegacyDb())) return { status: 'deferred', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
+    if (!(await drainLegacyCacheTables())) return { status: 'deferred', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
     await db.table('meta').put({ ...meta, stage: STAGES.done, done_at: new Date().toISOString() });
   }
   return { status: 'done', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
@@ -454,6 +478,7 @@ async function reconcileLateLegacyWrites(db, userId) {
   const legacy = openLegacyDb();
   if (!legacy) return 0;
   let late = 0;
+  let drained = [];
   try {
     await legacy.open();
     const generation = await legacyGeneration(legacy); // a re-created database gets a fresh one
@@ -502,7 +527,9 @@ async function reconcileLateLegacyWrites(db, userId) {
       if (late || !sameGeneration) {
         await db.table('meta').put({ ...meta, key: META_KEY, stage: late ? STAGES.copied : meta.stage, legacy_generation: generation, copied: (meta.copied || 0) + late, late: (meta.late || 0) + late, late_at: late ? stamp : meta.late_at });
       }
+      drained = legacyRows.filter((r) => additions.includes(r) || ours.has(r.seq)).map((r) => r.seq);
     });
+    await drainCopiedLegacyRows(legacy, drained);
   } finally { legacy.close(); }
   return late;
 }

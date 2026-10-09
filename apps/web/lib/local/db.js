@@ -88,8 +88,12 @@ export function getDb() {
 }
 
 /**
- * The legacy unsuffixed database, opened with its original schema. Not
- * cached: callers close it. Used only by legacy-migration.js.
+ * The legacy unsuffixed database, opened exactly as the pre-upgrade bundle
+ * opens it (schema v1 → native version 10). Not cached: callers close it.
+ * Used by legacy-migration.js; tests also use it to seed legacy data and to
+ * stand in for an old tab. (Dexie 4 heals a missing table on reopen, so a
+ * version or schema change cannot fence old bundles; the migration therefore
+ * never deletes this database — it drains it, see legacy-migration.js.)
  */
 export function openLegacyDb() {
   if (!hasIndexedDB()) return null;
@@ -97,6 +101,7 @@ export function openLegacyDb() {
   db.version(DB_VERSION).stores(STORES);
   return db;
 }
+
 
 /** Clear the user's cache tables; pending mutations, quarantine and meta stay. */
 export async function clearUserCacheTables(userId) {
