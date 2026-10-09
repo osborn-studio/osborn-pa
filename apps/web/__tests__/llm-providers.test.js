@@ -39,6 +39,11 @@ describe('provider catalog', () => {
       .toMatchObject({ finish: 'length', inputTokens: null, outputTokens: null });
     expect(parseResponse('gemini', { modelVersion: 'g1', candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'y' }] } }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 2 } }))
       .toEqual({ text: 'y', finish: 'stop', responseModel: 'g1', inputTokens: 1, outputTokens: 2, refusal: false });
+    // Gemini reasoning models bill thinking tokens as output: they count toward usage and settlement.
+    expect(parseResponse('gemini', { modelVersion: 'g25', candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'y' }] } }], usageMetadata: { promptTokenCount: 1, candidatesTokenCount: 2, thoughtsTokenCount: 40 } }))
+      .toMatchObject({ inputTokens: 1, outputTokens: 42 });
+    expect(parseResponse('gemini', { modelVersion: 'g25', candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'y' }] } }], usageMetadata: { promptTokenCount: 1, thoughtsTokenCount: 40 } }))
+      .toMatchObject({ inputTokens: 1, outputTokens: null });
     expect(() => parseResponse('openai_compatible', { choices: [] })).toThrow('LLM_INVALID_ENVELOPE');
   });
   it('normalizes an OpenAI-compatible content_filter finish to a refusal', () => {

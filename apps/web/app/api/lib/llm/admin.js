@@ -77,7 +77,7 @@ export function createLlmAdminHandler({ env, authenticate, supabase, testModel }
           if (!reserved.ok) return reply(reserved, 429);
           const started = Date.now();
           try {
-            const r = await testModel(input.model_id, usageRecorder(), request.signal);
+            const r = await testModel(input.model_id, usageRecorder(), request.signal, identity.userId);
             const current = await rpcData(sb, 'llm_config_current');
             const price = current.config.models[input.model_id]?.price;
             const cost = price ? costMicroCny({ input: r.usage?.input ?? null, output: r.usage?.output ?? null }, price.input, price.output) : null;

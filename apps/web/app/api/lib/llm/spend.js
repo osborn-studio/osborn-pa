@@ -1,7 +1,7 @@
 // Per-user spend accounting client (second-user design §3.5, I8). Thin wrappers over the
-// SECURITY DEFINER RPCs in 20261010110000_user_spend.sql plus the pure upper-bound helper. Not
-// wired into client.js / embed.js yet: that is P0-d. Every provider attempt reserves an upper bound
-// first; the call is refused when no safe bound can be computed or the user's limit is reached.
+// SECURITY DEFINER RPCs in 20261010110000_user_spend.sql plus the pure upper-bound helper. Wired
+// into client.js / embed.js through admission.js (P0-d). Every provider attempt reserves an upper
+// bound first; the call is refused when no safe bound can be computed or the user's limit is reached.
 // Stable error codes: SPEND_LIMIT (429), SPEND_LIMIT_MISSING (403), SPEND_UNAVAILABLE (503),
 // SPEND_INVALID_INPUT (500, caller bug), and the ledger conflicts the database reports (409).
 export const SPEND_METERS = Object.freeze(['llm_text', 'embedding', 'brain_analysis']);
