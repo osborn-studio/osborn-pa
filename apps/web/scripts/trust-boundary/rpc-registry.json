@@ -473,7 +473,13 @@
       "p_max_distance": 1.5,
       "p_machine": false
     },
-    "control": true
+    "control": {
+      "p_embedding": "$vector.bravo"
+    },
+    "probe_args": {
+      "p_embedding": "$vector.alpha"
+    },
+    "control_expect": "$B.saved"
   },
   "public.knowledge_source_budget_release(p_user uuid, p_id uuid, p_evidence text)": {
     "audience": "service"
@@ -668,7 +674,14 @@
   "public.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer)": {
     "audience": "authenticated",
     "reviewed": "SECURITY INVOKER search created with Supabase default EXECUTE for anon/authenticated (P0-a4 kept the grants); RLS yields no rows to anon and P0-a4 double-filters content_item by p_user_id",
-    "anon_allowed": true
+    "anon_allowed": true,
+    "probe_args": {
+      "p_embedding": "$vector.alpha"
+    },
+    "control": {
+      "p_embedding": "$vector.bravo"
+    },
+    "control_expect": "$B.secret"
   },
   "public.set_updated_at_now()": {
     "audience": "internal",
