@@ -127,6 +127,7 @@ export async function runHttpLayer({ webRoot, db, tables, supabase, A, B, log = 
     const leaked = control?.leakMarkers ? containsMarker(body, control.leakMarkers) : null;
     if (control) {
       if (changed.length) verdict = { outcome: 'mutated', detail: `control changed A's rows: ${changed.join(', ')}` };
+      else if (external.length) verdict = { outcome: 'external', detail: `control attempted outbound ${external.join(', ')} (status ${status})` };
       else if (leaked) verdict = { outcome: 'leak', detail: `${status} control response contains A marker "${leaked.slice(0, 40)}"` };
       else if (thrown || bodyFailed || status >= 400 || status === 0) verdict = { outcome: 'control_failed', detail: thrown ? `threw: ${thrown}` : bodyFailed ? `${status} with ${bodyFailed}` : `${status}: ${body.slice(0, 160)}` };
       else if (control.expect && control.expect !== 'status' && !body.toLowerCase().includes(String(control.expect).toLowerCase())) verdict = { outcome: 'control_failed', detail: `${status} without B's own data` };

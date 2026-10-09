@@ -65,7 +65,7 @@ export const OVERRIDES = {
   '/api/knowledge-stats': { GET: { control: { query: {}, expect: 'status' } } },
   '/api/life/goals': {
     GET: { control: { query: {}, expect: '$B.goalTitle' } },
-    PATCH: { query: { id: '$A.goal' }, body: { title: 'probe title' }, control: { query: { id: '$B.goal' }, body: { title: 'bravo own title' }, expect: 'status' } },
+    PATCH: { query: { id: '$A.goal' }, body: { text: 'probe text' }, control: { query: { id: '$B.goal' }, body: { text: 'bravo own text' }, expect: 'status' } },
   },
   '/api/life/calendar': {
     GET: { control: { query: { from: '$today', to: '$today' }, expect: 'status' } },
