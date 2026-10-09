@@ -240,6 +240,11 @@ export default function AccountSettingsPage() {
           <AccountIdentitySettings />
         </Section>
 
+        <Section title={t('channels')}>
+          <p style={{ margin: '0 0 10px', fontSize: 13, color: 'var(--text-dim)' }}>{t('channelsHint')}</p>
+          <a href="/settings/channels" style={{ ...AUTH_S.link, fontSize: 13 }}>{t('manageChannels')}</a>
+        </Section>
+
         <Section title={t('changeEmail')}>
           <form onSubmit={changeEmail}>
             <label style={AUTH_S.label}>{t('newEmail')}</label>

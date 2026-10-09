@@ -167,6 +167,7 @@ describe("OSBORN Brain Today PA bridge", () => {
   it("stores a fixed callback receipt and returns the bounded mailbox without deleting it", async () => {
     const parsed = parseBrainTodayCallback({
       id: "01J50000000000000000000001",
+      from: { id: 99999 },
       data: "ob1:d:card_6fa91ccc562fb8262eb5db45c99c306a",
     });
     await mailbox.enqueueReceipt(parsed);
@@ -194,8 +195,19 @@ describe("OSBORN Brain Today PA bridge", () => {
   it("accepts the fixed undo callback and a five-button Today message", async () => {
     const parsed = parseBrainTodayCallback({
       id: "01J50000000000000000000002",
+      from: { id: 99999 },
       data: "ob1:u:card_6fa91ccc562fb8262eb5db45c99c306a",
     });
+    expect(parsed).toEqual({
+      receipt_id: "tgcb_01J50000000000000000000002",
+      card_id: "card_6fa91ccc562fb8262eb5db45c99c306a",
+      action: "u",
+    });
+    // A callback without an identifiable sender (anonymous, bot, missing from) is never a receipt.
+    for (const from of [undefined, {}, { id: "abc" }, { id: 99999, is_bot: true }]) {
+      expect(() => parseBrainTodayCallback({ id: "01J50000000000000000000002", from, data: "ob1:u:card_6fa91ccc562fb8262eb5db45c99c306a" }))
+        .toThrow("invalid_brain_today_callback");
+    }
     const buttons = ["o", "a", "s", "d", "u"].map((action) => ({
       label: action === "u" ? "撤销" : action,
       callback_data: `ob1:${action}:card_6fa91ccc562fb8262eb5db45c99c306a`,
