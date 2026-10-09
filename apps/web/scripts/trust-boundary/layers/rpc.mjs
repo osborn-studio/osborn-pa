@@ -11,7 +11,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
-import { FUNCTION_INVENTORY_SQL, checkRegistry, userParam } from '../lib/enumerate.mjs';
+import { FUNCTION_INVENTORY_SQL, USER_PARAMS, checkRegistry, userParam } from '../lib/enumerate.mjs';
 import { q, snapshotOwner, snapshotDiff } from '../lib/pg.mjs';
 import { containsMarker, markersOf } from '../lib/fixtures.mjs';
 import { materialize } from '../lib/template.mjs';
@@ -72,11 +72,19 @@ const literal = (value, type) => {
   return `${q(value)}::${type}`;
 };
 
+/**
+ * Argument list for one call. The acting user is always B. When a function names both an actor and a
+ * target user (admin_* RPCs: p_actor + p_user), B is the actor and the probe targets A, so the case is
+ * "B tries to administer A", not "an unknown actor is rejected". The control targets B itself.
+ */
 function buildCall(fn, registryEntry, who, users, overrides = {}) {
-  const user = userParam(fn);
+  const names = fn.args.map(a => a.name);
+  const actor = names.includes('p_actor') && names.some(n => n !== 'p_actor' && USER_PARAMS.includes(n)) ? 'p_actor' : null;
+  const user = actor || userParam(fn);
   const args = fn.args.filter(a => a.mode === 'i' || a.mode === 'b');
   const values = args.map(arg => {
     if (arg.name === user) return literal(users.B.id, 'uuid');
+    if (actor && USER_PARAMS.includes(arg.name) && arg.type === 'uuid') return literal(users[who].id, 'uuid');
     const override = overrides[arg.name];
     const value = override !== undefined ? override : (registryEntry.args?.[arg.name] !== undefined ? registryEntry.args[arg.name] : defaultArgument(arg, who));
     if (/^(content_item|knowledge_content_revision|knowledge_job|knowledge_grain_job|brain_machine_private\.job)$/.test(arg.type)) return null; // row-typed params: not callable generically
@@ -104,7 +112,7 @@ export async function runRpcLayer({ db, tables, A, B, log = () => {}, only = nul
     if (changed.length) return push(id, 'mutated', `A's rows changed: ${changed.join(', ')}`);
     // 42501 is a privilege refusal (meaningful); other 42xxx/22xxx errors mean the generic arguments
     // never reached the function's authorization logic (inconclusive).
-    if (!attempt.ok) return push(id, /ERROR:\s+42501/.test(attempt.error) ? 'refused' : /ERROR:\s+(42|22|08|0A)\d{3}/.test(attempt.error) ? 'error' : 'refused', attempt.error);
+    if (!attempt.ok) return push(id, /ERROR:\s+42501/.test(attempt.error) ? 'refused' : /ERROR:\s+(42|22|08|0A)[0-9A-Z]{3}/.test(attempt.error) ? 'error' : 'refused', attempt.error);
     const marker = containsMarker(attempt.text, markers);
     if (marker) return push(id, 'leak', `result contains A marker "${marker.slice(0, 40)}"`);
     let parsed = null; try { parsed = JSON.parse(attempt.text || 'null'); } catch { /* scalar */ }
@@ -115,9 +123,13 @@ export async function runRpcLayer({ db, tables, A, B, log = () => {}, only = nul
     if (only && !fn.signature.includes(only)) continue;
     const entry = registry[fn.signature];
     const grantId = `rpc:grant:${fn.signature}`;
-    if (entry.audience === 'service') push(grantId, fn.authenticated_execute || fn.anon_execute ? 'exposed' : 'refused', `authenticated=${fn.authenticated_execute} anon=${fn.anon_execute} service=${fn.service_execute}`);
-    else if (entry.audience === 'authenticated') push(grantId, 'empty', `callable by authenticated by design: ${entry.reviewed || ''}`.trim());
-    else push(grantId, fn.authenticated_execute && fn.returns !== 'trigger' ? 'exposed' : 'refused', `internal helper; authenticated=${fn.authenticated_execute}`);
+    // Grants: service → neither API role; authenticated → signed-in users only (anon only when the registry
+    // records the reviewed exception); internal → no API role unless it is a trigger function (not callable).
+    const grants = `authenticated=${fn.authenticated_execute} anon=${fn.anon_execute} service=${fn.service_execute}`;
+    const anonLeak = fn.anon_execute && !entry.anon_allowed;
+    if (entry.audience === 'service') push(grantId, fn.authenticated_execute || fn.anon_execute ? 'exposed' : 'refused', grants);
+    else if (entry.audience === 'authenticated') push(grantId, anonLeak ? 'exposed' : 'empty', `${grants}; by design: ${entry.reviewed || ''}`.trim());
+    else push(grantId, (fn.authenticated_execute || anonLeak) && fn.returns !== 'trigger' ? 'exposed' : 'refused', `internal helper; ${grants}`);
     if (!userParam(fn) || entry.probe === false) continue;
     const probe = buildCall(fn, entry, 'A', users, entry.probe_args || {});
     const probeId = `rpc:${fn.signature}:probe`;

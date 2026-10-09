@@ -662,11 +662,13 @@
   },
   "public.search_grains(p_user_id uuid, p_query text, p_limit integer)": {
     "audience": "authenticated",
-    "reviewed": "SECURITY INVOKER search; RLS applies for authenticated, and P0-a4 double-filters content_item by p_user_id"
+    "reviewed": "SECURITY INVOKER search created with Supabase default EXECUTE for anon/authenticated (P0-a4 kept the grants); RLS yields no rows to anon and P0-a4 double-filters content_item by p_user_id",
+    "anon_allowed": true
   },
   "public.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer)": {
     "audience": "authenticated",
-    "reviewed": "SECURITY INVOKER search; RLS applies for authenticated, and P0-a4 double-filters content_item by p_user_id"
+    "reviewed": "SECURITY INVOKER search created with Supabase default EXECUTE for anon/authenticated (P0-a4 kept the grants); RLS yields no rows to anon and P0-a4 double-filters content_item by p_user_id",
+    "anon_allowed": true
   },
   "public.set_updated_at_now()": {
     "audience": "internal",

@@ -70,8 +70,8 @@ export function userParam(fn) {
 
 /**
  * Registry check: every enumerated function must have a registry entry; entries must name an
- * audience; functions without a user parameter must carry a reviewed note; registry entries for
- * functions that no longer exist are stale.
+ * audience (`anon_allowed: true` records a reviewed anon EXECUTE grant); functions without a user
+ * parameter must carry a reviewed note; registry entries for functions that no longer exist are stale.
  * @returns {string[]} problems (empty when the registry is complete)
  */
 export function checkRegistry(functions, registry) {
