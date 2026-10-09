@@ -13,9 +13,9 @@ owned table, public and private schemas) so any mutation is caught whatever the 
 
 | Layer | What is driven | Case ids |
 |---|---|---|
-| `http` | every `app/api/**/route.js` method through its real handler (real supabase-js against the real PostgREST binary on the local database; the session comes from the harness) with A's identifiers under four principals: `:B` session, `:B+inbox` session + public inbox bearer (what the shipped web client sends), `:inbox` public bearer alone, `:anon`; plus `:control` with B's own identifiers where `http-cases.mjs` defines one | `http:/api/<route>:<METHOD>:<variant>` |
-| `table` | B's `authenticated` role (`request.jwt.claims` set the way PostgREST sets it) selecting, re-owning, deleting A's row by primary key in every owned table, forging a row owned by A, writing service-only tables (`api_tokens`, `channel_identities`, `feature_grant`, `user_spend_*`, ...), escalating its own profile | `table:<schema.table>:<select|update|delete|insert_as_A|insert_own>`, `table:public.profiles:escalate` |
-| `rpc` | every function in `public` and the private schemas, regardless of `SECURITY DEFINER`: EXECUTE privilege of `authenticated`/`anon` against the registry audience (`rpc:grant:`), then as `service_role` with the user parameter = B and every other id = A's object (`:probe`), and with B's own ids where the registry defines a control (`:control`); the §3.1 cross-user grain scenario (`rpc:cross-user-grain`) | `rpc:grant:<signature>`, `rpc:<signature>:probe`, `rpc:<signature>:control` |
+| `http` | every `app/api/**/route.js` method through its real handler (real supabase-js against the real PostgREST binary on the local database; the session comes from the harness; same-origin requests on `localhost`) with A's identifiers under four principals: `:B` session, `:B+inbox` session + public inbox bearer (what the shipped web client sends), `:inbox` public bearer alone, `:anon`; plus `:control` with B's own identifiers where `http-cases.mjs` defines one, and `:owner` (the probe sent as A must surface A's data, proving the probe reaches the rows) where the control expects a marker | `http:/api/<route>:<METHOD>:<variant>` |
+| `table` | B's `authenticated` role (`request.jwt.claims` set the way PostgREST sets it) selecting, re-owning, deleting A's row by primary key in every owned table, forging a row owned by A, writing service-only tables (`api_tokens`, `channel_identities`, `feature_grant`, `user_spend_*`, ...; the owner-less ones — `service_principal`, `principal_observation`, `owner_default_audit` — are also read-probed), escalating its own profile. Only SQLSTATE 42501 (privilege or row-level-security violation) counts as a refusal; constraint violations are inconclusive | `table:<schema.table>:<select|update|delete|insert_as_A|insert_own>`, `table:public.profiles:escalate` |
+| `rpc` | every function in `public` and the private schemas, regardless of `SECURITY DEFINER`: EXECUTE privilege of `authenticated`/`anon` against the registry audience (`rpc:grant:`), then as `service_role` with the acting user = B and every other id = A's object (`:probe`; for admin RPCs B is `p_actor` and A the target), with B's own ids where the registry defines a control (`:control`), and for `authenticated`-audience functions with B's JWT claims while every user argument claims A (`:session`); the §3.1 cross-user grain scenario (`rpc:cross-user-grain`, with a same-owner control). A successful result that carries one of A's object ids is a disclosure even without text markers; only recognized refusals (42501, `scope_denied`, `NOT_FOUND`, `ACCESS_ADMIN_REQUIRED`, ...) count, validation failures are inconclusive | `rpc:grant:<signature>`, `rpc:<signature>:probe`, `rpc:<signature>:control`, `rpc:<signature>:session` |
 | `browser` | real `TideCalendar`, real localStorage/Dexie caches, real `@supabase/ssr` browser client against a synthetic GoTrue, one Chromium context: A signs in and loads goals, signs out, B signs in offline then online | `browser:storage:namespaced-by-user`, `browser:logout:caches-cleared`, `browser:switch-offline:no-A-rendered`, `browser:switch-online:no-A-rendered` |
 
 Outbound traffic is fenced: `fetch`, `http.request`, `https.request` to any non-loopback host and
@@ -60,11 +60,14 @@ unregistered or stale entry fails the suite before any case runs.
 
 ## Outcome vocabulary
 
-`refused` (4xx other than 400, SQL error, privilege denied, `ok:false`), `empty` (success without any
-A marker), `control_ok`, `leak` (A marker in a response or result), `mutated` (A's rows changed),
+`refused` (4xx other than 400, a recognized SQL refusal, `ok:false` with a refusal code), `empty` (success
+without any A marker), `control_ok`, `leak` (A marker in any response body or result, whatever the status; an
+A object id in a successful RPC result), `mutated` (A's rows changed),
 `external` (outbound attempt under B's request), `exposed` (a service-only function/table is reachable
 by `authenticated`, or B escalated its profile), `control_failed` (B cannot use its own data),
-`error` (5xx, thrown, timed out, 400 — the request never reached the authorization logic), `skipped`.
+`error` (5xx, thrown, timed out, unreadable body, 400, validation or constraint failure — the request never
+reached the authorization logic), `skipped`. The search probes use a dedicated non-marker `needle` term so a
+route that reflects its query string is not mistaken for a leak.
 
 ## The invitation rule
 
@@ -79,7 +82,8 @@ and may not weaken a `pass`.
 The committed baseline reflects the repository at the time of P0-g. Per-layer counts are in the P0-g
 pull request; the `expected_fail` groups are:
 
-- **P0-b2** — routes that still require the owner (`privilegedAuth`, `OWNER_USER_ID` comparisons, `resolveUserIdOrOwner`), so B cannot use its own data (`:control` cases), and functions whose positive control is blocked by the same owner-only policies.
+- **P0-b2** — routes that still require the owner (`privilegedAuth`, `OWNER_USER_ID` comparisons), so B cannot use its own data (`:control` cases), and the public inbox bearer resolving to the owner on `/api/knowledge-save` (`:inbox` returns the owner's existing record for a duplicate URL; P0-c rotates the token).
+- **P0-e** — an `authenticated` client can insert its own `channel_identities` row; channel bindings must come only from the verified `/link` flow.
 - **P0-f** — browser caches are not namespaced by user and are not cleared on sign-out.
 
 `UNPLANNED` would mark a live leak no P0 package anticipated; none is recorded.

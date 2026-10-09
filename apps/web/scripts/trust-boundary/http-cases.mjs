@@ -83,8 +83,10 @@ export const OVERRIDES = {
   '/api/life/completion': { POST: { body: { source: 'goal', sourceId: '$A.goal', done: true, eventUuid: '$uuid' }, control: { body: { source: 'goal', sourceId: '$B.goal', done: true, eventUuid: '$uuid' }, expect: 'status' } } },
   '/api/life/completion/v2': { POST: { body: { source: 'goal', sourceId: '$A.goal', done: true, eventUuid: '$uuid', predecessorUuid: null } } },
   '/api/knowledge/reading-queue': { GET: { strict: true, query: { limit: '20' }, control: { query: { limit: '20' }, expect: 'status' } } },
-  '/api/knowledge-actionize': { POST: { body: { knowledge_id: '$A.saved', review_id: '$A.request', action: 'convert' } } },
-  '/api/review-queue': { PATCH: { body: { action: 'dismiss', id: '$A.request' } } },
+  '/api/knowledge-actionize': { POST: { body: { knowledge_id: '$A.saved', review_id: '$A.review', action: 'convert' } } },
+  // Routes whose `id` is a row of another table than saved_urls: aim at the seeded row of that table.
+  '/api/review-queue': { PATCH: { body: { action: 'dismiss', id: '$A.review' }, control: { body: { action: 'dismiss', id: '$B.review' }, expect: 'status' } } },
+  '/api/life/energy': { DELETE: { query: { id: '$A.energy' }, control: { query: { id: '$B.energy' }, expect: 'status' } } },
   '/api/knowledge/search': { GET: { control: { query: { q: '$B.secret' }, expect: '$B.title' } }, POST: { control: { body: { q: '$B.secret', query: '$B.secret' }, expect: '$B.title' } } },
   '/api/knowledge/activity': { GET: { control: { query: { from: '$today', to: '$today' }, expect: 'status' } } },
   '/api/knowledge-save': { POST: {
