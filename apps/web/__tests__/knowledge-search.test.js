@@ -117,4 +117,11 @@ describe("knowledge-list route wiring", () => {
     const item = readFileSync(new URL("../components/knowledge/ListItem.jsx", import.meta.url), "utf8");
     expect(item).toMatch(/semantic: '语义相关'/);
   });
+  it("shows why the semantic half is missing when the embedding quota is used up (design §3.5)", () => {
+    const page = readFileSync(new URL("../app/knowledge/page.js", import.meta.url), "utf8");
+    expect(page).toMatch(/setSemanticQuota\(data\.search\?\.semantic_quota \|\| null\)/);
+    expect(page).toMatch(/searchQuery && semanticQuota && !loading/);
+    expect(page).toMatch(/data-testid="semantic-quota" role="status"/);
+    expect(page).toMatch(/semanticQuota\.message \|\| '今日额度已用完'/);
+  });
 });
