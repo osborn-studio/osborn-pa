@@ -7,21 +7,34 @@
 //      caches and database (lib/local/legacy-migration.js).
 //   3. Shows a one-line notice when quarantined entries exist, offering a JSON
 //      export. Quarantined entries are never deleted by the app.
+//   4. Reloads the page when the account changes underneath it (sign-out or a
+//      switch in another tab): every view's in-memory state belongs to the
+//      previous account. Pending mutations are already durable in IndexedDB.
 
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import outbox from '../lib/local/outbox';
 import { exportQuarantine, listQuarantine, runLegacyMigration } from '../lib/local/legacy-migration';
-import { scopedGetItem, scopedSetItem } from '../lib/local/scope';
+import { onScopeChange, scopedGetItem, scopedSetItem } from '../lib/local/scope';
 import { useLocalScope } from './useLocalScope';
 
 const DISMISS_KEY = 'pa.local.quarantineNoticeDismissed';
+const defaultReload = () => { try { window.location.reload(); } catch { /* unavailable */ } };
 
-export default function LocalScopeBoot() {
+export default function LocalScopeBoot({ reload = defaultReload } = {}) {
   const t = useTranslations('localData');
   const { userId, verified, ready } = useLocalScope();
   const [quarantined, setQuarantined] = useState(0);
   const [dismissed, setDismissed] = useState(true);
+
+  useEffect(() => {
+    let previous = null;
+    const unsubscribe = onScopeChange(({ userId: next }) => {
+      if (previous && next !== previous) reload();
+      previous = next;
+    });
+    return unsubscribe;
+  }, [reload]);
 
   useEffect(() => {
     if (!ready || !userId) { setQuarantined(0); return undefined; }

@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { getScopeUserId } from '../../lib/local/scope.js';
 
 const empty = { original: null, translation: null, version: 'original', source: null, loadedArticle: null, loading: false, translating: false, translationStatus: null };
 function matches(artifact, source) {
@@ -18,7 +19,9 @@ export function useTranslationReader(selectedId, headers, repo) {
   useLayoutEffect(() => {
     const session = { id: selectedId, cancelled: false, loaded: false, pending: null, translating: false, abort: new AbortController() };
     active.current = session;
-    const valid = () => !session.cancelled && active.current === session;
+    // The content belongs to the account that requested it (I10): a switch invalidates the session.
+    const requester = getScopeUserId();
+    const valid = () => !session.cancelled && active.current === session && getScopeUserId() === requester;
     setState({ ...empty, session, loading: !!selectedId });
     if (!selectedId) return () => { session.cancelled = true; };
     repo.getCachedArticleContent(selectedId).then(body => {
@@ -39,7 +42,7 @@ export function useTranslationReader(selectedId, headers, repo) {
         const completed = matches(session.pending?.artifact, source) ? session.pending.artifact : null;
         const translation = completed || (data.translations || []).find(a => matches(a, source)) || null;
         setState(s => ({ ...s, original, source, translation, loadedArticle: data, loading: false, version: completed ? 'translation' : 'original', translationStatus: session.pending && !completed ? 'stale' : data.translation_status }));
-        if (original) repo.setArticleContent(selectedId, original).catch(() => {});
+        if (original) repo.setArticleContent(selectedId, original, { userId: requester }).catch(() => {});
       }).catch(() => {
         if (valid()) { session.loaded = true; setState(s => ({ ...s, loading: false })); }
       });

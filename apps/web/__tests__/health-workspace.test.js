@@ -133,7 +133,7 @@ describe("Task 10 — sensitive data persists only through life-horizon-store", 
 
     it(`${name} hydrates its slot per scoped user and resets when the user changes (design §3.7)`, () => {
       expect(src).toMatch(/useLocalScope\(\)/);
-      expect(src).toMatch(/\[scopeReady, scopeUser\]/);
+      expect(src).toMatch(/\[scopeReady, scopeUser, scopeVerified\]/);
     });
 
     it(`${name} never touches window.localStorage / document.cookie directly`, () => {

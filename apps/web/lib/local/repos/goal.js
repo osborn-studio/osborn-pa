@@ -4,7 +4,6 @@
 // remains authoritative; Notion is only a compatibility mirror.
 
 import { safeRead, safeWrite, stampSync } from './_helpers.js';
-import { getScopeUserId } from '../scope.js';
 
 const ENTITY = 'goals';
 
@@ -36,7 +35,7 @@ export async function replaceGoals(goals, { userId } = {}) {
       );
     }
   }, { userId });
-  if (!userId || userId === getScopeUserId()) await stampSync(ENTITY, { count: goals.length });
+  await stampSync(ENTITY, { count: goals.length }, { userId });
 }
 
 /**

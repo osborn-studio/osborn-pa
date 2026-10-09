@@ -29,7 +29,7 @@ it('reload exposes translation while original remains the default and switchable
   expect(host.querySelector('output').textContent).toBe('Original');
   await click('Translation');expect(host.querySelector('output').textContent).toBe('Bilingual');
   await click('Original');expect(host.querySelector('output').textContent).toBe('Original');
-  expect(cache.setArticleContent).toHaveBeenCalledWith('A','Original');
+  expect(cache.setArticleContent).toHaveBeenCalledWith('A','Original',{ userId: null }); // bound to the requesting account (design §3.7); no session in this fixture
 });
 it('ignores stale load and translation completion after A -> B -> A selection',async()=>{
   await render('A');const oldLoad=requests[0];await click('Translate');const oldTranslate=requests[1];

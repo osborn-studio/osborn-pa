@@ -174,12 +174,12 @@ async function resolve() {
     await purgeUserCaches(previous);
     if (stale()) return getScope();
   }
-  setScope({ userId, verified });
   // Device-only (durable) legacy keys are adopted the moment the owner is
-  // verified, synchronously, so consumers that read right after the scope is
-  // ready (health slots) never see an empty namespace while the asynchronous
-  // outbox migration is still running.
+  // verified, synchronously and BEFORE the scope is published, so consumers
+  // that read on the scope/verified change (health slots) never see an empty
+  // namespace while the asynchronous outbox migration is still running.
   if (verified) moveLegacyDurableKeys(userId);
+  setScope({ userId, verified });
   return getScope();
 }
 

@@ -67,7 +67,7 @@ export default function HealthOverview({ onNavigate }) {
   const [error, setError] = useState(null);
   const [authorization, setAuthorization] = useState(null);
 
-  const { ready: scopeReady, userId: scopeUser } = useLocalScope();
+  const { ready: scopeReady, userId: scopeUser, verified: scopeVerified } = useLocalScope();
   useEffect(() => {
     setAuthorization(null); // per-user slot; reset when the user changes
     if (!scopeReady) return;
@@ -102,7 +102,7 @@ export default function HealthOverview({ onNavigate }) {
     return () => {
       cancelled = true;
     };
-  }, [scopeReady, scopeUser]);
+  }, [scopeReady, scopeUser, scopeVerified]); // verified: legacy device-only slots were adopted
 
   const completeness = useMemo(() => {
     if (!decision || !decision.completeness) return null;

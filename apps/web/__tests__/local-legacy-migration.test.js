@@ -200,6 +200,19 @@ describe('runLegacyMigration', () => {
     expect(await Dexie.exists(DB_NAME)).toBe(false);
   });
 
+  it('Reader chains follow replay\'s rule: an ambiguous dead predecessor blocks, a rejected one does not', async () => {
+    const reader = (status, n, extra = {}) => ({ entity: 'knowledge', op: 'patch', ref_id: 'item-r', status, attempts: status === 'dead' ? 3 : 0, dedupe_key: `knowledge:patch:item-r:read${n}`, request: { url: '/api/knowledge-read', method: 'POST', headers: {}, body: JSON.stringify({ id: 'item-r', status: 'read', event_uuid: `u${n}` }) }, ...extra });
+    // Chain 1 (blocked): ambiguous dead → pending.  Chain 2 (free): rejected dead → pending, different item.
+    const rejected = (status, n) => ({ ...reader(status, n, { knowledge_rejected: true, knowledge_ambiguous: false }), ref_id: 'item-x', dedupe_key: `knowledge:patch:item-x:read${n}`, request: { url: '/api/knowledge-read', method: 'POST', headers: {}, body: JSON.stringify({ id: 'item-x', status: 'read', event_uuid: `x${n}` }) } });
+    await seedLegacy({ outbox: [reader('dead', 1, { knowledge_ambiguous: true }), reader('pending', 2), rejected('dead', 3), { ...rejected('pending', 4), knowledge_rejected: false }] });
+    setScope({ userId: A, verified: true });
+    const fetcher = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    const result = await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) });
+    expect(result).toEqual({ status: 'done', quarantined: 3, copied: 4 });
+    expect(fetcher.mock.calls.map(([, init]) => JSON.parse(init.body).id)).toEqual(['item-x']); // only the free successor was sent
+    expect((await listQuarantine(A)).map((r) => r.legacy_seq).sort()).toEqual([1, 2, 3]);
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
