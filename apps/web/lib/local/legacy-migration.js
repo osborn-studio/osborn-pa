@@ -208,12 +208,28 @@ async function deleteLegacyDb() {
   } catch { return false; } finally { clearTimeout(timer); }
 }
 
+// Each legacy database instance carries a generation id in its own sync_state
+// (written by the first copy). A re-created database has a new generation, so
+// its restarted sequence numbers are never mistaken for rows already copied.
+async function legacyGeneration(legacy, { create = true } = {}) {
+  return legacy.transaction('rw', legacy.table('sync_state'), async () => {
+    const row = await legacy.table('sync_state').get('legacy_claim');
+    if (row?.generation) return row.generation;
+    if (!create) return null;
+    const generation = (globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`);
+    await legacy.table('sync_state').put({ ...(row || { entity: 'legacy_claim' }), entity: 'legacy_claim', generation });
+    return generation;
+  });
+}
+const bodyOf = (row) => { const b = row?.request?.body; return b == null ? null : typeof b === 'string' ? b : JSON.stringify(b); };
+
 async function copyLegacyOutbox(db, userId) {
   if (!(await legacyDbExists())) return 0;
   const legacy = openLegacyDb();
   if (!legacy) return 0;
   try {
     await legacy.open();
+    const generation = await legacyGeneration(legacy);
     const rows = (await legacy.table('outbox').filter((r) => r.status !== 'synced').toArray()).sort((a, b) => a.seq - b.seq);
     await db.transaction('rw', db.table('outbox'), db.table('meta'), async () => {
       // Another tab may have copied first; transactions on this database serialize, so this check is decisive.
@@ -228,6 +244,8 @@ async function copyLegacyOutbox(db, userId) {
           seq: index - rows.length,
           user_id: userId,
           legacy_seq: seq,
+          legacy_generation: generation,
+          legacy_body: bodyOf(row), // payload at copy time: a later update by an old tab is detectable
           legacy_migrated: true,
           // An interrupted in-flight attempt stays in_flight: replay's recoverInFlight marks it attempted
           // and (for ordered knowledge) ambiguous, exactly as it would have in the legacy database.
@@ -235,7 +253,7 @@ async function copyLegacyOutbox(db, userId) {
         };
       });
       await db.table('outbox').bulkAdd(rows);
-      await db.table('meta').put({ key: META_KEY, stage: STAGES.copied, copied: rows.length, copied_at: new Date().toISOString() });
+      await db.table('meta').put({ key: META_KEY, stage: STAGES.copied, copied: rows.length, legacy_generation: generation, copied_at: new Date().toISOString() });
     });
     return rows.length;
   } finally { legacy.close(); }
@@ -438,27 +456,47 @@ async function reconcileLateLegacyWrites(db, userId) {
   let late = 0;
   try {
     await legacy.open();
+    const generation = await legacyGeneration(legacy); // a re-created database gets a fresh one
     const legacyRows = (await legacy.table('outbox').toArray()).sort((a, b) => a.seq - b.seq);
     await db.transaction('rw', db.table('outbox'), db.table('quarantine'), db.table('meta'), async () => {
+      const meta = (await db.table('meta').get(META_KEY)) || { key: META_KEY, stage: STAGES.copied, copied: 0 };
+      const sameGeneration = meta.legacy_generation === generation;
+      // Identity = (generation, legacy_seq). Rows of another generation are never "already copied".
       const ours = new Map();
-      for (const r of await db.table('outbox').filter((x) => x.legacy_migrated).toArray()) ours.set(r.legacy_seq, { table: 'outbox', row: r });
-      for (const r of await db.table('quarantine').filter((x) => x.legacy_migrated).toArray()) if (!ours.has(r.legacy_seq)) ours.set(r.legacy_seq, { table: 'quarantine', row: r });
-      const additions = legacyRows.filter((r) => r.status !== 'synced' && !ours.has(r.seq));
+      if (sameGeneration) {
+        for (const r of await db.table('outbox').filter((x) => x.legacy_migrated && x.legacy_generation === generation).toArray()) ours.set(r.legacy_seq, { table: 'outbox', row: r });
+        for (const r of await db.table('quarantine').filter((x) => x.legacy_migrated && x.legacy_generation === generation).toArray()) if (!ours.has(r.legacy_seq)) ours.set(r.legacy_seq, { table: 'quarantine', row: r });
+      }
+      const additions = [];
+      const stamp = new Date().toISOString();
       for (const r of legacyRows) {
         const mine = ours.get(r.seq);
-        if (r.status === 'synced' && mine?.table === 'outbox' && mine.row.status !== 'synced') {
-          await db.table('outbox').put({ ...mine.row, status: 'synced', last_error: null, updated_at: new Date().toISOString(), legacy_synced_elsewhere: true });
+        if (!mine) { if (r.status !== 'synced') additions.push(r); continue; }
+        if (r.status === 'synced') {
+          if (mine.table === 'outbox' && mine.row.status !== 'synced') await db.table('outbox').put({ ...mine.row, status: 'synced', last_error: null, updated_at: stamp, legacy_synced_elsewhere: true });
+          continue;
+        }
+        // Same row, newer payload (the old tab merged a later edit into it).
+        if (bodyOf(r) !== mine.row.legacy_body) {
+          if (mine.table === 'outbox' && mine.row.status !== 'synced') {
+            await db.table('outbox').put({ ...mine.row, request: { ...mine.row.request, ...r.request, body: bodyOf(r) }, legacy_body: bodyOf(r), status: 'pending', attempts: 0, last_attempt_at: null, last_error: null, updated_at: stamp, legacy_updated: true });
+          } else {
+            additions.push(r); // ours already went out with the old payload: the newer edit still has to
+          }
         }
       }
       if (additions.length) {
-        const stamp = new Date().toISOString();
+        // Strictly increasing keys after the current legacy tail and before 0: unique across batches.
+        const negatives = (await db.table('outbox').filter((x) => x.seq < 0).primaryKeys());
+        const tail = negatives.length ? Math.max(...negatives) : -1;
         await db.table('outbox').bulkAdd(additions.map((row, index) => {
           const { seq, ...rest } = row;
-          return { ...rest, seq: -1 + (index + 1) / (additions.length + 1), user_id: userId, legacy_seq: seq, legacy_migrated: true, legacy_late: true, imported_at: stamp };
+          return { ...rest, seq: tail + (0 - tail) * ((index + 1) / (additions.length + 1)), user_id: userId, legacy_seq: seq, legacy_generation: generation, legacy_body: bodyOf(row), legacy_migrated: true, legacy_late: true, imported_at: stamp };
         }));
-        const meta = await db.table('meta').get(META_KEY);
-        await db.table('meta').put({ ...meta, key: META_KEY, stage: STAGES.copied, copied: (meta?.copied || 0) + additions.length, late: (meta?.late || 0) + additions.length, late_at: stamp });
         late = additions.length;
+      }
+      if (late || !sameGeneration) {
+        await db.table('meta').put({ ...meta, key: META_KEY, stage: late ? STAGES.copied : meta.stage, legacy_generation: generation, copied: (meta.copied || 0) + late, late: (meta.late || 0) + late, late_at: late ? stamp : meta.late_at });
       }
     });
   } finally { legacy.close(); }
