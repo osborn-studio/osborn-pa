@@ -123,7 +123,8 @@ describe('v2 boundary using real authorization resolver with synthetic auth/DB c
     const handler = createCaptureEntryHandler({ resolveIdentity, database: getServiceSupabase });
     vi.stubEnv('INTEGRATION_TOKEN', '   ');
     await expectError(await handler(request(body(), v2headers)), 401, 'UNAUTHORIZED');
-    expect(resolveIdentity.mock.calls[0][1]).toEqual({ checkSession: true, inboxToken: null, cronSecret: null, integrationToken: null, ownerUserId: owner });
+    expect(resolveIdentity.mock.calls[0][1]).toEqual({ checkSession: true, inboxToken: null, cronSecret: null, integrationToken: null, ownerUserId: owner,
+      principals: { api_token: ['clipper', 'ima_connector', 'bot'], service_principal: ['owner_integration'] } });
     expect(getServiceSupabase).not.toHaveBeenCalled();
   });
   it.each(['', 'not-uuid'])('requires a valid resolved identity when owner is %j', async id => {
@@ -197,18 +198,30 @@ describe('v2 boundary using real authorization resolver with synthetic auth/DB c
     }
     expect(getServiceSupabase).not.toHaveBeenCalled();
   });
-  it('api_token:ima_connector imports and only imports', async () => {
+  it('api_token:ima_connector imports channel ima items, and only those', async () => {
     const handler = handlerFor('api_token', 'ima_connector');
-    const input = body(); input.capture.intent = 'import';
+    const input = body(); input.capture.intent = 'import'; input.channel = 'ima';
     expect((await handler(request(input, v2headers))).status).toBe(200);
-    expect(db.rpc.mock.calls[0][1].p_origin_kind).toBe('import');
+    expect(db.rpc.mock.calls[0][1]).toMatchObject({ p_origin_kind: 'import', p_capture: expect.objectContaining({ channel: 'ima' }) });
     expect(await (await handler(request(body(), v2headers, 'GET'))).json()).toMatchObject({ accepted_intents: ['import'], origin_kind: 'import' });
     getServiceSupabase.mockClear();
     for (const intent of ['manual', 'discovery_adoption']) {
-      const forbidden = body(); forbidden.capture.intent = intent;
+      const forbidden = body(); forbidden.capture.intent = intent; forbidden.channel = 'ima';
       await expectError(await handler(request(forbidden, v2headers)), 403, 'CAPTURE_INTENT_FORBIDDEN');
     }
+    // §3.1: the connector credential is confined to channel 'ima'.
+    for (const channel of ['telegram', 'manual', 'device-future', undefined]) {
+      const forbidden = body(); forbidden.capture.intent = 'import'; if (channel === undefined) delete forbidden.channel; else forbidden.channel = channel;
+      await expectError(await handler(request(forbidden, v2headers)), 403, 'CAPTURE_CHANNEL_FORBIDDEN');
+    }
     expect(getServiceSupabase).not.toHaveBeenCalled();
+  });
+  it.each(['clipper', 'bot'])('api_token:%s is not confined to one channel', async kind => {
+    const handler = handlerFor('api_token', kind);
+    for (const channel of ['telegram', 'ima', 'manual']) {
+      const input = body(); input.channel = channel;
+      expect((await handler(request(input, v2headers))).status).toBe(200);
+    }
   });
   it.each(['manual', 'import', 'discovery_adoption'])('service_principal:owner_integration behaves exactly like the private integration token for %s', async intent => {
     const handler = handlerFor('service_principal', 'owner_integration');

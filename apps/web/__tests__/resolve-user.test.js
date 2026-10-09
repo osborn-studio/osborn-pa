@@ -253,6 +253,8 @@ describe('resolveUserIdOrOwner — never-null transition variant', () => {
 // ── P0-b1: native credential tables, conflicts and observation ────────────────────────────────────
 const native = () => randomBytes(32).toString('base64url');
 const B = randomUUID();
+/** A caller that accepts every native kind (resolve-user deps.principals). */
+const NATIVE = { api_token: ['clipper', 'ima_connector', 'bot'], service_principal: ['owner_integration', 'brain_worker', 'materializer_device', 'scheduler'] };
 /** A service client with the given api_tokens and service_principal rows (keyed by sha256 hex). */
 function nativeDb({ tokens = {}, principals = {} } = {}) {
   const rpc = vi.fn(async (name, { p_hash }) => {
@@ -268,7 +270,7 @@ describe('resolveUserId — personal api_tokens and service principals (plan P0-
   it('a personal token resolves to its user with kind, before any legacy credential', async () => {
     const tok = native(), id = randomUUID();
     const db = nativeDb({ tokens: { [hashToken(tok)]: { id, user_id: B, kind: 'clipper' } } });
-    const r = await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: () => db, integrationToken: tok }));
+    const r = await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: () => db, integrationToken: tok, principals: NATIVE }));
     expectResolved(r, B, 'api_token', { principal_type: 'api_token', kind: 'clipper', provenance: 'native' });
     expect(db.rpc).toHaveBeenCalledWith('resolve_api_token', { p_hash: hashToken(tok) });
     expect(JSON.stringify(db.rpc.mock.calls)).not.toContain(tok);
@@ -277,7 +279,7 @@ describe('resolveUserId — personal api_tokens and service principals (plan P0-
   it('a single-tenant service principal resolves to that tenant with its kind', async () => {
     const tok = native();
     const db = nativeDb({ principals: { [hashToken(tok)]: { id: randomUUID(), kind: 'owner_integration', tenant_scope: { users: [OWNER] } } } });
-    const r = await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: () => db }));
+    const r = await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: () => db, principals: NATIVE }));
     expectResolved(r, OWNER, 'service_principal', { principal_type: 'service_principal', kind: 'owner_integration', provenance: 'native' });
   });
 
@@ -285,46 +287,75 @@ describe('resolveUserId — personal api_tokens and service principals (plan P0-
     for (const tenant_scope of [{ users: [OWNER, B] }, { users: [] }, {}, { users: 'x' }, { users: ['not-a-uuid'] }]) {
       const tok = native();
       const db = nativeDb({ principals: { [hashToken(tok)]: { id: randomUUID(), kind: 'brain_worker', tenant_scope } } });
-      const r = await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: () => db }));
+      const r = await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: () => db, principals: NATIVE }));
       expectResolved(r, null, null, NO_PRINCIPAL);
     }
   });
 
   it('only a 43-character base64url bearer is looked up; legacy bearers never reach the database', async () => {
     const db = nativeDb();
-    await resolveUserId(req({ auth: `Bearer ${TOKEN}` }), baseDeps({ getServiceSupabaseImpl: () => db }));
-    await resolveUserId(req({ auth: 'Bearer nope' }), baseDeps({ getServiceSupabaseImpl: () => db }));
-    await resolveUserId(req(), baseDeps({ getServiceSupabaseImpl: () => db }));
+    await resolveUserId(req({ auth: `Bearer ${TOKEN}` }), baseDeps({ getServiceSupabaseImpl: () => db, principals: NATIVE }));
+    await resolveUserId(req({ auth: 'Bearer nope' }), baseDeps({ getServiceSupabaseImpl: () => db, principals: NATIVE }));
+    await resolveUserId(req(), baseDeps({ getServiceSupabaseImpl: () => db, principals: NATIVE }));
     expect(db.rpc).not.toHaveBeenCalled();
-    await resolveUserId(req({ auth: `Bearer ${native()}` }), baseDeps({ getServiceSupabaseImpl: () => db }));
+    await resolveUserId(req({ auth: `Bearer ${native()}` }), baseDeps({ getServiceSupabaseImpl: () => db, principals: NATIVE }));
     expect(db.rpc.mock.calls.map(([name]) => name)).toEqual(['resolve_api_token', 'resolve_service_principal']);
+  });
+
+  it('a caller without a principal allowlist never consults the credential tables (every route except the capture entry today)', async () => {
+    const tok = native();
+    const db = nativeDb({ tokens: { [hashToken(tok)]: { id: randomUUID(), user_id: B, kind: 'clipper' } } });
+    const getServiceSupabaseImpl = vi.fn(() => db);
+    for (const principals of [undefined, null, {}, { api_token: [], service_principal: [] }, { api_token: 'clipper' }]) {
+      expectResolved(await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl, principals })), null, null, NO_PRINCIPAL);
+      expectResolved(await resolveAuthorizedUser(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl, principals,
+        getServerSupabaseImpl: async () => ({ auth: { getUser: async () => ({ data: { user: null } }) } }) })), null, null, NO_PRINCIPAL);
+      expectResolved(await resolveUserIdOrOwner(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl, principals })), OWNER, 'owner_fallback');
+    }
+    expect(getServiceSupabaseImpl).not.toHaveBeenCalled();
+    expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it('a resolved principal of a kind the caller does not accept is not a credential for it, and only the accepted tables are queried', async () => {
+    const tok = native(), sp = native();
+    const db = nativeDb({ tokens: { [hashToken(tok)]: { id: randomUUID(), user_id: B, kind: 'clipper' } },
+      principals: { [hashToken(sp)]: { id: randomUUID(), kind: 'owner_integration', tenant_scope: { users: [OWNER] } } } });
+    expectResolved(await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: () => db, principals: { api_token: ['bot'] } })), null, null, NO_PRINCIPAL);
+    expectResolved(await resolveUserId(req({ auth: `Bearer ${sp}` }), baseDeps({ getServiceSupabaseImpl: () => db, principals: { service_principal: ['brain_worker'] } })), null, null, NO_PRINCIPAL);
+    db.rpc.mockClear();
+    expectResolved(await resolveUserId(req({ auth: `Bearer ${sp}` }), baseDeps({ getServiceSupabaseImpl: () => db, principals: { service_principal: ['owner_integration'] } })), OWNER, 'service_principal', { kind: 'owner_integration' });
+    expect(db.rpc.mock.calls.map(([name]) => name)).toEqual(['resolve_service_principal']);
+    db.rpc.mockClear();
+    expectResolved(await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: () => db, principals: { api_token: ['clipper'] } })), B, 'api_token', { kind: 'clipper' });
+    expect(db.rpc.mock.calls.map(([name]) => name)).toEqual(['resolve_api_token']);
+    // Unaccepted native bearers still fall through to the legacy exact match (P0-c registers INTEGRATION_TOKEN as a principal before removing the env).
+    expectResolved(await resolveUserId(req({ auth: `Bearer ${sp}` }), baseDeps({ getServiceSupabaseImpl: () => db, principals: { api_token: ['clipper'] }, integrationToken: sp })), OWNER, 'integration_token');
   });
 
   it('a shaped bearer unknown to both tables still matches the legacy credentials (production today)', async () => {
     const tok = native();
-    const r = await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ integrationToken: tok }));
+    const r = await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ integrationToken: tok, principals: NATIVE }));
     expectResolved(r, OWNER, 'integration_token', LEGACY.integration_token);
-    const inbox = await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ inboxToken: tok }));
+    const inbox = await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ inboxToken: tok, principals: NATIVE }));
     expectResolved(inbox, OWNER, 'inbox_token', LEGACY.inbox_token);
   });
 
   it('an unavailable service client or a failing RPC falls through to the legacy chain, never throws', async () => {
     const tok = native();
     const noClient = () => { throw new Error('SUPABASE_SERVICE_ROLE_KEY required'); };
-    expectResolved(await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: noClient, inboxToken: tok })), OWNER, 'inbox_token');
+    expectResolved(await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: noClient, inboxToken: tok, principals: NATIVE })), OWNER, 'inbox_token');
     const failing = { rpc: vi.fn(async () => { throw new Error('network'); }) };
-    expectResolved(await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: () => failing, inboxToken: tok })), OWNER, 'inbox_token');
-    expectResolved(await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: () => failing })), null, null);
+    expectResolved(await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: () => failing, inboxToken: tok, principals: NATIVE })), OWNER, 'inbox_token');
+    expectResolved(await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: () => failing, principals: NATIVE })), null, null);
   });
 
-  it('resolveAuthorizedUser accepts native credentials like the private integration token', async () => {
+  it('resolveAuthorizedUser accepts native credentials only for the kinds its caller declares', async () => {
     const tok = native();
     const db = nativeDb({ tokens: { [hashToken(tok)]: { id: randomUUID(), user_id: B, kind: 'bot' } } });
-    const r = await resolveAuthorizedUser(req({ auth: `Bearer ${tok}` }), baseDeps({
-      getServiceSupabaseImpl: () => db,
-      getServerSupabaseImpl: async () => ({ auth: { getUser: async () => ({ data: { user: null } }) } }),
-    }));
+    const session = async () => ({ auth: { getUser: async () => ({ data: { user: null } }) } });
+    const r = await resolveAuthorizedUser(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: () => db, getServerSupabaseImpl: session, principals: { api_token: ['bot'] } }));
     expectResolved(r, B, 'api_token', { kind: 'bot' });
+    expectResolved(await resolveAuthorizedUser(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl: () => db, getServerSupabaseImpl: session })), null, null);
   });
 });
 
@@ -335,7 +366,7 @@ describe('resolveUserId — session and bearer must agree (§3.2, I9)', () => {
   it('a session and a bearer that resolve to different users → a PRINCIPAL_CONFLICT refusal (409), never a throw', async () => {
     const tok = native();
     const db = nativeDb({ tokens: { [hashToken(tok)]: { id: randomUUID(), user_id: B, kind: 'clipper' } } });
-    const deps = baseDeps({ checkSession: true, getServerSupabaseImpl: session(OWNER), getServiceSupabaseImpl: () => db });
+    const deps = baseDeps({ checkSession: true, getServerSupabaseImpl: session(OWNER), getServiceSupabaseImpl: () => db, principals: NATIVE });
     expect(await resolveUserId(req({ auth: `Bearer ${tok}` }), deps)).toEqual(CONFLICT);
     expect(PRINCIPAL_CONFLICT).toBe('PRINCIPAL_CONFLICT');
     // Legacy bearers map to the owner, so a non-owner session with one conflicts too.
@@ -402,7 +433,7 @@ describe('resolveUserId — observation of legacy credentials and the owner fall
     const observe = vi.fn(() => true);
     const tok = native();
     const db = nativeDb({ tokens: { [hashToken(tok)]: { id: randomUUID(), user_id: B, kind: 'clipper' } } });
-    await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ observe, getServiceSupabaseImpl: () => db }));
+    await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ observe, getServiceSupabaseImpl: () => db, principals: NATIVE }));
     await resolveUserId(req(), baseDeps({ observe, checkSession: true, getServerSupabaseImpl: async () => ({ auth: { getUser: async () => ({ data: { user: { id: OWNER } } }) } }) }));
     expect(observe).not.toHaveBeenCalled();
   });
