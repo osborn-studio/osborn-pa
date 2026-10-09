@@ -690,6 +690,24 @@ describe('runLegacyMigration', () => {
     expect(sent).toEqual(['first', 'middle', 'latest']);
   });
 
+  it('the initial copy is placed by intent too: a legacy edit newer than a provisional scoped edit replays after it', async () => {
+    const t = (ms) => new Date(Date.UTC(2026, 9, 9, 12, 0, 0, ms)).toISOString();
+    // Provisional (offline) session: the new bundle queues g1 at t1 before verification…
+    setScope({ userId: A, verified: false });
+    const { enqueue } = await import('../lib/local/outbox.js');
+    vi.useFakeTimers({ now: Date.parse(t(1000)), toFake: ['Date'] });
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', headers: {}, body: { origin: 'new-t1' } } });
+    vi.useRealTimers();
+    // …and an old tab edits g1 at t2 (and g2 at t0, older) before the first verified migration.
+    await seedLegacy({ outbox: [{ ref_id: 'g2', created_at: t(0), updated_at: t(0), request: { ...request('g2'), body: JSON.stringify({ origin: 'old-t0' }) } }, { ref_id: 'g1', created_at: t(2000), updated_at: t(2000), request: { ...request('g1'), body: JSON.stringify({ origin: 'old-t2' }) } }] });
+    setScope({ userId: A, verified: true });
+    const sent = [];
+    const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done', copied: 2 });
+    await replay({ fetcher });
+    expect(sent).toEqual(['old-t0', 'new-t1', 'old-t2']); // chronological across both queues; the latest g1 intent last
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });

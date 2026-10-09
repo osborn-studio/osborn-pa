@@ -225,6 +225,34 @@ async function drainLegacyCacheTables() {
   } catch { return false; } finally { legacy.close(); }
 }
 
+/**
+ * Place legacy rows among the user's queue by intent (see intentStampOf): each
+ * goes right after the last scoped row whose last intent precedes its own and
+ * before the next row, with fractional, unique keys. Rows with no usable
+ * timestamp, or older than every scoped row, go before everything (negative
+ * keys, in their legacy order). `existing` are the user's current outbox rows.
+ */
+function placeByIntent(existing, rows) {
+  const sorted = [...existing].sort((a, b) => a.seq - b.seq);
+  const seqs = sorted.map((r) => r.seq);
+  const negatives = seqs.filter((q) => q < 0);
+  const negativeTail = negatives.length ? Math.max(...negatives) : -1;
+  const gapOf = (row) => {
+    const at = intentStampOf(row);
+    let lo = negativeTail;
+    if (at !== null) for (const r of sorted) { const rs = intentStampOf(r); if (!r.legacy_migrated && rs !== null && rs <= at) lo = Math.max(lo, r.seq); }
+    const above = seqs.filter((q) => q > lo);
+    // Below the negative tail the gap is capped at 0 (keys stay negative); otherwise it ends at the next key.
+    const hi = Math.min(...(above.length ? [Math.min(...above)] : []), ...(lo < 0 ? [0] : [lo + 1]));
+    return { lo, hi };
+  };
+  const groups = new Map(); // lo → rows in legacy order
+  for (const row of rows) { const { lo, hi } = gapOf(row); if (!groups.has(lo)) groups.set(lo, { hi, rows: [] }); groups.get(lo).rows.push(row); }
+  const placed = [];
+  for (const [lo, { hi, rows: group }] of groups) group.forEach((row, index) => placed.push({ ...row, seq: lo + (hi - lo) * ((index + 1) / (group.length + 1)) }));
+  return placed;
+}
+
 // Each legacy database instance carries a generation id in its own sync_state
 // (written by the first copy). A re-created database has a new generation, so
 // its restarted sequence numbers are never mistaken for rows already copied.
@@ -252,14 +280,15 @@ async function copyLegacyOutbox(db, userId, { _afterCopy } = {}) {
     const copied = await db.transaction('rw', db.table('outbox'), db.table('meta'), async () => {
       // Another tab may have copied first; transactions on this database serialize, so this check is decisive.
       if (await db.table('meta').get(META_KEY)) return false;
-      // Legacy mutations are OLDER than anything already queued in this namespace (edits made under a
-      // provisional session before verification). Replay sends in seq order, so they get negative
-      // sequence numbers (-n … -1): before every existing row, in their original order.
-      rows.forEach((row, index) => {
+      // Legacy mutations are usually older than anything queued in this namespace (edits made under a
+      // provisional session before verification) — but not always: an old tab may have edited a record
+      // after the new bundle did. They are placed by intent, like late imports; with nothing scoped
+      // queued they all get negative keys in their original order.
+      const existing = await db.table('outbox').toArray();
+      const prepared = rows.map((row) => {
         const { seq, ...rest } = row;
-        rows[index] = {
+        return {
           ...rest,
-          seq: index - rows.length,
           user_id: userId,
           legacy_seq: seq,
           legacy_generation: generation,
@@ -270,7 +299,7 @@ async function copyLegacyOutbox(db, userId, { _afterCopy } = {}) {
           status: row.status,
         };
       });
-      await db.table('outbox').bulkAdd(rows);
+      await db.table('outbox').bulkAdd(placeByIntent(existing, prepared));
       await db.table('meta').put({ key: META_KEY, stage: STAGES.copied, copied: rows.length, legacy_generation: generation, copied_at: new Date().toISOString() });
       return true;
     });
@@ -282,7 +311,7 @@ async function copyLegacyOutbox(db, userId, { _afterCopy } = {}) {
     // copied. Anything an old tab writes later has a new seq, and a row it changed meanwhile stays for
     // the next reconcile; nothing is ever removed before being copied.
     await drainCopiedLegacyRows(legacy, snapshot);
-    return rows.length;
+    return snapshot.length;
   } finally { legacy.close(); }
 }
 
@@ -545,31 +574,14 @@ async function reconcileLateLegacyWrites(db, userId) {
       }
       if (additions.length) {
         // A late row (written by an old tab after our copy) is NOT necessarily older than what the new
-        // bundle queued meanwhile, and a coalesced edit (enqueue merging into a pending row) moves the
-        // intent without moving created_at. Each late row goes right after the last scoped row whose
-        // last INTENT precedes its own and before the next one, so the actual edit order is preserved
-        // across both queues. Rows without a usable timestamp are treated as older than everything scoped.
-        const existing = (await db.table('outbox').toArray()).sort((a, b) => a.seq - b.seq);
-        const seqs = existing.map((r) => r.seq);
-        const negativeTail = seqs.filter((q) => q < 0).length ? Math.max(...seqs.filter((q) => q < 0)) : -1;
-        const gapOf = (row) => {
-          const at = intentStampOf(row);
-          let lo = negativeTail;
-          if (at !== null) for (const r of existing) { const rs = intentStampOf(r); if (!r.legacy_migrated && rs !== null && rs <= at) lo = Math.max(lo, r.seq); }
-          const above = seqs.filter((q) => q > lo);
-          const hi = above.length ? Math.min(...above) : (lo < 0 ? 0 : lo + 1);
-          return { lo, hi };
-        };
-        const groups = new Map(); // lo → rows in legacy order
-        for (const row of additions) { const { lo, hi } = gapOf(row); if (!groups.has(lo)) groups.set(lo, { hi, rows: [] }); groups.get(lo).rows.push(row); }
-        const placed = [];
-        for (const [lo, { hi, rows: group }] of groups) {
-          group.forEach((row, index) => {
-            const { seq, ...rest } = row;
-            placed.push({ ...rest, seq: lo + (hi - lo) * ((index + 1) / (group.length + 1)), user_id: userId, legacy_seq: seq, legacy_generation: generation, legacy_body: bodyOf(row), legacy_migrated: true, legacy_late: true, imported_at: stamp });
-          });
-        }
-        await db.table('outbox').bulkAdd(placed);
+        // bundle queued meanwhile: placed by intent (placeByIntent), so the actual edit order is
+        // preserved across both queues.
+        const existing = await db.table('outbox').toArray();
+        const prepared = additions.map((row) => {
+          const { seq, ...rest } = row;
+          return { ...rest, user_id: userId, legacy_seq: seq, legacy_generation: generation, legacy_body: bodyOf(row), legacy_migrated: true, legacy_late: true, imported_at: stamp };
+        });
+        await db.table('outbox').bulkAdd(placeByIntent(existing, prepared));
         late = additions.length;
       }
       if (late || !sameGeneration) {
