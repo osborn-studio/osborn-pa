@@ -178,7 +178,8 @@ async function resolve() {
   // verified, synchronously and BEFORE the scope is published, so consumers
   // that read on the scope/verified change (health slots) never see an empty
   // namespace while the asynchronous outbox migration is still running.
-  if (verified) moveLegacyDurableKeys(userId);
+  // A storage failure here must never cost the verified scope (reads and APIs still work).
+  if (verified) { try { moveLegacyDurableKeys(userId); } catch { /* deferred to the next run */ } }
   setScope({ userId, verified });
   return getScope();
 }
