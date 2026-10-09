@@ -72,13 +72,13 @@ export async function extractAndStoreGrains(args = {}, scope = {}, deps = {}) {
   try {
     const { contentItemId, title, content } = args;
     if (!contentItemId) return { count: 0 };
-    const grains = await extractGrains({ title, content }, deps);
+    const grains = await extractGrains({ title, content }, { ...deps, userId: scope.userId });
     if (grains.length === 0) return { count: 0 };
 
     // Backfill embeddings (best-effort). embedBatch returns nulls on any
     // failure, so grains still persist (lexical-only) when embeddings are down.
     const embed = deps.embedBatch || embedBatch;
-    const vectors = await embed(grains.map((g) => g.text), deps.embedOpts || {});
+    const vectors = await embed(grains.map((g) => g.text), { ...(deps.embedOpts || {}), userId: scope.userId });
     const withEmbeddings = grains.map((g, i) => ({ ...g, embedding: Array.isArray(vectors?.[i]) ? vectors[i] : null }));
 
     return await storeGrains(contentItemId, withEmbeddings, scope);

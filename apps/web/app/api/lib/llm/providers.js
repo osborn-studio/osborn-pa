@@ -39,7 +39,10 @@ const count = v => (Number.isSafeInteger(v) && v >= 0 ? v : null);
 export function parseResponse(protocol, json) {
   if (protocol === 'gemini') {
     const responseModel = typeof json?.modelVersion === 'string' ? json.modelVersion : null;
-    const inputTokens = count(json?.usageMetadata?.promptTokenCount), outputTokens = count(json?.usageMetadata?.candidatesTokenCount);
+    // Output tokens are everything billed as output: candidates plus thinking (reasoning models
+    // report thoughtsTokenCount separately). Settlement must never refund paid reasoning.
+    const u = json?.usageMetadata, candidates = count(u?.candidatesTokenCount), thoughts = count(u?.thoughtsTokenCount);
+    const inputTokens = count(u?.promptTokenCount), outputTokens = candidates === null ? null : candidates + (thoughts ?? 0);
     // A blocked prompt or safety-stopped candidate is an explicit refusal: never retried elsewhere.
     if (json?.promptFeedback?.blockReason) return { text: '', finish: 'stop', responseModel, inputTokens, outputTokens, refusal: true };
     const c = json?.candidates;

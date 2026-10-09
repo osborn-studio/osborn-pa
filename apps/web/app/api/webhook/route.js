@@ -16,6 +16,7 @@ import { answerTelegramCallback, sendTelegram } from "../lib/telegram";
 import { transcribeVoice, recognizeImage } from "../lib/stt";
 import { isSupportedDocument, parseDocument } from "../lib/knowledge/docparse.js";
 import { ownerIntegrationBearer } from "../lib/auth/owner-integration.js";
+import { completeTelegramLink, ownerTelegramSenderAuthorized } from "../lib/channel-binding.js";
 
 export const maxDuration = 60; // Document download + parse + LLM classify needs time
 
@@ -33,26 +34,58 @@ function verifyWebhook(request) {
   return header === secret;
 }
 
-// ── Chat 白名单（Phase 0 加固）─────────────────────────────────────────────
+// ── 发送者授权（P0-e，设计 §3.4）────────────────────────────────────────────
 // Webhook secret 只证明请求来自 Telegram，不证明发消息的人是 owner。
-// 陌生人给 bot 发的消息会以 owner 身份写入 goals/knowledge，必须拦掉。
-// TELEGRAM_ALLOWED_CHAT_IDS（逗号分隔）优先，回退 TELEGRAM_CHAT_ID；
-// 两者都未配置时放行并告警（保持旧行为，便于灰度）。
+// 授权按**发送者**（message.from.id / callback_query.from.id）对照 owner 的已验证
+// channel_binding；owner 尚未绑定时（没有绑定行）才回退到旧的
+// TELEGRAM_ALLOWED_CHAT_IDS/TELEGRAM_CHAT_ID 白名单，且白名单为空时拒绝一切普通消息。
+// owner 操作与回复只接受私聊；群聊消息一律静默忽略。/link 分支在授权之前处理。
 
-function isAllowedChat(chatId) {
-  const raw = process.env.TELEGRAM_ALLOWED_CHAT_IDS || process.env.TELEGRAM_CHAT_ID || "";
-  const allowed = raw.split(",").map((s) => s.trim()).filter(Boolean);
-  if (allowed.length === 0) {
-    console.warn("[webhook] TELEGRAM_ALLOWED_CHAT_IDS/TELEGRAM_CHAT_ID 未配置，跳过 chat 白名单检查");
-    return true;
-  }
-  return allowed.includes(String(chatId));
+const LINK_COMMAND = /^\/link(?:@\w+)?(?:\s+(\S+))?\s*$/;
+
+function isPrivateChat(chat) {
+  return chat?.type === "private";
 }
 
-function isAllowedTodayChat(chatId) {
-  const raw = process.env.TELEGRAM_ALLOWED_CHAT_IDS || process.env.TELEGRAM_CHAT_ID || "";
-  const allowed = raw.split(",").map((value) => value.trim()).filter(Boolean);
-  return allowed.length > 0 && allowed.includes(String(chatId));
+function senderOf(entity) {
+  const from = entity?.from;
+  if (!from || from.is_bot === true) return null;
+  const id = from.id;
+  if (typeof id !== "number" && typeof id !== "string") return null;
+  return /^-?\d{1,20}$/.test(String(id)) ? String(id) : null;
+}
+
+// true → owner 操作；false → 拒绝（不回复）；抛错 → 绑定查询不可用（503 让 Telegram 重试）
+async function authorizeOwner(entity, chat) {
+  if (!isPrivateChat(chat)) return false;
+  const senderId = senderOf(entity);
+  if (!senderId) return false;
+  return ownerTelegramSenderAuthorized({ senderId, chatId: chat.id });
+}
+
+// /link <code>：绑定当前发送者到生成该码的 PA 账号。绝不进入 callUnderstand 或任何 owner 管线。
+async function handleLink(message, nonce) {
+  const chatId = String(message.chat.id);
+  const senderId = senderOf(message);
+  if (!senderId) return NextResponse.json({ ok: true, link: "rejected" });
+  if (!nonce) {
+    await sendTelegram("用法：/link <绑定码>（在 PA 设置页生成）", { chatId, parseMode: null });
+    return NextResponse.json({ ok: true, link: "usage" });
+  }
+  const result = await completeTelegramLink(nonce, senderId);
+  if (result.ok) {
+    await sendTelegram("✅ Telegram 已绑定到你的 PA 账号。", { chatId, parseMode: null });
+    return NextResponse.json({ ok: true, link: "linked" });
+  }
+  if (result.code === "CHANNEL_LINK_UNAVAILABLE") {
+    await sendTelegram("绑定服务暂时不可用，请稍后重试。", { chatId, parseMode: null });
+    return NextResponse.json({ ok: true, link: "unavailable" });
+  }
+  const text = result.code === "CHANNEL_BINDING_CONFLICT"
+    ? "这个 Telegram 账号已绑定到另一个 PA 账号。"
+    : "绑定码无效或已过期，请在 PA 设置页重新生成。";
+  await sendTelegram(text, { chatId, parseMode: null });
+  return NextResponse.json({ ok: true, link: "rejected" });
 }
 
 // ── 调用 /api/understand ────────────────────────────────────────────────────
@@ -104,10 +137,13 @@ export async function POST(request) {
 
   const callback = update.callback_query;
   if (callback && isBrainTodayCallback(callback)) {
-    const callbackChatId = callback.message?.chat?.id;
-    if (!callbackChatId || !isAllowedTodayChat(callbackChatId)) {
-      return NextResponse.json({ ok: true });
+    let authorized;
+    try {
+      authorized = await authorizeOwner(callback, callback.message?.chat);
+    } catch {
+      return NextResponse.json({ error: "binding_unavailable" }, { status: 503 });
     }
+    if (!authorized) return NextResponse.json({ ok: true });
     let receipt;
     try {
       receipt = parseBrainTodayCallback(callback);
@@ -137,13 +173,29 @@ export async function POST(request) {
   if (!message) return NextResponse.json({ ok: true });
 
   const chatId = message.chat?.id;
-  if (!chatId) return NextResponse.json({ ok: true });
+  if (chatId === undefined || chatId === null) return NextResponse.json({ ok: true });
 
-  // 非授权 chat：静默忽略（不回复，避免向陌生人暴露 bot 行为）
-  if (!isAllowedChat(chatId)) {
-    console.warn(`[webhook] 忽略非授权 chat: ${chatId}`);
-    return NextResponse.json({ ok: true });
+  // 群聊：除私聊 /link 外一律静默忽略，不向群里回复任何内容。
+  if (!isPrivateChat(message.chat)) return NextResponse.json({ ok: true });
+
+  // /link 在 owner 门之前处理：绑定发送者，不触碰 owner 管线。
+  const link = typeof message.text === "string" ? LINK_COMMAND.exec(message.text.trim()) : null;
+  if (link) {
+    try {
+      return await handleLink(message, link[1] || null);
+    } catch {
+      return NextResponse.json({ ok: true, link: "unavailable" });
+    }
   }
+
+  // 非 owner 发送者：静默忽略（不回复，避免向陌生人暴露 bot 行为）
+  let ownerSender;
+  try {
+    ownerSender = await authorizeOwner(message, message.chat);
+  } catch {
+    return NextResponse.json({ error: "binding_unavailable" }, { status: 503 });
+  }
+  if (!ownerSender) return NextResponse.json({ ok: true });
 
   try {
     // 1. 文字消息

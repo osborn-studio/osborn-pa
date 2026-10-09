@@ -10,9 +10,12 @@
 import { NextResponse } from "next/server";
 import { auth, unauthorized } from "../lib/notion";
 import { complete } from "../lib/llm/client.js";
+import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
 
 export async function POST(request) {
   if (!(await auth(request))) return unauthorized();
+  // Billed tenant (spend admission): the principal the gate accepted; the gate is unchanged.
+  const { userId } = await resolveAuthorizedUser(request);
 
   let body;
   try { body = await request.json(); } catch {
@@ -44,11 +47,11 @@ export async function POST(request) {
     // a fallback-eligible invalid_output inside the client instead of a success.
     let raw;
     try {
-      raw = (await complete({ task: "reschedule", signal: request.signal, validate: t => JSON.parse(t),
+      raw = (await complete({ task: "reschedule", signal: request.signal, userId, validate: t => JSON.parse(t),
         messages: [{ role: "system", content: systemPrompt }, { role: "user", content: transcript.trim() }] })).text;
     } catch (error) {
       console.error("[reschedule] LLM failed:", error.code);
-      return NextResponse.json({ error: "LLM 调用失败", code: error.code }, { status: error.code === "LLM_NOT_CONFIGURED" ? 503 : 502 });
+      return NextResponse.json({ error: error.code === "SPEND_LIMIT" ? "今日额度已用完" : "LLM 调用失败", code: error.code }, { status: error.spend ? error.status : error.code === "LLM_NOT_CONFIGURED" ? 503 : 502 });
     }
 
     let parsed;
