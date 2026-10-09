@@ -540,13 +540,32 @@ async function reconcileLateLegacyWrites(db, userId) {
         }
       }
       if (additions.length) {
-        // Strictly increasing keys after the current legacy tail and before 0: unique across batches.
-        const negatives = (await db.table('outbox').filter((x) => x.seq < 0).primaryKeys());
-        const tail = negatives.length ? Math.max(...negatives) : -1;
-        await db.table('outbox').bulkAdd(additions.map((row, index) => {
-          const { seq, ...rest } = row;
-          return { ...rest, seq: tail + (0 - tail) * ((index + 1) / (additions.length + 1)), user_id: userId, legacy_seq: seq, legacy_generation: generation, legacy_body: bodyOf(row), legacy_migrated: true, legacy_late: true, imported_at: stamp };
-        }));
+        // A late row (written by an old tab after our copy) is NOT necessarily older than what the new
+        // bundle queued meanwhile. Both queues stamp created_at: each late row goes right after the last
+        // row created before it and before the next one, so the actual edit order is preserved across
+        // both queues. Rows without a timestamp are treated as older than everything scoped.
+        const existing = (await db.table('outbox').toArray()).sort((a, b) => a.seq - b.seq);
+        const seqs = existing.map((r) => r.seq);
+        const negativeTail = seqs.filter((q) => q < 0).length ? Math.max(...seqs.filter((q) => q < 0)) : -1;
+        const stampOf = (r) => (typeof r.created_at === 'string' && !Number.isNaN(Date.parse(r.created_at)) ? Date.parse(r.created_at) : null);
+        const gapOf = (row) => {
+          const at = stampOf(row);
+          let lo = negativeTail;
+          if (at !== null) for (const r of existing) { const rs = stampOf(r); if (!r.legacy_migrated && rs !== null && rs <= at) lo = Math.max(lo, r.seq); }
+          const above = seqs.filter((q) => q > lo);
+          const hi = above.length ? Math.min(...above) : (lo < 0 ? 0 : lo + 1);
+          return { lo, hi };
+        };
+        const groups = new Map(); // lo → rows in legacy order
+        for (const row of additions) { const { lo, hi } = gapOf(row); if (!groups.has(lo)) groups.set(lo, { hi, rows: [] }); groups.get(lo).rows.push(row); }
+        const placed = [];
+        for (const [lo, { hi, rows: group }] of groups) {
+          group.forEach((row, index) => {
+            const { seq, ...rest } = row;
+            placed.push({ ...rest, seq: lo + (hi - lo) * ((index + 1) / (group.length + 1)), user_id: userId, legacy_seq: seq, legacy_generation: generation, legacy_body: bodyOf(row), legacy_migrated: true, legacy_late: true, imported_at: stamp });
+          });
+        }
+        await db.table('outbox').bulkAdd(placed);
         late = additions.length;
       }
       if (late || !sameGeneration) {
