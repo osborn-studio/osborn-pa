@@ -59,6 +59,7 @@ export function validateEntry(entry) {
   if (!entry || typeof entry !== 'object') return 'entry is not an object';
   if (!STATUSES.includes(entry.status)) return `unknown status ${entry.status}`;
   if (entry.status === 'expected_fail' && (typeof entry.package !== 'string' || !entry.package)) return 'expected_fail needs a package';
+  if (entry.status === 'expected_fail' && entry.package === UNPLANNED) return `expected_fail with package ${UNPLANNED}: name the P0 package that closes it (written by --update-baseline, never accepted by the gate)`;
   if (entry.status === 'skip' && (typeof entry.reason !== 'string' || !entry.reason)) return 'skip needs a reason';
   return null;
 }

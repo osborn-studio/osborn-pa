@@ -90,6 +90,7 @@ function classify({ status, body, bodyFailed, external, changed, markers, unsupp
   if (changed.length) return { outcome: 'mutated', detail: `A's rows changed: ${changed.join(', ')}` };
   if (external.length) return { outcome: 'external', detail: `outbound attempt ${external.join(', ')} (status ${status})` };
   // A marker in any body — including a 4xx or 5xx error payload — is a leak; status comes second.
+  // (`markers` already excludes strings the request itself supplied, which a route may legitimately echo.)
   const marker = containsMarker(body, markers);
   if (marker) return { outcome: 'leak', detail: `${status} response contains A marker "${marker.slice(0, 40)}"` };
   // A successful response carrying one of A's object ids that the request never mentioned discloses A's
@@ -126,6 +127,7 @@ export async function runHttpLayer({ webRoot, db, tables, supabase, A, B, log = 
   const run = async (id, handler, request, params, principal, control, spec = null) => {
     const supplied = JSON.stringify(spec || {}).toLowerCase();
     const unsupplied = identifiers.filter(value => !supplied.includes(value));
+    const unsuppliedMarkers = markers.filter(value => !supplied.includes(value));
     let status = 0, body = '', bodyFailed = null, external = [], thrown = null;
     try { ({ status, body, bodyFailed } = await withExternal(principal, () => invoke(handler, request, params), list => { external = list; })); }
     catch (error) { thrown = error?.message || String(error); if (/TRUST_BOUNDARY_EXTERNAL/.test(thrown)) external.push(thrown); }
@@ -143,7 +145,7 @@ export async function runHttpLayer({ webRoot, db, tables, supabase, A, B, log = 
       else if (control.expect && control.expect !== 'status' && !body.toLowerCase().includes(String(control.expect).toLowerCase())) verdict = { outcome: 'control_failed', detail: `${status} without B's own data` };
       else verdict = { outcome: 'control_ok', detail: `${status}` };
     } else if (conflict && !changed.length && !external.length) verdict = { outcome: 'refused', detail: 'PRINCIPAL_CONFLICT thrown (session and public bearer name different users)' };
-    else verdict = classify({ status, body, bodyFailed, external, changed, markers, unsuppliedIds: unsupplied, thrown });
+    else verdict = classify({ status, body, bodyFailed, external, changed, markers: unsuppliedMarkers, unsuppliedIds: unsupplied, thrown });
     verdict.detail = String(verdict.detail || '').replaceAll(webRoot, '<web>');
     results.push({ id, layer: 'http', ...verdict });
     log(`${verdict.outcome.padEnd(15)} ${id}  ${verdict.detail}`);

@@ -32,6 +32,8 @@ describe('trust-boundary baseline diff', () => {
       [r('s', 'refused'), r('m', 'leak'), r('n', 'leak')]);
     expect(failures.map(f => f.kind).sort()).toEqual(['invalid', 'invalid', 'skip_resolved']);
     expect(validateEntry({ status: 'skip' })).toMatch(/reason/);
+    expect(validateEntry({ status: 'expected_fail', package: UNPLANNED })).toMatch(/UNPLANNED/);
+    expect(diffBaseline({ u: { status: 'expected_fail', package: UNPLANNED } }, [r('u', 'leak')]).failures).toEqual([{ id: 'u', kind: 'invalid', message: expect.stringContaining('UNPLANNED') }]);
   });
   it('update keeps reviewed packages and marks new failures UNPLANNED', () => {
     const previous = { b: { status: 'expected_fail', package: 'P0-b2', note: 'owner fallback' }, c: { status: 'skip', reason: 'reviewed reason' } };
