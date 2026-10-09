@@ -83,6 +83,17 @@ CREATE TRIGGER trg_channel_identities_unverify
   AFTER UPDATE OR DELETE ON public.channel_identities
   FOR EACH ROW EXECUTE FUNCTION public.channel_identities_unverify();
 
+-- ── private helper: one lock per (user, channel) for every binding mutation ─────────────────
+-- channel_link_begin, channel_link_complete, channel_unbind and admin_bind_channel all take this
+-- transaction-scoped advisory lock first, so an unbind that overlaps a link completion either runs
+-- before it (the code is removed, completion fails) or after it (the new binding is revoked).
+-- Never a success that leaves a verified binding behind.
+CREATE OR REPLACE FUNCTION public.channel_binding_lock(p_user uuid, p_channel text)
+RETURNS void LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+  SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('channel_binding:' || p_user::text || ':' || p_channel, 0))
+$$;
+REVOKE ALL ON FUNCTION public.channel_binding_lock(uuid, text) FROM PUBLIC, anon, authenticated, service_role;
+
 -- ── private helper: write identity + verified binding for one user ────────────────────────────
 -- Returns the binding as jsonb, or {ok:false, code:'CHANNEL_BINDING_CONFLICT'} when another user
 -- already holds (channel, external_id). Not callable by any client role.
@@ -91,6 +102,7 @@ RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS
 DECLARE
   v_row public.channel_binding;
 BEGIN
+  PERFORM public.channel_binding_lock(p_user, p_channel);
   IF EXISTS (SELECT 1 FROM public.channel_binding b WHERE b.channel = p_channel AND b.external_id = p_external_id AND b.user_id <> p_user AND b.revoked_at IS NULL)
      OR EXISTS (SELECT 1 FROM public.channel_identities i WHERE i.channel = p_channel AND i.external_id = p_external_id AND i.user_id <> p_user) THEN
     RETURN jsonb_build_object('ok', false, 'code', 'CHANNEL_BINDING_CONFLICT');
@@ -135,7 +147,7 @@ BEGIN
    LIMIT 1;
   IF v_random IS NULL THEN RAISE EXCEPTION 'CHANNEL_RANDOM_UNAVAILABLE'; END IF;
   -- One code per user and channel at a time: a new code retires every earlier unused one.
-  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('channel_link_begin:' || v_uid::text, 0));
+  PERFORM public.channel_binding_lock(v_uid, p_channel);
   DELETE FROM public.channel_link_nonce n WHERE n.user_id = v_uid AND n.channel = p_channel AND n.used_at IS NULL;
   DELETE FROM public.channel_link_nonce n WHERE n.expires_at < now() - interval '1 day';
   EXECUTE format('SELECT %s(32)', v_random) INTO v_bytes; -- 256 bits
@@ -162,6 +174,12 @@ BEGIN
     RAISE EXCEPTION 'INVALID_INPUT' USING errcode = '22023';
   END IF;
   v_hash := encode(sha256(convert_to(p_nonce, 'UTF8')), 'hex');
+  -- Lock order: the (user, channel) lock before touching the code, same as channel_unbind, so a
+  -- concurrent unbind either removes the code first (this fails) or revokes the new binding after.
+  SELECT n.user_id INTO v_user FROM public.channel_link_nonce n WHERE n.nonce_hash = v_hash AND n.channel = p_channel;
+  IF v_user IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'CHANNEL_LINK_INVALID'); END IF;
+  PERFORM public.channel_binding_lock(v_user, p_channel);
+  v_user := NULL;
   UPDATE public.channel_link_nonce n SET used_at = now()
    WHERE n.nonce_hash = v_hash AND n.channel = p_channel AND n.used_at IS NULL AND n.expires_at > now()
    RETURNING n.user_id INTO v_user;
@@ -213,6 +231,7 @@ DECLARE
 BEGIN
   IF v_uid IS NULL THEN RAISE EXCEPTION 'ACCESS_AUTH_REQUIRED' USING errcode = '42501'; END IF;
   IF p_channel IS NULL OR p_channel NOT IN ('telegram') THEN RAISE EXCEPTION 'INVALID_INPUT' USING errcode = '22023'; END IF;
+  PERFORM public.channel_binding_lock(v_uid, p_channel);
   UPDATE public.channel_binding b
      SET verified_at = NULL, verified_by_nonce = NULL, revoked_at = now(), updated_at = now()
    WHERE b.user_id = v_uid AND b.channel = p_channel AND b.revoked_at IS NULL;

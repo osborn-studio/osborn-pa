@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createHash, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -20,6 +20,15 @@ env.PGPASSFILE = `/tmp/${database}.no-pgpass`;
 const args = name => ['-X', '-w', '-qAt', '-v', 'ON_ERROR_STOP=1', '-h', '127.0.0.1', '-p', '55439', ...(process.env.PGUSER ? ['-U', process.env.PGUSER] : []), '-d', name];
 const call = (name, input) => execFileSync('psql', args(name), { input, encoding: 'utf8', env, maxBuffer: 16 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'] }).trim();
 const sql = input => call(database, input);
+// A separate psql process per call so two transactions really overlap (stdin keeps them in one session).
+const sessionSql = input => new Promise((resolve, reject) => {
+  const child = spawn('psql', args(database), { env });
+  let out = '', err = '';
+  child.stdout.on('data', d => { out += d; }); child.stderr.on('data', d => { err += d; });
+  child.on('close', code => code === 0 ? resolve(out.trim()) : reject(new Error(err || out)));
+  child.stdin.end(input);
+});
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const file = path => readFileSync(new URL(path, import.meta.url), 'utf8');
 const q = value => value === null ? 'NULL' : `'${String(value).replaceAll("'", "''")}'`;
 const fails = (statement, pattern = /permission denied/) => {
@@ -178,6 +187,30 @@ try {
   json(B, 'authenticated', `SELECT public.channel_unbind('telegram')`);
   sql(as(A, 'authenticated', `SELECT public.channel_unbind('telegram')`));
 
+  // ── concurrency (Codex round 3): unbind overlapping a link completion never leaves a verified
+  //    binding behind. Both mutations take the (user, channel) lock first.
+  const beginB = () => json(B, 'authenticated', `SELECT public.channel_link_begin('telegram')`).nonce;
+  const completeB = nonce => sessionSql(`SET ROLE service_role; SELECT public.channel_link_complete('telegram', ${q(nonce)}, '4646');`).then(JSON.parse);
+  const unbindB = () => sessionSql(`${as(B, 'authenticated', 'BEGIN;')} SELECT public.channel_unbind('telegram'); SELECT pg_sleep(0.6); COMMIT;`).then(out => JSON.parse(out.split('\n')[0]));
+  // (a) unbind starts first and holds the lock: completion waits, then finds the code gone.
+  let nonce = beginB();
+  let pendingUnbind = unbindB(); await sleep(150);
+  let completed = await completeB(nonce);
+  assert.deepEqual(completed, { ok: false, code: 'CHANNEL_LINK_INVALID' });
+  await pendingUnbind;
+  assert.equal(sql(`SELECT count(*) FROM public.channel_binding WHERE user_id = ${q(B)} AND verified_at IS NOT NULL`), '0');
+  // (b) completion starts first and holds the lock: unbind waits, then revokes the new binding.
+  nonce = beginB();
+  const pendingComplete = sessionSql(`BEGIN; SET LOCAL ROLE service_role; SELECT public.channel_link_complete('telegram', ${q(nonce)}, '4646'); SELECT pg_sleep(0.6); COMMIT;`).then(out => JSON.parse(out.split('\n')[0]));
+  await sleep(150);
+  const unbound = await sessionSql(as(B, 'authenticated', `SELECT public.channel_unbind('telegram')`)).then(JSON.parse);
+  completed = await pendingComplete;
+  assert.equal(completed.ok, true); assert.equal(completed.external_id, '4646');
+  assert.deepEqual(unbound, { ok: true, channel: 'telegram', removed: true });
+  binding = json(null, 'service_role', `SELECT public.channel_binding_for(${q(B)}, 'telegram')`);
+  assert.equal(binding.verified_at, null); assert.ok(binding.revoked_at);
+  assert.equal(sql(`SELECT count(*) FROM public.channel_identities WHERE user_id = ${q(B)}`), '0');
+
   // ── admin_bind_channel: operator bootstrap for the owner ───────────────────────────────────
   sql(`UPDATE public.profiles SET role = 'admin' WHERE id = ${q(OWNER)}`);
   const adminBind = (who, role, user, ext, actor = null) => `SELECT public.admin_bind_channel(${q(user)}, 'telegram', ${q(ext)}, ${q(actor)})`;
@@ -217,9 +250,10 @@ try {
   // ── rollback removes everything added and restores client writes ─────────────────────────
   sql(file(rollback)); sql(file(rollback));
   assert.equal(sql(`SELECT count(*) FROM pg_proc WHERE proname LIKE 'channel_%' OR proname = 'admin_bind_channel' OR proname = 'feature_grant_users'`), '0');
+  assert.equal(sql(`SELECT count(*) FROM pg_proc WHERE proname = 'channel_binding_lock'`), '0');
   assert.equal(sql(`SELECT count(*) FROM pg_tables WHERE tablename IN ('channel_binding', 'channel_link_nonce')`), '0');
   assert.equal(sql(`SELECT count(*) FROM pg_trigger WHERE tgname = 'trg_channel_identities_unverify'`), '0');
   sql(as(B, 'authenticated', `INSERT INTO public.channel_identities(user_id, channel, external_id) VALUES (${q(B)}, 'telegram', 'after-rollback')`));
-  assert.equal(sql(`SELECT count(*) FROM public.audit_log WHERE event LIKE 'channel.%'`), '14');
+  assert.equal(sql(`SELECT count(*) FROM public.audit_log WHERE event LIKE 'channel.%'`), '18');
   console.log('PASS: channel_identities is read-only for clients, /link codes are hashed, single-use and expire in 10 minutes, bindings are RPC-only and un-verified on external_id change, admin_bind_channel is admin-only and audited, feature_grant_users is service-only, and the rollback is complete.');
 } finally { if (created) call('postgres', `DROP DATABASE ${database} WITH (FORCE)`); }
