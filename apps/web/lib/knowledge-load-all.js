@@ -17,6 +17,7 @@
 
 import defaultKnowledgeRepo from './local/repos/knowledge';
 import { getScopeUserId } from './local/scope.js';
+import { ensureScope } from './local/session-scope.js';
 
 const DEFAULT_PAGE_SIZE = 50;
 const DEFAULT_CONCURRENCY = 4;
@@ -48,7 +49,8 @@ export async function loadAllArticles({
   pageSize = DEFAULT_PAGE_SIZE,
   concurrency = DEFAULT_CONCURRENCY,
 } = {}) {
-  const requester = getScopeUserId(); // the account this load belongs to (I10)
+  await ensureScope(); // the account must be known before anything is fetched or cached (I10)
+  const requester = getScopeUserId(); // the account this load belongs to
   const fetchFn = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
   if (!fetchFn) {
     const err = new Error('no fetch available in this environment');

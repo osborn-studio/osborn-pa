@@ -16,11 +16,18 @@ const sites = {
   'lib/knowledge-load-all.js': ['replaceArticles(allArticles, { userId: requester })', 'setArticleContent(id, data.content, { userId: requester })'],
 };
 
+// TideCalendar awaits ensureScope in its load effect before fetching; useTranslationReader starts a
+// session only once useLocalScope reports a user (and restarts on change).
+const resolvesInline = new Set(['app/knowledge/page.js', 'components/DailyScheduleView.jsx', 'components/WeekGridView.jsx', 'components/WeekScheduleView.jsx', 'lib/knowledge-load-all.js']);
+
 describe('fetch-then-cache writers are bound to the requesting account', () => {
   for (const [file, needles] of Object.entries(sites)) {
     it(file, () => {
       const src = read(file);
-      expect(src).toMatch(/const requester = getScopeUserId\(\)/);
+      // The account is known before the request: either the fetch path awaits ensureScope right before
+      // capturing the requester, or the component only requests once the resolved scope is in hand.
+      if (resolvesInline.has(file)) expect(src).toMatch(/await ensureScope\(\);[\s\S]{0,160}const requester = getScopeUserId\(\)/);
+      else expect(src).toMatch(/const requester = getScopeUserId\(\)/);
       expect(src).toMatch(/getScopeUserId\(\) !== requester|getScopeUserId\(\) === requester/);
       for (const needle of needles) expect(src).toContain(needle);
     });

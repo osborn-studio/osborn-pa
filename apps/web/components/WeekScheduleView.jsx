@@ -10,6 +10,7 @@ import { localDateISO } from "../lib/i18n/timezone.js";
 import { collectGoalDueDatesFromEvents } from "./goal-metadata";
 import scheduleRepo from "../lib/local/repos/schedule";
 import { getScopeUserId } from "../lib/local/scope";
+import { ensureScope } from "../lib/local/session-scope";
 
 const CATEGORY_COLORS = {
   Work:   "#4285F4",
@@ -77,7 +78,9 @@ export default function WeekScheduleView({ inboxToken, onAddLinkedGoal }) {
       }
 
       try {
-        const requester = getScopeUserId(); // 响应只属于发起请求的账号（I10）
+        await ensureScope(); // 先确定账号（I10）
+        if (cancelled) return;
+        const requester = getScopeUserId(); // 响应只属于发起请求的账号
         const res = await fetch(`/api/notion-schedule?from=${from}&to=${to}`, {
           headers: { Authorization: `Bearer ${inboxToken}` },
         });

@@ -11,6 +11,7 @@ import { collectGoalDueDatesFromEvents } from "./goal-metadata";
 import scheduleRepo from "../lib/local/repos/schedule";
 import outbox from "../lib/local/outbox";
 import { getScopeUserId } from "../lib/local/scope";
+import { ensureScope } from "../lib/local/session-scope";
 import EventActionMenu from "./schedule/EventActionMenu";
 import AddLinkedGoalModal from "./schedule/AddLinkedGoalModal";
 import {
@@ -438,7 +439,8 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
     }
 
     try {
-      const requester = getScopeUserId(); // 响应只属于发起请求的账号（I10）
+      await ensureScope(); // 先确定账号（I10）
+      const requester = getScopeUserId(); // 响应只属于发起请求的账号
       const res = await fetch(`/api/notion-schedule?from=${from}&to=${to}`, { headers: authHdr });
       if (res.ok) {
         const items = await res.json();

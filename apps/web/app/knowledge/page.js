@@ -7,6 +7,7 @@ import { useTranslationReader } from '../../components/knowledge/useTranslationR
 import knowledgeRepo from '../../lib/local/repos/knowledge';
 import outbox from '../../lib/local/outbox';
 import { getScopeUserId } from '../../lib/local/scope';
+import { ensureScope } from '../../lib/local/session-scope';
 import { enqueueKnowledgeAction } from '../../lib/local/knowledge-bridge';
 import { TOKEN, hdrs } from '../../components/knowledge/helpers';
 import { I } from '../../components/knowledge/icons';
@@ -105,7 +106,9 @@ export default function KnowledgePage() {
       if (activeActionState) p.set('action_state', activeActionState);
       if (searchQuery) p.set('q', searchQuery);
       if (workspaceFilterId) p.set('workspace', workspaceFilterId);
-      // The response belongs to the account that made the request (I10): drop it after a switch.
+      // The response belongs to the account that made the request (I10): resolve the account first
+      // (a null requester would drop the very first list once the scope settles), drop it after a switch.
+      await ensureScope();
       const requester = getScopeUserId();
       const res = await fetch(`/api/knowledge-list?${p}`, { headers: hdrs });
       if (!res.ok) throw new Error('fail');
