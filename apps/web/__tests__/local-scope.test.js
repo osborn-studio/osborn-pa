@@ -326,6 +326,16 @@ describe('ensureScope', () => {
     await ensureScope();
     expect(wasVerdictSeen('seen-article')).toBe(true); // a seen article can never be labelled blind later
   });
+  it('a legacy exposure history is unioned into one already written under the new namespace', async () => {
+    const { wasVerdictSeen, SEEN_KEY } = await import('../components/knowledge/useLabellingMode.js');
+    localStorage.setItem(SEEN_KEY, JSON.stringify(['legacy-only', 'both']));
+    localStorage.setItem(durableStorageKey(SEEN_KEY, A), JSON.stringify(['both', 'scoped-only'])); // seen under a provisional scope first
+    _configureSessionScopeForTests({ auth: stubAuth({ user: A }) });
+    await ensureScope();
+    expect(JSON.parse(localStorage.getItem(durableStorageKey(SEEN_KEY, A)))).toEqual(['legacy-only', 'both', 'scoped-only']);
+    for (const id of ['legacy-only', 'both', 'scoped-only']) expect(wasVerdictSeen(id)).toBe(true);
+    expect(localStorage.getItem(SEEN_KEY)).toBeNull();
+  });
   it('a provisional (offline) scope leaves legacy data untouched', async () => {
     localStorage.setItem('osborn-pa:life-horizon:v1:profile', 'legacy');
     _configureSessionScopeForTests({ auth: stubAuth({ networkDown: true, stored: A }) });

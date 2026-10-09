@@ -172,7 +172,7 @@ export function moveLegacyDurableKeys(userId, storage) {
         // its previous values: keep it whole under a durable conflict key, then fill in the fields
         // the newer value lacks. Nothing is removed before both writes succeeded.
         storage.setItem(durableStorageKey(`${key}:conflict`, userId), value);
-        const merged = mergeEnvelopes(existing, value);
+        const merged = mergeDurableValues(key, existing, value);
         if (merged) storage.setItem(target, merged);
       }
       storage.removeItem(key);
@@ -180,6 +180,26 @@ export function moveLegacyDurableKeys(userId, storage) {
     } catch { /* leave the legacy key in place; retried on the next run */ }
   }
   return moved;
+}
+
+/**
+ * Key-aware merge of a legacy durable value into the one already saved under the
+ * new namespace. The verdict-exposure history is a set: the result is the
+ * deduplicated union (an article seen under either must never be labelled
+ * "blind"). Health slots are envelopes: newer wins per field, legacy fills gaps.
+ */
+export function mergeDurableValues(key, existingRaw, legacyRaw) {
+  if (key === 'pa.reader.verdictSeen') return mergeSeenLists(existingRaw, legacyRaw);
+  return mergeEnvelopes(existingRaw, legacyRaw);
+}
+
+const SEEN_LIMIT = 2000; // same bound as useLabellingMode
+export function mergeSeenLists(existingRaw, legacyRaw) {
+  const list = (raw) => { try { const v = JSON.parse(raw); return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : null; } catch { return null; } };
+  const existing = list(existingRaw), legacy = list(legacyRaw);
+  if (!existing && !legacy) return null;
+  const union = [...new Set([...(legacy || []), ...(existing || [])])];
+  return JSON.stringify(union.slice(-SEEN_LIMIT));
 }
 
 /** Newer envelope wins per field; legacy fields it lacks are kept. Null when the shapes do not merge. */
