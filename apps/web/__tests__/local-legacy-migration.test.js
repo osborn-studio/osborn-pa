@@ -324,6 +324,32 @@ describe('runLegacyMigration', () => {
     expect(await listQuarantine(A)).toEqual([]);
   });
 
+  it('a full or unavailable localStorage never wedges the queue: the claim falls back to the legacy database', async () => {
+    const { claimLegacySourceInDb } = await import('../lib/local/legacy-migration.js');
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: request('g1') }] });
+    const full = new MemoryStorage(); full.setItem = () => { throw new DOMException('quota', 'QuotaExceededError'); };
+    vi.stubGlobal('localStorage', full);
+    setScope({ userId: A, verified: true });
+    const { enqueue } = await import('../lib/local/outbox.js');
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g2', request: { url: '/api/life/goals?id=g2', method: 'PATCH', headers: {}, body: {} } });
+    const fetcher = vi.fn(async () => ({ ok: true, status: 200 }));
+    // Before the copy the gate holds (the claim lives in the legacy database now)...
+    expect((await replay({ fetcher })).deferred_legacy).toBeTruthy();
+    // ...the migration proceeds with the IndexedDB claim and completes...
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done', copied: 1 });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    // ...and ordinary replay is free afterwards.
+    expect(await replay({ fetcher })).toEqual({ attempted: 0, synced: 0, failed: 0, dead: 0 });
+    // Another account cannot adopt a source claimed in the legacy database either (A's migration of
+    // a legacy source still pending; the claim row lives in that database).
+    await seedLegacy({ outbox: [{ ref_id: 'g3', request: request('g3') }] });
+    expect(await claimLegacySourceInDb(A)).toBe(true);
+    expect(await claimLegacySourceInDb(B)).toBe(false);
+    setScope({ userId: B, verified: true });
+    expect(await runLegacyMigration({ userId: B, verified: true, replay })).toEqual({ status: 'claimed-by-other', quarantined: 0, copied: 0 });
+    expect((await replay({ fetcher })).deferred_legacy).toBeUndefined(); // B's queue is not held by A's legacy data
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });

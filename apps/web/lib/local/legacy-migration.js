@@ -63,16 +63,52 @@ function hasLegacyKeys(storage) {
   } catch { return false; }
 }
 
-/** Claim the legacy source for `userId` (first verified user wins); false when another account holds it. */
+/**
+ * Claim the legacy source for `userId` in localStorage (first verified user wins).
+ * true = ours, false = another account holds it, null = localStorage cannot
+ * record a claim (unavailable or full) — callers then use the IndexedDB claim.
+ */
 export function claimLegacySource(userId, storage) {
   if (!isUserId(userId)) return false;
   storage = storeOf(storage);
+  if (!storage) return null;
   try {
-    const current = storage?.getItem(CLAIM_KEY);
+    const current = storage.getItem(CLAIM_KEY);
     if (current) return current === userId;
-    storage?.setItem(CLAIM_KEY, userId);
-    return storage?.getItem(CLAIM_KEY) === userId;
-  } catch { return false; }
+    storage.setItem(CLAIM_KEY, userId);
+    const readback = storage.getItem(CLAIM_KEY);
+    return readback === userId ? true : readback ? false : null;
+  } catch { return null; }
+}
+
+/**
+ * Durable fallback for the claim when localStorage cannot hold it: a row in the
+ * legacy database's own sync_state (shared by every account, exists exactly when
+ * there is something to claim). true = ours, false = another account's,
+ * null = IndexedDB unavailable too.
+ */
+export async function claimLegacySourceInDb(userId) {
+  if (!isUserId(userId)) return false;
+  try {
+    if (!(await legacyDbExists())) return true; // nothing to claim
+    const legacy = openLegacyDb();
+    if (!legacy) return null;
+    try {
+      await legacy.open();
+      return await legacy.transaction('rw', legacy.table('sync_state'), async () => {
+        const row = await legacy.table('sync_state').get('legacy_claim');
+        if (row?.user_id) return row.user_id === userId;
+        await legacy.table('sync_state').put({ entity: 'legacy_claim', user_id: userId, claimed_at: new Date().toISOString() });
+        return true;
+      });
+    } finally { legacy.close(); }
+  } catch { return null; }
+}
+
+/** Resolve the claim through localStorage first, then the legacy database. */
+async function resolveClaim(userId, storage) {
+  const local = claimLegacySource(userId, storage);
+  return local === null ? claimLegacySourceInDb(userId) : local;
 }
 
 /**
@@ -84,7 +120,7 @@ export function claimLegacySource(userId, storage) {
  */
 export function moveLegacyDurableKeys(userId, storage) {
   storage = storeOf(storage);
-  if (!storage || !claimLegacySource(userId, storage)) return 0;
+  if (!storage || claimLegacySource(userId, storage) !== true) return 0;
   let moved = 0;
   for (const key of LEGACY_DURABLE_KEYS) {
     try {
@@ -207,7 +243,9 @@ async function migrate({ userId, replay, storage }) {
   storage = storeOf(storage);
   const db = getDbForUser(userId);
   if (!db) return { status: 'unavailable', quarantined: 0, copied: 0 };
-  if (!claimLegacySource(userId, storage)) return { status: 'claimed-by-other', quarantined: 0, copied: 0 };
+  const claim = await resolveClaim(userId, storage);
+  if (claim === null) return { status: 'unavailable', quarantined: 0, copied: 0 };
+  if (claim === false) return { status: 'claimed-by-other', quarantined: 0, copied: 0 };
 
   let meta = await db.table('meta').get(META_KEY);
   if (meta?.stage === STAGES.done) return { status: 'done', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
@@ -336,10 +374,14 @@ export async function legacyCopyPending(db, userId, storage) {
   storage = storeOf(storage);
   try {
     if (await db.table('meta').get(META_KEY)) { copyKnownDone.add(db); return false; }
+    if (!(await legacyDbExists())) return false;
     let claim = null;
     try { claim = storage?.getItem(CLAIM_KEY) || null; } catch { claim = null; }
-    if (claim && claim !== userId) return false; // another account's legacy data; not ours to wait for
-    return await legacyDbExists();
+    if (claim) return claim === userId; // another account's legacy data is not ours to wait for
+    // No localStorage claim readable: consult the durable claim in the legacy database. An
+    // unavailable claim store must not wedge the queue forever (the ordering risk is accepted).
+    const inDb = await claimLegacySourceInDb(userId);
+    return inDb === true;
   } catch { return false; } // an unreadable journal must not wedge the queue
 }
 
