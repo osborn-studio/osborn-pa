@@ -350,6 +350,47 @@ describe('runLegacyMigration', () => {
     expect((await replay({ fetcher })).deferred_legacy).toBeUndefined(); // B's queue is not held by A's legacy data
   });
 
+  it('a localStorage claim is never minted for an account the legacy database says is not the owner', async () => {
+    const { resolveLegacyClaim, adoptLegacyDurableKeys } = await import('../lib/local/legacy-migration.js');
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: request('g1') }] });
+    // A migrated while localStorage was unavailable: ownership lives in the legacy database only.
+    vi.stubGlobal('localStorage', null);
+    setScope({ userId: A, verified: true });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: null }), storage: null })).toMatchObject({ status: 'deferred', copied: 1 });
+    // localStorage recovers before B signs in.
+    vi.stubGlobal('localStorage', storage);
+    storage.setItem(LEGACY_DURABLE_KEYS[0], 'A-health');
+    expect(await resolveLegacyClaim(B, storage)).toBe(false);
+    expect(storage.getItem(CLAIM_KEY)).toBeNull();
+    expect(await adoptLegacyDurableKeys(B, storage)).toBe(0);
+    expect(storage.getItem(LEGACY_DURABLE_KEYS[0])).toBe('A-health');
+    setScope({ userId: B, verified: true });
+    expect(await runLegacyMigration({ userId: B, verified: true, replay })).toEqual({ status: 'claimed-by-other', quarantined: 0, copied: 0 });
+    expect(await getDbForUser(B).table('outbox').count()).toBe(0);
+    // A returns: both stores now name A.
+    expect(await resolveLegacyClaim(A, storage)).toBe(true);
+    expect(storage.getItem(CLAIM_KEY)).toBe(A);
+    expect(await adoptLegacyDurableKeys(A, storage)).toBe(1);
+  });
+
+  it('a newer mutation of the same record waits while its legacy predecessor retries', async () => {
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: { ...request('g1'), body: JSON.stringify({ done: true, origin: 'legacy' }) } }] });
+    setScope({ userId: A, verified: false });
+    const { enqueue } = await import('../lib/local/outbox.js');
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', headers: {}, body: { done: false, origin: 'newer' } } });
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g2', request: { url: '/api/life/goals?id=g2', method: 'PATCH', headers: {}, body: { origin: 'other-record' } } });
+    setScope({ userId: A, verified: true });
+    const sent = [];
+    let legacyAttempts = 0;
+    const fetcher = vi.fn(async (url, init) => {
+      const body = JSON.parse(init.body); sent.push(body.origin);
+      if (body.origin === 'legacy' && ++legacyAttempts === 1) return { ok: false, status: 500 }; // first try fails
+      return { ok: true, status: 200 };
+    });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done', copied: 1 });
+    expect(sent).toEqual(['legacy', 'other-record', 'legacy', 'newer']); // g1's newer change never precedes its legacy retry
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
