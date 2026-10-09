@@ -13,6 +13,8 @@ import { getDb, getDbForUser, openLegacyDb, clearUserCacheTables, CACHE_TABLES, 
 import { ensureScope, signOutAndClear, purgeUserCaches, PURGE_MARKER_KEY, _configureSessionScopeForTests } from '../lib/local/session-scope.js';
 import outbox, { enqueue, listPending, replay } from '../lib/local/outbox.js';
 import goalRepo from '../lib/local/repos/goal.js';
+import knowledgeRepo from '../lib/local/repos/knowledge.js';
+import scheduleRepo from '../lib/local/repos/schedule.js';
 
 const A = '11111111-1111-4111-8111-111111111111';
 const B = '22222222-2222-4222-8222-222222222222';
@@ -338,6 +340,34 @@ describe('signOutAndClear (account page)', () => {
     expect(order).toEqual([['signOut', null, null]]);
     expect(await getDbForUser(A).table('goals').count()).toBe(0);
     expect(await getDbForUser(A).table('outbox').count()).toBe(1);
+  });
+});
+
+describe('cache writes bound to the requesting account', () => {
+  it('writes a response fetched for A into A\'s database even after the scope moved to B', async () => {
+    setScope({ userId: B, verified: true });
+    await goalRepo.replaceGoals([{ id: 'g1', text: 'A goal' }], { userId: A });
+    await knowledgeRepo.replaceArticles([{ id: 'k1', title: 'A article' }], { userId: A });
+    await knowledgeRepo.setArticleContent('k1', 'A body', { userId: A });
+    await scheduleRepo.replaceRange([{ id: 'e1', date: '2026-10-09', title: 'A event' }], { from: '2026-10-09', to: '2026-10-09', userId: A });
+    for (const table of ['goals', 'knowledge', 'schedule']) {
+      expect(await getDbForUser(B).table(table).count()).toBe(0);
+      expect(await getDbForUser(A).table(table).count()).toBe(1);
+    }
+    expect((await getDbForUser(A).table('knowledge').get('k1'))._content).toBe('A body');
+    expect(await getDbForUser(B).table('sync_state').count()).toBe(0);
+    expect((await getDbForUser(A).table('sync_state').toArray()).map((r) => r.entity).sort()).toEqual(['goals', 'knowledge', 'schedule']);
+    // B's own reads see nothing of it.
+    expect(await goalRepo.getCachedGoals()).toEqual([]);
+    expect(await knowledgeRepo.getCachedArticleContent('k1')).toBeNull();
+  });
+  it('publishes a verified scope only after the owner\'s device-only keys were adopted', async () => {
+    localStorage.setItem('osborn-pa:life-horizon:v1:profile', 'health');
+    const seen = [];
+    onScopeChange((s) => seen.push([s.verified, localStorage.getItem(durableStorageKey('osborn-pa:life-horizon:v1:profile', A))]));
+    _configureSessionScopeForTests({ auth: stubAuth({ user: A }) });
+    await ensureScope();
+    expect(seen).toEqual([[true, 'health']]);
   });
 });
 

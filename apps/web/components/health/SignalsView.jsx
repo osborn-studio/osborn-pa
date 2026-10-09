@@ -148,7 +148,7 @@ export default function SignalsView() {
   const [savedAt, setSavedAt] = useState(null);
   const [hydrated, setHydrated] = useState(false);
 
-  const { ready: scopeReady, userId: scopeUser } = useLocalScope();
+  const { ready: scopeReady, userId: scopeUser, verified: scopeVerified } = useLocalScope();
   useEffect(() => {
     // Per-user slots: start from defaults for this user (another tab may have switched accounts).
     setValues(DEFAULTS);
@@ -161,7 +161,7 @@ export default function SignalsView() {
       if (typeof stored.updatedAt === 'string') setSavedAt(stored.updatedAt);
     }
     setHydrated(true);
-  }, [scopeReady, scopeUser]);
+  }, [scopeReady, scopeUser, scopeVerified]); // verified: legacy device-only slots were adopted
 
   const set = useCallback((key, value) => {
     setValues((prev) => ({ ...prev, [key]: value }));

@@ -246,13 +246,26 @@ async function migrate({ userId, replay, storage = globalThis.localStorage }) {
   return { status: 'done', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
 }
 
+// Ordered knowledge rows — the same classification replay uses (outbox.js): bridge
+// events (`knowledge:event:` dedupe keys) and Reader status mutations (/api/knowledge-read).
 const isLegacyBridge = (r) => r.legacy_migrated && r.entity === 'knowledge' && String(r.dedupe_key || '').startsWith('knowledge:event:');
+const isLegacyReader = (r) => r.legacy_migrated && r.request?.url === '/api/knowledge-read' && !isLegacyBridge(r);
+const isLegacyOrdered = (r) => isLegacyBridge(r) || isLegacyReader(r);
+function orderedItem(r) {
+  let body = r.request?.body;
+  if (typeof body === 'string') { try { body = JSON.parse(body); } catch { body = null; } }
+  const id = body?.id ?? r.ref_id;
+  return typeof id === 'string' ? id.toLowerCase() : String(id);
+}
+// A dead row blocks every later row of the same item unless it is a Reader mutation the server
+// definitively rejected (prepareReader skips those), mirroring replay's ordering rule.
+const blocksSuccessors = (r) => r.status === 'dead' && !(isLegacyReader(r) && r.knowledge_rejected && !r.knowledge_ambiguous);
 
 async function markChainsBlockedByDeadPredecessor(db) {
-  const rows = (await db.table('outbox').filter(isLegacyBridge).toArray()).sort((a, b) => a.seq - b.seq);
-  const deadItems = new Map(); // ref_id → seq of the first dead row
-  for (const r of rows) if (r.status === 'dead' && !deadItems.has(r.ref_id)) deadItems.set(r.ref_id, r.seq);
-  const blocked = rows.filter((r) => (r.status === 'pending' || r.status === 'in_flight') && deadItems.has(r.ref_id) && deadItems.get(r.ref_id) < r.seq);
+  const rows = (await db.table('outbox').filter(isLegacyOrdered).toArray()).sort((a, b) => a.seq - b.seq);
+  const deadItems = new Map(); // item → seq of the first blocking dead row
+  for (const r of rows) if (blocksSuccessors(r) && !deadItems.has(orderedItem(r))) deadItems.set(orderedItem(r), r.seq);
+  const blocked = rows.filter((r) => (r.status === 'pending' || r.status === 'in_flight') && deadItems.has(orderedItem(r)) && deadItems.get(orderedItem(r)) < r.seq);
   if (!blocked.length) return 0;
   const stamp = new Date().toISOString();
   await db.table('outbox').bulkPut(blocked.map((r) => ({ ...r, status: 'dead', last_error: 'blocked by an unreplayable earlier change to the same item', updated_at: stamp })));

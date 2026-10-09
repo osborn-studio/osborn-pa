@@ -11,7 +11,7 @@
 //
 // Phase B will add `enqueueOutbox` + replay; not implemented here.
 
-import { getDb, getDbForUser, writeSyncState } from '../db.js';
+import { getDb, getDbForUser } from '../db.js';
 import { getScopeUserId } from '../scope.js';
 import { ensureScope } from '../session-scope.js';
 
@@ -84,13 +84,11 @@ export async function safeWrite(fn, { userId } = {}) {
  * Stamp the entity's sync_state with the current timestamp. Used after a
  * successful network fetch so SyncStatus.jsx can show "上次同步 xx 秒前".
  */
-export async function stampSync(entity, extra = {}) {
-  await safeWrite(async () => {
-    await writeSyncState(entity, {
-      last_pulled_at: new Date().toISOString(),
-      ...extra,
-    });
-  });
+export async function stampSync(entity, extra = {}, { userId } = {}) {
+  await safeWrite(async (db) => {
+    const prev = (await db.table('sync_state').get(entity)) || { entity };
+    await db.table('sync_state').put({ ...prev, last_pulled_at: new Date().toISOString(), ...extra, entity });
+  }, { userId });
 }
 
 /**
@@ -98,10 +96,10 @@ export async function stampSync(entity, extra = {}) {
  * Existing rows with non-matching keys are NOT deleted — that requires a
  * scoped clear which the per-repo replace functions handle when needed.
  */
-export async function bulkUpsert(table, items, { stamp = true } = {}) {
+export async function bulkUpsert(table, items, { stamp = true, userId } = {}) {
   return safeWrite(async (db) => {
     const now = stamp ? new Date().toISOString() : null;
     const rows = items.map((it) => (now ? { ...it, _cachedAt: now } : it));
     await db.table(table).bulkPut(rows);
-  });
+  }, { userId });
 }
