@@ -10,6 +10,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { randomBytes, randomUUID } from 'node:crypto';
 import {
+  PRINCIPAL_CONFLICT,
   resolveUserId,
   resolveUserIdOrOwner,
   resolveAuthorizedUser,
@@ -329,17 +330,24 @@ describe('resolveUserId — personal api_tokens and service principals (plan P0-
 
 describe('resolveUserId — session and bearer must agree (§3.2, I9)', () => {
   const session = (userId) => async () => ({ auth: { getUser: async () => ({ data: { user: userId ? { id: userId } : null } }) } });
+  const CONFLICT = { userId: null, source: null, principal: NO_PRINCIPAL, error: { code: 'PRINCIPAL_CONFLICT', statusCode: 409 } };
 
-  it('a session and a bearer that resolve to different users → PRINCIPAL_CONFLICT 409', async () => {
+  it('a session and a bearer that resolve to different users → a PRINCIPAL_CONFLICT refusal (409), never a throw', async () => {
     const tok = native();
     const db = nativeDb({ tokens: { [hashToken(tok)]: { id: randomUUID(), user_id: B, kind: 'clipper' } } });
     const deps = baseDeps({ checkSession: true, getServerSupabaseImpl: session(OWNER), getServiceSupabaseImpl: () => db });
-    await expect(resolveUserId(req({ auth: `Bearer ${tok}` }), deps)).rejects.toMatchObject({ code: 'PRINCIPAL_CONFLICT', statusCode: 409 });
+    expect(await resolveUserId(req({ auth: `Bearer ${tok}` }), deps)).toEqual(CONFLICT);
+    expect(PRINCIPAL_CONFLICT).toBe('PRINCIPAL_CONFLICT');
     // Legacy bearers map to the owner, so a non-owner session with one conflicts too.
-    await expect(resolveUserId(req({ auth: `Bearer ${TOKEN}` }), baseDeps({ checkSession: true, getServerSupabaseImpl: session(B) })))
-      .rejects.toMatchObject({ code: 'PRINCIPAL_CONFLICT', statusCode: 409 });
-    await expect(resolveUserIdOrOwner(req({ auth: `Bearer ${TOKEN}` }), baseDeps({ checkSession: true, getServerSupabaseImpl: session(B) })))
-      .rejects.toMatchObject({ code: 'PRINCIPAL_CONFLICT' });
+    expect(await resolveUserId(req({ auth: `Bearer ${TOKEN}` }), baseDeps({ checkSession: true, getServerSupabaseImpl: session(B) }))).toEqual(CONFLICT);
+    expect(await resolveAuthorizedUser(req({ auth: 'Bearer integ' }), baseDeps({ integrationToken: 'integ', getServerSupabaseImpl: session(B) }))).toEqual(CONFLICT);
+  });
+
+  it('resolveUserIdOrOwner never falls back to the owner on a conflict, and observes nothing', async () => {
+    const observe = vi.fn(() => true);
+    const r = await resolveUserIdOrOwner(req({ auth: `Bearer ${TOKEN}` }), baseDeps({ checkSession: true, getServerSupabaseImpl: session(B), observe }));
+    expect(r).toEqual(CONFLICT);
+    expect(observe).not.toHaveBeenCalled();
   });
 
   it('the same user through both, or a session with an unknown bearer, resolves to the session', async () => {
@@ -350,8 +358,14 @@ describe('resolveUserId — session and bearer must agree (§3.2, I9)', () => {
   });
 
   it('a non-owner session with a cron secret for the owner is a conflict as well', async () => {
-    await expect(resolveUserId(req({ cronHeader: CRON }), baseDeps({ checkSession: true, getServerSupabaseImpl: session(B) })))
-      .rejects.toMatchObject({ code: 'PRINCIPAL_CONFLICT', statusCode: 409 });
+    expect(await resolveUserId(req({ cronHeader: CRON }), baseDeps({ checkSession: true, getServerSupabaseImpl: session(B) }))).toEqual(CONFLICT);
+  });
+
+  it('every ordinary resolution carries no error field', async () => {
+    for (const r of [await resolveUserId(req(), baseDeps()), await resolveUserId(req({ auth: `Bearer ${TOKEN}` }), baseDeps()),
+      await resolveUserIdOrOwner(req(), baseDeps()), await resolveUserId(req({ auth: 'Bearer nope' }), baseDeps({ checkSession: true, getServerSupabaseImpl: session(OWNER) }))]) {
+      expect(r).not.toHaveProperty('error');
+    }
   });
 });
 
@@ -405,7 +419,7 @@ describe('resolveUserId — observation of legacy credentials and the owner fall
       while (scheduled.length) await scheduled.shift()();
       expect(sink).toHaveBeenCalledWith({ route: '/api/life/tasks', method: 'POST', provenance: 'owner_fallback', had_bearer: false, had_cookie: true });
     } finally {
-      __setPrincipalObservationForTests();
+      __setPrincipalObservationForTests({ sink: async () => {}, schedule: () => {} }); // unit-test default (setup/llm-config.js)
     }
   });
 });

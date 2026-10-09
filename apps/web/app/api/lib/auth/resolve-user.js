@@ -25,7 +25,11 @@
 //   7. none                       → { userId: null }.
 //
 // A session and a credential that resolve to DIFFERENT users is a
-// PRINCIPAL_CONFLICT (409, invariant I9). Every credential maps to the owner
+// PRINCIPAL_CONFLICT (invariant I9): the result is a refusal
+// ({ userId: null, error: { code, statusCode: 409 } }) that resolveUserIdOrOwner
+// never falls back from. The resolver keeps its never-throw contract, so every
+// existing caller refuses as it does for any unresolved request; P0-b2 maps the
+// error to 409 when it migrates the callers. Every credential maps to the owner
 // today and the only session is the owner's, so it cannot fire in production.
 //
 // Every legacy_* answer and every owner fallback is observed asynchronously
@@ -38,7 +42,6 @@
 // risky read filter is flipped on later, with the owner watching.
 
 import { getServerSupabase } from "../../../../lib/supabase/server.js";
-import { getServiceSupabase } from "../knowledge/supabase.js";
 import { isTokenShape, resolveApiToken, resolveServicePrincipal } from "./api-token.js";
 import {
   NO_PRINCIPAL, apiTokenPrincipal, legacyPrincipal, ownerFallbackPrincipal, resolution, servicePrincipal, sessionPrincipal,
@@ -59,9 +62,10 @@ export function multiTenantReadsEnabled() {
   return process.env.MULTI_TENANT_READS === "on";
 }
 
-/** The error thrown when a session and a credential on one request name different users. */
+export const PRINCIPAL_CONFLICT = "PRINCIPAL_CONFLICT";
+/** The refusal returned when a session and a credential on one request name different users. */
 export function principalConflict() {
-  return Object.assign(new Error("PRINCIPAL_CONFLICT"), { code: "PRINCIPAL_CONFLICT", statusCode: 409 });
+  return { ...resolution(NO_PRINCIPAL), error: Object.freeze({ code: PRINCIPAL_CONFLICT, statusCode: 409 }) };
 }
 
 function bearerToken(request) {
@@ -81,11 +85,17 @@ async function sessionUserId(getServerSupabaseImpl) {
   }
 }
 
+// The service client is resolved only when a bearer has the native token shape, so routes whose
+// callers never present one (every production caller today) do not touch it at all.
+async function defaultServiceSupabase() {
+  return (await import("../knowledge/supabase.js")).getServiceSupabase();
+}
+
 /** Steps 2–3: the native credential tables. Only well-formed tokens are hashed; never throws. */
 async function nativePrincipal(tok, getServiceSupabaseImpl) {
   if (!isTokenShape(tok)) return null;
   let db;
-  try { db = getServiceSupabaseImpl(); } catch { return null; }
+  try { db = await getServiceSupabaseImpl(); } catch { return null; }
   const token = await resolveApiToken(db, tok);
   if (token.ok) return apiTokenPrincipal(token.userId, token.kind);
   const principal = await resolveServicePrincipal(db, tok);
@@ -130,13 +140,13 @@ function observe(observeImpl, request, provenance) {
  * Explicit deps.integrationToken: null disables private bearer authentication.
  * Omitted/undefined uses the environment default; do not replace explicit null
  * with a `??` default, which would silently re-enable the private bearer.
- * @returns {Promise<{ userId: string|null, source: string|null, principal: object }>}
- * @throws {Error & { code: 'PRINCIPAL_CONFLICT', statusCode: 409 }} when the session and a credential name different users
+ * @returns {Promise<{ userId: string|null, source: string|null, principal: object, error?: { code: 'PRINCIPAL_CONFLICT', statusCode: 409 } }>}
+ *   `error` is present only when the session and a credential name different users (userId is then null).
  */
 export async function resolveUserId(request, deps = {}) {
   const {
     getServerSupabaseImpl = getServerSupabase,
-    getServiceSupabaseImpl = getServiceSupabase,
+    getServiceSupabaseImpl = defaultServiceSupabase,
     inboxToken = process.env.INBOX_TOKEN,
     integrationToken = process.env.INTEGRATION_TOKEN,
     cronSecret = process.env.CRON_SECRET,
@@ -158,7 +168,7 @@ export async function resolveUserId(request, deps = {}) {
     || cronPrincipal(request, cronSecret, ownerUserId);
 
   // I9: one request belongs to one tenant.
-  if (sessionId && credential && credential.user_id.toLowerCase() !== sessionId.toLowerCase()) throw principalConflict();
+  if (sessionId && credential && credential.user_id.toLowerCase() !== sessionId.toLowerCase()) return principalConflict();
   if (sessionId) return resolution(sessionPrincipal(sessionId));
   if (!credential) return resolution(NO_PRINCIPAL);
   if (credential.principal_type === "legacy") observe(observeImpl, request, credential.provenance);
@@ -174,7 +184,7 @@ export async function resolveUserId(request, deps = {}) {
  */
 export async function resolveUserIdOrOwner(request, deps = {}) {
   const res = await resolveUserId(request, deps);
-  if (res.userId) return res;
+  if (res.userId || res.error) return res; // a conflict is a refusal, never the owner
   const ownerUserId = deps.ownerUserId ?? getOwnerUserId();
   if (!ownerUserId) return res;
   observe(deps.observe ?? observePrincipal, request, "owner_fallback");

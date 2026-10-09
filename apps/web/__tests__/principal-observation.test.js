@@ -18,7 +18,8 @@ beforeEach(() => {
   sink = vi.fn(async () => {});
   __setPrincipalObservationForTests({ sink, schedule: (fn) => { scheduled.push(fn); }, now: () => t });
 });
-afterEach(() => { __setPrincipalObservationForTests(); vi.restoreAllMocks(); });
+// Back to the unit-test default from __tests__/setup/llm-config.js (writes discarded).
+afterEach(() => { __setPrincipalObservationForTests({ sink: async () => {}, schedule: () => {} }); vi.restoreAllMocks(); });
 const flush = async () => { while (scheduled.length) await scheduled.shift()(); };
 
 it('records only the route path, method, provenance and the two booleans', async () => {

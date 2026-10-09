@@ -222,7 +222,7 @@ describe('/api/app-state private authentication', () => {
       ['owner session', OWNER, undefined, OWNER],
       ['member session', MEMBER, undefined, MEMBER],
       ['member session with public token', MEMBER, 'public-tok', MEMBER],
-      ['member session wins over private bearer', MEMBER, 'private-tok', MEMBER],
+      ['owner session with the private bearer', OWNER, 'private-tok', OWNER],
       ['private integration caller', null, 'private-tok', OWNER],
     ])(`${method} scopes %s with MULTI_TENANT_READS off`, async (_, sessionUser, token, expectedUser) => {
       mocks.getUser.mockResolvedValue({ data: { user: sessionUser ? { id: sessionUser } : null } });
@@ -359,8 +359,8 @@ describe('components migrated to cloud-backed sync', () => {
 describe('private resolver and app-state allowlist contracts', () => {
   it('explicit null disables the environment private token while undefined uses its default', async () => {
     const req = request('GET', { token: 'private-tok' });
-    expect(await resolver.resolveAuthorizedUser(req, { integrationToken: null })).toEqual({ userId: null, source: null });
-    expect(await resolver.resolveAuthorizedUser(req, { integrationToken: undefined })).toEqual({ userId: OWNER, source: 'integration_token' });
+    expect(await resolver.resolveAuthorizedUser(req, { integrationToken: null })).toMatchObject({ userId: null, source: null });
+    expect(await resolver.resolveAuthorizedUser(req, { integrationToken: undefined })).toMatchObject({ userId: OWNER, source: 'integration_token' });
   });
 
   it('has exactly the two approved app-state keys', () => {
