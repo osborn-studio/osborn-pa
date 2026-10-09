@@ -1,0 +1,23 @@
+{
+  "config": {
+    "schema": "pa-llm-config-v1",
+    "models": {
+      "openai:gpt-4o-mini": { "enabled": true, "price": { "version": 1, "input": null, "output": null } },
+      "dashscope_cn:qwen-turbo": { "enabled": true, "price": { "version": 1, "input": 500000, "output": null } },
+      "gemini:gemini-2.0-flash": { "enabled": false, "price": { "version": 1, "input": null, "output": null } },
+      "openai:unused": { "enabled": true, "price": { "version": 1, "input": null, "output": null } },
+      "dashscope_us:qwen-turbo": { "enabled": true, "price": { "version": 1, "input": 500000, "output": 2000000 } }
+    },
+    "tasks": {
+      "classify": { "models": ["openai:gpt-4o-mini", "dashscope_cn:qwen-turbo", "gemini:gemini-2.0-flash"] },
+      "title": { "models": ["openai:gpt-4o-mini"] },
+      "grain": { "models": ["dashscope_us:qwen-turbo"] }
+    }
+  },
+  "grants": [{ "user_id": "u-owner" }, { "user_id": "u-b" }, { "user_id": "u-b" }, { "user_id": "u-c" }],
+  "limits": [
+    { "user_id": "u-owner", "meter": "llm_text" }, { "user_id": "u-owner", "meter": "embedding" }, { "user_id": "u-owner", "meter": "brain_analysis" },
+    { "user_id": "u-b", "meter": "llm_text" },
+    { "user_id": "u-d", "meter": "llm_text" }, { "user_id": "u-d", "meter": "embedding" }
+  ]
+}
