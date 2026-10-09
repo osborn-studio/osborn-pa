@@ -245,8 +245,9 @@ describe("saveKnowledge service", () => {
     repo.enqueue.mockResolvedValueOnce({ id: "queue-1" });
     repo.create.mockResolvedValueOnce({ id: "saved-1", url: "note://x", obsidian_path: "00-inbox/x.md", created_at: "2026-04-20T12:05:00.000Z" });
     await saveKnowledge({ type: "text", content: "A long enough note to be saved into the knowledge pipeline.", channel: "mobile_clip" }, { repo, signal });
-    expect(generateTitle.mock.calls.at(-1)[1]).toEqual({ signal });
-    expect(classifyContent.mock.calls.at(-1)[1]).toEqual({ signal });
+    // No resolved user in this legacy call: the billed tenant is null and the client fails closed.
+    expect(generateTitle.mock.calls.at(-1)[1]).toEqual({ signal, userId: null });
+    expect(classifyContent.mock.calls.at(-1)[1]).toEqual({ signal, userId: null });
   });
 
   it("uses a finished preExtracted bookmark instead of fetching again", async () => {

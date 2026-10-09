@@ -10,6 +10,7 @@
 // returns junk — a save's grain enrichment must not depend on the LLM being up.
 
 import { chatCompletion as defaultChatCompletion } from "./llm.js";
+import { isSpendRefusal } from "../llm/admission.js";
 
 export const GRAIN_KINDS = ["claim", "data", "quote", "conclusion", "context"];
 
@@ -64,6 +65,7 @@ Rules: 3-12 grains for a typical article. Each grain must stand alone (resolve p
  * @param {Object} [opts]
  * @param {Function} [opts.chatCompletion]  injectable LLM call (for tests)
  * @param {number}   [opts.maxGrains]
+ * @param {string}   [opts.userId]          tenant billed for the call (spend admission)
  * @returns {Promise<Array<{ ordinal: number, kind: string, text: string, quote?: string }>>}
  */
 export async function extractGrains(item = {}, opts = {}) {
@@ -75,8 +77,9 @@ export async function extractGrains(item = {}, opts = {}) {
 
   let raw;
   try {
-    raw = await chatCompletion({ task: "grain", signal: opts.signal, messages: buildPrompt(item.title, content) });
-  } catch {
+    raw = await chatCompletion({ task: "grain", signal: opts.signal, userId: opts.userId, messages: buildPrompt(item.title, content) });
+  } catch (error) {
+    if (isSpendRefusal(error)) throw error;   // quota is not a reason to store paragraphs as facts
     return assignOrdinals(paragraphGrains(content, maxGrains));
   }
 
@@ -121,9 +124,10 @@ export async function extractGrainsStrict(item = {}, opts = {}) {
   const source = content.slice(0, 8000);
   let raw;
   try {
-    raw = await chatCompletion({ task: "grain", signal: opts.signal, usage: opts.usage, messages: buildPrompt(item.title, content) });
-  } catch {
-    throw failure("GRAIN_LLM_FAILED");
+    raw = await chatCompletion({ task: "grain", signal: opts.signal, usage: opts.usage, userId: opts.userId, messages: buildPrompt(item.title, content) });
+  } catch (error) {
+    // A spend refusal keeps its code: the worker defers the job instead of counting an attempt.
+    throw failure(isSpendRefusal(error) ? error.code : "GRAIN_LLM_FAILED");
   }
   let parsed;
   try { parsed = JSON.parse(raw); } catch { throw failure("GRAIN_OUTPUT_INVALID"); }

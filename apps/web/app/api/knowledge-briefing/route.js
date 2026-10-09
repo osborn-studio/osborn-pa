@@ -168,6 +168,7 @@ export async function GET(request) {
         const raw = await chatCompletion({
           task: "briefing",
           signal: request.signal,
+          userId,
           messages: [
             { role: "system", content: isZh
               ? `你是一个专业的晨间知识播报员，像播客主持人一样为听众做每日知识简报。
