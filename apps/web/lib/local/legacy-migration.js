@@ -373,6 +373,12 @@ async function migrate({ userId, replay, storage, _afterCopy }) {
       let summary = null;
       // Accelerated retries apply to imported rows only: the user's own queued edits keep their normal backoff.
       try { summary = await replay({ ignoreBackoff: true, filter: (entry) => !!entry.legacy_migrated }); } catch { summary = null; }
+      if (summary && !summary.attempted && summary.waiting) {
+        // Every remaining import waits behind a scoped edit of the same record (placed by intent):
+        // one ordinary round lets those predecessors go, then the imports follow.
+        try { summary = await replay({}); } catch { summary = null; }
+        if (summary?.attempted) continue;
+      }
       if (!summary || !summary.attempted) break; // no fetcher / no scope / nothing sendable: resume on the next load
       const after = await db.table('outbox').filter((r) => r.legacy_migrated && before.has(r.seq)).toArray();
       const touched = after.filter((r) => (r.attempts || 0) > (before.get(r.seq).attempts || 0) || r.status === 'dead');
@@ -530,13 +536,11 @@ async function reconcileLateLegacyWrites(db, userId) {
           }
           continue;
         }
-        // Same row, newer payload (the old tab merged a later edit into it).
+        // Same row, newer payload (the old tab merged a later edit into it): its intent moved, so it is
+        // re-placed by that intent like any addition — never updated in place at its old position.
         if (bodyOf(r) !== mine.row.legacy_body) {
-          if (mine.table === 'outbox' && mine.row.status !== 'synced') {
-            await db.table('outbox').put({ ...mine.row, request: { ...mine.row.request, ...r.request, body: bodyOf(r) }, legacy_body: bodyOf(r), status: 'pending', attempts: 0, last_attempt_at: null, last_error: null, updated_at: stamp, legacy_updated: true });
-          } else {
-            additions.push(r); // ours already went out with the old payload: the newer edit still has to
-          }
+          if (mine.table === 'outbox' && mine.row.status !== 'synced') await db.table('outbox').delete(mine.row.seq);
+          additions.push(r); // (if ours already went out with the old payload, the newer edit still has to)
         }
       }
       if (additions.length) {
