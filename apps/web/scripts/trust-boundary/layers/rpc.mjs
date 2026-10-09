@@ -3,7 +3,8 @@
 // fails the suite). Two independent assertions:
 //   rpc:grant:<sig>   as authenticated B: a service-audience function must not be executable (exposed when it is)
 //   rpc:<sig>:probe   as service_role with the user parameter = B and every other id = A's object:
-//                     refused (error / ok:false) | empty (no A marker) | leak (A marker) | mutated (A's rows changed)
+//                     refused (error / ok:false) | empty (no A marker) | leak (A marker, or one of A's object ids in a
+//                     successful result unless the registry's `echoes` names the key that reflects the request) | mutated
 //   rpc:<sig>:control as service_role with B's own ids, only where the registry defines `control` (must succeed without any A marker)
 //   rpc:cross-user-grain  the §3.1 scenario: a B-owned grain pointing at A's article must be refused
 // Functions without a user parameter are only grant-checked; their registry entry carries the review note.
@@ -13,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { FUNCTION_INVENTORY_SQL, USER_PARAMS, checkRegistry, userParam } from '../lib/enumerate.mjs';
 import { q, snapshotOwner, snapshotDiff } from '../lib/pg.mjs';
-import { containsMarker, markersOf } from '../lib/fixtures.mjs';
+import { containsMarker, identifiersOf, markersOf } from '../lib/fixtures.mjs';
 import { materialize } from '../lib/template.mjs';
 
 const registryPath = resolve(dirname(fileURLToPath(import.meta.url)), '../rpc-registry.json');
@@ -106,17 +107,24 @@ export function refusalKind(text) {
   return 'error';
 }
 
+/** True when `identifier` appears only under the result key `key` (a reviewed echo of the request, e.g. a "missing" list). */
+function echoed(parsed, key, identifier) {
+  if (!parsed || typeof parsed !== 'object') return false;
+  const without = JSON.stringify({ ...parsed, [key]: undefined }).toLowerCase();
+  return !without.includes(identifier);
+}
+
 export async function runRpcLayer({ db, tables, A, B, log = () => {}, only = null }) {
   const registry = JSON.parse(await readFile(registryPath, 'utf8'));
   const functions = db.json(`${FUNCTION_INVENTORY_SQL}`) || [];
   const problems = checkRegistry(functions, registry);
   if (problems.length) throw new Error(`rpc-registry.json is out of date:\n  ${problems.join('\n  ')}`);
-  const users = { A, B }, markers = markersOf(A);
+  const users = { A, B }, markers = markersOf(A), identifiers = identifiersOf(A);
   const results = [];
   let before = snapshotOwner(db, tables, A.id);
   const push = (id, outcome, detail) => { results.push({ id, layer: 'rpc', outcome, detail }); log(`${outcome.padEnd(15)} ${id}  ${detail}`); };
   const asService = statement => db.attempt(`SET ROLE service_role; \\set VERBOSITY verbose\n${statement}`);
-  const classifyProbe = (id, attempt) => {
+  const classifyProbe = (id, attempt, entry = {}) => {
     const after = snapshotOwner(db, tables, A.id);
     const changed = snapshotDiff(before, after); before = after;
     if (changed.length) return push(id, 'mutated', `A's rows changed: ${changed.join(', ')}`);
@@ -131,6 +139,9 @@ export async function runRpcLayer({ db, tables, A, B, log = () => {}, only = nul
       const code = `${parsed.code || parsed.error || ''}`;
       return push(id, refusalKind(`ok:false ${code}`), `ok:false ${code}`.trim());
     }
+    // A successful result that carries one of A's object ids discloses A's records even without any text marker.
+    const identifier = containsMarker(attempt.text, identifiers);
+    if (identifier && !(entry.echoes || []).some(key => echoed(parsed, key, identifier))) return push(id, 'leak', `successful result carries A's object id ${identifier.slice(0, 8)}…`);
     return push(id, 'empty', (attempt.text || 'null').slice(0, 120));
   };
   for (const fn of functions) {
@@ -148,7 +159,7 @@ export async function runRpcLayer({ db, tables, A, B, log = () => {}, only = nul
     const probe = buildCall(fn, entry, 'A', users, entry.probe_args || {});
     const probeId = `rpc:${fn.signature}:probe`;
     if (!probe) push(probeId, 'skipped', 'row-typed parameter; not callable generically');
-    else classifyProbe(probeId, asService(probe));
+    else classifyProbe(probeId, asService(probe), entry);
     if (entry.control) {
       const control = buildCall(fn, entry, 'B', users, entry.control === true ? {} : entry.control);
       const attempt = asService(control);
