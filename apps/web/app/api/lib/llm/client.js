@@ -112,8 +112,10 @@ export async function complete({ snapshot, task, messages, signal, validate, usa
     if (s.output === 'json' && a.json_needs_keyword && !messages.some(m => m.role === 'system')) adapted = [{ role: 'system', content: JSON_KEYWORD_SENTENCE }, ...adapted];
     // I8: reserve this attempt's upper bound before any provider contact, within the caller's
     // signal and the deadline. A refusal is final (not a provider attempt: no usage row, no fallback).
-    const spend = await admitAttempt({ userId, meter: 'llm_text', bound: attemptUpperBound(a, adapted), requestId: callId, attemptNo: n + 1,
-      signal: caller, timeoutMs: remaining });
+    let spend;
+    try { spend = await admitAttempt({ userId, meter: 'llm_text', bound: attemptUpperBound(a, adapted), requestId: callId, attemptNo: n + 1, signal: caller, timeoutMs: remaining }); }
+    // `paid`: an earlier attempt of this call may already have been billed (workers keep their ledger row).
+    catch (error) { throw Object.assign(error, { paid: n > 0 }); }
     const settleFrom = parsed => {
       const actual = costMicroCny({ input: parsed?.inputTokens ?? null, output: parsed?.outputTokens ?? null }, a.price.input, a.price.output);
       return actual == null ? spend.keep() : spend.settle(actual);

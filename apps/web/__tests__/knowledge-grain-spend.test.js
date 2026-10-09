@@ -56,6 +56,12 @@ describe("runGrainWorker — quota", () => {
     expect(db.calls.some(([n]) => n === "knowledge_grain_job_fail")).toBe(false);
     expect(d.embed).not.toHaveBeenCalled();
   });
+  it("a quota refusal after a billed extraction attempt keeps the paid attempt", async () => {
+    const db = fakeDb([jobOf(1)]);
+    const d = deps({ extract: vi.fn(async () => { throw Object.assign(new Error("SPEND_LIMIT"), { code: "SPEND_LIMIT", paid: true }); }) });
+    expect(await runGrainWorker(db, d)).toMatchObject({ deferred: 1 });
+    expect(db.calls.find(([n]) => n === "knowledge_grain_job_defer")[1]).toMatchObject({ p_item: "i1", p_paid: true });
+  });
   it("a quota refusal from embedding defers too; other embedding throws fail the job (retry)", async () => {
     const db = fakeDb([jobOf(1), jobOf(2)]);
     const embed = vi.fn().mockRejectedValueOnce(spendRefusal("SPEND_LIMIT")).mockRejectedValueOnce(new Error("boom"));
@@ -75,10 +81,11 @@ describe("runGrainWorker — quota", () => {
 
 describe("extraction keeps spend codes", () => {
   const item = { title: "T", content: body };
-  it("strict mode rethrows SPEND_* by code and wraps other failures as GRAIN_LLM_FAILED, billing opts.userId", async () => {
-    const chatCompletion = vi.fn().mockRejectedValueOnce(spendRefusal("SPEND_LIMIT")).mockRejectedValueOnce(new Error("x"));
-    await expect(extractGrainsStrict(item, { chatCompletion, userId: "u1" })).rejects.toMatchObject({ code: "SPEND_LIMIT" });
+  it("strict mode rethrows SPEND_* by code (with the paid flag) and wraps other failures as GRAIN_LLM_FAILED, billing opts.userId", async () => {
+    const chatCompletion = vi.fn().mockRejectedValueOnce(spendRefusal("SPEND_LIMIT", { paid: true })).mockRejectedValueOnce(new Error("x")).mockRejectedValueOnce(spendRefusal("SPEND_LIMIT"));
+    await expect(extractGrainsStrict(item, { chatCompletion, userId: "u1" })).rejects.toMatchObject({ code: "SPEND_LIMIT", paid: true });
     await expect(extractGrainsStrict(item, { chatCompletion, userId: "u1" })).rejects.toMatchObject({ code: "GRAIN_LLM_FAILED" });
+    await expect(extractGrainsStrict(item, { chatCompletion, userId: "u1" })).rejects.toMatchObject({ code: "SPEND_LIMIT", paid: false });
     expect(chatCompletion.mock.calls[0][0]).toMatchObject({ task: "grain", userId: "u1" });
   });
   it("best-effort mode never stores paragraphs as facts on a quota refusal", async () => {

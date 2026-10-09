@@ -126,8 +126,9 @@ export async function extractGrainsStrict(item = {}, opts = {}) {
   try {
     raw = await chatCompletion({ task: "grain", signal: opts.signal, usage: opts.usage, userId: opts.userId, messages: buildPrompt(item.title, content) });
   } catch (error) {
-    // A spend refusal keeps its code: the worker defers the job instead of counting an attempt.
-    throw failure(isSpendRefusal(error) ? error.code : "GRAIN_LLM_FAILED");
+    // A spend refusal keeps its code (and whether an earlier attempt of the call may have been
+    // billed): the worker defers the job instead of counting a failure.
+    throw isSpendRefusal(error) ? Object.assign(failure(error.code), { paid: error.paid === true }) : failure("GRAIN_LLM_FAILED");
   }
   let parsed;
   try { parsed = JSON.parse(raw); } catch { throw failure("GRAIN_OUTPUT_INVALID"); }
