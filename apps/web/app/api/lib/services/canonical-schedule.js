@@ -4,6 +4,7 @@
 //   * /api/notion-schedule (legacy compatibility shim, when LOCAL_FIRST_CANONICAL=enabled)
 
 import { getSupabase } from "../knowledge/supabase.js";
+import { requireUserId } from "../auth/require-user-id.js";
 import { DEFAULT_TIMEZONE, localHHMM, composeISO } from "../../../../lib/i18n/timezone.js";
 import { syncLinkedCompletionInSupabase } from "./completion-sync.js";
 
@@ -84,8 +85,10 @@ export async function createScheduleItem(payload, scope = {}) {
     notes: payload.notes || null,
     timezone: tz,
     source_channel: payload.source || "web",
+    // Ownership is always explicit; the calendar_events.user_id column default is
+    // instrumented (P0-a3) and scheduled for removal, so a missing user fails closed.
+    user_id: requireUserId(scope.userId, "createScheduleItem"),
   };
-  if (scope.userId) insert.user_id = scope.userId;
   const { data, error } = await sb
     .from("calendar_events")
     .insert(insert)

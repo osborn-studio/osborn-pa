@@ -19,18 +19,25 @@ function chainMock({ single = { data: { id: "k1" }, error: null }, maybeSingle =
 }
 
 describe("createKnowledgeRepository client injection", () => {
-  it("create() inserts saved_urls through the injected client", async () => {
+  it("create() inserts saved_urls through the injected client with an explicit owner", async () => {
     const sb = chainMock();
-    const repo = createKnowledgeRepository({}, { supabase: sb });
+    const repo = createKnowledgeRepository({ userId: "u1" }, { supabase: sb });
     const rec = await repo.create({ url: "https://example.com", title: "T" });
     expect(sb.from).toHaveBeenCalledWith("saved_urls");
-    expect(sb.insert).toHaveBeenCalled();
+    expect(sb.insert.mock.calls.at(-1)[0].user_id).toBe("u1");
     expect(rec.id).toBe("k1");
+  });
+
+  it("create() refuses an unscoped repository before touching the client (P0-a3)", async () => {
+    const sb = chainMock();
+    const repo = createKnowledgeRepository({}, { supabase: sb });
+    await expect(repo.create({ url: "https://example.com", title: "T" })).rejects.toMatchObject({ code: "USER_REQUIRED" });
+    expect(sb.insert).not.toHaveBeenCalled();
   });
 
   it("create() fails closed when the insert returns no canonical record", async () => {
     const sb = chainMock({ single: { data: null, error: null }, maybeSingle: { data: null, error: null } });
-    const repo = createKnowledgeRepository({}, { supabase: sb });
+    const repo = createKnowledgeRepository({ userId: "u1" }, { supabase: sb });
     await expect(repo.create({ url: "https://example.com", title: "T" }))
       .rejects.toThrow(/no canonical record/);
   });
