@@ -6,6 +6,7 @@ import { buildKnowledgeMarkdown } from "../knowledge/markdown.js";
 import { deriveCanonicalIdentity } from "../knowledge/canonical-identity.js";
 import { createKnowledgeRepository } from "../repositories/knowledge-supabase.js";
 import { enqueueKnowledgeReview } from "./review-queue.js";
+import { isNonOwnerUser } from "../auth/owner-integration.js";
 
 // Fail-safe wrapper: the stable canonical_id is a nice-to-have enrichment on
 // the response, never a reason to fail a save. An item with no usable identity
@@ -124,12 +125,16 @@ function buildDuplicateResult(existingRecord, fallbackUrl) {
   };
 }
 
-function buildMaterializationMetadata({ status, queueId = null, directWriteBlockedReason = null, directWriteOutcome = null, directWriteFailure = null }) {
-  const syncStatus = status === "saved"
-    ? "materialized"
-    : status === "queued"
-      ? "pending_sync"
-      : "already_exists";
+function buildMaterializationMetadata({ status, queueId = null, directWriteBlockedReason = null, directWriteOutcome = null, directWriteFailure = null, canonicalOnly = false }) {
+  // canonical_only (§3.3): a non-owner's row exists in the canonical layer only — no vault
+  // write was attempted and nothing was queued for the owner's local materializer.
+  const syncStatus = canonicalOnly
+    ? "canonical_only"
+    : status === "saved"
+      ? "materialized"
+      : status === "queued"
+        ? "pending_sync"
+        : "already_exists";
   return {
     status,
     sync_status: syncStatus,
@@ -140,7 +145,10 @@ function buildMaterializationMetadata({ status, queueId = null, directWriteBlock
   };
 }
 
-async function persistKnowledge({ repo, sourceUrl, title, summary, content, folder, filename, tags, channel, inputType, sourceType, obsidianPath, userId, external, overwriteId = null }) {
+// §3.3: the direct vault write and the articles_queue enqueue are owner-only side effects. A
+// non-owner row is persisted and returned as "saved" with materialization.sync_status
+// "canonical_only" — nothing is written to or queued for the owner's vault.
+async function persistKnowledge({ repo, sourceUrl, title, summary, content, folder, filename, tags, channel, inputType, sourceType, obsidianPath, userId, external, overwriteId = null, ownerSideEffects = true }) {
   const input = {
     url: sourceUrl,
     title,
@@ -168,6 +176,9 @@ async function persistKnowledge({ repo, sourceUrl, title, summary, content, fold
     sourceType,
     canonicalPath: obsidianPath,
   });
+  if (!ownerSideEffects) {
+    return { status: "saved", queueRecord: null, savedRecord, directWriteBlockedReason: "non_owner", canonicalOnly: true };
+  }
   let status = "saved";
   let queueRecord = null;
   const { written, blockedReason: directWriteBlockedReason, outcome: directWriteOutcome, failure: directWriteFailure } = await tryDirectVaultWrite(obsidianPath, markdown);
@@ -198,12 +209,25 @@ async function recordKnowledgeLifecycle({ userId, savedRecord, channel, status, 
   return review;
 }
 
+// Without the owner's classification LLM a capture lands in the inbox untagged; the title of a
+// plain note is its first line (the Reader shows the body anyway).
+const NO_CLASSIFICATION = Object.freeze({ folder: "00-inbox", tags: [], one_line_summary: null });
+function firstLineTitle(content) {
+  const line = String(content || "").split(/\r?\n/).map((part) => part.trim()).find(Boolean) || "untitled";
+  return line.length > 120 ? `${line.slice(0, 117)}...` : line;
+}
+
 export async function saveKnowledge(payload, deps = {}) {
   const repo = deps.repo || createKnowledgeRepository();
   const extract = deps.extractContent || extractContent;
-  const classify = deps.classifyContent || classifyContent;
   const { type, content, channel, extracted: sharedExtracted, external } = payload;
   const userId = deps.userId || null;
+  // §3.3 (P0-c): the synchronous classification/title LLM, the direct vault write and the queue
+  // enqueue are the owner's side effects. Callers pass the gate; absent that it is derived from
+  // OWNER_USER_ID, so a non-owner can never be classified or materialized by forgetting a flag.
+  const ownerSideEffects = deps.ownerSideEffects ?? !isNonOwnerUser(userId);
+  const classify = ownerSideEffects ? (deps.classifyContent || classifyContent) : async () => NO_CLASSIFICATION;
+  const titleFor = ownerSideEffects ? (deps.generateTitle || generateTitle) : async (text) => firstLineTitle(text);
   // Request cancellation reaches the paid title/classification calls (not background grains).
   const signal = deps.signal;
   // Best-effort canonical-layer persistence (content_item / source_asset).
@@ -332,7 +356,7 @@ export async function saveKnowledge(payload, deps = {}) {
     const tags = classification.tags;
     const summary = classification.one_line_summary;
     const { folder, filename, obsidianPath } = capturePath(extracted.title, proposedFolder, overwriteRecord?.obsidian_path);
-    const { status, queueRecord, savedRecord, directWriteBlockedReason, directWriteOutcome, directWriteFailure } = await persistKnowledge({
+    const { status, queueRecord, savedRecord, directWriteBlockedReason, directWriteOutcome, directWriteFailure, canonicalOnly } = await persistKnowledge({
       repo,
       sourceUrl: content,
       title: extracted.title,
@@ -348,6 +372,7 @@ export async function saveKnowledge(payload, deps = {}) {
       obsidianPath,
       userId,
       external,
+      ownerSideEffects,
     });
 
     // Fail-soft: lifecycle tables arrive with migration 0012. A canonical
@@ -411,19 +436,20 @@ export async function saveKnowledge(payload, deps = {}) {
           directWriteBlockedReason,
           directWriteOutcome,
           directWriteFailure,
+          canonicalOnly,
         }),
         duplicate: null,
       },
     };
   }
 
-  const title = await generateTitle(content, { signal, userId });
+  const title = await titleFor(content, { signal, userId });
   const classification = await classify({ title, content }, { signal, userId });
   const proposedFolder = classification.folder;
   const tags = classification.tags;
   const summary = classification.one_line_summary;
   const { folder, filename, obsidianPath } = capturePath(title, proposedFolder);
-  const { status, queueRecord, savedRecord, directWriteBlockedReason, directWriteOutcome, directWriteFailure } = await persistKnowledge({
+  const { status, queueRecord, savedRecord, directWriteBlockedReason, directWriteOutcome, directWriteFailure, canonicalOnly } = await persistKnowledge({
     repo,
     sourceUrl: null,
     title,
@@ -438,6 +464,7 @@ export async function saveKnowledge(payload, deps = {}) {
     obsidianPath,
     userId,
     external,
+    ownerSideEffects,
   });
 
   // Fail-soft: lifecycle tables arrive with migration 0012. A canonical
@@ -501,6 +528,7 @@ export async function saveKnowledge(payload, deps = {}) {
         directWriteBlockedReason,
         directWriteOutcome,
         directWriteFailure,
+        canonicalOnly,
       }),
       duplicate: null,
     },

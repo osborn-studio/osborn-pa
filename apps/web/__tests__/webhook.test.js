@@ -85,6 +85,8 @@ describe("POST /api/webhook", () => {
     vi.stubEnv("TELEGRAM_CHAT_ID", String(OWNER_TG));
     vi.stubEnv("TELEGRAM_ALLOWED_CHAT_IDS", `${OWNER_TG},${GROUP}`);
     vi.stubEnv("INBOX_TOKEN", "test-token");
+    // P0-c: server-to-server calls carry the owner_integration bearer, never INBOX_TOKEN.
+    vi.stubEnv("INTEGRATION_TOKEN", "test-private-integration");
     binding(null);
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -110,6 +112,15 @@ describe("POST /api/webhook", () => {
       expect(mockFetch.mock.calls[0][0]).toContain("/api/understand");
       expect(JSON.parse(mockFetch.mock.calls[1][1].body).chat_id).toBe(String(OWNER_TG));
       expect(db.rpc).toHaveBeenCalledWith("channel_binding_for", { p_user: OWNER, p_channel: "telegram" });
+      // P0-c: the internal call acts as the owner through the private bearer, never INBOX_TOKEN.
+      expect(mockFetch.mock.calls[0][1].headers.Authorization).toBe("Bearer test-private-integration");
+    });
+
+    it("OWNER_INTEGRATION_TOKEN takes precedence for the understand call", async () => {
+      vi.stubEnv("OWNER_INTEGRATION_TOKEN", "test-owner-principal");
+      understandOk(); sendOk();
+      await POST(makeWebhookRequest(text(privateChat(OWNER_TG), OWNER_TG, "明天下午三点开会")));
+      expect(mockFetch.mock.calls[0][1].headers.Authorization).toBe("Bearer test-owner-principal");
     });
 
     it("语音消息 → Whisper 转文字 → 处理", async () => {

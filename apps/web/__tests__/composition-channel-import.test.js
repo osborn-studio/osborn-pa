@@ -13,7 +13,8 @@ const { createKnowledgeService } = await import('../app/api/lib/runtime/composit
 const OWNER = '00000000-0000-4000-8000-00000000000a';
 const payload = (o = {}) => ({ type: 'url', content: 'https://example.org/a', channel: 'telegram', ...o });
 beforeEach(() => {
-  vi.clearAllMocks(); m.consumer.mockReturnValue({ active: true }); m.legacyV2.mockReturnValue(false);
+  vi.clearAllMocks(); vi.stubEnv('OWNER_USER_ID', OWNER); // P0-c: these cases are the owner's; a non-owner is canonical-only
+  m.consumer.mockReturnValue({ active: true }); m.legacyV2.mockReturnValue(false);
   m.guardLegacySave.mockResolvedValue(null); m.saveKnowledge.mockResolvedValue({ result: { ok: true, status: 'saved' } });
 });
 

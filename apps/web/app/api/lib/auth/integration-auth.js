@@ -8,9 +8,12 @@
 // capture entry points (canonical ingest only).
 //
 // Privileged tier (privilegedAuth): accepts only the private
-// INTEGRATION_TOKEN or an authenticated Supabase session. The public inbox
-// token is deliberately rejected here — anything readable from a browser
-// bundle must never unlock reads of private knowledge or admin operations.
+// INTEGRATION_TOKEN, its registered successor (a `service_principal` of kind
+// `owner_integration` whose tenant scope is the owner — second-user design
+// §3.2 "legacy 凭据的处置", P0-c) or an authenticated Supabase session. The
+// public inbox token is deliberately rejected here — anything readable from
+// a browser bundle must never unlock reads of private knowledge or admin
+// operations.
 
 import { resolveAuthorizedUser } from "./resolve-user.js";
 
@@ -68,11 +71,16 @@ export function privilegedBearerAuth(request) {
   return Boolean(integrationToken && tok && tok === integrationToken);
 }
 
+/** The native principal kinds the privileged gate accepts besides the owner session. */
+export const PRIVILEGED_PRINCIPALS = Object.freeze({ service_principal: Object.freeze(["owner_integration"]) });
+
 /**
- * Privileged gate: private INTEGRATION_TOKEN bearer, or the configured owner
- * Supabase session. Session resolution runs with every token credential
- * disabled so the public inbox token can never satisfy this gate. Session
- * access fails closed when OWNER_USER_ID is missing.
+ * Privileged gate: private INTEGRATION_TOKEN bearer, the registered
+ * `service_principal:owner_integration` bearer (resolved through the
+ * credential tables to the owner), or the configured owner Supabase session.
+ * Resolution runs with every legacy token credential disabled so the public
+ * inbox token can never satisfy this gate. Fails closed when OWNER_USER_ID is
+ * missing, and a principal that resolves to anyone but the owner is refused.
  */
 export async function privilegedAuth(request, deps = {}) {
   if (privilegedBearerAuth(request)) return true;
@@ -86,8 +94,9 @@ export async function privilegedAuth(request, deps = {}) {
       inboxToken: null,
       integrationToken: null,
       cronSecret: null,
+      principals: PRIVILEGED_PRINCIPALS,
     });
-    return Boolean(userId === ownerUserId && source === "session");
+    return Boolean(userId === ownerUserId && (source === "session" || source === "service_principal"));
   } catch {
     return false;
   }

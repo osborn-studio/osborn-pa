@@ -40,6 +40,9 @@
 // to the owner today and the only session is the owner's, so it cannot fire in
 // production.
 //
+// resolveAuthorizedUser and resolveUserIdOrOwner accept the registered successor of the private
+// bearer (service_principal:owner_integration → the owner) by default; see OWNER_INTEGRATION_PRINCIPALS.
+//
 // Every legacy_* answer and every owner fallback is observed asynchronously
 // (principal-observation.js) so P0-b2 knows which routes still depend on them.
 //
@@ -105,6 +108,17 @@ async function defaultServiceSupabase() {
 }
 
 const acceptedKinds = (principals, type) => (Array.isArray(principals?.[type]) ? principals[type] : []);
+
+/**
+ * The registered successor of INTEGRATION_TOKEN (second-user design §3.2 "INTEGRATION_TOKEN 不降级",
+ * P0-c): a `service_principal` of kind `owner_integration` whose tenant scope is the owner. The two
+ * owner-resolving helpers below accept it by default wherever they accept the private bearer, so
+ * every privilegedAuth consumer (knowledge-sync, obsidian-write, /api/understand, …) resolves the
+ * same owner from either credential. `integrationToken: null` disables both; an explicit
+ * `deps.principals` always wins.
+ */
+export const OWNER_INTEGRATION_PRINCIPALS = Object.freeze({ service_principal: Object.freeze(["owner_integration"]) });
+const defaultPrincipals = (deps) => (deps.principals !== undefined ? deps.principals : deps.integrationToken === null ? null : OWNER_INTEGRATION_PRINCIPALS);
 
 /**
  * Steps 2–3: the native credential tables, for the kinds the caller accepts. Only well-formed
@@ -214,7 +228,7 @@ export async function resolveUserId(request, deps = {}) {
  *   null user, so a conflict must not reach their query building.
  */
 export async function resolveUserIdOrOwner(request, deps = {}) {
-  const res = await resolveUserId(request, deps);
+  const res = await resolveUserId(request, { ...deps, principals: defaultPrincipals(deps) });
   if (res.error) throw principalConflictError();
   if (res.userId) return res;
   const ownerUserId = deps.ownerUserId ?? getOwnerUserId();
@@ -236,6 +250,7 @@ export async function resolveUserIdOrOwner(request, deps = {}) {
 export async function resolveAuthorizedUser(request, deps = {}) {
   return resolveUserId(request, {
     ...deps,
+    principals: defaultPrincipals(deps),
     checkSession: true,
     inboxToken: null,
     cronSecret: null,

@@ -82,6 +82,7 @@ describe("telegram webhook sender authorization", () => {
     });
     vi.stubEnv("TELEGRAM_WEBHOOK_SECRET", "test-webhook-secret");
     vi.stubEnv("INBOX_TOKEN", "test-token");
+    vi.stubEnv("INTEGRATION_TOKEN", "test-private-integration"); // P0-c: internal calls need the owner bearer
     vi.stubEnv("OWNER_USER_ID", "9f250d89-20be-47bc-9e69-2d8e64ee88e9");
   });
 

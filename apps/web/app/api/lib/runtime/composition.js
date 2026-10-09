@@ -1,5 +1,6 @@
 import { legacyKnowledgeConsumerState } from "../../../../lib/local/legacy-knowledge-consumer-policy.js";
 import { legacyCanonicalIngestEnabled, saveLegacyCapture } from "../knowledge/legacy-capture-adapter.js";
+import { isNonOwnerUser } from "../auth/owner-integration.js";
 import { getServiceSupabase } from "../knowledge/supabase.js";
 import { channelImportEligible, guardLegacySave, importChannelArticle } from "../knowledge/channel-import.js";
 import { createActivityRepository } from "../repositories/activity-supabase.js";
@@ -81,7 +82,16 @@ export function createKnowledgeService(scope = {}) {
       // so a user-scoped save must go through the service client; the
       // repository still stamps user_id and applies scope on every write.
       const userId = context.userId || scope.userId || null;
-      if (legacyCanonicalIngestEnabled(userId)) {
+      // Second-user design §3.3 (P0-c): a resolved user who is not the owner always takes the
+      // canonical ingest (knowledge_capture_legacy → knowledge_capture). The legacy path below —
+      // direct vault write, legacy `pending` articles_queue row, synchronous classification — is
+      // the owner's alone; a non-owner never reaches it, whatever the legacy-ingest flag or the
+      // legacy consumer state says. The canonical RPC's own `waiting_for_body` queue row is the
+      // per-user materialization contract (the same one the owner's capture-v2 captures get); it
+      // is consumed by that user's materializer transport, never by the owner's knowledge-sync,
+      // which dequeues only `status = 'pending' AND user_id = owner`.
+      const nonOwner = isNonOwnerUser(userId);
+      if (nonOwner || legacyCanonicalIngestEnabled(userId)) {
         return saveLegacyCapture(payload, { db: getServiceSupabase(), userId });
       }
       // Do not acknowledge new legacy writes when their consumer is retired.
@@ -121,6 +131,9 @@ export function createKnowledgeService(scope = {}) {
           activityRepo,
           persistCanonical: (args) => persistCanonical(args, effScope),
           userId,
+          // Defence in depth: the non-owner branch above never gets here, and the service re-derives
+          // the gate from the environment if a caller forgets it.
+          ownerSideEffects: !nonOwner,
           signal: context.signal,
           preExtracted,
         });
