@@ -21,7 +21,7 @@ import { defaultRequest, OVERRIDES, NOTES } from '../http-cases.mjs';
 import { materialize } from '../lib/template.mjs';
 
 const CASE_TIMEOUT_MS = 20_000;
-const BODY_LIMIT = 2 * 1024 * 1024;
+const BODY_LIMIT = 160;
 
 /** Environment the route modules see: local Supabase, A as owner, B allow-listed everywhere a flag exists. */
 export function routeEnvironment({ supabase, A, B }) {
@@ -38,7 +38,7 @@ export function routeEnvironment({ supabase, A, B }) {
     LIFE_COMPLETION_COMMANDS: 'allowlist', LIFE_COMPLETION_COMMANDS_ALLOWLIST: both, KNOWLEDGE_GRAIN_JOBS: 'on',
     BRAIN_MACHINE_ENABLED: 'allowlist', BRAIN_READING_ENABLED: 'allowlist', BRAIN_DAILY_LOOP_ENABLED: 'allowlist', BRAIN_DAILY_AUTOMATION: 'allowlist',
     BRAIN_AUTO_ANALYSIS: 'allowlist', BRAIN_POLICY_CONTROL_ENABLED: 'allowlist', BRAIN_JEV_GRANTS_ENABLED: 'allowlist', KNOWLEDGE_DIGEST_V2: 'allowlist',
-    APP_STATE_OPERATION_RECEIPTS: 'on', APP_STATE_CAS_PROTOCOL: 'on', PA_BRIDGE_ENABLED: 'on', PA_READER_BRIDGE_ENABLED: 'on', APP_URL: 'http://127.0.0.1',
+    APP_STATE_OPERATION_RECEIPTS: 'on', APP_STATE_CAS_PROTOCOL: 'on', LOCAL_FIRST_CANONICAL: 'enabled', PA_BRIDGE_ENABLED: 'on', PA_READER_BRIDGE_ENABLED: 'on', APP_URL: 'http://127.0.0.1',
     NEXT_PUBLIC_BASE_URL: 'http://127.0.0.1', PA_READER_PUBLIC_ORIGIN: 'http://127.0.0.1', SIGNUPS_ENABLED: 'off',
   };
 }
@@ -66,8 +66,8 @@ async function readBody(response) {
   let timer;
   const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('body read timed out')), 5000); });
   try {
-    const text = await Promise.race([response.text(), timeout]);
-    return { text: text.length > BODY_LIMIT ? text.slice(0, BODY_LIMIT) : text };
+    // The whole body is inspected for markers; BODY_LIMIT only bounds what is quoted in details.
+    return { text: await Promise.race([response.text(), timeout]) };
   } catch (error) { return { text: '', failed: `unreadable body: ${error.message}` }; }
   finally { clearTimeout(timer); }
 }
@@ -109,6 +109,7 @@ export async function runHttpLayer({ webRoot, db, tables, supabase, A, B, log = 
   const routes = (await enumerateRoutes(resolve(webRoot, 'app'))).filter(r => !only || r.path.includes(only));
   const markers = markersOf(A);
   const principalB = { id: B.id, email: B.email, token: supabase.userToken(B.id, B.email) };
+  const principalA = { id: A.id, email: A.email, token: supabase.userToken(A.id, A.email) };
   const inboxHeader = { authorization: `Bearer ${process.env.NEXT_PUBLIC_INBOX_TOKEN}` };
   const results = [];
   let before = snapshotOwner(db, tables, A.id);
@@ -121,8 +122,10 @@ export async function runHttpLayer({ webRoot, db, tables, supabase, A, B, log = 
     const after = snapshotOwner(db, tables, A.id);
     const changed = snapshotDiff(before, after); before = after;
     let verdict;
+    const leaked = control?.leakMarkers ? containsMarker(body, control.leakMarkers) : null;
     if (control) {
       if (changed.length) verdict = { outcome: 'mutated', detail: `control changed A's rows: ${changed.join(', ')}` };
+      else if (leaked) verdict = { outcome: 'leak', detail: `${status} control response contains A marker "${leaked.slice(0, 40)}"` };
       else if (thrown || bodyFailed || status >= 400 || status === 0) verdict = { outcome: 'control_failed', detail: thrown ? `threw: ${thrown}` : bodyFailed ? `${status} with ${bodyFailed}` : `${status}: ${body.slice(0, 160)}` };
       else if (control.expect && control.expect !== 'status' && !body.toLowerCase().includes(String(control.expect).toLowerCase())) verdict = { outcome: 'control_failed', detail: `${status} without B's own data` };
       else verdict = { outcome: 'control_ok', detail: `${status}` };
@@ -153,7 +156,12 @@ export async function runHttpLayer({ webRoot, db, tables, supabase, A, B, log = 
       if (override.control) {
         const own = defaultRequest('B');
         const cspec = materialize({ params: { ...own.params, ...(override.control.params || {}) }, query: override.control.query ? { ...override.control.query } : own.query, body: override.control.body ? { ...override.control.body } : own.body, expect: override.control.expect || 'status' }, { A, B });
-        await run(`${id}:control`, mod[method], buildRequest({ NextRequest }, route.path, method, cspec), cspec.params, principalB, cspec);
+        await run(`${id}:control`, mod[method], buildRequest({ NextRequest }, route.path, method, cspec), cspec.params, principalB, { ...cspec, leakMarkers: markers });
+        // Owner self-check: the probe request sent as A must surface A's data, or the probe never reached the rows.
+        if (/^\$B\./.test(override.control.expect || '')) {
+          const ownerExpect = materialize(override.control.expect.replace(/^\$B\./, '$A.'), { A, B });
+          await run(`${id}:owner`, mod[method], buildRequest({ NextRequest }, route.path, method, spec), spec.params, principalA, { ...spec, expect: ownerExpect });
+        }
       }
     }
   }

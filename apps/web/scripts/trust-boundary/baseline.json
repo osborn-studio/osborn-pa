@@ -34,6 +34,9 @@
   "http:/api/app-state:GET:inbox": {
     "status": "pass"
   },
+  "http:/api/app-state:GET:owner": {
+    "status": "pass"
+  },
   "http:/api/app-state:OPTIONS:B": {
     "status": "pass"
   },
@@ -353,6 +356,9 @@
   "http:/api/journal:GET:inbox": {
     "status": "pass"
   },
+  "http:/api/journal:GET:owner": {
+    "status": "pass"
+  },
   "http:/api/journal:POST:B": {
     "status": "pass"
   },
@@ -464,6 +470,9 @@
   "http:/api/knowledge-content:GET:inbox": {
     "status": "pass"
   },
+  "http:/api/knowledge-content:GET:owner": {
+    "status": "pass"
+  },
   "http:/api/knowledge-digest-article:POST:B": {
     "status": "pass"
   },
@@ -539,6 +548,9 @@
     "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
   },
   "http:/api/knowledge-list:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge-list:GET:owner": {
     "status": "pass"
   },
   "http:/api/knowledge-materialization:POST:B": {
@@ -759,6 +771,9 @@
   "http:/api/knowledge/items/[id]:GET:inbox": {
     "status": "pass"
   },
+  "http:/api/knowledge/items/[id]:GET:owner": {
+    "status": "pass"
+  },
   "http:/api/knowledge/items:GET:B": {
     "status": "pass"
   },
@@ -772,6 +787,9 @@
     "status": "pass"
   },
   "http:/api/knowledge/items:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/items:GET:owner": {
     "status": "pass"
   },
   "http:/api/knowledge/read-policy:GET:B": {
@@ -828,6 +846,9 @@
     "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
   },
   "http:/api/knowledge/search:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/knowledge/search:GET:owner": {
     "status": "pass"
   },
   "http:/api/knowledge/source-policies:GET:B": {
@@ -1115,6 +1136,9 @@
   "http:/api/life/goals:GET:inbox": {
     "status": "pass"
   },
+  "http:/api/life/goals:GET:owner": {
+    "status": "pass"
+  },
   "http:/api/life/goals:PATCH:B": {
     "status": "pass"
   },
@@ -1214,6 +1238,9 @@
     "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
   },
   "http:/api/life/tasks:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/life/tasks:GET:owner": {
     "status": "pass"
   },
   "http:/api/life/tasks:PATCH:B": {
