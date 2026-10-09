@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { loadSlot, saveSlot } from '../../lib/life-horizon-store';
+import { useLocalScope } from '../useLocalScope';
 
 const DEFAULT_NUTRITION = {
   vegetableServings: 5,
@@ -129,14 +130,16 @@ export default function NutritionView() {
   const [savedAt, setSavedAt] = useState(null);
   const [hydrated, setHydrated] = useState(false);
 
+  const { ready: scopeReady } = useLocalScope();
   useEffect(() => {
+    if (!scopeReady) return;
     const stored = loadSlot('signals');
     if (stored && typeof stored === 'object' && stored.nutrition && typeof stored.nutrition === 'object') {
       setValues((current) => ({ ...current, ...stored.nutrition }));
       if (stored.nutrition.updatedAt) setSavedAt(stored.nutrition.updatedAt);
     }
     setHydrated(true);
-  }, []);
+  }, [scopeReady]);
 
   const set = useCallback((key, value) => {
     setValues((prev) => ({ ...prev, [key]: value }));

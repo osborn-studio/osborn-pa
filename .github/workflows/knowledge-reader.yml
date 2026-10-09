@@ -150,6 +150,8 @@ jobs:
         run: node apps/web/scripts/test-brain-machine-health-db.mjs
       - name: Owner default observation PostgreSQL contract
         run: node apps/web/scripts/test-owner-default-observe-db.mjs
+      - name: Browser-side isolation in Chromium (per-user caches, sign-out, offline/slow account switch, legacy quarantine)
+        run: node apps/web/scripts/test-browser-isolation.mjs
       - name: Brain machine model report PostgreSQL gates
         run: node apps/web/scripts/test-brain-machine-model-db.mjs
       - name: Principal observation PostgreSQL gates

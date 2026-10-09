@@ -19,8 +19,15 @@
 //     simple — Phase E PowerSync will subsume this.
 //   - Hooks: subscribers get notified on enqueue / status change so the
 //     SyncStatus badge can update without polling.
+//   - Per-user (design §3.7, I10): the queue lives in the signed-in user's
+//     database (`osborn_pa_local_v1:<uid>`); every entry carries `user_id`, the
+//     user who created it. Replay sends only entries whose `user_id` matches
+//     the current session and stops when no user is known (sign-out), leaving
+//     everything in place. Pending mutations are never deleted silently.
 
 import { getDb } from './db.js';
+import { getScopeUserId } from './scope.js';
+import { ensureScope } from './session-scope.js';
 import { safeRead, safeWrite } from './repos/_helpers.js';
 import { createReaderEventUuid, readerStatusBucket } from './knowledge-reader-status.js';
 
@@ -114,7 +121,7 @@ async function enqueueReader(db, entry) {
       seq = last.seq;
       await db.table('outbox').put({ ...last, request, updated_at: stamp });
     } else {
-      seq = await db.table('outbox').add({ ...entry, request, status: OUTBOX_STATUS.pending,
+      seq = await db.table('outbox').add({ ...entry, request, user_id: getScopeUserId(), status: OUTBOX_STATUS.pending,
         attempts: 0, created_at: stamp, updated_at: stamp });
     }
   }));
@@ -178,8 +185,9 @@ export async function enqueue({ entity, op, ref_id = null, request, dedupeBucket
   if (!entity || !op || !request || !request.url || !request.method) {
     throw new Error('outbox.enqueue: entity, op, and request{url, method} are required');
   }
+  if (!getScopeUserId()) await ensureScope();
   const db = getDb();
-  if (!db) return null; // SSR / no IDB — caller should have already attempted optimistic UI
+  if (!db) return null; // SSR / no IDB / no session user — caller should have already attempted optimistic UI
 
   const dedupeKey = makeDedupeKey({ entity, op, ref_id, dedupeBucket });
   if (isReader({ request })) return enqueueReader(db, { entity, op, ref_id, request, dedupe_key: dedupeKey });
@@ -230,6 +238,7 @@ export async function enqueue({ entity, op, ref_id = null, request, dedupeBucket
       entity,
       op,
       ref_id,
+      user_id: getScopeUserId(),
       dedupe_key: dedupeKey,
       request: { ...request, body: stringifyBody(request.body) },
       status: OUTBOX_STATUS.pending,
@@ -442,8 +451,10 @@ async function _replayImpl({
   readerTimeoutMs = 30_000,
 } = {}, include = () => true) {
   if (!fetcher) return { attempted: 0, synced: 0, failed: 0, dead: 0 };
+  if (!getScopeUserId()) await ensureScope();
+  const userId = getScopeUserId();
   const db = getDb();
-  if (!db) return { attempted: 0, synced: 0, failed: 0, dead: 0 };
+  if (!db || !userId) return { attempted: 0, synced: 0, failed: 0, dead: 0 }; // signed out: replay stops, entries stay
 
   await recoverInFlight(include);
   const pending = (await listPending()).filter(include);
@@ -451,6 +462,10 @@ async function _replayImpl({
 
   const blockedKnowledge = new Set((await listDead()).filter(isBridge).map(r => r.ref_id));
   for (let entry of pending) {
+    // The scope changed under us (sign-out / account switch): stop; nothing is sent under another session.
+    if (getScopeUserId() !== userId) break;
+    // An entry created by another user is never sent under this session; it stays in its own namespace.
+    if (entry.user_id && entry.user_id !== userId) { summary.refused = (summary.refused || 0) + 1; continue; }
     const reliableKnowledge = isBridge(entry);
     if (reliableKnowledge && blockedKnowledge.has(entry.ref_id)) { summary.blocked = (summary.blocked || 0) + 1; continue; }
     if (reliableKnowledge && !isReady(entry, now, { ignoreBackoff })) blockedKnowledge.add(entry.ref_id);

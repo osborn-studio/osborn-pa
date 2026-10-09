@@ -1,0 +1,174 @@
+// apps/web/lib/local/session-scope.js
+// Resolves the browser storage scope (lib/local/scope.js) from the Supabase
+// session and keeps it in step with sign-in / sign-out (design §3.7, I10).
+//
+//   verified     auth.getUser() confirmed the session with the auth server.
+//   provisional  the auth server was unreachable (offline PWA) and the SDK's
+//                locally stored, unexpired session names the user. Caches may be
+//                read under it; legacy migration requires a verified scope.
+//   none         no session, or the server rejected it: nothing is read.
+//
+// Sign-out (any path: the account page, auth.signOut() elsewhere, another tab):
+// the user's caches are cleared (localStorage/sessionStorage keys synchronously,
+// IndexedDB cache tables asynchronously with a durable purge marker so an
+// interrupted purge completes on the next load) and the scope is cleared, which
+// stops outbox replay. Pending mutations stay in `osborn_pa_local_v1:<uid>`
+// and become invisible to other accounts; replay resumes when that user
+// signs in again. Auth events are hints, never proof of identity: no SDK call
+// runs inside the auth callback.
+
+import { getBrowserSupabase } from '../supabase/client.js';
+import { clearScope, clearUserCaches, getScope, getScopeUserId, isUserId, setScope } from './scope.js';
+import { clearUserCacheTables } from './db.js';
+
+export const PURGE_MARKER_KEY = 'pa.local.purgePending'; // JSON array of user ids with an unfinished IDB cache purge
+
+let authFactory = () => getBrowserSupabase().auth;
+let resolving = null;
+let boundAuth = null;
+let subscription = null;
+
+function localStore() {
+  try { return globalThis.localStorage || null; } catch { return null; }
+}
+
+function readPurgeMarker() {
+  try {
+    const raw = localStore()?.getItem(PURGE_MARKER_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter(isUserId) : [];
+  } catch { return []; }
+}
+
+function writePurgeMarker(list) {
+  try {
+    const store = localStore();
+    if (!store) return;
+    if (list.length) store.setItem(PURGE_MARKER_KEY, JSON.stringify(list));
+    else store.removeItem(PURGE_MARKER_KEY);
+  } catch { /* best effort */ }
+}
+
+/** Clear `userId`'s caches everywhere. Resolves when the IDB cache tables are cleared. */
+export async function purgeUserCaches(userId) {
+  if (!isUserId(userId)) return false;
+  const marked = readPurgeMarker();
+  if (!marked.includes(userId)) writePurgeMarker([...marked, userId]);
+  clearUserCaches(userId);
+  const ok = await clearUserCacheTables(userId);
+  if (ok) writePurgeMarker(readPurgeMarker().filter((id) => id !== userId));
+  return ok;
+}
+
+async function completePendingPurges() {
+  for (const userId of readPurgeMarker()) await purgeUserCaches(userId);
+}
+
+function isNetworkFailure(error) {
+  if (!error) return false;
+  if (error.name === 'AuthRetryableFetchError') return true;
+  if (error.status === 0) return true;
+  return /fetch|network|timeout|load failed/i.test(String(error.message || ''));
+}
+
+async function locallyStoredUser(auth) {
+  try {
+    const { data } = await auth.getSession();
+    const session = data?.session;
+    if (!session || !isUserId(session.user?.id)) return null;
+    if (session.expires_at && session.expires_at * 1000 <= Date.now()) return null;
+    return session.user.id;
+  } catch { return null; }
+}
+
+function handleSignedOut() {
+  const previous = getScopeUserId();
+  resolving = null;
+  clearScope();
+  if (previous) void purgeUserCaches(previous).catch(() => {});
+}
+
+function bindAuth(auth) {
+  if (boundAuth === auth || typeof auth?.onAuthStateChange !== 'function') return;
+  try { subscription?.unsubscribe(); } catch { /* old listener */ }
+  boundAuth = auth;
+  try {
+    ({ data: { subscription } } = auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') { handleSignedOut(); return; }
+      if (event === 'INITIAL_SESSION') return;
+      const next = session?.user?.id;
+      const current = getScopeUserId();
+      if (isUserId(next) && current && next !== current) {
+        // Account switch without an observed sign-out: treat exactly like a sign-out of the old user.
+        handleSignedOut();
+      } else if (isUserId(next) && !current) {
+        resolving = null; // a new session appeared; re-resolve on the next read
+      }
+    }));
+  } catch { boundAuth = null; }
+}
+
+async function resolve() {
+  let auth;
+  try { auth = authFactory(); } catch { return getScope(); } // auth not configured (tests): keep an explicitly set scope
+  bindAuth(auth);
+  await completePendingPurges();
+  let userId = null;
+  let verified = false;
+  try {
+    const { data, error } = await auth.getUser();
+    if (!error && isUserId(data?.user?.id)) { userId = data.user.id; verified = true; }
+    else if (error && isNetworkFailure(error)) userId = await locallyStoredUser(auth);
+  } catch (error) {
+    if (isNetworkFailure(error)) userId = await locallyStoredUser(auth);
+  }
+  const previous = getScopeUserId();
+  if (!userId) {
+    // The server no longer knows this session (or there is none): a sign-out we did not observe.
+    clearScope();
+    if (previous) await purgeUserCaches(previous);
+    return getScope();
+  }
+  if (previous && previous !== userId) await purgeUserCaches(previous);
+  setScope({ userId, verified });
+  return getScope();
+}
+
+/**
+ * Resolve (once per session) the storage scope. Safe to call from every local
+ * read/write: the result is memoized until an auth event changes the session.
+ * Returns `{ userId, verified }`; `userId` is null when nothing may be read.
+ */
+export function ensureScope() {
+  if (typeof window === 'undefined') return Promise.resolve(getScope());
+  if (resolving) return resolving;
+  const run = resolve().catch(() => { clearScope(); return getScope(); });
+  resolving = run;
+  run.then((scope) => { if (resolving === run && !scope.userId) resolving = null; });
+  return run;
+}
+
+/**
+ * Sign out the way the account page does: clear the current user's caches and
+ * in-memory scope first (so replay stops and nothing of this user stays
+ * readable), then end the Supabase session. Pending mutations are kept.
+ */
+export async function signOutAndClear({ auth } = {}) {
+  const previous = getScopeUserId();
+  resolving = null;
+  clearScope();
+  if (previous) await purgeUserCaches(previous).catch(() => false);
+  const a = auth || authFactory();
+  await a.signOut();
+}
+
+/** Test hook: inject an auth stub (`null` = no auth configured; omit to restore the browser client) and reset memoization. */
+export function _configureSessionScopeForTests({ auth } = {}) {
+  try { subscription?.unsubscribe(); } catch { /* ignore */ }
+  subscription = null;
+  boundAuth = null;
+  resolving = null;
+  authFactory = auth === undefined
+    ? () => getBrowserSupabase().auth
+    : () => { if (!auth) throw new Error('auth unavailable'); return auth; };
+}

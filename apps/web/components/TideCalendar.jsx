@@ -28,6 +28,8 @@ import { applyGoalPatch } from "./goal-patch-state";
 import { buildGoalCreatePayload } from "./goal-create";
 import goalRepo from "../lib/local/repos/goal";
 import outbox from "../lib/local/outbox";
+import { scopedGetItem, scopedSetItem } from "../lib/local/scope";
+import { ensureScope } from "../lib/local/session-scope";
 
 // --- 演示数据 ---
 const DEMO_G = [
@@ -284,13 +286,15 @@ function SettingsDropdown({ tz, onTzChange, onClose, anchorRef }) {
 }
 
 // --- Goals 本地缓存（云端 Supabase 为权威数据源） ---
+// 按已验证的会话用户隔离：实际键为 `humaner_notion_goals_cache:<uid>`（设计 §3.7 / I10）。
+// 没有会话用户时不读、不写——首屏绝不渲染别的账号的缓存。
 const CACHE_KEY = "humaner_notion_goals_cache";
 const CACHE_TTL = 5 * 60 * 1000;
 const GOALS_API = "/api/life/goals";
 
 function readCache() {
   try {
-    const raw = localStorage.getItem(CACHE_KEY);
+    const raw = scopedGetItem(CACHE_KEY);
     if (!raw) return null;
     const { data, ts } = JSON.parse(raw);
     if (Date.now() - ts > CACHE_TTL) return null;
@@ -299,7 +303,7 @@ function readCache() {
 }
 
 function writeCache(data) {
-  try { localStorage.setItem(CACHE_KEY, JSON.stringify({ data, ts: Date.now() })); } catch {}
+  scopedSetItem(CACHE_KEY, JSON.stringify({ data, ts: Date.now() }));
 }
 
 function splitGoals(all) {
@@ -442,7 +446,8 @@ export default function TideCalendar({ surface = "shell", queryView }) {
       setTzState(savedTz);
       setTimeMode(getTimeMode(savedTz));
 
-      // 立即显示缓存（零延迟）— localStorage 同步快路径
+      // 先确定会话用户（无会话则不读任何本地缓存），再走 localStorage 同步快路径
+      await ensureScope();
       const cached = readCache();
       if (cached) {
         const { active, archived: arch } = splitGoals(cached);
