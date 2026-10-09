@@ -217,6 +217,35 @@ describe('ensureScope', () => {
     expect((await listPending()).map((r) => r.user_id)).toEqual([A]);
     expect(await replay({ fetcher })).toMatchObject({ attempted: 1, synced: 1 });
   });
+  it('a getUser answer that arrives after SIGNED_OUT never restores the signed-out scope', async () => {
+    const auth = stubAuth({ user: A });
+    let answer;
+    auth.getUser = vi.fn(() => new Promise((resolve) => { answer = () => resolve({ data: { user: { id: A } }, error: null }); }));
+    _configureSessionScopeForTests({ auth });
+    const pending = ensureScope();
+    await vi.waitFor(() => expect(auth.getUser).toHaveBeenCalled());
+    auth.emit('SIGNED_OUT', null); // the user signed out while verification was in flight
+    answer();
+    expect(await pending).toEqual({ userId: null, verified: false });
+    expect(getScopeUserId()).toBeNull();
+    // ...and a newer account is never overwritten by the older answer either.
+    auth.user = B; auth.getUser = async () => ({ data: { user: { id: B } }, error: null });
+    auth.emit('SIGNED_IN', { user: { id: B } });
+    expect(await ensureScope()).toEqual({ userId: B, verified: true });
+  });
+  it('a verified sign-in adopts the owner\'s device-only legacy keys synchronously', async () => {
+    localStorage.setItem('osborn-pa:life-horizon:v1:profile', '{"version":1,"value":{"height":180}}');
+    _configureSessionScopeForTests({ auth: stubAuth({ user: A }) });
+    await ensureScope();
+    expect(localStorage.getItem('osborn-pa:life-horizon:v1:profile')).toBeNull();
+    expect(localStorage.getItem(durableStorageKey('osborn-pa:life-horizon:v1:profile', A))).toBe('{"version":1,"value":{"height":180}}');
+  });
+  it('a provisional (offline) scope leaves legacy data untouched', async () => {
+    localStorage.setItem('osborn-pa:life-horizon:v1:profile', 'legacy');
+    _configureSessionScopeForTests({ auth: stubAuth({ networkDown: true, stored: A }) });
+    await ensureScope();
+    expect(localStorage.getItem('osborn-pa:life-horizon:v1:profile')).toBe('legacy');
+  });
   it('an account switch without SIGNED_OUT purges the previous user like a sign-out', async () => {
     const auth = stubAuth({ user: A });
     _configureSessionScopeForTests({ auth });
@@ -271,6 +300,35 @@ describe('outbox user binding', () => {
   });
   it('enqueue without a session stores nothing and reports null', async () => {
     expect(await outbox.enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/x', method: 'PATCH' } })).toBeNull();
+  });
+  it('a replay keeps writing to the database it started for after an account switch', async () => {
+    // A's request is in flight when B takes over the browser: A's result must not mark B's seq=1 entry.
+    setScope({ userId: A, verified: true });
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'a1', request: { url: '/api/life/goals?id=a1', method: 'PATCH', body: { done: true } } });
+    setScope({ userId: B, verified: true });
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'b1', request: { url: '/api/life/goals?id=b1', method: 'PATCH', body: { done: true } } });
+    setScope({ userId: A, verified: true });
+    let release;
+    const fetcher = vi.fn(() => new Promise((resolve) => { release = () => resolve({ ok: true, status: 200 }); }));
+    const run = replay({ fetcher });
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+    setScope({ userId: B, verified: true }); // switch while A's request is on the wire
+    release();
+    expect(await run).toMatchObject({ attempted: 1, synced: 1 });
+    expect((await getDbForUser(A).table('outbox').get(1)).status).toBe('synced');
+    expect((await getDbForUser(B).table('outbox').get(1)).status).toBe('pending'); // untouched, never sent
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it('a sign-out between preparation and the wire leaves the entry queued', async () => {
+    setScope({ userId: A, verified: true });
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'a1', request: { url: '/api/life/goals?id=a1', method: 'PATCH', body: { done: true } } });
+    const fetcher = vi.fn(async () => ({ ok: true, status: 200 }));
+    const unsubscribe = outbox.subscribe(() => { clearScope(); });
+    const summary = await replay({ fetcher });
+    unsubscribe();
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(summary).toMatchObject({ attempted: 0, synced: 0 });
+    expect((await getDbForUser(A).table('outbox').get(1)).status).toBe('pending');
   });
   it('purgeUserCaches never touches another user\'s database', async () => {
     setScope({ userId: B, verified: true });

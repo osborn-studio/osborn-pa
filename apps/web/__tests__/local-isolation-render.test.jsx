@@ -73,12 +73,14 @@ afterEach(async () => {
 
 const release = () => act(async () => { for (const r of fetchResolvers.splice(0)) r(); });
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+// Under load (CI, a concurrent build) a fixed delay is not enough: poll until the text appears.
+const until = async (needle) => { for (let i = 0; i < 100 && !text().includes(needle); i++) await flush(); };
 
 it('B signing in after A never sees A\'s cached goals in any frame, online', async () => {
   _configureSessionScopeForTests({ auth: stubAuth(B) });
   await render(); await flush();
   expect(text()).not.toContain(A_GOAL);
-  await release(); await flush();
+  await release(); await until(B_GOAL);
   expect(text()).toContain(B_GOAL);
   for (const frame of frames) expect(frame).not.toContain(A_GOAL);
   // B's response is cached under B's key only; A's cache is untouched (its namespace, not ours to delete here).
@@ -100,7 +102,7 @@ it('B offline (fetch never answers) gets no cache another account filled, not ev
 
 it('A, signed in, still gets the cache-first fast path from its own namespace', async () => {
   _configureSessionScopeForTests({ auth: stubAuth(A) });
-  await render(); await flush();
+  await render(); await until(A_GOAL);
   expect(text()).toContain(A_GOAL);
   expect(text()).not.toContain('legacy'); // the unsuffixed cache is never read
 });

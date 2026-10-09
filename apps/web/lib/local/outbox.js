@@ -28,7 +28,7 @@
 import { getDb } from './db.js';
 import { getScopeUserId } from './scope.js';
 import { ensureScope } from './session-scope.js';
-import { safeRead, safeWrite } from './repos/_helpers.js';
+import { safeRead, safeWrite, readIn, writeIn } from './repos/_helpers.js';
 import { createReaderEventUuid, readerStatusBucket } from './knowledge-reader-status.js';
 
 export const OUTBOX_STATUS = Object.freeze({
@@ -103,7 +103,7 @@ async function enqueueReader(db, entry) {
   const body = parseBody(entry.request.body);
   const request = { ...entry.request, body: stringifyBody({ ...body, event_uuid: body.event_uuid || createReaderEventUuid() }) };
   let seq = null;
-  const written = await safeWrite(async () => db.transaction('rw', db.table('outbox'), async () => {
+  const written = await writeIn(db, async () => db.transaction('rw', db.table('outbox'), async () => {
     const rows = await db.table('outbox').filter(r => isReader(r) && readerItem(r) === readerItem(entry) && r.status !== OUTBOX_STATUS.synced).toArray();
     const last = rows.sort((a, b) => b.seq - a.seq)[0];
     const stamp = new Date().toISOString();
@@ -137,9 +137,9 @@ async function enqueueReader(db, entry) {
 // Upgrade legacy bodies and mark the attempt in one durable transaction BEFORE
 // fetch. Read back because safeWrite absorbs failures. Re-read the current tail
 // body rather than sending a stale replay snapshot after a concurrent enqueue.
-async function prepareReader(seq, now) {
+async function prepareReader(db, seq, now) {
   let prepared = null;
-  const written = await safeWrite(async db => db.transaction('rw', db.table('outbox'), async () => {
+  const written = await writeIn(db, async () => db.transaction('rw', db.table('outbox'), async () => {
     const current = await db.table('outbox').get(seq);
     if (!current || current.status !== OUTBOX_STATUS.pending || readerRejected(current) || current.knowledge_superseded) return;
     const earlier = await db.table('outbox').filter(r => isOrderedKnowledge(r) && readerItem(r) === readerItem(current)
@@ -153,7 +153,7 @@ async function prepareReader(seq, now) {
     await db.table('outbox').put(prepared);
   }));
   if (written !== true || !prepared) return null;
-  const persisted = await safeRead(db => db.table('outbox').get(seq), null);
+  const persisted = await readIn(db, () => db.table('outbox').get(seq), null);
   return persisted?.status === OUTBOX_STATUS.inFlight && persisted.knowledge_attempted
     && persisted.request.body === prepared.request.body ? persisted : null;
 }
@@ -255,22 +255,30 @@ export async function enqueue({ entity, op, ref_id = null, request, dedupeBucket
   return resultSeq;
 }
 
-/** List pending entries (status='pending') sorted by seq ASC. */
-export async function listPending() {
-  return safeRead(async (db) => {
+async function listPendingIn(db) {
+  return readIn(db, async () => {
     const rows = await db.table('outbox').filter((r) => r.status === OUTBOX_STATUS.pending).toArray();
     rows.sort((a, b) => a.seq - b.seq);
     return rows;
   }, []);
 }
 
-/** List dead-letter entries — caller drives the inspector UI from this. */
-export async function listDead() {
-  return safeRead(async (db) => {
+async function listDeadIn(db) {
+  return readIn(db, async () => {
     const rows = await db.table('outbox').filter((r) => r.status === OUTBOX_STATUS.dead).toArray();
     rows.sort((a, b) => b.seq - a.seq);
     return rows;
   }, []);
+}
+
+/** List pending entries (status='pending') sorted by seq ASC. */
+export async function listPending() {
+  return safeRead((db) => listPendingIn(db), []);
+}
+
+/** List dead-letter entries — caller drives the inspector UI from this. */
+export async function listDead() {
+  return safeRead((db) => listDeadIn(db), []);
 }
 
 /** Count of entries waiting on the wire. */
@@ -283,8 +291,8 @@ export async function deadCount() {
   return safeRead(async (db) => db.table('outbox').filter((r) => r.status === OUTBOX_STATUS.dead).count(), 0);
 }
 
-async function markStatus(seq, patch, nowMs) {
-  await safeWrite(async (db) => db.transaction('rw', db.table('outbox'), async () => {
+async function markStatus(db, seq, patch, nowMs) {
+  await writeIn(db, async () => db.transaction('rw', db.table('outbox'), async () => {
     const cur = await db.table('outbox').get(seq);
     if (!cur) return;
     if (isReader(cur) && patch.knowledge_rejected) {
@@ -305,8 +313,8 @@ async function markStatus(seq, patch, nowMs) {
  * before it is marked synced/pending/dead. Recover those interrupted rows on
  * every replay so reconnecting the iPhone does not leave mutations stranded.
  */
-async function recoverInFlight(include) {
-  await safeWrite(async (db) => db.transaction('rw', db.table('outbox'), async () => {
+async function recoverInFlight(db, include) {
+  await writeIn(db, async () => db.transaction('rw', db.table('outbox'), async () => {
     const rows = await db.table('outbox').filter((r) => r.status === OUTBOX_STATUS.inFlight && include(r)).toArray();
     if (!rows.length) return;
     const now = new Date().toISOString();
@@ -380,7 +388,11 @@ export async function retry(seq) {
  * end of every replay cycle.
  */
 export async function gcSynced(now = Date.now()) {
-  await safeWrite(async (db) => {
+  await safeWrite((db) => gcSyncedIn(db, now));
+}
+
+async function gcSyncedIn(db, now) {
+  await writeIn(db, async () => {
     const cutoff = new Date(now - SYNCED_TTL_MS).toISOString();
     const stale = await db
       .table('outbox')
@@ -456,11 +468,14 @@ async function _replayImpl({
   const db = getDb();
   if (!db || !userId) return { attempted: 0, synced: 0, failed: 0, dead: 0 }; // signed out: replay stops, entries stay
 
-  await recoverInFlight(include);
-  const pending = (await listPending()).filter(include);
+  // Every status write below is bound to `db`, the database of the user this
+  // replay started for: an account switch while a request is in flight must not
+  // touch the next user's queue (sequence numbers restart per database).
+  await recoverInFlight(db, include);
+  const pending = (await listPendingIn(db)).filter(include);
   const summary = { attempted: 0, synced: 0, failed: 0, dead: 0 };
 
-  const blockedKnowledge = new Set((await listDead()).filter(isBridge).map(r => r.ref_id));
+  const blockedKnowledge = new Set((await listDeadIn(db)).filter(isBridge).map(r => r.ref_id));
   for (let entry of pending) {
     // The scope changed under us (sign-out / account switch): stop; nothing is sent under another session.
     if (getScopeUserId() !== userId) break;
@@ -476,13 +491,13 @@ async function _replayImpl({
       if (earlier) { blockedKnowledge.add(entry.ref_id); summary.blocked = (summary.blocked || 0) + 1; continue; }
     }
     if (isReader(entry)) {
-      entry = await prepareReader(entry.seq, now);
+      entry = await prepareReader(db, entry.seq, now);
       if (!entry) continue;
     }
     summary.attempted += 1;
 
     if (isLegacyUnversionedGoalColumnPatch(entry)) {
-      await markStatus(entry.seq, {
+      await markStatus(db, entry.seq, {
         status: OUTBOX_STATUS.dead,
         attempts: MAX_ATTEMPTS,
         last_attempt_at: new Date(now).toISOString(),
@@ -493,8 +508,14 @@ async function _replayImpl({
       continue;
     }
 
-    if (!isReader(entry)) await markStatus(entry.seq, { status: OUTBOX_STATUS.inFlight, ...(reliableKnowledge ? { knowledge_attempted: true } : {}) }, now);
+    if (!isReader(entry)) await markStatus(db, entry.seq, { status: OUTBOX_STATUS.inFlight, ...(reliableKnowledge ? { knowledge_attempted: true } : {}) }, now);
     notify();
+    // Last check before the wire: a sign-out during the preparation above leaves the entry queued.
+    if (getScopeUserId() !== userId) {
+      await markStatus(db, entry.seq, { status: OUTBOX_STATUS.pending, ...(isReader(entry) ? { knowledge_ambiguous: !!entry.knowledge_ambiguous } : {}) }, now);
+      summary.attempted -= 1;
+      break;
+    }
 
     let ok = false;
     let error = null;
@@ -550,7 +571,7 @@ async function _replayImpl({
 
     const stamp = new Date(now).toISOString();
     if (ok) {
-      await markStatus(entry.seq, {
+      await markStatus(db, entry.seq, {
         status: OUTBOX_STATUS.synced,
         last_attempt_at: stamp,
         last_error: null,
@@ -572,14 +593,14 @@ async function _replayImpl({
           knowledge_ambiguous: !durablyRejected && (!!entry.knowledge_ambiguous || (!terminal && res?.status !== 401)),
           retryable: !durablyRejected && (!terminal || !!entry.knowledge_ambiguous) });
       }
-      await markStatus(entry.seq, next, now);
+      await markStatus(db, entry.seq, next, now);
       if (next.status === OUTBOX_STATUS.dead) summary.dead += 1;
       else summary.failed += 1;
     }
     notify();
   }
 
-  await gcSynced(now);
+  await gcSyncedIn(db, now);
   notify();
   return summary;
 }

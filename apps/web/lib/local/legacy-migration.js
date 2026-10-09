@@ -48,7 +48,14 @@ function hasLegacyKeys(storage) {
   } catch { return false; }
 }
 
-function moveDurableKeys(storage, userId) {
+/**
+ * Move the unsuffixed device-only keys into `userId`'s durable namespace.
+ * Idempotent (a legacy key is only ever moved, never deleted while unmoved),
+ * so it is safe to run at every verified sign-in until nothing is left.
+ */
+export function moveLegacyDurableKeys(userId, storage = globalThis.localStorage) {
+  if (!isUserId(userId)) return 0;
+  let moved = 0;
   for (const key of LEGACY_DURABLE_KEYS) {
     try {
       const value = storage?.getItem(key);
@@ -56,8 +63,10 @@ function moveDurableKeys(storage, userId) {
       const target = durableStorageKey(key, userId);
       if (storage.getItem(target) == null) storage.setItem(target, value);
       storage.removeItem(key);
+      moved += 1;
     } catch { /* leave the legacy key in place; retried on the next run */ }
   }
+  return moved;
 }
 
 function removeLegacyCaches(storage) {
@@ -96,6 +105,8 @@ async function copyLegacyOutbox(db, userId) {
     await legacy.open();
     const rows = (await legacy.table('outbox').filter((r) => r.status !== 'synced').toArray()).sort((a, b) => a.seq - b.seq);
     await db.transaction('rw', db.table('outbox'), db.table('meta'), async () => {
+      // Another tab may have copied first; transactions on this database serialize, so this check is decisive.
+      if (await db.table('meta').get(META_KEY)) return;
       for (const row of rows) {
         const { seq, ...rest } = row;
         await db.table('outbox').add({
@@ -118,8 +129,18 @@ async function copyLegacyOutbox(db, userId) {
  * function (injected to avoid a module cycle). Returns
  * `{ status: 'none'|'deferred'|'done'|'unavailable', quarantined, copied }`.
  */
-export async function runLegacyMigration({ userId, verified = true, replay, storage = globalThis.localStorage } = {}) {
+export async function runLegacyMigration(options = {}) {
+  const { userId, verified = true } = options;
   if (!verified || !isUserId(userId)) return { status: 'unavailable', quarantined: 0, copied: 0 };
+  // One tab at a time where Web Locks exist; the journal checks inside each
+  // transaction keep the steps idempotent where they do not.
+  if (globalThis.navigator?.locks?.request) {
+    return navigator.locks.request(`osborn-pa-legacy-migration:${userId}`, () => migrate(options));
+  }
+  return migrate(options);
+}
+
+async function migrate({ userId, replay, storage = globalThis.localStorage }) {
   const db = getDbForUser(userId);
   if (!db) return { status: 'unavailable', quarantined: 0, copied: 0 };
 
@@ -137,8 +158,9 @@ export async function runLegacyMigration({ userId, verified = true, replay, stor
       meta = { key: META_KEY, stage: STAGES.copied, copied, copied_at: new Date().toISOString() };
       await db.table('meta').put(meta);
     }
-    moveDurableKeys(storage, userId);
   }
+  // Resumable on its own: runs at every stage until the migration is done.
+  moveLegacyDurableKeys(userId, storage);
 
   if (meta.stage === STAGES.copied) {
     const legacyPending = () => db.table('outbox').filter((r) => r.legacy_migrated && (r.status === 'pending' || r.status === 'in_flight')).count();
@@ -150,20 +172,25 @@ export async function runLegacyMigration({ userId, verified = true, replay, stor
     }
     if ((await legacyPending()) > 0) return { status: 'deferred', quarantined: 0, copied: meta.copied || 0 };
 
-    const dead = await db.table('outbox').filter((r) => r.legacy_migrated && r.status === 'dead').toArray();
     await db.transaction('rw', db.table('outbox'), db.table('quarantine'), db.table('meta'), async () => {
+      const current = await db.table('meta').get(META_KEY);
+      if (current?.stage !== STAGES.copied) return; // another tab already quarantined
+      const dead = await db.table('outbox').filter((r) => r.legacy_migrated && r.status === 'dead').toArray();
       const stamp = new Date().toISOString();
       for (const row of dead) {
         const { seq, ...rest } = row;
         await db.table('quarantine').add({ ...rest, outbox_seq: seq, quarantined_at: stamp });
         await db.table('outbox').delete(seq);
       }
-      await db.table('meta').put({ ...meta, stage: STAGES.quarantined, quarantined: dead.length, quarantined_at: stamp });
+      await db.table('meta').put({ ...current, stage: STAGES.quarantined, quarantined: dead.length, quarantined_at: stamp });
     });
     meta = await db.table('meta').get(META_KEY);
   }
 
   if (meta.stage === STAGES.quarantined) {
+    if (moveLegacyDurableKeys(userId, storage) === 0 && LEGACY_DURABLE_KEYS.some((k) => { try { return storage?.getItem(k) != null; } catch { return false; } })) {
+      return { status: 'deferred', quarantined: meta.quarantined || 0, copied: meta.copied || 0 }; // storage write failed; keep the legacy keys
+    }
     removeLegacyCaches(storage);
     const exists = await legacyDbExists();
     if (exists && !(await deleteLegacyDb())) return { status: 'deferred', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
