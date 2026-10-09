@@ -98,7 +98,7 @@ describe('trust-boundary request synthesis', () => {
     expect(defaultArgument({ name: 'p_device', type: 'uuid' }, 'B')).toBe('$B.device');
     expect(defaultArgument({ name: 'p_saved_ids', type: 'uuid[]' }, 'A')).toEqual(['$A.saved']);
     expect(defaultArgument({ name: 'p_input', type: 'jsonb' }, 'A')).toMatchObject({ saved_id: '$A.saved', job_id: '$A.job' });
-    expect(defaultArgument({ name: 'p_query', type: 'text' }, 'A')).toBe('$A.secret');
+    expect(defaultArgument({ name: 'p_query', type: 'text' }, 'A')).toBe('$A.needle');
     expect(defaultArgument({ name: 'p_after', type: 'uuid' }, 'A')).toBeNull();
   });
   it('aims every identifier at A by default, without narrowing list filters in the query', async () => {
@@ -109,6 +109,6 @@ describe('trust-boundary request synthesis', () => {
     for (const key of ['workspace_id', 'workspaceId', 'workspace', 'tag', 'folder', 'status', 'type']) expect(probe.query[key]).toBeUndefined();
     expect(probe.body.user_id).toBe('$A.id');
     expect(probe.params.id).toBe('$A.saved');
-    expect(defaultRequest('B').query.q).toBe('$B.secret');
+    expect(defaultRequest('B').query.q).toBe('$B.needle');
   });
 });

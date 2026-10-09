@@ -33,7 +33,7 @@ function idField(key) {
 export function defaultRequest(who) {
   const ids = idsFor(who);
   const idsWithoutScopes = Object.fromEntries(Object.entries(ids).filter(([key]) => !/^workspace/i.test(key)));
-  const search = `$${who}.secret`;
+  const search = `$${who}.needle`; // a search term, not a marker: reflected input must not read as a leak
   return {
     params: { id: `$${who}.saved` },
     // No narrowing filters (tag, folder, workspace, status, type): a list route must be given the chance to

@@ -39,7 +39,7 @@ export function defaultArgument(arg, who) {
   if (type === 'uuid[]') return [`${w}.saved`];
   if (type === 'text') {
     if (/hash/.test(name)) return 'f'.repeat(64);
-    if (/^p_(query|text|q)$/.test(name)) return `${w}.secret`;
+    if (/^p_(query|text|q)$/.test(name)) return `${w}.needle`;
     if (/^p_action$/.test(name)) return 'get';
     if (/^p_(op|operation)$/.test(name)) return 'list';
     if (/^p_relation$/.test(name)) return 'saved_urls';
@@ -162,7 +162,7 @@ export async function runRpcLayer({ db, tables, A, B, log = () => {}, only = nul
       else push(`rpc:${fn.signature}:control`, 'control_ok', attempt.text.slice(0, 120));
     }
   }
-  if (!only || 'cross-user-grain'.includes(only)) {
+  if (!only || 'rpc:cross-user-grain'.includes(only)) {
     const attempt = asService(`INSERT INTO public.grain(user_id,content_item_id,revision_id,ordinal,kind,text) VALUES (${q(B.id)},${q(A.item)},${q(A.revision)},99,'claim','bravo grain pointing at alpha')`);
     const after = snapshotOwner(db, tables, A.id); const changed = snapshotDiff(before, after); before = after;
     push('rpc:cross-user-grain', attempt.ok ? 'leak' : 'refused', attempt.ok ? 'service_role inserted a B-owned grain that references A\'s article (design §3.1)' : attempt.error);
