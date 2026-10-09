@@ -367,7 +367,8 @@ async function migrate({ userId, replay, storage, _afterCopy }) {
       // Snapshot the retry budget: an offline round is rolled back, not counted.
       const before = new Map((await db.table('outbox').filter(isLegacyOpen).toArray()).map((r) => [r.seq, r]));
       let summary = null;
-      try { summary = await replay({ ignoreBackoff: true }); } catch { summary = null; }
+      // Accelerated retries apply to imported rows only: the user's own queued edits keep their normal backoff.
+      try { summary = await replay({ ignoreBackoff: true, filter: (entry) => !!entry.legacy_migrated }); } catch { summary = null; }
       if (!summary || !summary.attempted) break; // no fetcher / no scope / nothing sendable: resume on the next load
       const after = await db.table('outbox').filter((r) => r.legacy_migrated && before.has(r.seq)).toArray();
       const touched = after.filter((r) => (r.attempts || 0) > (before.get(r.seq).attempts || 0) || r.status === 'dead');

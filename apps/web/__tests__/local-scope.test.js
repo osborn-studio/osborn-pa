@@ -338,6 +338,25 @@ describe('ensureScope', () => {
 });
 
 describe('signOutAndClear (account page)', () => {
+  it('clears the scope before anything awaits, and nothing re-resolves the still-live session meanwhile', async () => {
+    const auth = stubAuth({ user: A });
+    _configureSessionScopeForTests({ auth });
+    await ensureScope();
+    let finish;
+    auth.signOut = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
+    const run = signOutAndClear({ auth });
+    expect(getScopeUserId()).toBeNull(); // synchronously, before the IndexedDB purge or the logout request
+    // A late response for A arrives while the purge/logout is in flight: the requester check fails,
+    // and even a direct scoped write is a no-op. Nothing of A comes back into localStorage.
+    expect(scopedSetItem('humaner_notion_goals_cache', 'A-late')).toBe(false);
+    expect(await ensureScope()).toEqual({ userId: null, verified: false }); // not re-resolved during sign-out
+    expect(auth.getUser).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(`humaner_notion_goals_cache:${A}`)).toBeNull();
+    await vi.waitFor(() => expect(auth.signOut).toHaveBeenCalled()); // the purge finished; the logout request is in flight
+    finish(); await run;
+    expect(localStorage.getItem(`humaner_notion_goals_cache:${A}`)).toBeNull();
+  });
+
   it('clears caches and scope before ending the session, keeping the outbox', async () => {
     const auth = stubAuth({ user: A });
     _configureSessionScopeForTests({ auth });

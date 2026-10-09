@@ -475,7 +475,9 @@ async function _replayImpl({
   now = Date.now(),
   ignoreBackoff = false,
   readerTimeoutMs = 30_000,
-} = {}, include = () => true) {
+  filter = null, // optional predicate: only matching entries are considered (e.g. the legacy migration's imported rows)
+} = {}, includePass = () => true) {
+  const include = typeof filter === 'function' ? (entry) => includePass(entry) && filter(entry) : includePass;
   if (!fetcher) return { attempted: 0, synced: 0, failed: 0, dead: 0 };
   if (!getScopeUserId()) await ensureScope();
   const userId = getScopeUserId();

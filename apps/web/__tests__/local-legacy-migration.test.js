@@ -235,6 +235,7 @@ describe('runLegacyMigration', () => {
     const sent = [];
     const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done', copied: 1 });
+    await replay({ fetcher }); // the user's own edit goes out with ordinary replay (LocalScopeBoot flushes after a done migration)
     expect(sent).toEqual(['legacy', 'newer']); // the older change never overwrites the newer one
     const rows = (await getDbForUser(A).table('outbox').toArray()).sort((a, b) => a.seq - b.seq);
     expect(rows.map((r) => [r.seq < 0, !!r.legacy_migrated, r.status])).toEqual([[true, true, 'synced'], [false, false, 'synced']]);
@@ -270,10 +271,11 @@ describe('runLegacyMigration', () => {
     const second = await replay({ fetcher });
     expect(second.attempted).toBe(0); expect(second.deferred_legacy).toBeTruthy();
     expect(sent).toEqual([]);
-    // The migration copies, then its replay flushes both in order; afterwards ordinary replay is free.
+    // The migration copies and replays the import; afterwards ordinary replay is free and sends the user's edit.
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done', copied: 1 });
+    expect(sent).toEqual(['legacy']);
+    expect(await replay({ fetcher })).toMatchObject({ attempted: 1, synced: 1 });
     expect(sent).toEqual(['legacy', 'newer']);
-    expect(await replay({ fetcher })).toEqual({ attempted: 0, synced: 0, failed: 0, dead: 0 });
   });
 
   it('ordinary replay is not held up by legacy data another account has claimed', async () => {
@@ -317,6 +319,7 @@ describe('runLegacyMigration', () => {
     const sent = [];
     const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done' });
+    await replay({ fetcher });
     expect(sent).toEqual(['legacy', 'latest']); // the latest intent reaches the server last
   });
 
@@ -349,8 +352,9 @@ describe('runLegacyMigration', () => {
     expect((await replay({ fetcher })).deferred_legacy).toBeTruthy();
     // ...the migration proceeds with the IndexedDB claim and completes...
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done', copied: 1 });
-    expect(fetcher).toHaveBeenCalledTimes(2);
-    // ...and ordinary replay is free afterwards.
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    // ...and ordinary replay is free afterwards (sends the user's own edit).
+    expect(await replay({ fetcher })).toMatchObject({ attempted: 1, synced: 1 });
     expect(await replay({ fetcher })).toEqual({ attempted: 0, synced: 0, failed: 0, dead: 0 });
     // Another account cannot adopt a source claimed in the legacy database either (A's migration of
     // a legacy source still pending; the claim row lives in that database).
@@ -400,7 +404,10 @@ describe('runLegacyMigration', () => {
       return { ok: true, status: 200 };
     });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done', copied: 1 });
-    expect(sent).toEqual(['legacy', 'other-record', 'legacy', 'newer']); // g1's newer change never precedes its legacy retry
+    expect(sent).toEqual(['legacy', 'legacy']); // only the import is retried by the migration
+    await replay({ fetcher });
+    expect(sent).toEqual(['legacy', 'legacy', 'newer', 'other-record']); // the user's rows in enqueue order; g1's newer change never precedes its legacy retry
+    expect(sent.indexOf('newer')).toBeGreaterThan(sent.lastIndexOf('legacy'));
   });
 
   it('mutations an old tab writes after the snapshot are imported, never lost; rows already copied are gone from its view', async () => {
@@ -504,6 +511,7 @@ describe('runLegacyMigration', () => {
     const sent = [];
     const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done' });
+    await replay({ fetcher });
     expect(sent).toEqual(['legacy', 'newer']); // the import first, the user's own later edit last — never merged into it
   });
 
@@ -538,6 +546,18 @@ describe('runLegacyMigration', () => {
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done' });
     expect(sent.filter((o) => o)).toEqual(['v2']); // the stale v1 was never sent
     expect(await legacyOutboxCount()).toBe(0);
+  });
+
+  it('accelerated migration retries touch imported rows only; the user\'s own queued edits keep their backoff', async () => {
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: request('g1') }] });
+    setScope({ userId: A, verified: true });
+    const { enqueue } = await import('../lib/local/outbox.js');
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g9', request: { url: '/api/life/goals?id=g9', method: 'PATCH', headers: {}, body: {} } });
+    const unavailable = vi.fn(async () => ({ ok: false, status: 503 }));
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: unavailable }) })).toMatchObject({ status: 'done', quarantined: 1 });
+    expect(unavailable.mock.calls.map(([url]) => url)).toEqual(['/api/life/goals?id=g1', '/api/life/goals?id=g1', '/api/life/goals?id=g1']); // g9 never tried here
+    const own = (await getDbForUser(A).table('outbox').toArray()).find((r) => r.ref_id === 'g9');
+    expect(own).toMatchObject({ status: 'pending', attempts: 0 });
   });
 
   it('with nothing legacy present marks itself done without replaying', async () => {
