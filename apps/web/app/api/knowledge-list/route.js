@@ -96,11 +96,14 @@ export async function GET(request) {
     const machine = await featureEnabled("BRAIN_MACHINE_ENABLED", userId);
     const lexicalHits = serviceDb ? await searchKnowledge(serviceDb, userId, q, searchFilters, { machine }) : null;
     // Semantically related articles (knowledge loop item 7) follow the keyword hits; the list
-    // filters below apply to both. Any embedding or retrieval failure keeps keyword-only results.
-    let searchHits = lexicalHits;
+    // filters below apply to both. Any embedding or retrieval failure keeps keyword-only results;
+    // a spend refusal (today's embedding quota used up, design §3.5) is reported alongside them so
+    // the Reader can say why the semantic half is missing instead of showing silently fewer results.
+    let searchHits = lexicalHits, semanticQuota = null;
     if (lexicalHits) {
       let semantic;
-      try { semantic = await semanticHits(serviceDb, userId, q, { filters: searchFilters, machine, exclude: new Set(lexicalHits.map((hit) => hit.saved_id)) }); } catch { semantic = []; }
+      try { semantic = await semanticHits(serviceDb, userId, q, { filters: searchFilters, machine, exclude: new Set(lexicalHits.map((hit) => hit.saved_id)) }); }
+      catch (error) { semantic = []; if (error?.spend) semanticQuota = { code: error.code, message: error.code === "SPEND_LIMIT" ? "今日额度已用完" : "额度不可用" }; }
       searchHits = [...lexicalHits, ...semantic];
     }
     const searchIds = searchHits ? (searchHits.length ? searchHits.map((hit) => hit.saved_id) : [NO_MATCH]) : null;
@@ -223,7 +226,7 @@ export async function GET(request) {
       pages: Math.ceil((count || 0) / limit),
       pending_review_count: metadata.pendingReviewCount,
       counts_as_of: searchHits ? new Date().toISOString() : totals.asOf,
-      search: searchHits ? { ranked: true, matched: searchHits.length } : (q ? { ranked: false } : null),
+      search: searchHits ? { ranked: true, matched: searchHits.length, ...(semanticQuota ? { semantic_quota: semanticQuota } : {}) } : (q ? { ranked: false } : null),
       metadata_as_of: metadata.asOf,
       metadata_ttl_seconds: 30,
       filters_complete: false,
