@@ -216,11 +216,13 @@ export async function enqueue({ entity, op, ref_id = null, request, dedupeBucket
     // same record again otherwise; the previous failure budget is moot).
     // Merge into the NEWEST matching row (highest seq): an imported legacy row with the same key
     // sits at a negative seq ahead of the user's later edit, and the latest intent must stay last.
+    // Imported legacy rows are excluded: a post-import edit stays a separate (later) entry, so an
+    // old tab's receipt for the legacy request can never acknowledge an edit that was not sent.
     const matching = await db2
       .table('outbox')
       .filter((row) =>
         (row.status === OUTBOX_STATUS.pending || row.status === OUTBOX_STATUS.dead)
-        && row.dedupe_key === dedupeKey,
+        && row.dedupe_key === dedupeKey && !row.legacy_migrated,
       )
       .toArray();
     const existing = matching.sort((a, b) => b.seq - a.seq)[0];
@@ -401,9 +403,14 @@ export async function gcSynced(now = Date.now()) {
 async function gcSyncedIn(db, now) {
   await writeIn(db, async () => {
     const cutoff = new Date(now - SYNCED_TTL_MS).toISOString();
+    // Imported legacy rows are the receipts the migration reconciles against the legacy database
+    // (so a mutation the old tab still lists as unsent is not replayed again): keep them until the
+    // migration is done and the legacy source deleted.
+    let migrationDone = true;
+    try { const meta = await db.table('meta').get('legacy_migration'); migrationDone = !meta || meta.stage === 'done'; } catch { migrationDone = true; }
     const stale = await db
       .table('outbox')
-      .filter((r) => r.status === OUTBOX_STATUS.synced && (r.updated_at || '') < cutoff)
+      .filter((r) => r.status === OUTBOX_STATUS.synced && (r.updated_at || '') < cutoff && (migrationDone || !r.legacy_migrated))
       .primaryKeys();
     if (stale.length) await db.table('outbox').bulkDelete(stale);
   });
