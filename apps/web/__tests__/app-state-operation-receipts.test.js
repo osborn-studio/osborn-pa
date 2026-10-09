@@ -78,11 +78,13 @@ for (const [method, handler] of [['GET', GET], ['PUT', PUT]]) describe(`${method
     mocks.user.mockResolvedValue({ data: { user: null } });
     await early(handler, request({ protocol: 'unknown', principal: 'bad', headers: { authorization: `Bearer ${token}`, 'x-cron-secret': 'cron' } }), 401, 'unauthorized');
   });
-  it('private bearer works; session wins over bearer owner', async () => {
+  it('private bearer works; another user\'s session next to the owner\'s bearer is a conflict (P0-b1, I9)', async () => {
     mocks.user.mockResolvedValue({ data: { user: null } });
     expect((await handler(request({ headers: { authorization: 'Bearer private', 'if-match': `"${REV}"` } }))).status).toBe(200);
     mocks.user.mockResolvedValue({ data: { user: { id: B } } }); mocks.db.mockClear();
-    await early(handler, request({ headers: { authorization: 'Bearer private' } }), 409, 'principal_changed');
+    await early(handler, request({ headers: { authorization: 'Bearer private' } }), 401, 'unauthorized');
+    mocks.db.mockClear();
+    await early(handler, request({}), 409, 'principal_changed');
   });
   it('rejects invalid key before DB', async () => { await early(handler, request({ key: 'other' }), 400, 'invalid_key'); });
 });

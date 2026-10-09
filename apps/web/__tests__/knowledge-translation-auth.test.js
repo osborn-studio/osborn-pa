@@ -20,5 +20,6 @@ it.each([GET,POST])('permits owner session/private integration only with flags o
   expect((await route(request('public'))).status).toBe(401);
   expect((await route(request('private'))).status).toBe(400);
   mock.session.mockResolvedValue({data:{user:{id:OWNER}}});expect((await route(request())).status).toBe(400);
-  mock.session.mockResolvedValue({data:{user:{id:OTHER}}});expect((await route(request('private'))).status).toBe(401);
+  mock.session.mockResolvedValue({data:{user:{id:OTHER}}});expect((await route(request('private'))).status).toBe(401);// P0-b1 (I9): conflict refusal
+  expect((await route(request())).status).toBe(401);
 });
