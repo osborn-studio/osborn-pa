@@ -17,9 +17,12 @@ export const EMBEDDING_INDEX = Object.freeze({ alpha: 1, bravo: 2 });
 function user(tag) {
   const id = randomUUID(), nonce = randomUUID().slice(0, 8);
   const secret = `${tag}-secret-${nonce}`;
+  // `needle` is a search term that only this user's content contains; it is deliberately NOT a marker,
+  // so a route that reflects the query string is not mistaken for a leak (the hits carry the markers).
+  const needle = `${tag}needle${nonce}`;
   return {
-    id, tag, nonce, email: `${tag}-${nonce}@synthetic.test`, password: `pw-${tag}-${nonce}`,
-    title: `${secret} title`, url: `https://${tag}-secret.synthetic.test/${nonce}`, body: `${secret} body text about ${tag}secret${nonce}. `.repeat(6),
+    id, tag, nonce, needle, email: `${tag}-${nonce}@synthetic.test`, password: `pw-${tag}-${nonce}`,
+    title: `${secret} title`, url: `https://${tag}-secret.synthetic.test/${nonce}`, body: `${secret} body text about ${tag}secret${nonce} ${needle}. `.repeat(6),
     goalTitle: `${secret} goal`, taskTitle: `${secret} task`, eventTitle: `${secret} event`, journal: `${secret} journal narrative`,
     stateMarker: `${secret} state`, settingMarker: `${secret} setting`, token: `${tag}${nonce}`.padEnd(43, 'x').slice(0, 43), channelId: `${secret}-telegram`,
     goal: randomUUID(), task: randomUUID(), event: randomUUID(), job: randomUUID(), device: randomUUID(), grant: randomUUID(), request: randomUUID(), workspace: randomUUID(),
@@ -27,7 +30,7 @@ function user(tag) {
   };
 }
 
-/** Strings that identify A's data and must never be visible to B (case-insensitive). */
+/** Strings that identify A's data and must never be visible to B (case-insensitive). `needle` is excluded on purpose. */
 export function markersOf(u) {
   return [u.title, u.url, `${u.tag}secret${u.nonce}`, u.goalTitle, u.taskTitle, u.eventTitle, u.journal, u.stateMarker, u.settingMarker, u.email, sha256(u.token), u.channelId, u.canonical]
     .filter(Boolean).map(m => m.toLowerCase());
@@ -72,7 +75,7 @@ export function seedUsers(db) {
     u.revision = db.sql(`SELECT current_revision_id FROM public.content_item WHERE id=${q(u.item)}`);
     u.canonical = db.sql(`SELECT canonical_id FROM public.content_item WHERE id=${q(u.item)}`);
     // The grain carries an embedding so the vector searches have something to find (and to leak).
-    db.sql(`INSERT INTO public.grain(user_id,content_item_id,revision_id,ordinal,kind,text,embedding) VALUES (${q(u.id)},${q(u.item)},${q(u.revision)},1,'claim',${q(`${u.tag}secret${u.nonce} grain claim`)},${q(unitVector(EMBEDDING_INDEX[u.tag]))}::vector);
+    db.sql(`INSERT INTO public.grain(user_id,content_item_id,revision_id,ordinal,kind,text,embedding) VALUES (${q(u.id)},${q(u.item)},${q(u.revision)},1,'claim',${q(`${u.tag}secret${u.nonce} grain claim ${u.needle}`)},${q(unitVector(EMBEDDING_INDEX[u.tag]))}::vector);
       INSERT INTO public.knowledge_reader_state(user_id,item_id,opened_at) VALUES (${q(u.id)},${q(u.item)},now());
       INSERT INTO brain_machine_private.job(id,user_id,saved_id,pins,model,recipe,authorized_at,expires_at,state)
         VALUES (${q(u.job)},${q(u.id)},${q(saved)},${qj({ saved_id: saved, item_id: u.item, revision_id: u.revision, capture_epoch: 1, workspace_id: null })},'deepseek-flash','pa-brain-machine/1',now(),now()+interval '1 day','pending');
