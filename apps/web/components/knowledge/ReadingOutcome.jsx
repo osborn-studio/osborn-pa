@@ -4,6 +4,7 @@
 // "useful", or a changed view / an action taken. Nothing here changes recommendations.
 import { useEffect, useRef, useState } from 'react';
 import { readLabellingMode, useLabellingMode, wasVerdictSeen } from './useLabellingMode.js';
+import { tooQuick } from '../../app/api/lib/knowledge/outcome-rules.js';
 
 const BEFORE = [['worth_reading', '值得读'], ['skim', '略读'], ['skip', '不读']];
 const AFTER = [['useful', '有用'], ['neutral', '一般'], ['not_useful', '没用']];
@@ -95,6 +96,8 @@ export default function ReadingOutcome({ savedId, onChange }) {
         {AFTER.map(([k, text]) => <button key={k} type="button" disabled={busy} aria-pressed={o?.after_label === k} style={chip(o?.after_label === k)} onClick={() => submit({ action: 'after', label: k, flags })}>{text}</button>)}
         {FLAGS.map(([f, text]) => <button key={f} type="button" disabled={busy} aria-checked={flags.includes(f)} role="checkbox" style={chip(flags.includes(f))} onClick={() => toggleFlag(f)}>{text}</button>)}
       </div>}
+      {state.loaded && tooQuick(o) && <p data-too-quick role="note" style={{ margin: 0, fontSize: 12.5, color: 'var(--text-muted, #8a97a8)' }}>
+        读后结果距读前判断不足 1 分钟，这一对暂不计入校准。读完后再点一次读后结果即可计入。</p>}
       {!state.loaded && !state.failed && <span role="status" style={{ fontSize: 12 }}>正在读取标注…</span>}
       {state.failed && <p role="alert" style={{ margin: 0, fontSize: 12.5 }}>标注读取失败。 <button type="button" style={chip(false)} onClick={() => setReload((n) => n + 1)}>重试</button></p>}
       {error && <p role="alert" style={{ margin: 0, fontSize: 12.5 }}>{error}</p>}

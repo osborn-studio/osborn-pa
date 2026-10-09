@@ -31,6 +31,7 @@ const access = (action, input, who = user) =>
   JSON.parse(sql(`SET ROLE service_role; SELECT public.brain_machine_access(${q(who)},${q(action)},${q(JSON.stringify(input))});`));
 const user = randomUUID(), other = randomUUID();
 const migration = '../../../supabase/migrations/20261008130000_knowledge_reading_outcome.sql';
+const minRead = '../../../supabase/migrations/20261009100000_knowledge_reading_min_read.sql';
 const rollback = '../../../supabase/rollbacks/20261008130000_knowledge_reading_outcome.sql';
 let created = false;
 try {
@@ -60,7 +61,7 @@ try {
     sql(file('../../../supabase/migrations/' + name));
   }
   sql(file('../../../supabase/migrations/20260928130000_brain_machine_article_status.sql'));
-  sql(file(migration)); sql(file(migration));
+  sql(file(migration)); sql(file(migration)); sql(file(minRead)); sql(file(minRead));
   const statusSql = (ids, who = user, role = 'service_role') =>
     `SET ROLE ${role}; SELECT public.brain_machine_article_status(${q(who)}::uuid, ARRAY[${ids.map(i => `${q(i)}::uuid`).join(',')}]::uuid[]);`;
   const status = (ids, who) => Object.fromEntries(JSON.parse(sql(statusSql(ids, who))).map(r => [r.saved_id, r]));
@@ -105,6 +106,10 @@ try {
   assert.equal(r.outcome.after_label, 'not_useful');
   r = outcome('after', { saved_id: analysed.saved, label: 'useful', flags: ['action_taken', 'changed_view', 'action_taken'] });
   assert.deepEqual([r.outcome.after_label, r.outcome.after_flags], ['useful', ['action_taken', 'changed_view']]);
+  // Within a minute of the before label the pair is recorded but does not count (item 9 follow-up).
+  assert.deepEqual(r.counts, { before: 1, after: 1, paired_blind: 0 });
+  sql(`UPDATE knowledge_reading_outcome SET before_at = before_at - interval '2 minutes' WHERE saved_id=${q(analysed.saved)}`);
+  r = outcome('after', { saved_id: analysed.saved, label: 'useful', flags: ['action_taken', 'changed_view'] });
   assert.deepEqual(r.counts, { before: 1, after: 1, paired_blind: 1 });
   assert.equal(sql(`SELECT after_verdict->>'conclusion' FROM knowledge_reading_outcome WHERE saved_id=${q(analysed.saved)}`), 'read');
   for (const bad of [{ label: 'great', flags: [] }, { label: 'useful', flags: ['liked'] }, { label: 'useful', flags: 'x' }]) {
