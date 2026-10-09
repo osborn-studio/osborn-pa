@@ -127,17 +127,23 @@ async function copyLegacyOutbox(db, userId) {
     await db.transaction('rw', db.table('outbox'), db.table('meta'), async () => {
       // Another tab may have copied first; transactions on this database serialize, so this check is decisive.
       if (await db.table('meta').get(META_KEY)) return;
-      for (const row of rows) {
+      // Legacy mutations are OLDER than anything already queued in this namespace (edits made under a
+      // provisional session before verification). Replay sends in seq order, so they get negative
+      // sequence numbers (-n … -1): before every existing row, in their original order.
+      rows.forEach((row, index) => {
         const { seq, ...rest } = row;
-        await db.table('outbox').add({
+        rows[index] = {
           ...rest,
+          seq: index - rows.length,
           user_id: userId,
           legacy_seq: seq,
           legacy_migrated: true,
-          // An interrupted in-flight attempt is unresolved; recoverInFlight semantics apply on replay.
-          status: row.status === 'in_flight' ? 'pending' : row.status,
-        });
-      }
+          // An interrupted in-flight attempt stays in_flight: replay's recoverInFlight marks it attempted
+          // and (for ordered knowledge) ambiguous, exactly as it would have in the legacy database.
+          status: row.status,
+        };
+      });
+      await db.table('outbox').bulkAdd(rows);
       await db.table('meta').put({ key: META_KEY, stage: STAGES.copied, copied: rows.length, copied_at: new Date().toISOString() });
     });
     return rows.length;

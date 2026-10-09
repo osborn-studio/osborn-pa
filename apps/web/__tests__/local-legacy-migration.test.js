@@ -213,6 +213,37 @@ describe('runLegacyMigration', () => {
     expect((await listQuarantine(A)).map((r) => r.legacy_seq).sort()).toEqual([1, 2, 3]);
   });
 
+  it('imported legacy mutations replay before changes already queued in the user\'s namespace', async () => {
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: { ...request('g1'), body: JSON.stringify({ done: true, origin: 'legacy' }) } }] });
+    // Under a provisional (offline) session the user already edited g1 again before verification.
+    setScope({ userId: A, verified: false });
+    const { enqueue } = await import('../lib/local/outbox.js');
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', headers: {}, body: { done: false, origin: 'newer' } } });
+    setScope({ userId: A, verified: true });
+    const sent = [];
+    const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done', copied: 1 });
+    expect(sent).toEqual(['legacy', 'newer']); // the older change never overwrites the newer one
+    const rows = (await getDbForUser(A).table('outbox').toArray()).sort((a, b) => a.seq - b.seq);
+    expect(rows.map((r) => [r.seq < 0, !!r.legacy_migrated, r.status])).toEqual([[true, true, 'synced'], [false, false, 'synced']]);
+  });
+
+  it('an interrupted in-flight Reader request is migrated as in_flight so replay recovers it as ambiguous', async () => {
+    const reader = { entity: 'knowledge', op: 'patch', ref_id: 'item-r', status: 'in_flight', attempts: 1, dedupe_key: 'knowledge:patch:item-r:read', request: { url: '/api/knowledge-read', method: 'POST', headers: {}, body: JSON.stringify({ id: 'item-r', status: 'read', event_uuid: 'u1' }) } };
+    await seedLegacy({ outbox: [reader] });
+    setScope({ userId: A, verified: true });
+    // Offline copy first: the row keeps its in_flight status.
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: null }) })).toMatchObject({ status: 'deferred' });
+    expect((await getDbForUser(A).table('outbox').toArray())[0]).toMatchObject({ status: 'in_flight', legacy_seq: 1 });
+    // Online: the server now says the request is terminally rejected — but delivery of the original
+    // attempt is unresolved, so the row is ambiguous (not definitively rejected) and cannot be discarded.
+    const fetcher = vi.fn(async () => ({ ok: false, status: 409, json: async () => ({ error: 'STALE_REVISION' }) }));
+    await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) });
+    const quarantined = await listQuarantine(A);
+    expect(quarantined).toHaveLength(1);
+    expect(quarantined[0]).toMatchObject({ knowledge_attempted: true, knowledge_ambiguous: true, knowledge_rejected: false });
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
