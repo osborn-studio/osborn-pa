@@ -53,9 +53,11 @@ export function applyEnvironment(env) {
 }
 
 function buildRequest({ NextRequest }, path, method, spec) {
-  const url = new URL(`http://127.0.0.1${path.replace(/\[(\w+)\]/g, (_, name) => encodeURIComponent(spec.params?.[name] ?? ''))}`);
+  // NextRequest normalizes a loopback IP to `localhost`; building on localhost keeps `origin` equal to the URL origin.
+  const url = new URL(`http://localhost${path.replace(/\[(\w+)\]/g, (_, name) => encodeURIComponent(spec.params?.[name] ?? ''))}`);
   for (const [key, value] of Object.entries(spec.query || {})) url.searchParams.set(key, Array.isArray(value) ? value.join(',') : String(value));
-  const headers = { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'trust-boundary-gate', ...(spec.headers || {}) };
+  // Same-origin like a browser fetch: session routes refuse cross-origin writes before any ownership check.
+  const headers = { accept: 'application/json', 'content-type': 'application/json', 'user-agent': 'trust-boundary-gate', origin: url.origin, ...(spec.headers || {}) };
   const init = { method, headers };
   if (!['GET', 'HEAD'].includes(method)) init.body = JSON.stringify(spec.body ?? {});
   return new NextRequest(url, init);
