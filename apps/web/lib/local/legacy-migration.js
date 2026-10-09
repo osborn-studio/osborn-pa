@@ -240,7 +240,9 @@ function placeByIntent(existing, rows) {
   const gapOf = (row) => {
     const at = intentStampOf(row);
     let lo = negativeTail;
-    if (at !== null) for (const r of sorted) { const rs = intentStampOf(r); if (!r.legacy_migrated && rs !== null && rs <= at) lo = Math.max(lo, r.seq); }
+    // Every row with a usable intent counts as a predecessor — including rows imported earlier, so
+    // successive late imports after a scoped edit keep their own order (1 → 1.5 → 1.75, never 1.25).
+    if (at !== null) for (const r of sorted) { const rs = intentStampOf(r); if (rs !== null && rs <= at) lo = Math.max(lo, r.seq); }
     const above = seqs.filter((q) => q > lo);
     // Below the negative tail the gap is capped at 0 (keys stay negative); otherwise it ends at the next key.
     const hi = Math.min(...(above.length ? [Math.min(...above)] : []), ...(lo < 0 ? [0] : [lo + 1]));
