@@ -1,7 +1,9 @@
 // Legacy direct writer only. Queue consumers have their own authorization and
 // retirement policy; this client does not fence them or certify a safe Vault.
+// The writer call acts as the owner: it carries OWNER_INTEGRATION_TOKEN when set (the registered
+// `service_principal:owner_integration`), else INTEGRATION_TOKEN (P0-c, design §3.2).
 function privateWriterToken() {
-  const token = process.env.INTEGRATION_TOKEN;
+  const token = process.env.OWNER_INTEGRATION_TOKEN?.trim() ? process.env.OWNER_INTEGRATION_TOKEN : process.env.INTEGRATION_TOKEN;
   if (!token?.trim()) return { blockedReason: "private_writer_not_configured" };
   if (token !== token.trim()) return { blockedReason: "private_writer_invalid_config" };
   if ([process.env.INBOX_TOKEN, process.env.NEXT_PUBLIC_INBOX_TOKEN].some((value) => value?.trim() === token)) {

@@ -14,15 +14,32 @@ function db(replies) {
 }
 
 describe("autoAnalysisEnabled", () => {
-  it("needs both the machine and the explicit IMA standing authorization, for the owner", async () => {
-    const on = { BRAIN_MACHINE_ENABLED: "owner", BRAIN_AUTO_ANALYSIS: "ima", OWNER_USER_ID: OWNER };
-    expect(await autoAnalysisEnabled(OWNER, on)).toBe(true);
-    expect(await autoAnalysisEnabled(OWNER, { ...on, BRAIN_AUTO_ANALYSIS: undefined })).toBe(false);
-    expect(await autoAnalysisEnabled(OWNER, { ...on, BRAIN_AUTO_ANALYSIS: "all" })).toBe(false);
-    expect(await autoAnalysisEnabled(OWNER, { ...on, BRAIN_MACHINE_ENABLED: undefined })).toBe(false);
-    // Per-user flags (feature-flag.js): another user is not covered by the owner's standing authorization.
-    expect(await autoAnalysisEnabled("00000000-0000-4000-8000-00000000000b", on)).toBe(false);
-    expect(await autoAnalysisEnabled(null, on)).toBe(false);
+  const OTHER = "00000000-0000-4000-8000-00000000000b";
+  const grants = new Set([`${OWNER}:brain_auto_analysis`]);
+  const hasFeature = vi.fn(async (user, feature) => grants.has(`${user}:${feature}`));
+  const on = { BRAIN_AUTO_ANALYSIS: "ima", OWNER_USER_ID: OWNER };
+  it("needs the explicit IMA standing authorization AND the user's brain_auto_analysis grant (P0-c §3.3)", async () => {
+    expect(await autoAnalysisEnabled(OWNER, on, { hasFeature })).toBe(true);
+    expect(hasFeature).toHaveBeenCalledWith(OWNER, "brain_auto_analysis");
+    expect(await autoAnalysisEnabled(OWNER, { ...on, BRAIN_AUTO_ANALYSIS: undefined }, { hasFeature })).toBe(false);
+    expect(await autoAnalysisEnabled(OWNER, { ...on, BRAIN_AUTO_ANALYSIS: "all" }, { hasFeature })).toBe(false);
+  });
+  it("another user is off until granted; the owner's env flag never covers them", async () => {
+    expect(await autoAnalysisEnabled(OTHER, on, { hasFeature })).toBe(false);
+    grants.add(`${OTHER}:brain_auto_analysis`);
+    expect(await autoAnalysisEnabled(OTHER, on, { hasFeature })).toBe(true);
+    grants.delete(`${OTHER}:brain_auto_analysis`);
+  });
+  it("fails closed on a missing user, a lookup error or a non-boolean answer", async () => {
+    expect(await autoAnalysisEnabled(null, on, { hasFeature })).toBe(false);
+    expect(await autoAnalysisEnabled("not-a-uuid", on, { hasFeature })).toBe(false);
+    expect(await autoAnalysisEnabled(OWNER, on, { hasFeature: async () => { throw new Error("db"); } })).toBe(false);
+    expect(await autoAnalysisEnabled(OWNER, on, { hasFeature: async () => "yes" })).toBe(false);
+  });
+  it("the env flag is checked before any grant lookup", async () => {
+    const probe = vi.fn(async () => true);
+    expect(await autoAnalysisEnabled(OWNER, { BRAIN_AUTO_ANALYSIS: "owner" }, { hasFeature: probe })).toBe(false);
+    expect(probe).not.toHaveBeenCalled();
   });
 });
 

@@ -15,10 +15,13 @@ import {
 import { answerTelegramCallback, sendTelegram } from "../lib/telegram";
 import { transcribeVoice, recognizeImage } from "../lib/stt";
 import { isSupportedDocument, parseDocument } from "../lib/knowledge/docparse.js";
+import { ownerIntegrationBearer } from "../lib/auth/owner-integration.js";
 
 export const maxDuration = 60; // Document download + parse + LLM classify needs time
 
-const INBOX_TOKEN = () => process.env.INTEGRATION_TOKEN || process.env.INBOX_TOKEN;
+// Server-to-server calls act as the owner through the owner_integration bearer (P0-c): never the
+// public INBOX_TOKEN, which only ever authorizes capture and is rotated independently.
+const OWNER_BEARER = () => ownerIntegrationBearer();
 const WEBHOOK_SECRET = () => process.env.TELEGRAM_WEBHOOK_SECRET;
 
 // ── Telegram webhook secret 验证 ────────────────────────────────────────────
@@ -55,8 +58,8 @@ function isAllowedTodayChat(chatId) {
 // ── 调用 /api/understand ────────────────────────────────────────────────────
 
 async function callUnderstand(text, chatId) {
-  const token = INBOX_TOKEN();
-  if (!token) throw new Error("INBOX_TOKEN 未配置");
+  const token = OWNER_BEARER();
+  if (!token) throw new Error("OWNER_INTEGRATION_TOKEN (or INTEGRATION_TOKEN) 未配置");
 
   // 优先用固定域名，避免 VERCEL_URL 每次部署变化导致调用失败
   const baseUrl = process.env.APP_URL
@@ -225,11 +228,12 @@ export async function POST(request) {
         }
 
         // Save to knowledge pipeline
-        const inboxToken = INBOX_TOKEN();
+        const ownerBearer = OWNER_BEARER();
+        if (!ownerBearer) throw new Error("OWNER_INTEGRATION_TOKEN (or INTEGRATION_TOKEN) 未配置");
         const appUrl = process.env.APP_URL || "https://osbornpa.com";
         const saveRes = await fetch(`${appUrl}/api/knowledge-save`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${inboxToken}` },
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${ownerBearer}` },
           body: JSON.stringify({
             type: "text",
             content: `# ${parsed.title}\n\n${parsed.content}`,

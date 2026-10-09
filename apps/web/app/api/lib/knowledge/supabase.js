@@ -191,26 +191,60 @@ export async function enqueue(article, scope = {}, client = null) {
   return data;
 }
 
+const OWNER_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
- * Dequeue pending articles for sync
+ * Non-owner rows pending in `articles_queue` must not exist (second-user design §3.3: a non-owner
+ * capture is canonical-only and never enqueues). Count them — never their content — so the owner
+ * sees the invariant break in the logs. Best effort: a counting failure never blocks the sync.
  */
-export async function dequeue(limit = 10) {
+async function observeNonOwnerQueueRows(sb, ownerUserId, log = console.warn) {
+  try {
+    const { count, error } = await sb
+      .from("articles_queue")
+      .select("id", { count: "exact", head: true })
+      .eq("status", "pending")
+      .neq("user_id", ownerUserId);
+    if (!error && typeof count === "number" && count > 0) {
+      log("[knowledge-sync] articles_queue has pending rows owned by a non-owner", { count });
+    }
+  } catch {
+    // observation only
+  }
+}
+
+/**
+ * Dequeue pending articles for sync.
+ *
+ * The consumer writes the OWNER's local vault, so only the owner's rows are dequeued
+ * (`user_id = OWNER_USER_ID`, §3.3). Without a configured owner nothing is dequeued: the
+ * materializer must never write another user's note into the owner's vault.
+ */
+export async function dequeue(limit = 10, { ownerUserId = process.env.OWNER_USER_ID, log } = {}) {
+  const owner = typeof ownerUserId === "string" && OWNER_UUID.test(ownerUserId.trim()) ? ownerUserId.trim() : null;
+  if (!owner) {
+    (log || console.warn)("[knowledge-sync] OWNER_USER_ID is not configured; nothing dequeued");
+    return [];
+  }
   const sb = getSupabase();
+  await observeNonOwnerQueueRows(sb, owner, log);
   const { data, error } = await sb
     .from("articles_queue")
     .select("*")
     .eq("status", "pending")
+    .eq("user_id", owner)
     .order("created_at", { ascending: true })
     .limit(limit);
 
   if (error) throw error;
   if (!data?.length) return [];
 
-  // Mark as processing
+  // Mark as processing (owner rows only, matching the select above)
   const ids = data.map((r) => r.id);
   await sb
     .from("articles_queue")
     .update({ status: "processing" })
+    .eq("user_id", owner)
     .in("id", ids);
 
   return data;

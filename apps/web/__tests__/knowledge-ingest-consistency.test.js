@@ -10,7 +10,8 @@ vi.mock('../app/api/lib/knowledge/legacy-capture-adapter.js', async importOrigin
 // Keep the real consumer policy, but make this machine's marker deterministic.
 vi.mock('node:fs', async importOriginal => ({ ...await importOriginal(), lstatSync: vi.fn(() => { throw Object.assign(new Error('absent'), { code: 'ENOENT' }); }) }));
 vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ integrationBearerAuth: vi.fn(() => true), imaConnectorBearer: vi.fn(() => false), imaConnectorScopeError: vi.fn(() => null) }));
-vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveUserIdOrOwner: vi.fn(async () => ({ userId: '11111111-1111-4111-8111-111111111111' })), buildScope: value => value }));
+vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveUserIdOrOwner: vi.fn(async () => ({ userId: '11111111-1111-4111-8111-111111111111' })),
+  resolveUserId: vi.fn(async () => ({ userId: null, source: null })), PRINCIPAL_CONFLICT: 'PRINCIPAL_CONFLICT', principalConflictError: () => new Error('PRINCIPAL_CONFLICT'), buildScope: value => value }));
 import { integrationBearerAuth } from '../app/api/lib/auth/integration-auth.js';
 import { POST } from '../app/api/knowledge-save/route.js';
 import { lstatSync } from 'node:fs';
@@ -63,13 +64,20 @@ describe('legacy ingest/consumer consistency', () => {
     lstatSync.mockImplementationOnce(() => { throw Object.assign(new Error('denied'), { code: 'EACCES' }); });
     expect(await save()).toMatchObject({ statusCode: 503, code: 'LEGACY_KNOWLEDGE_CONFIGURATION_ERROR' });
   });
-  it('routes only the eligible owner to canonical despite retired legacy consumer', async () => {
+  it('routes the eligible owner to canonical despite retired legacy consumer; a non-owner is canonical-only regardless (P0-c §3.3)', async () => {
     vi.stubEnv('KNOWLEDGE_LEGACY_INGEST_V2', 'owner');
     vi.stubEnv('KNOWLEDGE_LEGACY_CONSUMER_MODE', 'retired');
     expect(await save()).toEqual({ result: { status: 'queued' } });
-    expect(await save(other)).toMatchObject({ statusCode: 503 });
-    expect(saveLegacyCapture).toHaveBeenCalledOnce();
+    expect(await save(other)).toEqual({ result: { status: 'queued' } });
+    expect(saveLegacyCapture).toHaveBeenCalledTimes(2);
     expect(saveKnowledge).not.toHaveBeenCalled();
+  });
+  it('a non-owner never reaches the retired legacy consumer check: canonical before the 503', async () => {
+    vi.stubEnv('KNOWLEDGE_LEGACY_INGEST_V2', '');
+    vi.stubEnv('KNOWLEDGE_LEGACY_CONSUMER_MODE', 'retired');
+    expect(await save(other)).toEqual({ result: { status: 'queued' } });
+    expect(await save()).toMatchObject({ statusCode: 503 });
+    expect(saveLegacyCapture).toHaveBeenCalledOnce();
   });
   it('never falls back after a canonical refusal', async () => {
     vi.stubEnv('KNOWLEDGE_LEGACY_INGEST_V2', 'owner');
@@ -81,7 +89,7 @@ describe('legacy ingest/consumer consistency', () => {
 
 describe('HTTP legacy save boundary with real service dispatch', () => {
   const request = () => new Request('https://pa.invalid/api/knowledge-save', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer synthetic-legacy' }, body: JSON.stringify(payload),
   });
   it('returns retryable 503 instead of saved/queued, with private cache and CORS', async () => {
     vi.stubEnv('KNOWLEDGE_LEGACY_CONSUMER_MODE', 'retired');
