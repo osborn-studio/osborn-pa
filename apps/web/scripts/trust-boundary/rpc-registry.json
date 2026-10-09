@@ -664,7 +664,10 @@
   },
   "public.revoke_api_token(p_id uuid)": {
     "audience": "authenticated",
-    "reviewed": "session RPC: auth.uid() is the owner of the token (design §3.1 api_tokens)"
+    "reviewed": "session RPC: auth.uid() is the owner of the token (design §3.1 api_tokens)",
+    "probe_args": {
+      "p_id": "$A.apiToken"
+    }
   },
   "public.search_grains(p_user_id uuid, p_query text, p_limit integer)": {
     "audience": "authenticated",

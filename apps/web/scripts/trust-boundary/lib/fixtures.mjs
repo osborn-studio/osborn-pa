@@ -35,7 +35,8 @@ const secretOf = u => `${u.tag}-secret-${u.nonce}`;
 
 /** Strings that identify A's data and must never be visible to B (case-insensitive). `needle` is excluded on purpose. */
 export function markersOf(u) {
-  return [u.title, u.url, `${u.tag}secret${u.nonce}`, u.goalTitle, u.taskTitle, u.eventTitle, u.journal, u.workspaceName, u.stateMarker, u.settingMarker, u.email, sha256(u.token), u.channelId, u.canonical]
+  // secretOf(u) is the prefix of every seeded text (titles, notes, reasons, names), so any seeded row is detectable.
+  return [secretOf(u), u.title, u.url, `${u.tag}secret${u.nonce}`, u.goalTitle, u.taskTitle, u.eventTitle, u.journal, u.workspaceName, u.stateMarker, u.settingMarker, u.email, sha256(u.token), u.channelId, u.canonical]
     .filter(Boolean).map(m => m.toLowerCase());
 }
 
