@@ -7,7 +7,9 @@
 //   * limit reached        → SPEND_LIMIT; no limit row → SPEND_LIMIT_MISSING
 //   * accounting down      → SPEND_UNAVAILABLE (fail closed: no reservation, no call)
 // Refusals are LLMErrors of class 'config' (never fallback-eligible, never recorded as a provider
-// attempt). Settlement failures are logged and swallowed: the call already happened.
+// attempt). Accounting never outlives the request: a reservation is bounded by the caller's signal
+// and a short timeout (fail closed, SPEND_UNAVAILABLE), and settlement waits are bounded too — a
+// slow settle finishes in the background and its failure is logged, the call already happened.
 // Tests replace the gate (__setSpendGateForTests) with a permissive double; production always
 // uses the RPC-backed gate.
 import { LLMError } from './errors.js';
@@ -17,6 +19,8 @@ export const SPEND_REFUSAL_CODES = Object.freeze(['SPEND_LIMIT', 'SPEND_LIMIT_MI
 const STATUS = Object.freeze({ SPEND_LIMIT: 429, SPEND_LIMIT_MISSING: 403, SPEND_BOUND_UNAVAILABLE: 503, SPEND_UNAVAILABLE: 503 });
 export const isSpendRefusal = error => !!error && SPEND_REFUSAL_CODES.includes(error.code);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const ADMISSION_TIMEOUT_MS = 5000;   // reserve must answer within this (or the caller's budget)
+export const SETTLEMENT_WAIT_MS = 3000;     // how long a call waits for its settle/release to land
 
 export function spendRefusal(code, extra = {}) {
   return new LLMError(code, 'config', STATUS[code] || 503, { spend: true, ...extra });
@@ -76,21 +80,43 @@ export function __setSpendGateForTests(g) { gate = g || rpcGate(); }
 /** The production gate over an injected db loader (DB harnesses and unit tests of the policy). */
 export function rpcSpendGate(loadDb) { return rpcGate(loadDb); }
 
+function untilAbort(promise, signal) {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new Error('aborted'));
+    if (signal.aborted) return onAbort();
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(v => { signal.removeEventListener('abort', onAbort); resolve(v); },
+      e => { signal.removeEventListener('abort', onAbort); reject(e); });
+  });
+}
+const settleWait = ms => new Promise(resolve => { const t = setTimeout(resolve, ms); t.unref?.(); });
+
 /**
  * Reserve for one provider attempt. Resolves to a handle:
  *   settle(actualMicroCny) — success or billed failure with reported usage
  *   release()              — definite refusal that cannot have been billed (4xx auth/bad_request)
  *   keep()                 — unknown outcome (timeout, network, 5xx, no usage report): reservation stays
- * Rejects with a spend refusal LLMError; the caller must not contact the provider.
+ * Rejects with a spend refusal LLMError (or LLM_ABORTED when `signal` fires first); the caller must
+ * not contact the provider. `timeoutMs` bounds the reservation (default ADMISSION_TIMEOUT_MS); a
+ * reservation that lands after the bound simply stays reserved until reconciliation.
  */
-export async function admitAttempt({ userId, meter, bound, requestId, attemptNo }) {
-  const r = await gate.reserve({ userId, meter, bound, requestId, attemptNo });
+export async function admitAttempt({ userId, meter, bound, requestId, attemptNo, signal, timeoutMs = ADMISSION_TIMEOUT_MS }) {
+  const timeout = AbortSignal.timeout(Math.max(1, Math.min(timeoutMs, ADMISSION_TIMEOUT_MS)));
+  const guard = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  let r;
+  try { r = await untilAbort(gate.reserve({ userId, meter, bound, requestId, attemptNo }), guard); }
+  catch (error) {
+    if (signal?.aborted) throw new LLMError('LLM_ABORTED', 'aborted', 499);
+    if (timeout.aborted) throw spendRefusal('SPEND_UNAVAILABLE', { reason: 'timeout' });
+    throw error;
+  }
   const id = r?.reservationId ?? null;
   let closed = false;
-  const once = async (fn, what) => {
-    if (closed) return; closed = true;
-    if (!id) return;
-    try { await fn(); } catch { console.error(`[llm.spend] ${what} failed`); }
+  const once = (fn, what) => {
+    if (closed) return Promise.resolve(); closed = true;
+    if (!id) return Promise.resolve();
+    const run = (async () => { try { await fn(); } catch { console.error(`[llm.spend] ${what} failed`); } })();
+    return Promise.race([run, settleWait(SETTLEMENT_WAIT_MS)]);
   };
   return {
     reservationId: id, remaining: r?.remaining ?? null,

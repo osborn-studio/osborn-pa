@@ -110,14 +110,18 @@ export async function complete({ snapshot, task, messages, signal, validate, usa
     let adapted = messages.map(m => (m.role === 'system' ? { ...m, content: adaptedSystemPrompt(a, s.output, m.content) } : m));
     // Keyword-enforcing providers need the JSON instruction even when the caller sent no system message.
     if (s.output === 'json' && a.json_needs_keyword && !messages.some(m => m.role === 'system')) adapted = [{ role: 'system', content: JSON_KEYWORD_SENTENCE }, ...adapted];
-    // I8: reserve this attempt's upper bound before any provider contact. A refusal is final (not a
-    // provider attempt: no usage row, no fallback).
-    const spend = await admitAttempt({ userId, meter: 'llm_text', bound: attemptUpperBound(a, adapted), requestId: callId, attemptNo: n + 1 });
+    // I8: reserve this attempt's upper bound before any provider contact, within the caller's
+    // signal and the deadline. A refusal is final (not a provider attempt: no usage row, no fallback).
+    const spend = await admitAttempt({ userId, meter: 'llm_text', bound: attemptUpperBound(a, adapted), requestId: callId, attemptNo: n + 1,
+      signal: caller, timeoutMs: remaining });
     const settleFrom = parsed => {
       const actual = costMicroCny({ input: parsed?.inputTokens ?? null, output: parsed?.outputTokens ?? null }, a.price.input, a.price.output);
       return actual == null ? spend.keep() : spend.settle(actual);
     };
-    const timeout = AbortSignal.timeout(Math.min(a.attempt_timeout_ms, remaining));
+    // Accounting took time: re-measure the budget; too little left means nothing is sent (release).
+    const left = s.deadline_ms - (Date.now() - started);
+    if (left < 1000) { await spend.release(); break; }
+    const timeout = AbortSignal.timeout(Math.min(a.attempt_timeout_ms, left));
     const attemptSignal = AbortSignal.any([caller, timeout]);
     try {
       const key = providerKey(a.provider);

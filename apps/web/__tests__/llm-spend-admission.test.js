@@ -141,6 +141,43 @@ describe('complete — reservation per provider attempt', () => {
   });
 });
 
+describe('complete — accounting is bounded by the request', () => {
+  const hanging = () => ({ reserve: () => new Promise(() => {}), settle: async () => {}, release: async () => {} });
+  it('a stalled reservation fails closed within the deadline (SPEND_UNAVAILABLE), no provider call', async () => {
+    __setSpendGateForTests(hanging());
+    const base = await priced('classify');
+    const s = Object.freeze({ ...base, deadline_ms: 1200 });
+    vi.stubGlobal('fetch', vi.fn());
+    const t0 = Date.now();
+    await expect(complete({ snapshot: s, userId: USER, messages: [] })).rejects.toMatchObject({ code: 'SPEND_UNAVAILABLE', reason: 'timeout' });
+    expect(Date.now() - t0).toBeLessThan(3000);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('a caller abort during the reservation is LLM_ABORTED, no provider call', async () => {
+    __setSpendGateForTests(hanging());
+    const c = new AbortController();
+    vi.stubGlobal('fetch', vi.fn());
+    const p = complete({ snapshot: await priced('classify'), userId: USER, messages: [], signal: c.signal });
+    setTimeout(() => c.abort(), 20);
+    await expect(p).rejects.toMatchObject({ code: 'LLM_ABORTED', cls: 'aborted' });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('a reservation that eats the deadline is released and nothing is sent', async () => {
+    gate = recordingSpendGate({ refuse: () => new Promise(r => setTimeout(r, 400)) }); __setSpendGateForTests(gate);
+    const base = await priced('classify');
+    const s = Object.freeze({ ...base, deadline_ms: 1300 });
+    vi.stubGlobal('fetch', vi.fn());
+    await expect(complete({ snapshot: s, userId: USER, messages: [] })).rejects.toMatchObject({ code: 'LLM_ALL_FAILED' });
+    expect(gate.calls.map(c => c[0])).toEqual(['reserve', 'release']);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it('a slow settle does not hold the result hostage', async () => {
+    gate = recordingSpendGate(); const slow = gate.settle; gate.settle = (...a) => new Promise(r => setTimeout(() => r(slow(...a)), 60)); __setSpendGateForTests(gate);
+    vi.stubGlobal('fetch', vi.fn(async () => ok('{"a":1}')()));
+    expect((await complete({ snapshot: await priced('classify'), userId: USER, messages: [] })).json).toEqual({ a: 1 });
+  });
+});
+
 describe('production gate policy (rpcSpendGate over a fake db)', () => {
   const rpcDb = (impl = async () => ({ data: { ok: true, reservation_id: '22222222-2222-4222-8222-222222222222', remaining: 5, state: 'reserved' } })) => ({ rpc: vi.fn(impl) });
   it('refuses without a tenant (SPEND_LIMIT_MISSING) before touching the database', async () => {

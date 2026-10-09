@@ -9,9 +9,11 @@
 --                                      default; the old 3-argument overload is dropped so PostgREST
 --                                      resolution stays unambiguous.
 --   * knowledge_grain_job_defer      — a quota refusal returns the leased job to `queued` at
---                                      p_until (default: next UTC day) without counting the attempt:
---                                      the job's attempts is decremented and the claim's attempt
---                                      ledger row removed (it was never a paid attempt).
+--                                      p_until (default: next UTC day) and gives the article its
+--                                      retry back (attempts decremented). p_paid=false (refused
+--                                      before any paid call) also removes the claim's attempt ledger
+--                                      row; p_paid=true (extraction paid, embedding refused) keeps it
+--                                      as a 'retry' so the daily caps still count the paid call.
 --   * pre-deploy checks              — every user holding a feature_grant has llm_text and
 --                                      embedding limit rows, and every enabled model a task uses
 --                                      has prices (spec §3.5: no safe bound → refuse); otherwise
@@ -180,7 +182,8 @@ REVOKE ALL ON FUNCTION public.knowledge_grain_jobs_claim(integer, integer, integ
 GRANT EXECUTE ON FUNCTION public.knowledge_grain_jobs_claim(integer, integer, integer, integer) TO service_role;
 
 -- ── Defer on quota: back to queued at the window reset, attempt uncounted ──────────────────────
-CREATE OR REPLACE FUNCTION public.knowledge_grain_job_defer(p_user uuid, p_item uuid, p_token uuid, p_until timestamptz DEFAULT NULL)
+DROP FUNCTION IF EXISTS public.knowledge_grain_job_defer(uuid, uuid, uuid, timestamptz);
+CREATE OR REPLACE FUNCTION public.knowledge_grain_job_defer(p_user uuid, p_item uuid, p_token uuid, p_until timestamptz DEFAULT NULL, p_paid boolean DEFAULT false)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' SET timezone = 'UTC' AS $$
 DECLARE v_job public.knowledge_grain_job; v_until timestamptz; v_attempts integer;
 BEGIN
@@ -194,10 +197,15 @@ BEGIN
   UPDATE public.knowledge_grain_job SET state = 'queued', attempts = v_attempts, lease_token = NULL, lease_until = NULL,
     next_run_at = v_until, error_code = 'SPEND_LIMIT', updated_at = now()
     WHERE user_id = p_user AND item_id = p_item;
-  -- Not a paid attempt: it must not count against the deployment or per-user daily caps.
-  DELETE FROM public.knowledge_grain_attempt WHERE lease_token = p_token;
-  RETURN jsonb_build_object('ok', true, 'state', 'queued', 'attempts', v_attempts, 'next_run_at', v_until);
+  IF coalesce(p_paid, false) THEN
+    -- Extraction was paid: the claim stays in the daily-cap ledger as a retry.
+    UPDATE public.knowledge_grain_attempt SET outcome = 'retry', error_code = 'SPEND_LIMIT', finished_at = clock_timestamp() WHERE lease_token = p_token;
+  ELSE
+    -- Nothing was paid: it must not count against the deployment or per-user daily caps.
+    DELETE FROM public.knowledge_grain_attempt WHERE lease_token = p_token;
+  END IF;
+  RETURN jsonb_build_object('ok', true, 'state', 'queued', 'attempts', v_attempts, 'next_run_at', v_until, 'paid', coalesce(p_paid, false));
 END $$;
-REVOKE ALL ON FUNCTION public.knowledge_grain_job_defer(uuid, uuid, uuid, timestamptz) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.knowledge_grain_job_defer(uuid, uuid, uuid, timestamptz) TO service_role;
+REVOKE ALL ON FUNCTION public.knowledge_grain_job_defer(uuid, uuid, uuid, timestamptz, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.knowledge_grain_job_defer(uuid, uuid, uuid, timestamptz, boolean) TO service_role;
 COMMIT;
