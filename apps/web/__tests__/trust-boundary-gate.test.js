@@ -101,11 +101,14 @@ describe('trust-boundary request synthesis', () => {
     expect(defaultArgument({ name: 'p_query', type: 'text' }, 'A')).toBe('$A.secret');
     expect(defaultArgument({ name: 'p_after', type: 'uuid' }, 'A')).toBeNull();
   });
-  it('drives every route method under the four principals by default', async () => {
+  it('aims every identifier at A by default, without narrowing list filters in the query', async () => {
     const { defaultRequest, SHOTGUN_IDS } = await import('../scripts/trust-boundary/http-cases.mjs');
     const probe = defaultRequest('A');
-    for (const key of SHOTGUN_IDS) expect(probe.query[key]).toMatch(/^\$A\./);
+    for (const key of SHOTGUN_IDS) expect(probe.body[key]).toMatch(/^\$A\./);
+    for (const key of SHOTGUN_IDS.filter(k => !/^workspace/i.test(k))) expect(probe.query[key]).toMatch(/^\$A\./);
+    for (const key of ['workspace_id', 'workspaceId', 'workspace', 'tag', 'folder', 'status', 'type']) expect(probe.query[key]).toBeUndefined();
     expect(probe.body.user_id).toBe('$A.id');
     expect(probe.params.id).toBe('$A.saved');
+    expect(defaultRequest('B').query.q).toBe('$B.secret');
   });
 });
