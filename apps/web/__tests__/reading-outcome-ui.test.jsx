@@ -224,3 +224,18 @@ it('the calibration page offers a start-labelling entry that opens the Reader in
   const start = [...host.querySelectorAll('a')].find(a => a.textContent.includes('开始盲标'));
   expect(start?.getAttribute('href')).toBe('/knowledge?labelling=on');
 });
+
+it('consumes the labelling link once, so switching the mode off later sticks', async () => {
+  window.history.pushState({}, '', '/knowledge?labelling=on&open=x');
+  try {
+    const machine = { state: 'published', score: 75, verdict: 'read', label: '值得精读' };
+    await act(async () => root.render(<VerdictBadge machine={machine} savedId="s21" />));
+    expect(localStorage.getItem(LABELLING_KEY)).toBe('on');
+    expect(window.location.search).toBe('?open=x');
+    // The owner switches labelling off; a newly mounted consumer must not switch it back on.
+    await act(async () => { localStorage.setItem(LABELLING_KEY, 'off'); window.dispatchEvent(new Event('pa-labelling-mode')); });
+    await act(async () => root.render(<><VerdictBadge machine={machine} savedId="s21" /><VerdictBadge machine={machine} savedId="s22" /></>));
+    expect(localStorage.getItem(LABELLING_KEY)).toBe('off');
+    expect(host.querySelectorAll('[data-verdict]').length).toBe(2);
+  } finally { window.history.pushState({}, '', '/'); }
+});
