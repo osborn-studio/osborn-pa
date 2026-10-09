@@ -524,6 +524,22 @@ describe('runLegacyMigration', () => {
     expect(await legacyOutboxCount()).toBe(0);
   });
 
+  it('a row an old tab updates in place between the snapshot and the drain is not deleted; its newer payload wins', async () => {
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: { ...request('g1'), body: JSON.stringify({ origin: 'v1' }) } }, { ref_id: 'g2', request: request('g2') }] });
+    setScope({ userId: A, verified: true });
+    const oldTabEdit = async () => { const l = openLegacyDb(); await l.open(); await l.table('outbox').update(1, { request: { ...request('g1'), body: JSON.stringify({ origin: 'v2' }) }, updated_at: 'later' }); l.close(); };
+    // Offline copy; the old tab merges a newer edit into seq 1 right after our snapshot.
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: null }), _afterCopy: oldTabEdit })).toMatchObject({ status: 'deferred', copied: 2 });
+    // The drain skipped the changed seq 1; the reconcile that follows adopted its newer payload into our copy and only then drained it.
+    expect(await legacyOutboxCount()).toBe(0);
+    expect((await getDbForUser(A).table('outbox').toArray()).map((r) => JSON.parse(r.request.body).origin).filter(Boolean)).toEqual(['v2']);
+    const sent = [];
+    const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done' });
+    expect(sent.filter((o) => o)).toEqual(['v2']); // the stale v1 was never sent
+    expect(await legacyOutboxCount()).toBe(0);
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
