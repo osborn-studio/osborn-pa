@@ -278,6 +278,29 @@ async function markChainsBlockedByDeadPredecessor(db) {
   return blocked.length;
 }
 
+// Databases whose legacy copy stage is known to be complete (meta row present): final, memoized.
+const copyKnownDone = new WeakSet();
+
+/**
+ * True while this user's legacy outbox still has to be copied into `db`: the
+ * unsuffixed database exists, nobody else holds the claim, and the copy stage
+ * has not been journaled. Ordinary replay must not send anything in that state:
+ * the legacy rows are OLDER than whatever is queued here, and once a newer
+ * mutation has reached the server no sequence number can put the older one back
+ * in front of it. (Offline there is nothing to send anyway; on reconnect the
+ * verified scope triggers the copy, whose own replay then flushes both in order.)
+ */
+export async function legacyCopyPending(db, userId, storage = globalThis.localStorage) {
+  if (!db || !isUserId(userId) || copyKnownDone.has(db)) return false;
+  try {
+    if (await db.table('meta').get(META_KEY)) { copyKnownDone.add(db); return false; }
+    let claim = null;
+    try { claim = storage?.getItem(CLAIM_KEY) || null; } catch { claim = null; }
+    if (claim && claim !== userId) return false; // another account's legacy data; not ours to wait for
+    return await legacyDbExists();
+  } catch { return false; } // an unreadable journal must not wedge the queue
+}
+
 /** Rows in the user's quarantine store (never deleted automatically). */
 export async function listQuarantine(userId) {
   const db = getDbForUser(userId);
