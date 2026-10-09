@@ -1,16 +1,38 @@
 import { createHash } from 'node:crypto';
 import { currentBrainModel } from './model.js';
-import { featureEnabled } from '../auth/feature-flag.js';
+import { featureEnabled as hasFeatureGrant } from '../auth/feature-grant.js';
 
 // Standing owner authorization (owner decision 2026-09-28): every article newly imported by the
 // IMA connector is enqueued for cloud analysis without a Reader click. It is explicit and
 // revocable configuration — BRAIN_AUTO_ANALYSIS=ima — and covers only the connector import path;
 // historical articles and other channels still need the per-article Reader authorization.
 // The budget ledger and max_jobs on the cloud worker remain the spending limits.
-// Both switches are per-user feature flags (feature-flag.js): brain_machine and brain_auto_analysis.
+//
+// Second-user design §3.3 (P0-c): the switch is per user — BRAIN_AUTO_ANALYSIS=ima AND the user's
+// `brain_auto_analysis` feature grant (public.has_feature, feature-grant.js). The owner holds the
+// grant (P0-a bootstrap), so nothing changes for him; everyone else is off until granted.
 
-export async function autoAnalysisEnabled(userId, env = process.env) {
-  return (await featureEnabled('BRAIN_MACHINE_ENABLED', userId, env)) && (await featureEnabled('BRAIN_AUTO_ANALYSIS', userId, env));
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function defaultHasFeature(userId, feature) {
+  const db = (await import('../knowledge/supabase.js')).getServiceSupabase();
+  return hasFeatureGrant(db, userId, feature);
+}
+
+/**
+ * @param {string} userId the user whose article was imported
+ * @param {object} [env]
+ * @param {{ hasFeature?: (userId: string, feature: string) => Promise<boolean> }} [deps]
+ */
+export async function autoAnalysisEnabled(userId, env = process.env, deps = {}) {
+  if (env?.BRAIN_AUTO_ANALYSIS !== 'ima') return false;
+  if (typeof userId !== 'string' || !UUID.test(userId.trim())) return false;
+  try {
+    const granted = await (deps.hasFeature ?? defaultHasFeature)(userId.trim().toLowerCase(), 'brain_auto_analysis');
+    return granted === true;
+  } catch {
+    return false;
+  }
 }
 
 /** A stable RFC 9562 v8 UUID per content revision: a retried delivery replays one authorization. */

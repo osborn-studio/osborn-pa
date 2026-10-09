@@ -51,16 +51,10 @@ export default function SummaryPage() {
         }
       } catch { /* cache miss is fine; fall through to network */ }
 
-      // Background refresh from Notion.
-      const inboxToken = process.env.NEXT_PUBLIC_INBOX_TOKEN;
-      if (!inboxToken) {
-        if (!cancelled) setStatus((s) => (s === 'loading' ? 'unavailable' : s));
-        return;
-      }
+      // Background refresh from Notion, as the signed-in user (session cookie; no bearer is
+      // embedded in the page — second-user design §3.3, P0-c). The route accepts the owner session.
       try {
-        const res = await fetch('/api/notion-goals', {
-          headers: { Authorization: `Bearer ${inboxToken}` },
-        });
+        const res = await fetch('/api/notion-goals', { credentials: 'same-origin' });
         if (!res.ok) throw new Error(`status ${res.status}`);
         const goals = await res.json();
         if (cancelled) return;

@@ -127,6 +127,7 @@ describe("IMA connector scoped token", () => {
     const PINS = { saved_id: "s1", revision_id: "33333333-3333-4333-8333-333333333333" };
     function brain(enqueue = { ok: true, job: { id: "job-1" } }) {
       rpc.mockImplementation(async (name, { p_action } = {}) => {
+        if (name === "has_feature") return { data: true, error: null }; // P0-c: the owner's brain_auto_analysis grant
         if (name === "knowledge_ima_import") return { data: { ok: true, status: "queued", saved_id: "s1", item_id: "i1", canonical_id: "c1", revision_id: "r1" }, error: null };
         if (p_action === "source") return { data: { ok: true, pins: PINS }, error: null };
         return { data: enqueue, error: null };

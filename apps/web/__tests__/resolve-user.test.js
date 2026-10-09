@@ -302,11 +302,11 @@ describe('resolveUserId — personal api_tokens and service principals (plan P0-
     expect(db.rpc.mock.calls.map(([name]) => name)).toEqual(['resolve_api_token', 'resolve_service_principal']);
   });
 
-  it('a caller without a principal allowlist never consults the credential tables (every route except the capture entry today)', async () => {
+  it('a caller with an empty principal allowlist never consults the credential tables', async () => {
     const tok = native();
     const db = nativeDb({ tokens: { [hashToken(tok)]: { id: randomUUID(), user_id: B, kind: 'clipper' } } });
     const getServiceSupabaseImpl = vi.fn(() => db);
-    for (const principals of [undefined, null, {}, { api_token: [], service_principal: [] }, { api_token: 'clipper' }]) {
+    for (const principals of [null, {}, { api_token: [], service_principal: [] }, { api_token: 'clipper' }]) {
       expectResolved(await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl, principals })), null, null, NO_PRINCIPAL);
       expectResolved(await resolveAuthorizedUser(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl, principals,
         getServerSupabaseImpl: async () => ({ auth: { getUser: async () => ({ data: { user: null } }) } }) })), null, null, NO_PRINCIPAL);
@@ -314,6 +314,27 @@ describe('resolveUserId — personal api_tokens and service principals (plan P0-
     }
     expect(getServiceSupabaseImpl).not.toHaveBeenCalled();
     expect(db.rpc).not.toHaveBeenCalled();
+  });
+
+  it('P0-c: the owner-resolving helpers accept service_principal:owner_integration by default, never personal tokens; the base resolver stays opt-in', async () => {
+    const sp = native(), tok = native();
+    const db = nativeDb({ tokens: { [hashToken(tok)]: { id: randomUUID(), user_id: B, kind: 'clipper' } },
+      principals: { [hashToken(sp)]: { id: randomUUID(), kind: 'owner_integration', tenant_scope: { users: [OWNER] } } } });
+    const getServiceSupabaseImpl = vi.fn(() => db);
+    const noSession = async () => ({ auth: { getUser: async () => ({ data: { user: null } }) } });
+    expectResolved(await resolveAuthorizedUser(req({ auth: `Bearer ${sp}` }), baseDeps({ getServiceSupabaseImpl, getServerSupabaseImpl: noSession })), OWNER, 'service_principal', { kind: 'owner_integration' });
+    expectResolved(await resolveUserIdOrOwner(req({ auth: `Bearer ${sp}` }), baseDeps({ getServiceSupabaseImpl })), OWNER, 'service_principal', { kind: 'owner_integration' });
+    expect(db.rpc.mock.calls.map(([name]) => name)).toEqual(['resolve_service_principal', 'resolve_service_principal']);
+    // A personal token is never a default credential: the api_tokens table is not consulted.
+    expectResolved(await resolveAuthorizedUser(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl, getServerSupabaseImpl: noSession })), null, null, NO_PRINCIPAL);
+    expectResolved(await resolveUserIdOrOwner(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl })), OWNER, 'owner_fallback');
+    expect(db.rpc.mock.calls.map(([name]) => name)).not.toContain('resolve_api_token');
+    // Disabling the private bearer disables its successor too; an explicit allowlist wins.
+    db.rpc.mockClear(); getServiceSupabaseImpl.mockClear();
+    expectResolved(await resolveAuthorizedUser(req({ auth: `Bearer ${sp}` }), baseDeps({ getServiceSupabaseImpl, getServerSupabaseImpl: noSession, integrationToken: null })), null, null, NO_PRINCIPAL);
+    expectResolved(await resolveAuthorizedUser(req({ auth: `Bearer ${sp}` }), baseDeps({ getServiceSupabaseImpl, getServerSupabaseImpl: noSession, principals: {} })), null, null, NO_PRINCIPAL);
+    expectResolved(await resolveUserId(req({ auth: `Bearer ${sp}` }), baseDeps({ getServiceSupabaseImpl })), null, null, NO_PRINCIPAL);
+    expect(getServiceSupabaseImpl).not.toHaveBeenCalled();
   });
 
   it('a resolved principal of a kind the caller does not accept is not a credential for it, and only the accepted tables are queried', async () => {

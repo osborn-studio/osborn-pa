@@ -1,0 +1,117 @@
+// app/api/lib/settings/clipper-tokens.js — personal clipper credentials handler (second-user design
+// §3.1 api_tokens / §3.3 "/settings/clipper", plan P0-c).
+//
+// Session-only, same-origin. The database stores sha256(token); the plaintext exists only in the
+// POST response that issued it (issue_api_token, SECURITY DEFINER, auth.uid() owns the row).
+//   GET    → the signed-in user's active clipper tokens, metadata only (id, label, created, last used)
+//   POST   → { label } issue one token; returns the plaintext ONCE
+//   DELETE → { id } revoke one token (revoke_api_token)
+// A personal token never resolves to anyone but its owner, so nothing here takes a user id from
+// the request body; the X-PA-Expected-Principal header only guards against a stale page acting for
+// a different signed-in account.
+
+import { resolveAuthorizedUser } from "../auth/resolve-user.js";
+import { getServerSupabase } from "../../../../lib/supabase/server.js";
+import { issueApiToken } from "../auth/api-token.js";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const principalOf = (value) => (typeof value === "string" && UUID.test(value) ? value.toLowerCase() : null);
+const MAX_BODY_BYTES = 4096;
+
+function json(data, status = 200) {
+  return Response.json(data, { status, headers: { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });
+}
+const failure = (code, status) => json({ ok: false, error: { code } }, status);
+
+async function readJson(request) {
+  if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") return null;
+  const text = await request.text();
+  if (Buffer.byteLength(text, "utf8") > MAX_BODY_BYTES) return null;
+  try {
+    const value = JSON.parse(text);
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function sameOrigin(request) {
+  try { return request.headers.get("Origin") === new URL(request.url).origin; } catch { return false; }
+}
+
+/** The public app origin the bookmarklet loads /clipper.js from; configured, else the request's. */
+export function clipperAppUrl(request, env = process.env) {
+  const configured = env.APP_URL?.trim().replace(/\/$/, "");
+  if (configured) return configured;
+  try { return new URL(request.url).origin; } catch { return ""; }
+}
+
+const defaultResolveUser = (request) => resolveAuthorizedUser(request, { integrationToken: null, checkSession: true });
+
+export function createClipperTokensHandler({ resolveUser = defaultResolveUser, getSessionDb = getServerSupabase, env = () => process.env } = {}) {
+  async function gate(request, mutation) {
+    let identity;
+    try { identity = await resolveUser(request); } catch { return { error: failure("UNAUTHORIZED", 401) }; }
+    const user = identity?.source === "session" ? principalOf(identity.userId) : null;
+    if (!user) return { error: failure("UNAUTHORIZED", 401) };
+    if (mutation) {
+      if (!sameOrigin(request)) return { error: failure("ORIGIN_REJECTED", 403) };
+      if (principalOf(request.headers.get("X-PA-Expected-Principal")) !== user) return { error: failure("PRINCIPAL_MISMATCH", 409) };
+    }
+    return { user };
+  }
+
+  async function list(db, user) {
+    const { data, error } = await db
+      .from("api_tokens")
+      .select("id, kind, name, label, created_at, last_used_at")
+      .eq("user_id", user)
+      .eq("kind", "clipper")
+      .is("revoked_at", null)
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return (data ?? []).map((row) => ({
+      id: row.id, kind: row.kind, label: row.label ?? row.name ?? null, created_at: row.created_at, last_used_at: row.last_used_at ?? null,
+    }));
+  }
+
+  return {
+    GET: async (request) => {
+      const { user, error } = await gate(request, false);
+      if (error) return error;
+      try {
+        const tokens = await list(await getSessionDb(), user);
+        return json({ ok: true, principal: user, app_url: clipperAppUrl(request, env()), tokens });
+      } catch {
+        return failure("TEMPORARILY_UNAVAILABLE", 503);
+      }
+    },
+    POST: async (request) => {
+      const { user, error } = await gate(request, true);
+      if (error) return error;
+      const body = await readJson(request);
+      if (!body || (body.label !== undefined && body.label !== null && typeof body.label !== "string")) return failure("INVALID_INPUT", 400);
+      const label = typeof body.label === "string" ? body.label.trim().slice(0, 80) || null : null;
+      let issued;
+      try { issued = await issueApiToken(await getSessionDb(), "clipper", label); } catch { return failure("TEMPORARILY_UNAVAILABLE", 503); }
+      if (!issued.ok) return failure(issued.code, issued.code === "TOKEN_LIMIT" ? 409 : 503);
+      // The only place the plaintext ever leaves the server.
+      return json({ ok: true, principal: user, app_url: clipperAppUrl(request, env()),
+        issued: { id: issued.id, kind: issued.kind, label: issued.label, created_at: issued.createdAt, token: issued.token } });
+    },
+    DELETE: async (request) => {
+      const { user, error } = await gate(request, true);
+      if (error) return error;
+      const body = await readJson(request);
+      if (!body || !principalOf(body.id)) return failure("INVALID_INPUT", 400);
+      try {
+        const { data, error: rpcError } = await (await getSessionDb()).rpc("revoke_api_token", { p_id: body.id });
+        if (rpcError || !data || typeof data !== "object") return failure("TEMPORARILY_UNAVAILABLE", 503);
+        if (data.ok !== true) return failure(typeof data.code === "string" ? data.code : "NOT_FOUND", 404);
+        return json({ ok: true, principal: user, revoked: { id: data.id, revoked_at: data.revoked_at ?? null } });
+      } catch {
+        return failure("TEMPORARILY_UNAVAILABLE", 503);
+      }
+    },
+  };
+}
