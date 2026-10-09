@@ -16,6 +16,7 @@ import { useTranslations } from 'next-intl';
 import outbox from '../lib/local/outbox';
 import { exportQuarantine, listQuarantine, runLegacyMigration } from '../lib/local/legacy-migration';
 import { onScopeChange, scopedGetItem, scopedSetItem } from '../lib/local/scope';
+import { isSigningOut } from '../lib/local/session-scope';
 import { useLocalScope } from './useLocalScope';
 
 const DISMISS_KEY = 'pa.local.quarantineNoticeDismissed';
@@ -30,7 +31,9 @@ export default function LocalScopeBoot({ reload = defaultReload } = {}) {
   useEffect(() => {
     let previous = null;
     const unsubscribe = onScopeChange(({ userId: next }) => {
-      if (previous && next !== previous) reload();
+      // An explicit sign-out navigates by itself once the session has ended; reloading under it
+      // could interrupt the logout request and leave the cookies valid.
+      if (previous && next !== previous && !isSigningOut()) reload();
       previous = next;
     });
     return unsubscribe;

@@ -5,8 +5,8 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
 import LocalScopeBoot from '../components/LocalScopeBoot.jsx';
-import { setScope, _resetScopeForTests } from '../lib/local/scope.js';
-import { _configureSessionScopeForTests } from '../lib/local/session-scope.js';
+import { setScope, getScopeUserId, _resetScopeForTests } from '../lib/local/scope.js';
+import { _configureSessionScopeForTests, signOutAndClear } from '../lib/local/session-scope.js';
 
 vi.mock('next-intl', () => ({ useTranslations: () => (key, vars) => `${key}${vars ? JSON.stringify(vars) : ''}` }));
 vi.mock('../lib/local/legacy-migration', () => ({ runLegacyMigration: async () => ({ status: 'none' }), listQuarantine: async () => [], exportQuarantine: async () => '{}' }));
@@ -30,4 +30,20 @@ it('reloads on sign-out or account switch, not on the first resolution or a veri
   expect(reload).toHaveBeenCalledTimes(1);
   await act(async () => { setScope({ userId: null }); }); // sign-out broadcast
   expect(reload).toHaveBeenCalledTimes(2);
+});
+
+it('does not reload under an explicit sign-out: the logout request completes and the page navigates itself', async () => {
+  const reload = vi.fn();
+  await act(async () => root.render(<LocalScopeBoot reload={reload} />));
+  await act(async () => { setScope({ userId: A, verified: true }); });
+  let finish;
+  const auth = { signOut: vi.fn(() => new Promise((resolve) => { finish = resolve; })) };
+  let done = false;
+  const signingOut = act(async () => { await signOutAndClear({ auth }); done = true; });
+  await flush();
+  expect(getScopeUserId()).toBeNull(); // scope cleared while the logout request is still in flight
+  expect(reload).not.toHaveBeenCalled();
+  finish(); await signingOut;
+  expect(done).toBe(true);
+  expect(reload).not.toHaveBeenCalled();
 });

@@ -1,6 +1,8 @@
 'use client';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { getScopeUserId } from '../../lib/local/scope.js';
+import { ensureScope } from '../../lib/local/session-scope.js';
+import { useLocalScope } from '../useLocalScope.js';
 
 const empty = { original: null, translation: null, version: 'original', source: null, loadedArticle: null, loading: false, translating: false, translationStatus: null };
 function matches(artifact, source) {
@@ -16,14 +18,23 @@ export function useTranslationReader(selectedId, headers, repo) {
   useLayoutEffect(() => { headersRef.current = headers; });
   const active = useRef(null);
   const [state, setState] = useState(empty);
+  // The content belongs to the account that requested it (I10): the session starts only once the
+  // account is known (deep links open an article before the auth lookup settles) and restarts when
+  // the account changes.
+  const { userId: scopeUser } = useLocalScope();
   useLayoutEffect(() => {
     const session = { id: selectedId, cancelled: false, loaded: false, pending: null, translating: false, abort: new AbortController() };
     active.current = session;
-    // The content belongs to the account that requested it (I10): a switch invalidates the session.
     const requester = getScopeUserId();
     const valid = () => !session.cancelled && active.current === session && getScopeUserId() === requester;
     setState({ ...empty, session, loading: !!selectedId });
     if (!selectedId) return () => { session.cancelled = true; };
+    if (!requester) {
+      // Account not known yet: resolve it; the scopeUser dependency restarts this effect once it is.
+      // Resolved without a session: nothing to load (the Reader needs one).
+      ensureScope().then(scope => { if (!scope.userId && !session.cancelled && active.current === session) setState(s => ({ ...s, loading: false })); });
+      return () => { session.cancelled = true; };
+    }
     repo.getCachedArticleContent(selectedId).then(body => {
       if (valid() && !session.loaded && body) setState(s => ({ ...s, original: body }));
     }).catch(() => {});
@@ -47,7 +58,7 @@ export function useTranslationReader(selectedId, headers, repo) {
         if (valid()) { session.loaded = true; setState(s => ({ ...s, loading: false })); }
       });
     return () => { session.cancelled = true; session.abort.abort(); };
-  }, [selectedId, repo]);
+  }, [selectedId, repo, scopeUser]);
 
   const translateArticle = useCallback(async article => {
     const session = active.current;

@@ -4,6 +4,9 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { useTranslationReader } from '../components/knowledge/useTranslationReader.js';
+import { _resetScopeForTests, getScopeUserId, setScope } from '../lib/local/scope.js';
+import { _configureSessionScopeForTests } from '../lib/local/session-scope.js';
+const USER='11111111-1111-4111-8111-111111111111';
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
 let root, host, requests, cache, state;
 const source={item_id:'item',revision_id:'rev',body_hash:'hash',capture_epoch:1,target_language:'zh',recipe_version:TRANSLATION_RECIPE};
@@ -22,14 +25,31 @@ beforeEach(()=>{
   vi.stubGlobal('alert',vi.fn());
   cache={getCachedArticleContent:vi.fn(async()=>null),setArticleContent:vi.fn(async()=>{})};
   host=document.createElement('div');document.body.append(host);root=createRoot(host);
+  // The Reader runs under a signed-in account (design §3.7): content is cached per user.
+  _resetScopeForTests();_configureSessionScopeForTests({auth:null});setScope({userId:USER,verified:true});
 });
-afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();});
+afterEach(async()=>{await act(async()=>root.unmount());host.remove();vi.unstubAllGlobals();_configureSessionScopeForTests({});});
+it('a deep-linked article waits for the account to resolve, then loads under it (design §3.7)',async()=>{
+  _resetScopeForTests();
+  let answer;
+  const auth={getUser:()=>new Promise(resolve=>{answer=()=>resolve({data:{user:{id:USER}},error:null});}),getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})};
+  _configureSessionScopeForTests({auth});
+  await render('A');
+  expect(requests).toHaveLength(0); // nothing requested while the account is unknown
+  expect(state.loading).toBe(true);
+  await act(async()=>{answer();await new Promise(r=>setTimeout(r,0));});
+  expect(getScopeUserId()).toBe(USER);
+  expect(requests).toHaveLength(1);
+  await settle(requests[0],{content:'Original',source_revision:source,translations:[]});
+  expect(host.querySelector('output').textContent).toBe('Original');
+  expect(cache.setArticleContent).toHaveBeenCalledWith('A','Original',{userId:USER});
+});
 it('reload exposes translation while original remains the default and switchable',async()=>{
   await render('A');await settle(requests[0],{content:'Original',source_revision:source,translations:[artifact]});
   expect(host.querySelector('output').textContent).toBe('Original');
   await click('Translation');expect(host.querySelector('output').textContent).toBe('Bilingual');
   await click('Original');expect(host.querySelector('output').textContent).toBe('Original');
-  expect(cache.setArticleContent).toHaveBeenCalledWith('A','Original',{ userId: null }); // bound to the requesting account (design §3.7); no session in this fixture
+  expect(cache.setArticleContent).toHaveBeenCalledWith('A','Original',{ userId: USER }); // bound to the requesting account (design §3.7)
 });
 it('ignores stale load and translation completion after A -> B -> A selection',async()=>{
   await render('A');const oldLoad=requests[0];await click('Translate');const oldTranslate=requests[1];

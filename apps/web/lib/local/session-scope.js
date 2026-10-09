@@ -203,14 +203,21 @@ export function ensureScope() {
  * in-memory scope first (so replay stops and nothing of this user stays
  * readable), then end the Supabase session. Pending mutations are kept.
  */
+let signingOut = false;
+/** True while an explicit sign-out (account page) is in progress: the page must not reload under it. */
+export function isSigningOut() { return signingOut; }
+
 export async function signOutAndClear({ auth } = {}) {
   const previous = getScopeUserId();
-  generation += 1;
-  resolving = null;
-  clearScope();
-  if (previous) await purgeUserCaches(previous).catch(() => false);
-  const a = auth || authFactory();
-  await a.signOut();
+  signingOut = true;
+  try {
+    generation += 1;
+    resolving = null;
+    if (previous) await purgeUserCaches(previous).catch(() => false);
+    clearScope(); // stops replay and reads; LocalScopeBoot does not reload while signingOut
+    const a = auth || authFactory();
+    await a.signOut(); // the caller navigates (to /login) once the session has ended
+  } finally { signingOut = false; }
 }
 
 /** Test hook: inject an auth stub (`null` = no auth configured; omit to restore the browser client) and reset memoization. */
