@@ -208,8 +208,9 @@ describe('runLegacyMigration', () => {
     expect(result).toEqual({ status: 'done', quarantined: 2, copied: 2 });
     expect(fetcher).not.toHaveBeenCalled(); // the successor was never sent out of order
     const quarantine = await listQuarantine(A);
-    expect(quarantine.map((r) => [r.legacy_seq, r.status])).toEqual([[1, 'dead'], [2, 'dead']]);
-    expect(await getDbForUser(A).table('outbox').count()).toBe(0);
+    expect(quarantine.map((r) => [r.legacy_seq, r.status, !!r.barrier_kept_in_queue])).toEqual([[1, 'dead', true], [2, 'dead', true]]);
+    // Unresolved bridge events stay in the queue as ordering barriers (exported, dead, retryable).
+    expect((await getDbForUser(A).table('outbox').toArray()).map((r) => [r.legacy_seq, r.status]).sort()).toEqual([[1, 'dead'], [2, 'dead']]);
     expect(await legacyOutboxCount()).toBe(0);
   });
 
@@ -332,12 +333,12 @@ describe('runLegacyMigration', () => {
     await getDbForUser(A).table('outbox').add({ entity: 'knowledge', op: 'patch', ref_id: 'item-r', user_id: A, status: 'pending', attempts: 0, dedupe_key: 'knowledge:patch:item-r:star', created_at: 't', updated_at: 't', request: { url: '/api/knowledge-read', method: 'POST', headers: {}, body: JSON.stringify({ id: 'item-r', status: 'star', event_uuid: 'u2' }) } });
     const fetcher = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
     const result = await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) });
-    expect(result).toMatchObject({ status: 'done', quarantined: 0, copied: 1 });
+    expect(result).toMatchObject({ status: 'done', quarantined: 1, copied: 1 });
     expect(fetcher).not.toHaveBeenCalled(); // the newer mutation never overtakes the unresolved one
     const rows = await getDbForUser(A).table('outbox').toArray();
-    expect(rows.find((r) => r.legacy_migrated)).toMatchObject({ status: 'dead', knowledge_ambiguous: true });
+    expect(rows.find((r) => r.legacy_migrated)).toMatchObject({ status: 'dead', knowledge_ambiguous: true, legacy_barrier_exported: true });
     expect(rows.find((r) => !r.legacy_migrated)).toMatchObject({ status: 'pending' });
-    expect(await listQuarantine(A)).toEqual([]);
+    expect((await listQuarantine(A)).map((r) => !!r.barrier_kept_in_queue)).toEqual([true]); // exported, but kept in the queue
   });
 
   it('a full or unavailable localStorage never wedges the queue: the claim falls back to the legacy database', async () => {
@@ -706,6 +707,23 @@ describe('runLegacyMigration', () => {
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done', copied: 2 });
     await replay({ fetcher });
     expect(sent).toEqual(['old-t0', 'new-t1', 'old-t2']); // chronological across both queues; the latest g1 intent last
+  });
+
+  it('an unresolved legacy Reader row stays as a barrier even with no successor yet: a later edit of the item waits', async () => {
+    const legacyReader = { entity: 'knowledge', op: 'patch', ref_id: 'item-r', status: 'dead', attempts: 3, knowledge_attempted: true, knowledge_ambiguous: true, dedupe_key: 'knowledge:patch:item-r:read', request: { url: '/api/knowledge-read', method: 'POST', headers: {}, body: JSON.stringify({ id: 'item-r', status: 'read', event_uuid: 'u1' }) } };
+    await seedLegacy({ outbox: [legacyReader] });
+    setScope({ userId: A, verified: true });
+    const fetcher = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done', quarantined: 1 });
+    expect((await getDbForUser(A).table('outbox').toArray()).map((r) => r.status)).toEqual(['dead']); // kept
+    // Later, the user changes the same article's status: it must wait behind the unresolved delivery.
+    const { enqueue, canDiscard } = await import('../lib/local/outbox.js');
+    const { knowledgeReaderMutation } = await import('../lib/local/knowledge-reader-status.js');
+    await enqueue(knowledgeReaderMutation('item-r', 'star', {}));
+    await replay({ fetcher });
+    expect(fetcher).not.toHaveBeenCalled();
+    const barrier = (await getDbForUser(A).table('outbox').toArray()).find((r) => r.legacy_migrated);
+    expect(canDiscard(barrier)).toBe(false); // the inspector refuses to discard an unresolved delivery
   });
 
   it('with nothing legacy present marks itself done without replaying', async () => {

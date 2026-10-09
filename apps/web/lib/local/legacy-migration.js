@@ -432,15 +432,23 @@ async function migrate({ userId, replay, storage, _afterCopy }) {
       const current = await db.table('meta').get(META_KEY);
       if (current?.stage !== STAGES.copied) return; // another tab already quarantined
       const all = await db.table('outbox').toArray();
-      // An unresolved (ambiguous) legacy knowledge row with a NEWER non-legacy row for the same item
-      // stays in the queue as the ordering barrier prepareReader relies on (the same protection
-      // canDiscard gives): quarantining it would silently let the newer mutation overtake it.
-      const isBarrier = (r) => isOrderedRow(r) && blocksSuccessors(r)
-        && all.some((x) => !x.legacy_migrated && isOrderedRow(x) && orderedItem(x) === orderedItem(r) && x.seq > r.seq && x.status !== 'synced');
-      const dead = all.filter((r) => r.legacy_migrated && r.status === 'dead' && !isBarrier(r));
+      // An unresolved (ambiguous) legacy knowledge row is the ordering barrier prepareReader relies
+      // on (the same protection canDiscard gives) — for a newer mutation of that item queued now OR
+      // later. It is exported to the quarantine like any failed row but stays in the queue (dead,
+      // retryable from the sync inspector); removing it would let a later status change overtake a
+      // delivery that is still unresolved.
+      const isBarrier = (r) => isOrderedRow(r) && blocksSuccessors(r);
+      const dead = all.filter((r) => r.legacy_migrated && r.status === 'dead');
       const stamp = new Date().toISOString();
       for (const row of dead) {
         const { seq, ...rest } = row;
+        if (isBarrier(row)) {
+          if (!row.legacy_barrier_exported) {
+            await db.table('quarantine').add({ ...rest, outbox_seq: seq, quarantined_at: stamp, barrier_kept_in_queue: true });
+            await db.table('outbox').put({ ...row, legacy_barrier_exported: true });
+          }
+          continue;
+        }
         await db.table('quarantine').add({ ...rest, outbox_seq: seq, quarantined_at: stamp });
         await db.table('outbox').delete(seq);
       }
