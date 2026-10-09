@@ -272,7 +272,11 @@ async function migrate({ userId, replay, storage }) {
   if (claim === false) return { status: 'claimed-by-other', quarantined: 0, copied: 0 };
 
   let meta = await db.table('meta').get(META_KEY);
-  if (meta?.stage === STAGES.done) return { status: 'done', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
+  if (meta?.stage === STAGES.done) {
+    // Finished earlier — unless an old tab re-created the legacy database with new rows since.
+    if (!(await legacyDbExists()) || !(await reconcileLateLegacyWrites(db, userId))) return { status: 'done', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
+    meta = await db.table('meta').get(META_KEY); // back to `copied`: replay, quarantine, delete again below
+  }
 
   if (!meta) {
     if (!(await legacyDbExists()) && !hasLegacyKeys(storage)) {
@@ -290,6 +294,8 @@ async function migrate({ userId, replay, storage }) {
   moveLegacyDurableKeys(userId, storage);
 
   if (meta.stage === STAGES.copied) {
+    // Before replaying: pick up what an old tab wrote or synced since the snapshot (no double sends).
+    await reconcileLateLegacyWrites(db, userId);
     const isLegacyOpen = (r) => r.legacy_migrated && (r.status === 'pending' || r.status === 'in_flight');
     const legacyPending = () => db.table('outbox').filter(isLegacyOpen).count();
     for (let round = 0; round < MAX_REPLAY_ROUNDS && (await legacyPending()) > 0; round++) {
@@ -344,6 +350,8 @@ async function migrate({ userId, replay, storage }) {
     if (moveLegacyDurableKeys(userId, storage) === 0 && LEGACY_DURABLE_KEYS.some((k) => { try { return storage?.getItem(k) != null; } catch { return false; } })) {
       return { status: 'deferred', quarantined: meta.quarantined || 0, copied: meta.copied || 0 }; // storage write failed; keep the legacy keys
     }
+    // Last look before deleting: anything an old tab wrote after our snapshot is imported first.
+    if (await reconcileLateLegacyWrites(db, userId)) return { status: 'deferred', quarantined: meta.quarantined || 0, copied: (meta.copied || 0) + 1 };
     removeLegacyCaches(storage);
     const exists = await legacyDbExists();
     if (exists && !(await deleteLegacyDb())) return { status: 'deferred', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
@@ -408,6 +416,53 @@ export async function legacyCopyPending(db, userId, storage) {
     const inDb = await claimLegacySourceInDb(userId, { create: false });
     return inDb !== false;
   } catch { return false; } // an unreadable journal must not wedge the queue
+}
+
+/**
+ * A tab still running the pre-upgrade bundle can write to the legacy database
+ * after the copy snapshot (or even re-create it after deletion). Before the
+ * legacy database is deleted, and whenever it is found again after `done`,
+ * reconcile:
+ *   - legacy rows not yet copied (unknown legacy_seq, not synced) are imported as
+ *     late additions: newer than the first legacy batch, older than anything
+ *     queued here → fractional seqs in (-1, 0);
+ *   - legacy rows the old tab meanwhile marked synced make our copy synced too,
+ *     so nothing is sent twice.
+ * Returns the number of late rows imported; the caller then re-runs replay and
+ * quarantine before deleting.
+ */
+async function reconcileLateLegacyWrites(db, userId) {
+  if (!(await legacyDbExists())) return 0;
+  const legacy = openLegacyDb();
+  if (!legacy) return 0;
+  let late = 0;
+  try {
+    await legacy.open();
+    const legacyRows = (await legacy.table('outbox').toArray()).sort((a, b) => a.seq - b.seq);
+    await db.transaction('rw', db.table('outbox'), db.table('quarantine'), db.table('meta'), async () => {
+      const ours = new Map();
+      for (const r of await db.table('outbox').filter((x) => x.legacy_migrated).toArray()) ours.set(r.legacy_seq, { table: 'outbox', row: r });
+      for (const r of await db.table('quarantine').filter((x) => x.legacy_migrated).toArray()) if (!ours.has(r.legacy_seq)) ours.set(r.legacy_seq, { table: 'quarantine', row: r });
+      const additions = legacyRows.filter((r) => r.status !== 'synced' && !ours.has(r.seq));
+      for (const r of legacyRows) {
+        const mine = ours.get(r.seq);
+        if (r.status === 'synced' && mine?.table === 'outbox' && mine.row.status !== 'synced') {
+          await db.table('outbox').put({ ...mine.row, status: 'synced', last_error: null, updated_at: new Date().toISOString(), legacy_synced_elsewhere: true });
+        }
+      }
+      if (additions.length) {
+        const stamp = new Date().toISOString();
+        await db.table('outbox').bulkAdd(additions.map((row, index) => {
+          const { seq, ...rest } = row;
+          return { ...rest, seq: -1 + (index + 1) / (additions.length + 1), user_id: userId, legacy_seq: seq, legacy_migrated: true, legacy_late: true, imported_at: stamp };
+        }));
+        const meta = await db.table('meta').get(META_KEY);
+        await db.table('meta').put({ ...meta, key: META_KEY, stage: STAGES.copied, copied: (meta?.copied || 0) + additions.length, late: (meta?.late || 0) + additions.length, late_at: stamp });
+        late = additions.length;
+      }
+    });
+  } finally { legacy.close(); }
+  return late;
 }
 
 /** Rows in the user's quarantine store (never deleted automatically). */

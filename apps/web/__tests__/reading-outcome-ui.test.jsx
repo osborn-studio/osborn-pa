@@ -68,6 +68,24 @@ it('a cold article load snapshots the blind mode once the per-user preference re
   expect(calls.at(-1)).toMatchObject({ action: 'before', label: 'skim', blind: true });
 });
 
+it('before labels and the mode toggle are disabled until the per-user labelling preference is readable', async () => {
+  _resetScopeForTests();
+  let answer;
+  const auth = { getUser: () => new Promise((resolve) => { answer = () => resolve({ data: { user: { id: USER } }, error: null }); }), getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) };
+  _configureSessionScopeForTests({ auth });
+  localStorage.setItem(LKEY, 'on');
+  stubFetch(() => reply({ ok: true, outcome: null, counts }));
+  await act(async () => root.render(<ReadingOutcome savedId="s31" />));
+  await flush(); // the outcome API already answered; the session lookup has not
+  expect(button('略读').disabled).toBe(true);
+  expect(host.querySelector('input[type="checkbox"]').disabled).toBe(true);
+  answer(); await flush(); await flush();
+  expect(button('略读').disabled).toBe(false);
+  expect(host.querySelector('input[type="checkbox"]').disabled).toBe(false);
+  await click(button('略读'));
+  expect(calls.at(-1)).toMatchObject({ action: 'before', label: 'skim', blind: true });
+});
+
 it('records blind=false outside labelling mode and links to the report', async () => {
   stubFetch(body => reply({ ok: true, outcome: body.action === 'before' ? { before_label: body.label, before_blind: body.blind, after_label: null, after_flags: [] } : null, counts }));
   await act(async () => root.render(<ReadingOutcome savedId="s2" />));
