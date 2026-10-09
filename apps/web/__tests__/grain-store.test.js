@@ -126,7 +126,7 @@ describe("extractAndStoreGrains", () => {
     );
 
     expect(res.count).toBe(2);
-    expect(embedBatch).toHaveBeenCalledWith(["Fact one.", "Claim two."], {});
+    expect(embedBatch).toHaveBeenCalledWith(["Fact one.", "Claim two."], { userId: "user-9" });   // the scope user is billed
     const rows = state.inserted[0].payload;
     expect(rows[0].embedding).toBe("[0.1,0.2]");
     expect(rows[1].embedding).toBe("[0.3,0.4]");

@@ -60,15 +60,16 @@ export async function boundedJSON(stream, limit, signal) {
   } catch (error) { if (error.status) throw error; throw fail('DIGEST_INVALID_JSON', 400); }
   finally { signal?.removeEventListener('abort', abort); reader.cancel().catch(() => {}); reader.releaseLock(); }
 }
-export async function generateDigest(body, signal, snapshot) {
+export async function generateDigest(body, signal, snapshot, userId) {
   const lang = metadata(body).lang;
   try {
-    const r = await complete({ snapshot, signal, messages: [{ role: 'system', content: PROMPT }, { role: 'user', content: body }], validate: v => validateDigest(v, lang) });
+    const r = await complete({ snapshot, signal, userId, messages: [{ role: 'system', content: PROMPT }, { role: 'user', content: body }], validate: v => validateDigest(v, lang) });
     return { ...r.json, ...metadata(body) };
   } catch (error) {
     // Keep the existing route error contract: cancel/timeout 504, oversize 413, invalid 502.
     if (error.cls === 'aborted' || error.cls === 'timeout' || signal?.aborted) throw fail('DIGEST_CANCELLED', 504);
     if (error.code === 'LLM_NOT_CONFIGURED') throw fail('DIGEST_PROVIDER_UNAVAILABLE');
+    if (error.spend) throw fail(error.code === 'SPEND_LIMIT' ? 'DIGEST_SPEND_LIMIT' : 'DIGEST_SPEND_REFUSED', error.status);   // today's quota is used up / no limit row
     if (error.lastCode === 'LLM_RESPONSE_TOO_LARGE') throw fail('DIGEST_TOO_LARGE', 413);
     throw fail(['invalid_output', 'truncated'].includes(error.cls) ? 'DIGEST_PROVIDER_INVALID' : 'DIGEST_PROVIDER_FAILED', 502);
   }

@@ -5,6 +5,7 @@ import { TASKS } from './tasks.js';
 import { currentConfig } from './config.js';
 import { JSON_KEYWORD_SENTENCE, adaptedSystemPrompt, requestParameters } from './adapt.js';
 import { usageRecorder, costMicroCny } from './usage.js';
+import { admitAttempt, attemptUpperBound } from './admission.js';
 
 const REFUSALS = ['i cannot', "i can't", "i'm unable", 'i am unable', 'as an ai', 'as a language model', '无法完成', '不能帮助', '抱歉，我无法', '很抱歉，我不能'];
 export const isRefusal = text => !!text && REFUSALS.some(p => text.toLowerCase().includes(p));
@@ -75,12 +76,17 @@ function interpret(snapshot, attempt, parsed, validate) {
   return { text, json };
 }
 /**
- * complete({ snapshot | task, messages, signal, validate, usage })
+ * complete({ snapshot | task, messages, signal, validate, usage, userId })
  * Design §6: fallback only on the classes in FALLBACK_CLASSES, never after a caller abort,
  * at most 3 attempts within deadline_ms. Stream tasks return the provider body before any
  * byte is consumed; the caller reports the outcome with finish(ok, errorClass).
+ * Spend admission (second-user design §3.5, I8): userId is the tenant billed. Every provider
+ * attempt first reserves its upper bound on the llm_text meter under one request id (this call)
+ * and its attempt number; a refusal (SPEND_*) ends the call without contacting any provider and
+ * is never fallback-eligible. Success settles at actual usage; a definite 4xx refusal releases;
+ * timeouts, network failures, 5xx and failures without a usage report keep the reservation.
  */
-export async function complete({ snapshot, task, messages, signal, validate, usage = usageRecorder(), testTask }) {
+export async function complete({ snapshot, task, messages, signal, validate, usage = usageRecorder(), testTask, userId }) {
   const s = snapshot || await resolveTask(task);
   if (!s.attempts.length) throw new LLMError('LLM_NOT_CONFIGURED', 'config', 503);
   const callId = randomUUID(), started = Date.now();
@@ -100,12 +106,19 @@ export async function complete({ snapshot, task, messages, signal, validate, usa
       input_tokens: parsed.inputTokens ?? null, output_tokens: parsed.outputTokens ?? null, unit_price_input: a.price.input,
       unit_price_output: a.price.output, price_version: a.price.version,
       cost_micro_cny: costMicroCny({ input: parsed.inputTokens ?? null, output: parsed.outputTokens ?? null }, a.price.input, a.price.output),
-      latency_ms: Date.now() - t0 });
-    const timeout = AbortSignal.timeout(Math.min(a.attempt_timeout_ms, remaining));
-    const attemptSignal = AbortSignal.any([caller, timeout]);
+      latency_ms: Date.now() - t0, user_id: userId ?? null });
     let adapted = messages.map(m => (m.role === 'system' ? { ...m, content: adaptedSystemPrompt(a, s.output, m.content) } : m));
     // Keyword-enforcing providers need the JSON instruction even when the caller sent no system message.
     if (s.output === 'json' && a.json_needs_keyword && !messages.some(m => m.role === 'system')) adapted = [{ role: 'system', content: JSON_KEYWORD_SENTENCE }, ...adapted];
+    // I8: reserve this attempt's upper bound before any provider contact. A refusal is final (not a
+    // provider attempt: no usage row, no fallback).
+    const spend = await admitAttempt({ userId, meter: 'llm_text', bound: attemptUpperBound(a, adapted), requestId: callId, attemptNo: n + 1 });
+    const settleFrom = parsed => {
+      const actual = costMicroCny({ input: parsed?.inputTokens ?? null, output: parsed?.outputTokens ?? null }, a.price.input, a.price.output);
+      return actual == null ? spend.keep() : spend.settle(actual);
+    };
+    const timeout = AbortSignal.timeout(Math.min(a.attempt_timeout_ms, remaining));
+    const attemptSignal = AbortSignal.any([caller, timeout]);
     try {
       const key = providerKey(a.provider);
       if (!key) throw new LLMError('LLM_KEY_MISSING', 'auth', 503);
@@ -115,6 +128,8 @@ export async function complete({ snapshot, task, messages, signal, validate, usa
       catch { throw caller.aborted ? new LLMError('LLM_ABORTED', 'aborted', 499) : timeout.aborted ? new LLMError('LLM_TIMEOUT', 'timeout', 504) : new LLMError('LLM_NETWORK', 'network', 502); }
       if (!response.ok) { response.body?.cancel().catch(() => {}); throw new LLMError('LLM_HTTP_' + response.status, httpClass(response.status), 502); }
       if (s.output === 'stream') {
+        // No usage report for streams: the reservation stays until reconciliation (§3.5 settlement rules).
+        spend.keep();
         let done = false;
         return { body: response.body, provider: a.provider, model: a.name, config_version: s.config_version, fallback_index: n,
           finish(okFlag, cls = 'invalid_output') { if (!done) { done = true; row(!!okFlag, okFlag ? null : cls); } } };
@@ -125,12 +140,18 @@ export async function complete({ snapshot, task, messages, signal, validate, usa
       try {
         const out = interpret(s, a, parsed, validate);
         row(true, null, parsed);
+        await settleFrom(parsed);
         return { ...out, provider: a.provider, model: a.name, response_model: parsed.responseModel, config_version: s.config_version,
           fallback_index: n, usage: { input: parsed.inputTokens, output: parsed.outputTokens } };
-      } catch (error) { row(false, error.cls, parsed); throw Object.assign(error, { recorded: true }); }
+      } catch (error) {
+        // Billed refusal or unusable output: settle at the provider's reported usage, else keep.
+        row(false, error.cls, parsed); await settleFrom(parsed); throw Object.assign(error, { recorded: true });
+      }
     } catch (error) {
       const e = error instanceof LLMError ? error : new LLMError('LLM_NETWORK', 'network', 502);
       if (!e.recorded) row(false, e.cls);
+      // Definite 4xx refusals (credentials, parameters) cannot have been billed; everything else may.
+      if (e.cls === 'auth' || e.cls === 'bad_request') await spend.release(); else spend.keep();
       if (e.cls === 'aborted' || !FALLBACK_CLASSES.has(e.cls)) throw e;
       if (e.cls === 'auth' || e.cls === 'bad_request') skip.add(a.provider);   // design §6: skip this provider for the call
       last = e;
@@ -139,7 +160,7 @@ export async function complete({ snapshot, task, messages, signal, validate, usa
   throw new LLMError('LLM_ALL_FAILED', last?.cls || 'timeout', 502, { lastCode: last?.code || 'LLM_DEADLINE' });
 }
 /** One attempt against one enabled model, no fallback (admin test call, design §11). */
-export async function testModel(modelId, usage, signal) {
+export async function testModel(modelId, usage, signal, userId) {
   const { version, config } = await currentConfig();
   const m = config.models[modelId];
   if (!m || !m.enabled) throw new LLMError('LLM_UNKNOWN_MODEL', 'config', 422);
@@ -147,5 +168,5 @@ export async function testModel(modelId, usage, signal) {
   const tc = { models: [modelId], temperature: 0, max_tokens: Math.min(512, m.max_output_tokens), attempt_timeout_ms: 20000, deadline_ms: 20000 };
   const snapshot = Object.freeze({ task: 'test', config_version: version, output: 'text', refusal: 'none', maxResponseBytes: 65536,
     deadline_ms: 20000, attempts: providerKey(m.provider) ? [attemptOf(modelId, config, tc)] : [] });
-  return complete({ snapshot, signal, messages: [{ role: 'user', content: 'Reply with the single word: ok' }], usage, testTask: 'test' });
+  return complete({ snapshot, signal, messages: [{ role: 'user', content: 'Reply with the single word: ok' }], usage, testTask: 'test', userId });
 }

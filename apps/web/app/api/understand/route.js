@@ -63,9 +63,12 @@ export async function POST(request) {
   const userMsg = memory.length > 0
     ? `[用户最新消息，请根据此消息分类] ${input.trim()}`
     : input.trim();
-  // One usage recorder and the request signal for classification and semantic matching.
+  // One usage recorder and the request signal for classification and semantic matching. The
+  // billed tenant is the authorized user; with the canonical flag off the gate above still holds
+  // and the same resolver names the tenant (integration bearer → owner, session → that user).
+  const billing = authorized.userId ? authorized : await resolveAuthorizedUser(request);
   const usage = usageRecorder();
-  const llm = (opts) => callLLM({ ...opts, signal: request.signal, usage });
+  const llm = (opts) => callLLM({ ...opts, signal: request.signal, usage, userId: billing.userId });
   const llmResult = await llm({
     task: "understand",
     system: buildUnderstandSystemPrompt(today),

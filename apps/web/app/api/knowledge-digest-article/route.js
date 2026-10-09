@@ -36,7 +36,7 @@ export async function POST(request) {
     const claim = await digestRPC(sb, userId, input.id, 'claim', provenance, source.pins);
     if (claim.artifact) return reply({ ok: true, cached: true, state: 'current', artifact: claim.artifact, source_revision: claim.pins, coverage: 'canonical_body' });
     if (request.signal.aborted) throw fail('DIGEST_CANCELLED', 504);
-    const digest = await generateDigest(source.body, request.signal, snapshot);
+    const digest = await generateDigest(source.body, request.signal, snapshot, userId);
     const result = await digestRPC(sb, userId, input.id, 'publish', provenance, source.pins, claim.token, digest);
     return reply({ ok: true, cached: false, state: 'current', artifact: result.artifact, source_revision: result.pins, coverage: 'canonical_body' });
   } catch (error) {

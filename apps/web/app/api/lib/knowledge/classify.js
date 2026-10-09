@@ -22,7 +22,7 @@ const DEFAULT_RESULT = { folder: "00-inbox", tags: [], one_line_summary: "" };
  * @param {{ title: string, content: string }} input
  * @returns {{ folder: string, tags: string[], one_line_summary: string }}
  */
-export async function classifyContent({ title, content }, { signal } = {}) {
+export async function classifyContent({ title, content }, { signal, userId } = {}) {
   // Truncate content for LLM context
   const truncatedContent = content?.slice(0, 3000) || "";
 
@@ -30,6 +30,7 @@ export async function classifyContent({ title, content }, { signal } = {}) {
     const result = await callLLM({
       task: "classify",
       signal,
+      userId,
       system: CLASSIFY_SYSTEM,
       user: `标题: ${title}\n\n内容摘要:\n${truncatedContent}`,
     });
@@ -59,11 +60,12 @@ export async function classifyContent({ title, content }, { signal } = {}) {
 /**
  * Generate title for plain text using LLM.
  */
-export async function generateTitle(text, { signal } = {}) {
+export async function generateTitle(text, { signal, userId } = {}) {
   try {
     const result = await callLLM({
       task: "title",
       signal,
+      userId,
       system: "根据以下文字内容，生成一个简短的中文标题（10字以内）。只返回标题文字，不要任何额外内容。",
       user: text.slice(0, 2000),
     });
