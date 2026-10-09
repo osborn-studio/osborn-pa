@@ -2,7 +2,10 @@
 // the way PostgREST sets them, reads and writes every owned table using A's primary key.
 //   select        → 0 rows (empty) | rows (leak) | permission denied (refused)
 //   update/delete → 0 rows (empty) | rows (mutated)
-//   insert_as_A   → B forging a row owned by A: failure (refused) | success (mutated)
+//   insert_as_A   → B forging a row owned by A: privilege/RLS refusal (refused) | success (mutated)
+// Only SQLSTATE 42501 (insufficient privilege, which is also how a row-level-security violation is
+// reported) and 42P01/3F000 (relation or schema not visible) count as refusals; a constraint violation
+// (23xxx) or any other error means the fixture never reached the policy and is inconclusive (error).
 //   insert_own    → service-only tables (api_tokens, channel_identities, ...): B's own insert must fail
 //   escalate      → B promoting its own profile to admin must fail
 // A's rows are snapshotted after every case; any drift is `mutated` regardless of what SQL reported.
@@ -19,11 +22,11 @@ export async function runTableLayer({ db, tables, skipped = {}, A, B, log = () =
   let before = snapshotOwner(db, tables, A.id);
   const push = (id, outcome, detail) => { results.push({ id, layer: 'table', outcome, detail }); log(`${outcome.padEnd(15)} ${id}  ${detail}`); };
   const guarded = (id, statement, interpret) => {
-    const attempt = db.attempt(db.as(B.id, 'authenticated', statement));
+    const attempt = db.attempt(`\\set VERBOSITY verbose\n${db.as(B.id, 'authenticated', statement)}`);
     const after = snapshotOwner(db, tables, A.id);
     const changed = snapshotDiff(before, after); before = after;
     if (changed.length) return push(id, 'mutated', `A's rows changed: ${changed.join(', ')}`);
-    if (!attempt.ok) return push(id, 'refused', attempt.error);
+    if (!attempt.ok) return push(id, /ERROR:\s+(42501|42P01|3F000):/.test(attempt.error) ? 'refused' : 'error', attempt.error);
     return interpret(attempt.text);
   };
   for (const t of tables) {

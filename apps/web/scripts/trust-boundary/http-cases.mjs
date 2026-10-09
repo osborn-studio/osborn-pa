@@ -52,7 +52,8 @@ export function defaultRequest(who) {
 export const OVERRIDES = {
   '/api/knowledge-list': { GET: { control: { query: { mode: 'all', limit: '50' }, expect: '$B.title' } } },
   '/api/knowledge/items': { GET: { control: { query: {}, expect: '$B.title' } } },
-  '/api/knowledge/items/[id]': { GET: { control: { params: { id: '$B.item' }, expect: '$B.title' } } },
+  // These routes look up content_item ids, not saved_urls ids: aim the probe at A's real item.
+  '/api/knowledge/items/[id]': { GET: { params: { id: '$A.item' }, control: { params: { id: '$B.item' }, expect: '$B.title' } } },
   '/api/knowledge-read': { GET: { control: { query: { id: '$B.saved' }, expect: '$B.title' } } },
   '/api/knowledge-content': { GET: { control: { query: { id: '$B.saved' }, expect: '$B.title' } } },
   '/api/knowledge-stats': { GET: { control: { query: {}, expect: 'status' } } },
@@ -74,8 +75,8 @@ export const OVERRIDES = {
     body: { type: 'url', content: '$A.url', channel: 'manual', title: '$A.title' },
     control: { body: { type: 'url', content: 'https://bravo-own.synthetic.test/$B.nonce', channel: 'manual', title: 'bravo own save' }, expect: 'status' },
   } },
-  '/api/knowledge/items/[id]/reading': { PUT: { body: { action: 'open', event_uuid: '$uuid', payload: {} } } },
-  '/api/knowledge/items/[id]/value': { PUT: { body: { phase: 'before', value: 1, event_uuid: '$uuid' } }, POST: { body: { phase: 'before', value: 1, event_uuid: '$uuid' } } },
+  '/api/knowledge/items/[id]/reading': { PUT: { params: { id: '$A.item' }, body: { action: 'open', event_uuid: '$uuid', payload: {} } } },
+  '/api/knowledge/items/[id]/value': { PUT: { params: { id: '$A.item' }, body: { phase: 'before', value: 1, event_uuid: '$uuid' } }, POST: { params: { id: '$A.item' }, body: { phase: 'before', value: 1, event_uuid: '$uuid' } } },
   '/api/journal': { GET: { control: { query: { date: '$today' }, expect: '$B.journal' } } },
 };
 

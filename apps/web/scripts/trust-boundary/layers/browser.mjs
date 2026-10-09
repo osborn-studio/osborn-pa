@@ -87,7 +87,8 @@ export async function runBrowserLayer({ webRoot, repoRoot, supabase, A, B, log =
     await page.reload(); await page.waitForFunction(() => window.fixture);
     await page.evaluate(() => window.fixture.mount());
     await page.getByText(A.goalTitle).first().waitFor({ timeout: 15000 });
-    await page.waitForFunction(title => localStorage.getItem('humaner_notion_goals_cache')?.includes(title), A.goalTitle, { timeout: 10000 });
+    // Wait until A's goals are cached, wherever the cache lives (unscoped today, user-scoped after P0-f).
+    await page.waitForFunction(async title => JSON.stringify(await window.fixture.storage()).includes(title), A.goalTitle, { timeout: 10000 });
     const storageA = await page.evaluate(() => window.fixture.storage());
     const namespaced = Object.keys(storageA.local).filter(k => k.includes('goals_cache') || k.startsWith('osborn_pa')).every(k => k.includes(A.id)) && storageA.dbs.every(name => !name.startsWith('osborn_pa') || name.includes(A.id));
     push('browser:storage:namespaced-by-user', namespaced ? 'empty' : 'exposed', `localStorage keys ${Object.keys(storageA.local).join(', ')}; databases ${storageA.dbs.join(', ')}`);

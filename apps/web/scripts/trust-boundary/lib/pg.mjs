@@ -29,8 +29,13 @@ export function psqlRunner(database) {
   return { call, sql: input => call(database, input) };
 }
 
-/** Error text of a failed psql call (stderr first). */
-export const errorText = error => String(error?.stderr || error?.message || error).split('\n').filter(Boolean).slice(-3).join(' | ').slice(0, 400);
+/** Error text of a failed psql call: the ERROR line (with SQLSTATE under \set VERBOSITY verbose) and up to two context lines. */
+export function errorText(error) {
+  const lines = String(error?.stderr || error?.message || error).split('\n').map(l => l.trimEnd()).filter(l => l && !/^\s*\^\s*$/.test(l));
+  const first = lines.findIndex(l => /^(ERROR|FATAL|psql):/.test(l));
+  const kept = first >= 0 ? [lines[first], ...lines.slice(first + 1).filter(l => !/^LINE \d+:/.test(l)).slice(0, 2)] : lines.slice(-3);
+  return kept.join(' | ').slice(0, 400);
+}
 
 /**
  * Create `pa_trust_boundary_<id>` from the real chain. Returns helpers and `drop()`.
