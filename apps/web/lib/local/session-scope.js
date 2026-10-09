@@ -93,9 +93,18 @@ function handleSignedOut() {
   if (previous) void purgeUserCaches(previous).catch(() => {});
 }
 
-/** A provisional (offline) scope is re-verified on the next read once there is a reason to expect the auth server. */
+/**
+ * A provisional (offline) scope is verified again as soon as there is a reason
+ * to expect the auth server. Verification is scheduled outside the auth/event
+ * callback and does not wait for a consumer to ask: reads and replays skip
+ * ensureScope() while a user is known, and LocalScopeBoot only reacts to the
+ * published `verified` flag.
+ */
 function revalidateProvisional() {
-  if (getScopeUserId() && !isScopeVerified()) { generation += 1; resolving = null; }
+  if (!getScopeUserId() || isScopeVerified()) return;
+  generation += 1;
+  resolving = null;
+  setTimeout(() => { if (getScopeUserId() && !isScopeVerified()) void ensureScope(); }, 0);
 }
 
 let onlineTarget = null;

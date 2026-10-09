@@ -152,6 +152,23 @@ describe('runLegacyMigration', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it('a transport failure (fetch rejects) defers instead of quarantining, without spending the retry budget', async () => {
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: request('g1') }] });
+    setScope({ userId: A, verified: true });
+    const offline = vi.fn(async () => { throw new TypeError('Failed to fetch'); });
+    const result = await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: offline }) });
+    expect(result).toEqual({ status: 'deferred', quarantined: 0, copied: 1 });
+    expect(offline).toHaveBeenCalledTimes(1);
+    const [row] = await getDbForUser(A).table('outbox').toArray();
+    expect(row).toMatchObject({ status: 'pending', attempts: 0, last_error: null });
+    expect(await Dexie.exists(DB_NAME)).toBe(true);
+    expect(await listQuarantine(A)).toEqual([]);
+    // Back online: completes normally.
+    const online = vi.fn(async () => ({ ok: true, status: 200 }));
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: online }) })).toEqual({ status: 'done', quarantined: 0, copied: 1 });
+    expect(online).toHaveBeenCalledTimes(1);
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });

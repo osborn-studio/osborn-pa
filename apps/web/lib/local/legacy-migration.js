@@ -55,13 +55,26 @@ function hasLegacyKeys(storage) {
   } catch { return false; }
 }
 
+/** Claim the legacy source for `userId` (first verified user wins); false when another account holds it. */
+export function claimLegacySource(userId, storage = globalThis.localStorage) {
+  if (!isUserId(userId)) return false;
+  try {
+    const current = storage?.getItem(CLAIM_KEY);
+    if (current) return current === userId;
+    storage?.setItem(CLAIM_KEY, userId);
+    return storage?.getItem(CLAIM_KEY) === userId;
+  } catch { return false; }
+}
+
 /**
- * Move the unsuffixed device-only keys into `userId`'s durable namespace.
- * Idempotent (a legacy key is only ever moved, never deleted while unmoved),
- * so it is safe to run at every verified sign-in until nothing is left.
+ * Move the unsuffixed device-only keys into `userId`'s durable namespace —
+ * only for the user who holds the legacy claim (never another account's
+ * health data). Idempotent (a legacy key is only ever moved, never deleted
+ * while unmoved), so it is safe to run at every verified sign-in until
+ * nothing is left.
  */
 export function moveLegacyDurableKeys(userId, storage = globalThis.localStorage) {
-  if (!isUserId(userId)) return 0;
+  if (!claimLegacySource(userId, storage)) return 0;
   let moved = 0;
   for (const key of LEGACY_DURABLE_KEYS) {
     try {
@@ -147,19 +160,16 @@ export async function runLegacyMigration(options = {}) {
   return migrate(options);
 }
 
-function claimLegacy(storage, userId) {
-  try {
-    const current = storage?.getItem(CLAIM_KEY);
-    if (current) return current === userId;
-    storage?.setItem(CLAIM_KEY, userId);
-    return storage?.getItem(CLAIM_KEY) === userId;
-  } catch { return false; }
-}
+// A rejected fetch (TypeError: Failed to fetch / Load failed / network error /
+// timeout) means the transport is unavailable, not that the server refused the
+// mutation: such a round must not consume the retry budget or end in quarantine.
+const TRANSPORT_FAILURE = /failed to fetch|load failed|networkerror|network request failed|fetch failed|timed out|timeout|ECONN|ENOTFOUND/i;
+export function isTransportFailure(message) { return TRANSPORT_FAILURE.test(String(message || '')); }
 
 async function migrate({ userId, replay, storage = globalThis.localStorage }) {
   const db = getDbForUser(userId);
   if (!db) return { status: 'unavailable', quarantined: 0, copied: 0 };
-  if (!claimLegacy(storage, userId)) return { status: 'claimed-by-other', quarantined: 0, copied: 0 };
+  if (!claimLegacySource(userId, storage)) return { status: 'claimed-by-other', quarantined: 0, copied: 0 };
 
   let meta = await db.table('meta').get(META_KEY);
   if (meta?.stage === STAGES.done) return { status: 'done', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
@@ -180,12 +190,25 @@ async function migrate({ userId, replay, storage = globalThis.localStorage }) {
   moveLegacyDurableKeys(userId, storage);
 
   if (meta.stage === STAGES.copied) {
-    const legacyPending = () => db.table('outbox').filter((r) => r.legacy_migrated && (r.status === 'pending' || r.status === 'in_flight')).count();
+    const isLegacyOpen = (r) => r.legacy_migrated && (r.status === 'pending' || r.status === 'in_flight');
+    const legacyPending = () => db.table('outbox').filter(isLegacyOpen).count();
     for (let round = 0; round < MAX_REPLAY_ROUNDS && (await legacyPending()) > 0; round++) {
       if (typeof replay !== 'function') break;
+      if (globalThis.navigator?.onLine === false) break; // known offline: resume on the next load
+      // Snapshot the retry budget: an offline round is rolled back, not counted.
+      const before = new Map((await db.table('outbox').filter(isLegacyOpen).toArray()).map((r) => [r.seq, r]));
       let summary = null;
       try { summary = await replay({ ignoreBackoff: true }); } catch { summary = null; }
       if (!summary || !summary.attempted) break; // no fetcher / no scope / nothing sendable: resume on the next load
+      const after = await db.table('outbox').filter((r) => r.legacy_migrated && before.has(r.seq)).toArray();
+      const touched = after.filter((r) => (r.attempts || 0) > (before.get(r.seq).attempts || 0) || r.status === 'dead');
+      if (touched.length && touched.every((r) => r.status !== 'synced' && isTransportFailure(r.last_error))) {
+        await db.table('outbox').bulkPut(touched.map((r) => {
+          const prev = before.get(r.seq);
+          return { ...r, status: prev.status === 'in_flight' ? 'pending' : prev.status, attempts: prev.attempts || 0, last_attempt_at: prev.last_attempt_at || null, last_error: prev.last_error || null };
+        }));
+        break; // transport unavailable: keep everything and resume on the next load
+      }
     }
     if ((await legacyPending()) > 0) return { status: 'deferred', quarantined: 0, copied: meta.copied || 0 };
 
