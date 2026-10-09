@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 
 // Disposable local PostgreSQL only (same harness as test-user-spend-db). No application environment,
 // credentials, provider or production database; every provider response is a stub.
-// Proves P0-d (second-user design §3.5): migration 20261011110000 pre-deploy gates and idempotency,
+// Proves P0-d (second-user design §3.5): migration 20261011110000 idempotency, the read-only deploy
+// precondition script (prices, limit rows; no ids, prices or connection details printed),
 // llm_usage_record with and without user_id, knowledge_grain_jobs_claim per-user daily cap /
 // round-robin / quota skip (3-argument call still works), knowledge_grain_job_defer, the spec's
 // "10 queued articles after B's quota is gone recover next window with attempts unchanged and none
@@ -65,22 +66,33 @@ try {
     '20261008100000_knowledge_grain_jobs.sql', '20260929120000_llm_config.sql']) sql(file(M + name));
   sql(`ALTER TABLE grain ADD COLUMN IF NOT EXISTS workspace_id uuid REFERENCES workspace(id) ON DELETE SET NULL`);
 
-  // Pre-deploy gates, in order: the spend schema, limit rows for every granted user, model prices.
+  // Schema precondition only: the migration is structural and applies to a fresh database.
   fails(file(migration), /LLM_USAGE_USER_SCHEMA_REQUIRED: spend_status/);
   sql(file(M + '20261010110000_user_spend.sql'));   // seeds the owner's limits (OWNER is present)
+  sql(file(migration)); sql(file(migration));   // idempotent, with seed (null) prices and no grants
+  // The deploy preconditions live in the read-only check script (docs/operations/2026-10-11-spend-admission-rollout.md).
+  const checkEnv = { ...env, PGHOST: '127.0.0.1', PGPORT: '55439', PGDATABASE: database, ...(process.env.PGUSER ? { PGUSER: process.env.PGUSER } : {}) };
+  const check = () => { try { return { code: 0, out: execFileSync('node', [new URL('./check-spend-preconditions.mjs', import.meta.url).pathname], { encoding: 'utf8', env: checkEnv, stdio: ['ignore', 'pipe', 'pipe'] }) }; } catch (e) { return { code: e.status, out: String(e.stdout) + String(e.stderr) }; } };
+  let c = check();
+  assert.equal(c.code, 1, c.out); assert.match(c.out, /LLM_MODEL_PRICES_REQUIRED/); assert.match(c.out, /openai:gpt-4o-mini: used by .*classify/); assert.doesNotMatch(c.out, /SPEND_LIMIT_ROWS_REQUIRED/);
   sql(`CREATE TABLE public.feature_grant(user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE, feature text NOT NULL, PRIMARY KEY(user_id, feature));
-       INSERT INTO public.feature_grant VALUES (${q(OWNER)},'semantic_search'),(${q(B)},'semantic_search');`);
-  fails(file(migration), /SPEND_LIMIT_ROWS_REQUIRED/);
+       INSERT INTO public.feature_grant VALUES (${q(OWNER)},'semantic_search'),(${q(B)},'semantic_search'),(${q(B)},'knowledge_digest');`);
+  c = check();
+  assert.equal(c.code, 1); assert.match(c.out, /SPEND_LIMIT_ROWS_REQUIRED/); assert.match(c.out, /1 of 2 granted user\(s\) lack limits \(llm_text: 1, embedding: 1\)/);
+  assert.doesNotMatch(c.out, new RegExp(B), 'user ids never leave the check'); assert.doesNotMatch(c.out, /55439|1000000/, 'no connection or price details');
   const rpc = (name, params) => `SET ROLE service_role; SELECT public.${name}(${params.map(p => p === null ? 'NULL' : typeof p === 'number' ? String(p) : q(p)).join(',')});`;
   sql(rpc('admin_set_spend_limit', [B, 'llm_text', 'day', 2 * CNY, OWNER]));
   sql(rpc('admin_set_spend_limit', [B, 'embedding', 'day', 1 * CNY, OWNER]));
-  fails(file(migration), /LLM_MODEL_PRICES_REQUIRED/);
   // Price every seeded model (what the owner does in /settings/llm before the deploy).
   sql(`INSERT INTO llm_private.config_version(config, note)
        SELECT (SELECT jsonb_set(c.config, '{models}', (SELECT jsonb_object_agg(k, jsonb_set(v, '{price}', '{"version":2,"input":1000000,"output":4000000}'::jsonb))
                  FROM jsonb_each(c.config->'models') e(k, v)))
                FROM llm_private.config_version c ORDER BY id DESC LIMIT 1), 'priced for P0-d'`);
-  sql(file(migration)); sql(file(migration));   // idempotent
+  c = check();
+  assert.equal(c.code, 0, c.out); assert.match(c.out, /^OK: \d+ task model\(s\) priced, 2 granted user\(s\)/);
+  // Missing prerequisites are a distinct exit code, without leaking anything.
+  let unavailable; try { execFileSync('node', [new URL('./check-spend-preconditions.mjs', import.meta.url).pathname], { encoding: 'utf8', env: { ...checkEnv, PGDATABASE: 'postgres' }, stdio: ['ignore', 'pipe', 'pipe'] }); } catch (e) { unavailable = e; }
+  assert.equal(unavailable?.status, 2); assert.match(String(unavailable.stderr), /PRECONDITION_CHECK_UNAVAILABLE/);
 
   // llm_usage_record: with and without user_id (old callers keep working).
   const row = (over = {}) => ({ call_id: randomUUID(), attempt: 0, task: 'classify', config_version: 1, provider_id: 'openai', model: 'gpt-4o-mini',

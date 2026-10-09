@@ -15,10 +15,11 @@
 --                                      before any paid call) also removes the claim's attempt ledger
 --                                      row; p_paid=true (extraction paid, embedding refused) keeps it
 --                                      as a 'retry' so the daily caps still count the paid call.
---   * pre-deploy checks              — every user holding a feature_grant has llm_text and
---                                      embedding limit rows, and every enabled model a task uses
---                                      has prices (spec §3.5: no safe bound → refuse); otherwise
---                                      the migration refuses so nobody is silently cut off.
+-- Structural only, so it applies to a fresh database. The deploy preconditions of spec §3.5 (every
+-- granted user has llm_text + embedding limit rows; every enabled model a task uses has prices) are
+-- checked read-only by apps/web/scripts/check-spend-preconditions.mjs before applying; the runtime
+-- fails closed per call (SPEND_LIMIT_MISSING / SPEND_BOUND_UNAVAILABLE) when they are not met.
+-- See docs/operations/2026-10-11-spend-admission-rollout.md.
 -- Idempotent (safe to apply twice); rollback in supabase/rollbacks/20261011110000_llm_usage_user.sql.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -27,26 +28,6 @@ BEGIN
   IF to_regclass('llm_private.usage') IS NULL THEN RAISE EXCEPTION 'LLM_USAGE_USER_SCHEMA_REQUIRED: llm_private.usage'; END IF;
   IF to_regclass('public.knowledge_grain_job') IS NULL THEN RAISE EXCEPTION 'LLM_USAGE_USER_SCHEMA_REQUIRED: knowledge_grain_job'; END IF;
   IF to_regprocedure('public.spend_status(uuid, text)') IS NULL THEN RAISE EXCEPTION 'LLM_USAGE_USER_SCHEMA_REQUIRED: spend_status'; END IF;
-  -- Pre-deploy gate (§3.5): a granted user without both text and embedding limits would be refused
-  -- everywhere after this deploy. Seed the rows (admin_set_spend_limit) first.
-  IF to_regclass('public.feature_grant') IS NOT NULL AND EXISTS (
-    SELECT 1 FROM public.feature_grant g
-    WHERE NOT EXISTS (SELECT 1 FROM public.user_spend_limit l WHERE l.user_id = g.user_id AND l.meter = 'llm_text')
-       OR NOT EXISTS (SELECT 1 FROM public.user_spend_limit l WHERE l.user_id = g.user_id AND l.meter = 'embedding')) THEN
-    RAISE EXCEPTION 'SPEND_LIMIT_ROWS_REQUIRED: every user with a feature_grant needs llm_text and embedding limits before P0-d';
-  END IF;
-  -- Pre-deploy gate (§3.5 "no safe upper bound → refuse"): the current LLM configuration must price
-  -- every enabled model a task can use, or every text call would be refused SPEND_BOUND_UNAVAILABLE
-  -- after this deploy. Set the prices in /settings/llm first.
-  IF EXISTS (
-    SELECT 1 FROM (SELECT config FROM llm_private.config_version ORDER BY id DESC LIMIT 1) c
-    CROSS JOIN LATERAL jsonb_each(c.config -> 'tasks') t
-    CROSS JOIN LATERAL jsonb_array_elements_text(t.value -> 'models') m(id)
-    WHERE (c.config -> 'models' -> m.id ->> 'enabled')::boolean
-      AND (jsonb_typeof(c.config -> 'models' -> m.id -> 'price' -> 'input') IS DISTINCT FROM 'number'
-        OR jsonb_typeof(c.config -> 'models' -> m.id -> 'price' -> 'output') IS DISTINCT FROM 'number')) THEN
-    RAISE EXCEPTION 'LLM_MODEL_PRICES_REQUIRED: every enabled model used by a task needs price.input and price.output before P0-d';
-  END IF;
 END $$;
 
 -- ── Usage attribution ──────────────────────────────────────────────────────────────────────────
