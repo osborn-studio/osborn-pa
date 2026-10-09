@@ -664,6 +664,32 @@ describe('runLegacyMigration', () => {
     expect(sent).toEqual(['new-t1', 'old-t2']); // the newest intent reaches the server last; old-t0 never sent
   });
 
+  it('an edit after an intervening late import is appended, not merged into the earlier scoped row', async () => {
+    const t = (ms) => new Date(Date.UTC(2026, 9, 9, 12, 0, 0, ms)).toISOString();
+    setScope({ userId: A, verified: true });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
+    const { enqueue } = await import('../lib/local/outbox.js');
+    vi.useFakeTimers({ now: Date.parse(t(1000)), toFake: ['Date'] });
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', headers: {}, body: { origin: 'first' } } });
+    vi.useRealTimers();
+    // Old tab: an edit at t2 → imported between (seq 1.5).
+    const legacy = openLegacyDb(); await legacy.open();
+    await legacy.table('outbox').add({ entity: 'goals', op: 'patch', ref_id: 'g1', status: 'pending', attempts: 0, last_attempt_at: null, dedupe_key: 'goals:patch:g1:', created_at: t(2000), updated_at: t(2000), request: { ...request('g1'), body: JSON.stringify({ origin: 'middle' }) } });
+    legacy.close();
+    const { importLateLegacyRows } = await import('../lib/local/legacy-migration.js');
+    expect(await importLateLegacyRows(getDbForUser(A), A)).toBe(1);
+    // New tab: a later edit at t3 — appended after the import, never merged into seq 1.
+    vi.useFakeTimers({ now: Date.parse(t(3000)), toFake: ['Date'] });
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', headers: {}, body: { origin: 'latest' } } });
+    vi.useRealTimers();
+    const rows = (await getDbForUser(A).table('outbox').toArray()).sort((a, b) => a.seq - b.seq);
+    expect(rows.map((r) => JSON.parse(r.request.body).origin)).toEqual(['first', 'middle', 'latest']);
+    const sent = [];
+    const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
+    await replay({ fetcher });
+    expect(sent).toEqual(['first', 'middle', 'latest']);
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
