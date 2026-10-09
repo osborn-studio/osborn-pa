@@ -343,11 +343,15 @@ describe('resolveUserId — session and bearer must agree (§3.2, I9)', () => {
     expect(await resolveAuthorizedUser(req({ auth: 'Bearer integ' }), baseDeps({ integrationToken: 'integ', getServerSupabaseImpl: session(B) }))).toEqual(CONFLICT);
   });
 
-  it('resolveUserIdOrOwner never falls back to the owner on a conflict, and observes nothing', async () => {
+  it('resolveUserIdOrOwner THROWS on a conflict — never the owner, never a null its callers would read as unscoped', async () => {
     const observe = vi.fn(() => true);
-    const r = await resolveUserIdOrOwner(req({ auth: `Bearer ${TOKEN}` }), baseDeps({ checkSession: true, getServerSupabaseImpl: session(B), observe }));
-    expect(r).toEqual(CONFLICT);
+    await expect(resolveUserIdOrOwner(req({ auth: `Bearer ${TOKEN}` }), baseDeps({ checkSession: true, getServerSupabaseImpl: session(B), observe })))
+      .rejects.toMatchObject({ code: 'PRINCIPAL_CONFLICT', statusCode: 409 });
     expect(observe).not.toHaveBeenCalled();
+    // buildScope on a conflict must be unreachable: the only non-throwing answers carry a user.
+    for (const r of [await resolveUserIdOrOwner(req(), baseDeps()), await resolveUserIdOrOwner(req({ auth: `Bearer ${TOKEN}` }), baseDeps())]) {
+      expect(r.userId).toBe(OWNER);
+    }
   });
 
   it('the same user through both, or a session with an unknown bearer, resolves to the session', async () => {
