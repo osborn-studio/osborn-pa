@@ -49,6 +49,14 @@ export const LEGACY_DURABLE_KEYS = Object.freeze([
 const MAX_REPLAY_ROUNDS = 6;
 const DELETE_TIMEOUT_MS = 5_000;
 
+// Accessing `localStorage` itself can throw (SecurityError under some browser
+// policies). A storage failure must only defer the migration, never surface as
+// an exception to the session scope: resolve the store through this guard.
+function safeLocalStorage() {
+  try { return globalThis.localStorage || null; } catch { return null; }
+}
+const storeOf = (storage) => (storage === undefined ? safeLocalStorage() : storage);
+
 function hasLegacyKeys(storage) {
   try {
     return [...LEGACY_CACHE_KEYS, ...LEGACY_DURABLE_KEYS].some((k) => storage?.getItem(k) != null);
@@ -56,8 +64,9 @@ function hasLegacyKeys(storage) {
 }
 
 /** Claim the legacy source for `userId` (first verified user wins); false when another account holds it. */
-export function claimLegacySource(userId, storage = globalThis.localStorage) {
+export function claimLegacySource(userId, storage) {
   if (!isUserId(userId)) return false;
+  storage = storeOf(storage);
   try {
     const current = storage?.getItem(CLAIM_KEY);
     if (current) return current === userId;
@@ -73,8 +82,9 @@ export function claimLegacySource(userId, storage = globalThis.localStorage) {
  * while unmoved), so it is safe to run at every verified sign-in until
  * nothing is left.
  */
-export function moveLegacyDurableKeys(userId, storage = globalThis.localStorage) {
-  if (!claimLegacySource(userId, storage)) return 0;
+export function moveLegacyDurableKeys(userId, storage) {
+  storage = storeOf(storage);
+  if (!storage || !claimLegacySource(userId, storage)) return 0;
   let moved = 0;
   for (const key of LEGACY_DURABLE_KEYS) {
     try {
@@ -172,7 +182,8 @@ export async function runLegacyMigration(options = {}) {
 const TRANSPORT_FAILURE = /failed to fetch|load failed|networkerror|network request failed|fetch failed|timed out|timeout|ECONN|ENOTFOUND/i;
 export function isTransportFailure(message) { return TRANSPORT_FAILURE.test(String(message || '')); }
 
-async function migrate({ userId, replay, storage = globalThis.localStorage }) {
+async function migrate({ userId, replay, storage }) {
+  storage = storeOf(storage);
   const db = getDbForUser(userId);
   if (!db) return { status: 'unavailable', quarantined: 0, copied: 0 };
   if (!claimLegacySource(userId, storage)) return { status: 'claimed-by-other', quarantined: 0, copied: 0 };
@@ -290,8 +301,9 @@ const copyKnownDone = new WeakSet();
  * in front of it. (Offline there is nothing to send anyway; on reconnect the
  * verified scope triggers the copy, whose own replay then flushes both in order.)
  */
-export async function legacyCopyPending(db, userId, storage = globalThis.localStorage) {
+export async function legacyCopyPending(db, userId, storage) {
   if (!db || !isUserId(userId) || copyKnownDone.has(db)) return false;
+  storage = storeOf(storage);
   try {
     if (await db.table('meta').get(META_KEY)) { copyKnownDone.add(db); return false; }
     let claim = null;

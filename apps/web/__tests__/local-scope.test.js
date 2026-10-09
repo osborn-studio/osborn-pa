@@ -299,6 +299,17 @@ describe('ensureScope', () => {
     expect(localStorage.getItem('osborn-pa:life-horizon:v1:profile')).toBe('A-health');
     expect(localStorage.getItem(durableStorageKey('osborn-pa:life-horizon:v1:profile', B))).toBeNull();
   });
+  it('a blocked localStorage accessor never turns a verified session into an empty scope', async () => {
+    vi.stubGlobal('window', new EventTarget());
+    Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new DOMException('denied', 'SecurityError'); } });
+    try {
+      _configureSessionScopeForTests({ auth: stubAuth({ user: A }) });
+      expect(await ensureScope()).toEqual({ userId: A, verified: true });
+      expect(await replay({ fetcher: vi.fn(async () => ({ ok: true, status: 200 })) })).toMatchObject({ attempted: 0 });
+      const { runLegacyMigration } = await import('../lib/local/legacy-migration.js');
+      await expect(runLegacyMigration({ userId: A, verified: true, replay })).resolves.toMatchObject({ status: expect.any(String) });
+    } finally { delete globalThis.localStorage; }
+  });
   it('a provisional (offline) scope leaves legacy data untouched', async () => {
     localStorage.setItem('osborn-pa:life-horizon:v1:profile', 'legacy');
     _configureSessionScopeForTests({ auth: stubAuth({ networkDown: true, stored: A }) });
