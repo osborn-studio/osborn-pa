@@ -108,7 +108,9 @@ describe("knowledge-list route wiring", () => {
   });
   it("appends semantically related articles after the keyword hits, falling back to keyword-only on failure", () => {
     expect(SRC).toMatch(/semanticHits\(serviceDb, userId, q, \{ filters: searchFilters, machine, exclude:/);
-    expect(SRC).toMatch(/catch \{ semantic = \[\]; \}/);
+    // Any failure keeps keyword-only results; a spend refusal is additionally reported (§3.5).
+    expect(SRC).toMatch(/catch \(error\) \{ semantic = \[\]; if \(error\?\.spend\) semanticQuota = /);
+    expect(SRC).toMatch(/semantic_quota: semanticQuota/);
     expect(SRC).toMatch(/searchHits = \[\.\.\.lexicalHits, \.\.\.semantic\]/);
   });
   it("labels semantic matches in the Reader list", () => {
