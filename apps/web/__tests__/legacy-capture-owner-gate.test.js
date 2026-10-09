@@ -56,6 +56,12 @@ describe('composition: non-owner saves are canonical-only', () => {
     await createKnowledgeService({}).save(payload(), {});
     expect(m.saveKnowledge).toHaveBeenCalledTimes(1); expect(m.saveLegacyCapture).not.toHaveBeenCalled();
   });
+  it('fails closed: a resolved user with OWNER_USER_ID unprovisioned is canonical-only, never on the legacy path', async () => {
+    vi.stubEnv('OWNER_USER_ID', '');
+    await createKnowledgeService({}).save(payload(), { userId: OTHER });
+    await createKnowledgeService({}).save(payload(), { userId: OWNER });
+    expect(m.saveLegacyCapture).toHaveBeenCalledTimes(2); expect(m.saveKnowledge).not.toHaveBeenCalled();
+  });
 });
 
 const { saveKnowledge: realSaveKnowledge } = await vi.importActual('../app/api/lib/services/knowledge-save.js');
