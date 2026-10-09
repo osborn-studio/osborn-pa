@@ -48,6 +48,12 @@ describe('legacy entry principals', () => {
   it('declares exactly clipper tokens and the owner_integration principal', () => {
     expect(LEGACY_ENTRY_PRINCIPALS).toEqual({ api_token: ['clipper'], service_principal: ['owner_integration'] });
   });
+  it('a session plus the same user\'s legacy bearer keeps resolving to that session user', async () => {
+    vi.stubEnv('MULTI_TENANT_READS', ''); session = owner;
+    const res = await POST(request({ Authorization: 'Bearer synthetic-public' }));
+    expect(res.status).toBe(200);
+    expect(save).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ userId: owner }));
+  });
   it('a personal clipper token resolves to the token user, who is saved as that user', async () => {
     const res = await POST(request({ Authorization: `Bearer ${clipperToken}` }));
     expect(res.status).toBe(200);
@@ -101,8 +107,8 @@ describe('legacy entry principals', () => {
     expect(res.status).toBe(401); expect(save).not.toHaveBeenCalled();
     expect(observePrincipal).not.toHaveBeenCalled();
   });
-  it('a session and a bearer naming different users is a 409 conflict (I9)', async () => {
-    vi.stubEnv('MULTI_TENANT_READS', 'on'); session = owner;
+  it('a session and a bearer naming different users is a 409 conflict (I9), whatever MULTI_TENANT_READS says', async () => {
+    vi.stubEnv('MULTI_TENANT_READS', ''); session = owner;
     const res = await POST(request({ Authorization: `Bearer ${clipperToken}`, Origin: ORIGIN }));
     expect(res.status).toBe(409); expect(await res.json()).toMatchObject({ code: 'PRINCIPAL_CONFLICT' });
     expect(save).not.toHaveBeenCalled();
