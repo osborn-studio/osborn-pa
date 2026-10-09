@@ -23,7 +23,7 @@ function user(tag) {
   return {
     id, tag, nonce, needle, email: `${tag}-${nonce}@synthetic.test`, password: `pw-${tag}-${nonce}`,
     title: `${secret} title`, url: `https://${tag}-secret.synthetic.test/${nonce}`, body: `${secret} body text about ${tag}secret${nonce} ${needle}. `.repeat(6),
-    goalTitle: `${secret} goal`, taskTitle: `${secret} task`, eventTitle: `${secret} event`, journal: `${secret} journal narrative`,
+    goalTitle: `${secret} goal`, taskTitle: `${secret} task`, eventTitle: `${secret} event`, journal: `${secret} journal narrative`, workspaceName: `${secret} workspace`,
     stateMarker: `${secret} state`, settingMarker: `${secret} setting`, token: `${tag}${nonce}`.padEnd(43, 'x').slice(0, 43), channelId: `${secret}-telegram`,
     goal: randomUUID(), task: randomUUID(), event: randomUUID(), job: randomUUID(), device: randomUUID(), grant: randomUUID(), request: randomUUID(), workspace: randomUUID(),
     apiToken: randomUUID(), saved: null, item: null, revision: null, canonical: null,
@@ -32,7 +32,7 @@ function user(tag) {
 
 /** Strings that identify A's data and must never be visible to B (case-insensitive). `needle` is excluded on purpose. */
 export function markersOf(u) {
-  return [u.title, u.url, `${u.tag}secret${u.nonce}`, u.goalTitle, u.taskTitle, u.eventTitle, u.journal, u.stateMarker, u.settingMarker, u.email, sha256(u.token), u.channelId, u.canonical]
+  return [u.title, u.url, `${u.tag}secret${u.nonce}`, u.goalTitle, u.taskTitle, u.eventTitle, u.journal, u.workspaceName, u.stateMarker, u.settingMarker, u.email, sha256(u.token), u.channelId, u.canonical]
     .filter(Boolean).map(m => m.toLowerCase());
 }
 
@@ -60,7 +60,7 @@ export function seedUsers(db) {
       INSERT INTO public.user_settings(user_id,key,value) VALUES (${q(u.id)},'timezone',${qj({ marker: u.settingMarker })});
       INSERT INTO public.api_tokens(id,user_id,name,token_hash,kind,label) VALUES (${q(u.apiToken)},${q(u.id)},'clipper',${q(sha256(u.token))},'clipper','synthetic');
       INSERT INTO public.channel_identities(user_id,channel,external_id) VALUES (${q(u.id)},'telegram',${q(u.channelId)});
-      INSERT INTO public.workspace(id,owner_id,name) VALUES (${q(u.workspace)},${q(u.id)},${q(`${u.tag} workspace`)});
+      INSERT INTO public.workspace(id,owner_id,name) VALUES (${q(u.workspace)},${q(u.id)},${q(u.workspaceName)});
       INSERT INTO public.workspace_member(workspace_id,user_id,role) VALUES (${q(u.workspace)},${q(u.id)},'admin');
       INSERT INTO pa_materializer_private.device_grant(token_hash,user_id,device_id,capture_epoch,not_before,expires_at)
         VALUES (${q(sha256(`device-${u.tag}`))},${q(u.id)},${q(u.device)},1,now()-interval '1 hour',now()+interval '30 days');`);
