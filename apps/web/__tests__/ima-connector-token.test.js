@@ -14,6 +14,7 @@ vi.mock("../app/api/lib/knowledge/supabase.js", () => ({
 }));
 
 import { POST } from "../app/api/knowledge-save/route.js";
+import { __setPrincipalObservationForTests } from "../app/api/lib/auth/principal-observation.js";
 
 const SCOPED = "synthetic-ima-connector-token";
 const OWNER = "00000000-0000-4000-8000-00000000000a";
@@ -50,6 +51,24 @@ beforeEach(() => {
 });
 
 describe("IMA connector scoped token", () => {
+  it("is observed as legacy_ima for the credential retirement statistics (P0-b1), content-free", async () => {
+    const sink = vi.fn(async () => {}), scheduled = [];
+    __setPrincipalObservationForTests({ sink, schedule: (fn) => scheduled.push(fn), now: () => 7_000_000 });
+    try {
+      expect((await POST(request(imaBody()))).status).toBe(200);
+      expect((await POST(request(imaBody()))).status).toBe(200); // throttled: one row per (route, provenance) per minute
+      expect((await POST(request(imaBody({ channel: "telegram" }), "synthetic-private-writer"))).status).toBe(200);
+      while (scheduled.length) await scheduled.shift()();
+      // One legacy_ima row for the two connector imports; the private writer is observed by the resolver itself.
+      expect(sink.mock.calls.map(([row]) => row)).toEqual([
+        { route: "/api/knowledge-save", method: "POST", provenance: "legacy_ima", had_bearer: true, had_cookie: false },
+        { route: "/api/knowledge-save", method: "POST", provenance: "legacy_integration", had_bearer: true, had_cookie: false },
+      ]);
+      expect(JSON.stringify(sink.mock.calls)).not.toMatch(new RegExp(`${SCOPED}|synthetic-private-writer`));
+    } finally {
+      __setPrincipalObservationForTests({ sink: async () => {}, schedule: () => {} });
+    }
+  });
   it("imports an IMA item canonically as the owner, never through the legacy save", async () => {
     const res = await POST(request(imaBody()));
     expect(res.status).toBe(200);

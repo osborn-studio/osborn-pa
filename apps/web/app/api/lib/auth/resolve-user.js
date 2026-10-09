@@ -25,12 +25,14 @@
 //   7. none                       → { userId: null }.
 //
 // A session and a credential that resolve to DIFFERENT users is a
-// PRINCIPAL_CONFLICT (invariant I9): the result is a refusal
-// ({ userId: null, error: { code, statusCode: 409 } }) that resolveUserIdOrOwner
-// never falls back from. The resolver keeps its never-throw contract, so every
-// existing caller refuses as it does for any unresolved request; P0-b2 maps the
-// error to 409 when it migrates the callers. Every credential maps to the owner
-// today and the only session is the owner's, so it cannot fire in production.
+// PRINCIPAL_CONFLICT (invariant I9). resolveUserId / resolveAuthorizedUser
+// report it as a refusal result ({ userId: null, error: { code, statusCode: 409 } }):
+// their callers already treat a null user as unauthenticated. resolveUserIdOrOwner
+// has a never-null contract whose callers would read a null user as "unscoped",
+// so it THROWS the same error instead — a conflict can never widen a query.
+// P0-b2 maps the error to 409 when it migrates the callers. Every credential maps
+// to the owner today and the only session is the owner's, so it cannot fire in
+// production.
 //
 // Every legacy_* answer and every owner fallback is observed asynchronously
 // (principal-observation.js) so P0-b2 knows which routes still depend on them.
@@ -63,9 +65,14 @@ export function multiTenantReadsEnabled() {
 }
 
 export const PRINCIPAL_CONFLICT = "PRINCIPAL_CONFLICT";
+const CONFLICT_ERROR = Object.freeze({ code: PRINCIPAL_CONFLICT, statusCode: 409 });
 /** The refusal returned when a session and a credential on one request name different users. */
 export function principalConflict() {
-  return { ...resolution(NO_PRINCIPAL), error: Object.freeze({ code: PRINCIPAL_CONFLICT, statusCode: 409 }) };
+  return { ...resolution(NO_PRINCIPAL), error: CONFLICT_ERROR };
+}
+/** The same conflict as a thrown error, for the never-null resolveUserIdOrOwner. */
+export function principalConflictError() {
+  return Object.assign(new Error(PRINCIPAL_CONFLICT), CONFLICT_ERROR);
 }
 
 function bearerToken(request) {
@@ -181,10 +188,14 @@ export async function resolveUserId(request, deps = {}) {
  * resolution hiccups. Returns { userId: null } only when OWNER_USER_ID is
  * unset (i.e. the env wasn't provisioned). Every fallback is observed;
  * P0-b2 replaces this with resolveUserOrReject once the observation is clean.
+ * @throws {Error & { code: 'PRINCIPAL_CONFLICT', statusCode: 409 }} on a
+ *   session/credential conflict: callers of this variant never check for a
+ *   null user, so a conflict must not reach their query building.
  */
 export async function resolveUserIdOrOwner(request, deps = {}) {
   const res = await resolveUserId(request, deps);
-  if (res.userId || res.error) return res; // a conflict is a refusal, never the owner
+  if (res.error) throw principalConflictError();
+  if (res.userId) return res;
   const ownerUserId = deps.ownerUserId ?? getOwnerUserId();
   if (!ownerUserId) return res;
   observe(deps.observe ?? observePrincipal, request, "owner_fallback");
