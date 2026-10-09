@@ -134,6 +134,24 @@ it('another tab\'s write to this account\'s cache key refreshes; other keys are 
   expect(fetch.mock.calls.length).toBe(calls + 1);
 });
 
+it('an account switch in another tab clears A\'s goals immediately and then shows only B\'s', async () => {
+  const { setScope } = await import('../lib/local/scope.js');
+  _configureSessionScopeForTests({ auth: stubAuth(A) });
+  await render(); await until(A_GOAL);
+  await release(); await flush();
+  frames.clear();
+  await act(async () => { setScope({ userId: B, verified: true }); }); // what session-scope does on SIGNED_IN for B
+  expect(text()).not.toContain(A_GOAL);
+  // B's request is issued only after B's (empty) IndexedDB cache was consulted: release as it arrives.
+  for (let i = 0; i < 100 && !text().includes(B_GOAL); i++) { await release(); await flush(); }
+  expect(text()).toContain(B_GOAL);
+  for (const frame of frames) expect(frame).not.toContain(A_GOAL);
+  // ...and a sign-out leaves nothing of either account on screen.
+  await act(async () => { setScope({ userId: null }); });
+  expect(text()).not.toContain(B_GOAL);
+  expect(text()).not.toContain(A_GOAL);
+});
+
 it('without a session nothing cached is rendered', async () => {
   _configureSessionScopeForTests({ auth: stubAuth(null) });
   await render(); await flush();

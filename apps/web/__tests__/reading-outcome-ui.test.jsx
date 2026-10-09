@@ -54,6 +54,20 @@ it('asks for a before label first, records it blind in labelling mode, then show
   expect(calls.at(-1)).toEqual({ action: 'after', saved_id: 's1', label: 'useful', flags: ['action_taken', 'changed_view'] });
 });
 
+it('a cold article load snapshots the blind mode once the per-user preference resolves (design §3.7)', async () => {
+  _resetScopeForTests();
+  let answer;
+  const auth = { getUser: () => new Promise((resolve) => { answer = () => resolve({ data: { user: { id: USER } }, error: null }); }), getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) };
+  _configureSessionScopeForTests({ auth });
+  localStorage.setItem(LKEY, 'on');
+  stubFetch(body => reply({ ok: true, outcome: body.action === 'before' ? { before_label: body.label, before_blind: body.blind, after_label: null, after_flags: [] } : null, counts }));
+  await act(async () => root.render(<ReadingOutcome savedId="s30" />));
+  await flush();
+  answer(); await flush(); await flush();
+  await click(button('略读'));
+  expect(calls.at(-1)).toMatchObject({ action: 'before', label: 'skim', blind: true });
+});
+
 it('records blind=false outside labelling mode and links to the report', async () => {
   stubFetch(body => reply({ ok: true, outcome: body.action === 'before' ? { before_label: body.label, before_blind: body.blind, after_label: null, after_flags: [] } : null, counts }));
   await act(async () => root.render(<ReadingOutcome savedId="s2" />));
