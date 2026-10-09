@@ -7,6 +7,7 @@
 // web UI sees identical shapes regardless of which route serves the request.
 
 import { getSupabase } from "../knowledge/supabase.js";
+import { requireUserId } from "../auth/require-user-id.js";
 import { GOAL_HORIZONS, GOAL_STATUSES, resolveGoalRollovers } from "@osborn-pa/domain";
 import { syncLinkedCompletionInSupabase } from "./completion-sync.js";
 
@@ -174,9 +175,9 @@ export async function createGoal(payload, scope = {}) {
     insert.rollover_policy = "manual";
   }
   applyOptionalGoalFields(insert, normalized);
-  // Stamp ownership when known. Safe even today: the column already
-  // defaults to the owner, so an explicit owner id is identical.
-  if (scope.userId) insert.user_id = scope.userId;
+  // Ownership is always explicit; the goals.user_id column default is instrumented
+  // (P0-a3) and scheduled for removal, so a missing user fails closed here.
+  insert.user_id = requireUserId(scope.userId, "createGoal");
   const sb = getSupabaseClient();
   const { data, error } = await sb
     .from("goals")

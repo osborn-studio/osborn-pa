@@ -63,7 +63,7 @@ describe('createGoal scope', () => {
       column: 'tomorrow',
       clientColumnIntent: 'tomorrow',
       source: 'manual',
-    });
+    }, { userId: OWNER });
     expect(fake.calls.insertPayload.column_name).toBe('tomorrow');
     expect(fake.calls.insertPayload.rollover_policy).toBe('manual');
     expect(created.column).toBe('tomorrow');
@@ -75,7 +75,7 @@ describe('createGoal scope', () => {
       text: 'hi',
       column: 'tomorrow',
       source: 'telegram',
-    });
+    }, { userId: OWNER });
     expect(fake.calls.insertPayload.rollover_policy).toBeUndefined();
   });
 
@@ -85,10 +85,11 @@ describe('createGoal scope', () => {
     expect(fake.calls.insertPayload.user_id).toBe(OWNER);
   });
 
-  it('omits user_id when no scope (column default applies)', async () => {
+  it('fails closed without a user instead of leaning on the column default (P0-a3)', async () => {
     fake = makeFakeSupabase([{ id: 'g1', title: 'hi' }]);
-    await createGoal({ text: 'hi' });
-    expect(fake.calls.insertPayload.user_id).toBeUndefined();
+    await expect(createGoal({ text: 'hi' })).rejects.toMatchObject({ code: 'USER_REQUIRED', statusCode: 401 });
+    await expect(createGoal({ text: 'hi' }, { userId: null })).rejects.toMatchObject({ code: 'USER_REQUIRED' });
+    expect(fake.calls.insertPayload).toBeNull();
   });
 });
 

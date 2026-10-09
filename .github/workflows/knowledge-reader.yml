@@ -146,6 +146,8 @@ jobs:
         run: node apps/web/scripts/test-knowledge-grain-jobs-db.mjs
       - name: Brain machine health (stall alert) PostgreSQL contract
         run: node apps/web/scripts/test-brain-machine-health-db.mjs
+      - name: Owner default observation PostgreSQL contract
+        run: node apps/web/scripts/test-owner-default-observe-db.mjs
       - name: Brain machine model report PostgreSQL gates
         run: node apps/web/scripts/test-brain-machine-model-db.mjs
       - name: Machine analysis Reader and feedback in Chromium
