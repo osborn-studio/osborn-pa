@@ -1,18 +1,35 @@
 // app/api/lib/auth/resolve-user.js
 // Phase 3 foundation (design doc 37) — resolve the effective user for an
 // API request so data routes can scope queries by `user_id`.
+// Second-user design §3.2 / plan P0-b1: the result also carries a unified
+// principal (principal.js); `{userId, source}` is unchanged and `source` is
+// derived from the principal.
 //
 // Resolution order:
 //   1. Supabase browser session  → the logged-in user (only when the
 //      MULTI_TENANT_READS flag is on, to avoid an extra auth round-trip
 //      on every request while multi-tenancy is still dark-launched).
-//   2. Private INTEGRATION_TOKEN  → the OWNER account (server-side
+//   2. Personal api_tokens row    → its user (principal_type api_token, kind
+//      clipper|ima_connector|bot). Only a 43-character base64url bearer is
+//      looked up; no such token has been issued yet, so this cannot fire in
+//      production today.
+//   3. service_principal row      → its single tenant (tenant_scope.users of
+//      exactly one user). Multi-tenant principals do not resolve to a user
+//      (P3-a). None is registered yet, so this cannot fire today either.
+//   4. Private INTEGRATION_TOKEN  → the OWNER account (server-side
 //      integrations only; never shipped to the browser, so it can rotate
 //      independently of the shared inbox token below).
-//   3. Shared INBOX_TOKEN         → the OWNER account (Telegram bot,
+//   5. Shared INBOX_TOKEN         → the OWNER account (Telegram bot,
 //      Safari/Chrome clippers, the web NEXT_PUBLIC_INBOX_TOKEN).
-//   4. CRON_SECRET                → the OWNER account (scheduled jobs).
-//   5. none                       → { userId: null }.
+//   6. CRON_SECRET                → the OWNER account (scheduled jobs).
+//   7. none                       → { userId: null }.
+//
+// A session and a credential that resolve to DIFFERENT users is a
+// PRINCIPAL_CONFLICT (409, invariant I9). Every credential maps to the owner
+// today and the only session is the owner's, so it cannot fire in production.
+//
+// Every legacy_* answer and every owner fallback is observed asynchronously
+// (principal-observation.js) so P0-b2 knows which routes still depend on them.
 //
 // During the single-tenant transition every path resolves to the owner,
 // so behaviour is identical to today. The read-scoping switch lives
@@ -21,6 +38,15 @@
 // risky read filter is flipped on later, with the owner watching.
 
 import { getServerSupabase } from "../../../../lib/supabase/server.js";
+import { getServiceSupabase } from "../knowledge/supabase.js";
+import { isTokenShape, resolveApiToken, resolveServicePrincipal } from "./api-token.js";
+import {
+  NO_PRINCIPAL, apiTokenPrincipal, legacyPrincipal, ownerFallbackPrincipal, resolution, servicePrincipal, sessionPrincipal,
+} from "./principal.js";
+import { observePrincipal } from "./principal-observation.js";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isUuid = (value) => typeof value === "string" && UUID.test(value);
 
 /** The owner account's auth.users id (set as a Vercel env). */
 export function getOwnerUserId() {
@@ -33,10 +59,67 @@ export function multiTenantReadsEnabled() {
   return process.env.MULTI_TENANT_READS === "on";
 }
 
+/** The error thrown when a session and a credential on one request name different users. */
+export function principalConflict() {
+  return Object.assign(new Error("PRINCIPAL_CONFLICT"), { code: "PRINCIPAL_CONFLICT", statusCode: 409 });
+}
+
 function bearerToken(request) {
   const h = request?.headers?.get?.("authorization") || "";
   const m = h.match(/^Bearer\s+(.+)$/i);
   return m ? m[1].trim() : null;
+}
+
+async function sessionUserId(getServerSupabaseImpl) {
+  try {
+    const sb = await getServerSupabaseImpl();
+    const { data } = await sb.auth.getUser();
+    return data?.user?.id || null;
+  } catch {
+    // Not in a request/cookie context, or no session — fall through.
+    return null;
+  }
+}
+
+/** Steps 2–3: the native credential tables. Only well-formed tokens are hashed; never throws. */
+async function nativePrincipal(tok, getServiceSupabaseImpl) {
+  if (!isTokenShape(tok)) return null;
+  let db;
+  try { db = getServiceSupabaseImpl(); } catch { return null; }
+  const token = await resolveApiToken(db, tok);
+  if (token.ok) return apiTokenPrincipal(token.userId, token.kind);
+  const principal = await resolveServicePrincipal(db, tok);
+  if (!principal.ok) return null;
+  const users = principal.tenantScope?.users;
+  if (!Array.isArray(users) || users.length !== 1 || !isUuid(users[0])) return null; // multi-tenant: P3-a
+  return servicePrincipal(users[0], principal.kind);
+}
+
+/** Steps 4–5: the shared environment bearers, each mapped to the owner. */
+function legacyBearerPrincipal(tok, { integrationToken, inboxToken, ownerUserId }) {
+  if (!ownerUserId) return null;
+  // Private integration token first so the two credentials stay independent once their values
+  // diverge (the inbox token is public via NEXT_PUBLIC_INBOX_TOKEN).
+  if (integrationToken && tok === integrationToken) return legacyPrincipal(ownerUserId, "integration");
+  if (inboxToken && tok === inboxToken) return legacyPrincipal(ownerUserId, "inbox");
+  return null;
+}
+
+/** Step 6: CRON_SECRET as ?secret= query param or x-cron-secret header, mapped to the owner. */
+function cronPrincipal(request, cronSecret, ownerUserId) {
+  if (!cronSecret || !ownerUserId) return null;
+  let secretParam = null;
+  try {
+    secretParam = new URL(request.url).searchParams.get("secret");
+  } catch {
+    secretParam = null;
+  }
+  const secretHeader = request?.headers?.get?.("x-cron-secret") || null;
+  return secretParam === cronSecret || secretHeader === cronSecret ? legacyPrincipal(ownerUserId, "cron") : null;
+}
+
+function observe(observeImpl, request, provenance) {
+  try { observeImpl(request, provenance); } catch { /* observation is best effort */ }
 }
 
 /**
@@ -47,11 +130,13 @@ function bearerToken(request) {
  * Explicit deps.integrationToken: null disables private bearer authentication.
  * Omitted/undefined uses the environment default; do not replace explicit null
  * with a `??` default, which would silently re-enable the private bearer.
- * @returns {Promise<{ userId: string|null, source: string|null }>}
+ * @returns {Promise<{ userId: string|null, source: string|null, principal: object }>}
+ * @throws {Error & { code: 'PRINCIPAL_CONFLICT', statusCode: 409 }} when the session and a credential name different users
  */
 export async function resolveUserId(request, deps = {}) {
   const {
     getServerSupabaseImpl = getServerSupabase,
+    getServiceSupabaseImpl = getServiceSupabase,
     inboxToken = process.env.INBOX_TOKEN,
     integrationToken = process.env.INTEGRATION_TOKEN,
     cronSecret = process.env.CRON_SECRET,
@@ -60,58 +145,40 @@ export async function resolveUserId(request, deps = {}) {
     // it adds a Supabase auth round-trip to every request for no benefit
     // (single tenant resolves to owner regardless).
     checkSession = multiTenantReadsEnabled(),
+    observe: observeImpl = observePrincipal,
   } = deps;
 
   // 1. Browser session (flag-gated to avoid latency while dark).
-  if (checkSession) {
-    try {
-      const sb = await getServerSupabaseImpl();
-      const { data } = await sb.auth.getUser();
-      if (data?.user?.id) return { userId: data.user.id, source: "session" };
-    } catch {
-      // Not in a request/cookie context, or no session — fall through.
-    }
-  }
+  const sessionId = checkSession ? await sessionUserId(getServerSupabaseImpl) : null;
 
-  // 2. Private integration token → owner. Checked before the shared inbox
-  //    token so the two credentials stay independent once their values
-  //    diverge (the inbox token is public via NEXT_PUBLIC_INBOX_TOKEN).
+  // 2–6. One credential: native tables, then the legacy bearers, then the cron secret.
   const tok = bearerToken(request);
-  if (integrationToken && tok && tok === integrationToken && ownerUserId) {
-    return { userId: ownerUserId, source: "integration_token" };
-  }
+  const credential = (tok && ((await nativePrincipal(tok, getServiceSupabaseImpl))
+    ?? legacyBearerPrincipal(tok, { integrationToken, inboxToken, ownerUserId })))
+    || cronPrincipal(request, cronSecret, ownerUserId);
 
-  // 3. Shared inbox token → owner.
-  if (inboxToken && tok && tok === inboxToken && ownerUserId) {
-    return { userId: ownerUserId, source: "inbox_token" };
-  }
-
-  // 4. Cron secret (?secret= query param or x-cron-secret header) → owner.
-  let secretParam = null;
-  try {
-    secretParam = new URL(request.url).searchParams.get("secret");
-  } catch {
-    secretParam = null;
-  }
-  const secretHeader = request?.headers?.get?.("x-cron-secret") || null;
-  if (cronSecret && (secretParam === cronSecret || secretHeader === cronSecret) && ownerUserId) {
-    return { userId: ownerUserId, source: "cron" };
-  }
-
-  return { userId: null, source: null };
+  // I9: one request belongs to one tenant.
+  if (sessionId && credential && credential.user_id.toLowerCase() !== sessionId.toLowerCase()) throw principalConflict();
+  if (sessionId) return resolution(sessionPrincipal(sessionId));
+  if (!credential) return resolution(NO_PRINCIPAL);
+  if (credential.principal_type === "legacy") observe(observeImpl, request, credential.provenance);
+  return resolution(credential);
 }
 
 /**
  * Never-null variant for the single-tenant transition: an unresolved
  * request maps to the owner account so production can't break if session
  * resolution hiccups. Returns { userId: null } only when OWNER_USER_ID is
- * unset (i.e. the env wasn't provisioned).
+ * unset (i.e. the env wasn't provisioned). Every fallback is observed;
+ * P0-b2 replaces this with resolveUserOrReject once the observation is clean.
  */
 export async function resolveUserIdOrOwner(request, deps = {}) {
   const res = await resolveUserId(request, deps);
   if (res.userId) return res;
   const ownerUserId = deps.ownerUserId ?? getOwnerUserId();
-  return ownerUserId ? { userId: ownerUserId, source: "owner_fallback" } : res;
+  if (!ownerUserId) return res;
+  observe(deps.observe ?? observePrincipal, request, "owner_fallback");
+  return resolution(ownerFallbackPrincipal(ownerUserId));
 }
 
 /**
