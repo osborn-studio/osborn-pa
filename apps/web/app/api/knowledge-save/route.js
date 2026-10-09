@@ -73,7 +73,9 @@ async function resolveLegacyCaller(request) {
     if (session.error?.code === PRINCIPAL_CONFLICT) throw principalConflictError();
     return session.source === "session" && sameOrigin(request) ? session : null;
   }
-  const resolved = await resolveUserIdOrOwner(request, { principals: LEGACY_ENTRY_PRINCIPALS });
+  // The session is always checked beside a bearer (I9), independently of the read-scoping flag: an
+  // old bookmarklet on the app's own origin sends both, and they must name the same user.
+  const resolved = await resolveUserIdOrOwner(request, { principals: LEGACY_ENTRY_PRINCIPALS, checkSession: true });
   if (resolved.source === "api_token" || resolved.source === "service_principal") return resolved;
   // Session first (resolver step 1) with an accepted legacy bearer on the same request: unchanged.
   if (resolved.source === "session") return auth(request) || sameOrigin(request) ? resolved : null;
