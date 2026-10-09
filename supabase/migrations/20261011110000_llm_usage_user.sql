@@ -91,8 +91,8 @@ DECLARE
   v_out jsonb := '[]';
   v_claimed integer := 0;
   v_discarded integer := 0;
-  v_user_used jsonb := '{}';   -- user_id → attempts claimed today (loaded on first sight)
-  v_user_ok jsonb := '{}';     -- user_id → both meters have a limit row with remaining > 0
+  v_user_used jsonb := '{}';   -- user_id → attempts claimed today
+  v_users uuid[] := '{}';      -- users with due work, under their cap, with quota on both meters
   v_skipped_users integer := 0;
   v_u_used integer;
   v_ok boolean;
@@ -102,38 +102,43 @@ DECLARE
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('knowledge-grain-claim', 0));
   SELECT count(*) INTO v_used FROM public.knowledge_grain_attempt WHERE claimed_at >= v_day;
-  -- Round-robin: each user's earliest due job first, then everyone's second, and so on. Rows are
-  -- locked one at a time below (a locking clause cannot sit on the window query).
+  -- Eligibility pass over the users with due work: a user at the per-user cap, or whose llm_text or
+  -- embedding quota is exhausted or missing (§3.5), is skipped whole. Doing this before the candidate
+  -- window means blocked users can never crowd eligible ones out of it.
+  FOR v_cand IN
+    SELECT DISTINCT user_id FROM public.knowledge_grain_job
+    WHERE (state = 'queued' AND next_run_at <= clock_timestamp()) OR (state = 'leased' AND lease_until <= clock_timestamp())
+  LOOP
+    v_key := v_cand.user_id::text;
+    IF v_user_cap IS NOT NULL THEN
+      SELECT count(*) INTO v_u_used FROM public.knowledge_grain_attempt WHERE user_id = v_cand.user_id AND claimed_at >= v_day;
+      v_user_used := v_user_used || jsonb_build_object(v_key, v_u_used);
+      IF v_u_used >= v_user_cap THEN CONTINUE; END IF;
+    END IF;
+    v_ok := true;
+    FOREACH v_meter IN ARRAY ARRAY['llm_text', 'embedding'] LOOP
+      v_status := public.spend_status(v_cand.user_id, v_meter);
+      IF (v_status ->> 'ok')::boolean IS DISTINCT FROM true OR coalesce((v_status ->> 'remaining')::bigint, 0) <= 0 THEN v_ok := false; END IF;
+    END LOOP;
+    IF NOT v_ok THEN v_skipped_users := v_skipped_users + 1; CONTINUE; END IF;
+    v_users := v_users || v_cand.user_id;
+  END LOOP;
+  -- Round-robin among eligible users: each user's earliest due job first, then everyone's second, and
+  -- so on. Rows are locked one at a time below (a locking clause cannot sit on the window query).
   FOR v_cand IN
     SELECT j.user_id, j.item_id FROM (
       SELECT user_id, item_id, next_run_at,
              row_number() OVER (PARTITION BY user_id ORDER BY next_run_at, item_id) AS turn
       FROM public.knowledge_grain_job
-      WHERE (state = 'queued' AND next_run_at <= clock_timestamp()) OR (state = 'leased' AND lease_until <= clock_timestamp())
+      WHERE user_id = ANY (v_users)
+        AND ((state = 'queued' AND next_run_at <= clock_timestamp()) OR (state = 'leased' AND lease_until <= clock_timestamp()))
     ) j
-    -- Scan past discarded and skipped candidates (bounded) so they cannot hide valid due jobs.
+    -- Scan past discarded candidates (bounded) so they cannot hide valid due jobs.
     ORDER BY j.turn, j.next_run_at, j.item_id LIMIT v_limit + 100
   LOOP
     EXIT WHEN v_used >= v_cap OR v_claimed >= v_limit;
     v_key := v_cand.user_id::text;
-    IF v_user_cap IS NOT NULL THEN
-      IF NOT (v_user_used ? v_key) THEN
-        SELECT count(*) INTO v_u_used FROM public.knowledge_grain_attempt WHERE user_id = v_cand.user_id AND claimed_at >= v_day;
-        v_user_used := v_user_used || jsonb_build_object(v_key, v_u_used);
-      END IF;
-      IF (v_user_used ->> v_key)::integer >= v_user_cap THEN CONTINUE; END IF;
-    END IF;
-    -- Quota-exhausted (or limit-less) users are skipped whole (§3.5): a claim would only be deferred.
-    IF NOT (v_user_ok ? v_key) THEN
-      v_ok := true;
-      FOREACH v_meter IN ARRAY ARRAY['llm_text', 'embedding'] LOOP
-        v_status := public.spend_status(v_cand.user_id, v_meter);
-        IF (v_status ->> 'ok')::boolean IS DISTINCT FROM true OR coalesce((v_status ->> 'remaining')::bigint, 0) <= 0 THEN v_ok := false; END IF;
-      END LOOP;
-      v_user_ok := v_user_ok || jsonb_build_object(v_key, v_ok);
-      IF NOT v_ok THEN v_skipped_users := v_skipped_users + 1; END IF;
-    END IF;
-    IF NOT (v_user_ok ->> v_key)::boolean THEN CONTINUE; END IF;
+    IF v_user_cap IS NOT NULL AND (v_user_used ->> v_key)::integer >= v_user_cap THEN CONTINUE; END IF;
     SELECT * INTO v_job FROM public.knowledge_grain_job
       WHERE user_id = v_cand.user_id AND item_id = v_cand.item_id
         AND ((state = 'queued' AND next_run_at <= clock_timestamp()) OR (state = 'leased' AND lease_until <= clock_timestamp()))

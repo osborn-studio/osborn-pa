@@ -138,6 +138,18 @@ try {
   sql(rpc('spend_release', [bReserve.reservation_id]));
   // Deployment cap still the master switch.
   assert.deepEqual(claim(10, 0, 5).jobs, []);
+  // No starvation: 102 quota-less users with earlier due jobs must not crowd an eligible user's job
+  // out of the candidate window (eligibility is decided per user before candidates are drawn).
+  const crowd = Array.from({ length: 102 }, () => randomUUID());
+  sql(`INSERT INTO auth.users SELECT unnest(ARRAY[${crowd.map(q).join(',')}]::uuid[]); INSERT INTO public.profiles(id) SELECT unnest(ARRAY[${crowd.map(q).join(',')}]::uuid[]);`);
+  for (const u of crowd) article(u);
+  sql(`UPDATE knowledge_grain_job SET next_run_at = now() - interval '1 hour' WHERE user_id = ANY(ARRAY[${crowd.map(q).join(',')}]::uuid[])`);
+  const eligible = article(C);
+  sql(`UPDATE knowledge_grain_job SET state='done' WHERE user_id IN (${q(OWNER)},${q(B)}) AND state='queued'`);
+  out = claim(1, 100, 5);
+  assert.deepEqual(out.jobs.map(j => j.item_id), [eligible]);
+  assert.equal(out.skipped_users, 102);
+  settleAll(out.jobs);   // the quota-less crowd stays queued and skipped for the rest of the run
 
   // ── Defer ──────────────────────────────────────────────────────────────────────────────────────
   sql(`UPDATE knowledge_grain_job SET state='queued', next_run_at=now(), attempts=0 WHERE user_id=${q(B)}`);
