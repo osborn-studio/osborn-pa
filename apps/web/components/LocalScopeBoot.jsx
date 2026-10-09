@@ -15,7 +15,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import outbox from '../lib/local/outbox';
 import { exportQuarantine, listQuarantine, runLegacyMigration } from '../lib/local/legacy-migration';
-import { onScopeChange, scopedGetItem, scopedSetItem } from '../lib/local/scope';
+import { getScopeUserId, onScopeChange, scopedGetItem, scopedSetItem } from '../lib/local/scope';
 import { isSigningOut } from '../lib/local/session-scope';
 import { useLocalScope } from './useLocalScope';
 
@@ -29,7 +29,8 @@ export default function LocalScopeBoot({ reload = defaultReload } = {}) {
   const [dismissed, setDismissed] = useState(true);
 
   useEffect(() => {
-    let previous = null;
+    // Start from the account already resolved (a remount must not miss the very next change).
+    let previous = getScopeUserId();
     const unsubscribe = onScopeChange(({ userId: next }) => {
       // An explicit sign-out navigates by itself once the session has ended; reloading under it
       // could interrupt the logout request and leave the cookies valid.

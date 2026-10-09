@@ -32,6 +32,15 @@ it('reloads on sign-out or account switch, not on the first resolution or a veri
   expect(reload).toHaveBeenCalledTimes(2);
 });
 
+it('observes from the account already resolved when it mounts', async () => {
+  setScope({ userId: A, verified: true }); // resolved before the component mounts (remount, late mount)
+  const reload = vi.fn();
+  await act(async () => root.render(<LocalScopeBoot reload={reload} />));
+  await flush();
+  await act(async () => { setScope({ userId: null }); });
+  expect(reload).toHaveBeenCalledTimes(1);
+});
+
 it('does not reload under an explicit sign-out: the logout request completes and the page navigates itself', async () => {
   const reload = vi.fn();
   await act(async () => root.render(<LocalScopeBoot reload={reload} />));
