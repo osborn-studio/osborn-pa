@@ -91,7 +91,7 @@ export async function complete({ snapshot, task, messages, signal, validate, usa
   if (!s.attempts.length) throw new LLMError('LLM_NOT_CONFIGURED', 'config', 503);
   const callId = randomUUID(), started = Date.now();
   const caller = signal || new AbortController().signal;
-  let last = null, i = 0;
+  let last = null, i = 0, billed = false;   // billed: an earlier attempt kept or settled its reservation
   const skip = new Set();   // providers that rejected credentials or parameters (4xx) are not retried
   for (const a of s.attempts) {
     if (i >= 3) break;
@@ -115,7 +115,7 @@ export async function complete({ snapshot, task, messages, signal, validate, usa
     let spend;
     try { spend = await admitAttempt({ userId, meter: 'llm_text', bound: attemptUpperBound(a, adapted), requestId: callId, attemptNo: n + 1, signal: caller, timeoutMs: remaining }); }
     // `paid`: an earlier attempt of this call may already have been billed (workers keep their ledger row).
-    catch (error) { throw Object.assign(error, { paid: n > 0 }); }
+    catch (error) { throw Object.assign(error, { paid: billed }); }
     const settleFrom = parsed => {
       const actual = costMicroCny({ input: parsed?.inputTokens ?? null, output: parsed?.outputTokens ?? null }, a.price.input, a.price.output);
       return actual == null ? spend.keep() : spend.settle(actual);
@@ -157,7 +157,7 @@ export async function complete({ snapshot, task, messages, signal, validate, usa
       const e = error instanceof LLMError ? error : new LLMError('LLM_NETWORK', 'network', 502);
       if (!e.recorded) row(false, e.cls);
       // Definite 4xx refusals (credentials, parameters) cannot have been billed; everything else may.
-      if (e.cls === 'auth' || e.cls === 'bad_request') await spend.release(); else spend.keep();
+      if (e.cls === 'auth' || e.cls === 'bad_request') await spend.release(); else { spend.keep(); billed = true; }
       if (e.cls === 'aborted' || !FALLBACK_CLASSES.has(e.cls)) throw e;
       if (e.cls === 'auth' || e.cls === 'bad_request') skip.add(a.provider);   // design §6: skip this provider for the call
       last = e;

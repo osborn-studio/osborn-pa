@@ -150,6 +150,14 @@ try {
   assert.deepEqual(out.jobs.map(j => j.item_id), [eligible]);
   assert.equal(out.skipped_users, 102);
   settleAll(out.jobs);   // the quota-less crowd stays queued and skipped for the rest of the run
+  // Rotation across one-slot claims: the least recently claimed eligible user goes first, so two
+  // consecutive claim(1) calls serve two users even though one of them has the older backlog.
+  sql(`UPDATE knowledge_grain_job SET state='queued', next_run_at=now() - interval '2 hours' WHERE user_id=${q(C)} AND item_id<>${q(eligible)};
+       UPDATE knowledge_grain_job SET state='queued', next_run_at=now() - interval '1 hour' WHERE user_id=${q(OWNER)}`);
+  const first = claim(1, 100), second = claim(1, 100);
+  assert.deepEqual([first.jobs[0].user_id, second.jobs[0].user_id], [OWNER, C], 'C was served most recently, so the owner goes first, then C');
+  settleAll([...first.jobs, ...second.jobs]);
+  sql(`UPDATE knowledge_grain_job SET state='done' WHERE user_id IN (${q(OWNER)},${q(C)}) AND state='queued'`);
 
   // ── Defer ──────────────────────────────────────────────────────────────────────────────────────
   sql(`UPDATE knowledge_grain_job SET state='queued', next_run_at=now(), attempts=0 WHERE user_id=${q(B)}`);

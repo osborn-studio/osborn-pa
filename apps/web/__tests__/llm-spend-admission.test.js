@@ -141,6 +141,11 @@ describe('complete — reservation per provider attempt', () => {
     // A refusal before any provider attempt is not paid.
     gate = recordingSpendGate({ refuse: async () => { throw spendRefusal('SPEND_LIMIT'); } }); __setSpendGateForTests(gate);
     await expect(complete({ snapshot: await priced('classify'), userId: USER, messages: [] })).rejects.toMatchObject({ code: 'SPEND_LIMIT', paid: false });
+    // Nor is one after an attempt whose reservation was released (4xx: nothing billed).
+    n = 0; gate = recordingSpendGate({ refuse: async () => { if (++n === 2) throw spendRefusal('SPEND_LIMIT'); } }); __setSpendGateForTests(gate);
+    vi.stubGlobal('fetch', seq(status(401), ok('{"a":1}')));
+    await expect(complete({ snapshot: await priced('classify'), userId: USER, messages: [] })).rejects.toMatchObject({ code: 'SPEND_LIMIT', paid: false });
+    expect(gate.calls.filter(c => c[0] === 'release')).toEqual([['release', 'res-1']]);
   });
 });
 
