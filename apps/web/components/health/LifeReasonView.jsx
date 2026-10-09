@@ -5,7 +5,7 @@
 // the versioned life-horizon-store profile slot; nothing leaves the
 // device unless the adapter later projects it through toCloudSummary.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadSlot, saveSlot } from '../../lib/life-horizon-store';
 import { useLocalScope } from '../useLocalScope';
 
@@ -127,18 +127,25 @@ export default function LifeReasonView() {
   const [hydrated, setHydrated] = useState(false);
 
   const { ready: scopeReady, userId: scopeUser, verified: scopeVerified } = useLocalScope();
+  // Per-user slots (design §3.7): hydrate for the current account; start over when the account
+  // changes (another tab may have switched). When the SAME account merely becomes verified
+  // (reconnect adopts the legacy slot), re-hydrate only a pristine form: unsaved edits are kept.
+  const latestValues = useRef(values);
+  latestValues.current = values;
+  const hydratedFor = useRef(undefined);
+  const hydratedSnapshot = useRef(null);
   useEffect(() => {
-    // Per-user slots: start from defaults for this user (another tab may have switched accounts).
-    setValues(DEFAULTS);
-    setSavedAt(null);
-    setHydrated(false);
-    if (!scopeReady) return;
+    if (!scopeReady) { setHydrated(false); return; }
+    const userChanged = hydratedFor.current !== scopeUser;
+    const pristine = hydratedSnapshot.current === null || JSON.stringify(latestValues.current) === hydratedSnapshot.current;
+    if (!userChanged && !pristine) return;
     const stored = loadSlot('profile');
-    if (stored && typeof stored === 'object') {
-      setValues((current) => ({ ...current, ...stored }));
-      if (typeof stored.updatedAt === 'string') setSavedAt(stored.updatedAt);
-    }
+    const next = stored && typeof stored === 'object' ? { ...DEFAULTS, ...stored } : DEFAULTS;
+    setValues(next);
+    setSavedAt(stored && typeof stored.updatedAt === 'string' ? stored.updatedAt : null);
     setHydrated(true);
+    hydratedFor.current = scopeUser;
+    hydratedSnapshot.current = JSON.stringify(next);
   }, [scopeReady, scopeUser, scopeVerified]); // verified: legacy device-only slots were adopted
 
   const set = useCallback((key, value) => {

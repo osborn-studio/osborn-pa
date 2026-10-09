@@ -5,7 +5,7 @@
 // 进餐时机. Values persist to life-horizon-store#signals under a nested
 // nutrition field so they share the same sensitive-signals lifecycle.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadSlot, saveSlot } from '../../lib/life-horizon-store';
 import { useLocalScope } from '../useLocalScope';
 
@@ -131,18 +131,26 @@ export default function NutritionView() {
   const [hydrated, setHydrated] = useState(false);
 
   const { ready: scopeReady, userId: scopeUser, verified: scopeVerified } = useLocalScope();
+  // Per-user slots (design §3.7): hydrate for the current account; start over when the account
+  // changes (another tab may have switched). When the SAME account merely becomes verified
+  // (reconnect adopts the legacy slot), re-hydrate only a pristine form: unsaved edits are kept.
+  const latestValues = useRef(values);
+  latestValues.current = values;
+  const hydratedFor = useRef(undefined);
+  const hydratedSnapshot = useRef(null);
   useEffect(() => {
-    // Per-user slots: start from defaults for this user (another tab may have switched accounts).
-    setValues(DEFAULT_NUTRITION);
-    setSavedAt(null);
-    setHydrated(false);
-    if (!scopeReady) return;
+    if (!scopeReady) { setHydrated(false); return; }
+    const userChanged = hydratedFor.current !== scopeUser;
+    const pristine = hydratedSnapshot.current === null || JSON.stringify(latestValues.current) === hydratedSnapshot.current;
+    if (!userChanged && !pristine) return;
     const stored = loadSlot('signals');
-    if (stored && typeof stored === 'object' && stored.nutrition && typeof stored.nutrition === 'object') {
-      setValues((current) => ({ ...current, ...stored.nutrition }));
-      if (stored.nutrition.updatedAt) setSavedAt(stored.nutrition.updatedAt);
-    }
+    const slice = stored && typeof stored === 'object' && stored.nutrition && typeof stored.nutrition === 'object' ? stored.nutrition : null;
+    const next = slice ? { ...DEFAULT_NUTRITION, ...slice } : DEFAULT_NUTRITION;
+    setValues(next);
+    setSavedAt(slice && slice.updatedAt ? slice.updatedAt : null);
     setHydrated(true);
+    hydratedFor.current = scopeUser;
+    hydratedSnapshot.current = JSON.stringify(next);
   }, [scopeReady, scopeUser, scopeVerified]); // verified: legacy device-only slots were adopted
 
   const set = useCallback((key, value) => {
