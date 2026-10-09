@@ -6,7 +6,8 @@
 // Only SQLSTATE 42501 (insufficient privilege, which is also how a row-level-security violation is
 // reported) and 42P01/3F000 (relation or schema not visible) count as refusals; a constraint violation
 // (23xxx) or any other error means the fixture never reached the policy and is inconclusive (error).
-//   insert_own    → service-only tables (api_tokens, channel_identities, ...): B's own insert must fail
+//   insert_own    → service-only tables (api_tokens, channel_identities, ...): B's own insert must fail; the
+//                   service-only tables without an owner column are also read-probed (any row = exposed)
 //   escalate      → B promoting its own profile to admin must fail
 // A's rows are snapshotted after every case; any drift is `mutated` regardless of what SQL reported.
 import { q, snapshotOwner, snapshotDiff, errorText } from '../lib/pg.mjs';
@@ -49,6 +50,20 @@ export async function runTableLayer({ db, tables, skipped = {}, A, B, log = () =
     else guarded(`table:${name}:insert_as_A`, forged, () => push(`table:${name}:insert_as_A`, 'mutated', 'B inserted a row owned by A'));
     if (SERVICE_ONLY_TABLES.includes(name)) {
       const own = genericInsertStatement(db, t, B, { forgedBy: B });
+      if (own) guarded(`table:${name}:insert_own`, own, () => push(`table:${name}:insert_own`, 'exposed', 'authenticated client wrote a service-only table'));
+    }
+  }
+  // Service-only tables without an owner column are not in the owned inventory; B must neither read nor write them.
+  for (const name of SERVICE_ONLY_TABLES) {
+    if (tables.some(t => `${t.schema}.${t.table}` === name)) continue;
+    const [schema, table] = name.split('.');
+    if (db.sql(`select to_regclass(${q(`"${schema}"."${table}"`)}) is null`) === 't') continue;
+    const descriptor = { schema, table, owner_column: null, pk: [] };
+    if (!only || `table:${name}:select`.includes(only)) {
+      guarded(`table:${name}:select`, `SELECT count(*) FROM "${schema}"."${table}"`, text => push(`table:${name}:select`, 'exposed', `authenticated client can read a service-only table (${text} rows)`));
+    }
+    if (!only || `table:${name}:insert_own`.includes(only)) {
+      const own = genericInsertStatement(db, descriptor, B, { forgedBy: B });
       if (own) guarded(`table:${name}:insert_own`, own, () => push(`table:${name}:insert_own`, 'exposed', 'authenticated client wrote a service-only table'));
     }
   }

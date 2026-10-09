@@ -3537,6 +3537,12 @@
     "status": "skip",
     "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"life_completion_commands\" violates foreign key constraint \"life_completion_commands_user_id_goal_id_fkey\" | DETAIL:  Key (user_id, goal_id)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, 6d046713-bb41-4a2e-ae8a-89da7ead559a) is not present in"
   },
+  "table:public.owner_default_audit:insert_own": {
+    "status": "pass"
+  },
+  "table:public.owner_default_audit:select": {
+    "status": "pass"
+  },
   "table:public.pa_brain_cursor:delete": {
     "status": "pass"
   },
@@ -3653,6 +3659,12 @@
     "status": "skip",
     "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"pa_source_version\" violates check constraint \"pa_source_version_check\" | DETAIL:  Failing row contains (51f68336-dc02-405a-877c-2fb8e348c7cb, cb77eca4-675b-44b9-be76-f8caeaad8bde, 02f08927-aac0-4b51-a0ca-b639a9a1880b, 0a7b9539-9931-4bab-bb"
   },
+  "table:public.principal_observation:insert_own": {
+    "status": "pass"
+  },
+  "table:public.principal_observation:select": {
+    "status": "pass"
+  },
   "table:public.profiles:delete": {
     "status": "pass"
   },
@@ -3714,6 +3726,12 @@
     "status": "pass"
   },
   "table:public.saved_urls:update": {
+    "status": "pass"
+  },
+  "table:public.service_principal:insert_own": {
+    "status": "pass"
+  },
+  "table:public.service_principal:select": {
     "status": "pass"
   },
   "table:public.source_asset:delete": {
