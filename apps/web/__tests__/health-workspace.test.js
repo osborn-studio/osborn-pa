@@ -136,6 +136,10 @@ describe("Task 10 — sensitive data persists only through life-horizon-store", 
       expect(src).toMatch(/\[scopeReady, scopeUser, scopeVerified\]/);
       // Same-account verification (reconnect) must not discard unsaved edits: only a pristine form re-hydrates.
       expect(src).toMatch(/if \(!userChanged && !pristine\) return;/);
+      // A save is acknowledged only when the store accepted it; saving is disabled until the account is known.
+      expect(src).toMatch(/const saved = saveSlot\(/);
+      expect(src).toMatch(/if \(!saved\) return;/);
+      expect(src).toMatch(/disabled=\{!hydrated \|\| !scopeUser\}/);
     });
 
     it(`${name} never touches window.localStorage / document.cookie directly`, () => {

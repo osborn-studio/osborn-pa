@@ -147,6 +147,7 @@ export default function SignalsView() {
   const [values, setValues] = useState(DEFAULTS);
   const [savedAt, setSavedAt] = useState(null);
   const [hydrated, setHydrated] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
 
   const { ready: scopeReady, userId: scopeUser, verified: scopeVerified } = useLocalScope();
   // Per-user slots (design §3.7): hydrate for the current account; start over when the account
@@ -186,7 +187,10 @@ export default function SignalsView() {
     (event) => {
       if (event && typeof event.preventDefault === 'function') event.preventDefault();
       const nextAt = new Date().toISOString();
-      saveSlot('signals', { ...values, updatedAt: nextAt });
+      // Slots are per signed-in user: without a known account nothing is stored, and that is reported.
+      const saved = saveSlot('signals', { ...values, updatedAt: nextAt });
+      setSaveFailed(!saved);
+      if (!saved) return;
       setSavedAt(nextAt);
     },
     [values],
@@ -373,9 +377,10 @@ export default function SignalsView() {
       </section>
 
       <div style={SAVE_ROW}>
-        <button type="submit" style={SAVE_BUTTON} aria-label="将今日信号保存到本地设备">
+        <button type="submit" style={SAVE_BUTTON} aria-label="将今日信号保存到本地设备" disabled={!hydrated || !scopeUser}>
           保存到本地
         </button>
+        {saveFailed && <p role="alert" style={HINT}>未保存：尚未确认登录账号，请稍后重试。</p>}
         <p style={HINT}>
           {hydrated
             ? savedAt

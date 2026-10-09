@@ -214,13 +214,16 @@ export async function enqueue({ entity, op, ref_id = null, request, dedupeBucket
     // pending + reset attempts to 0 (the user is, by definition,
     // signalling they want this to retry — they wouldn't be editing the
     // same record again otherwise; the previous failure budget is moot).
-    const existing = await db2
+    // Merge into the NEWEST matching row (highest seq): an imported legacy row with the same key
+    // sits at a negative seq ahead of the user's later edit, and the latest intent must stay last.
+    const matching = await db2
       .table('outbox')
       .filter((row) =>
         (row.status === OUTBOX_STATUS.pending || row.status === OUTBOX_STATUS.dead)
         && row.dedupe_key === dedupeKey,
       )
-      .first();
+      .toArray();
+    const existing = matching.sort((a, b) => b.seq - a.seq)[0];
 
     if (existing) {
       const wasDead = existing.status === OUTBOX_STATUS.dead;
