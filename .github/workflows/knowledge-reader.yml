@@ -136,6 +136,8 @@ jobs:
         run: node apps/web/scripts/test-knowledge-search-db.mjs
       - name: PostgreSQL reading outcomes (immutable blind before labels, verdict snapshots, editable after outcomes)
         run: node apps/web/scripts/test-knowledge-reading-outcome-db.mjs
+      - name: PostgreSQL access model (feature grants, hashed API tokens, service principals, admin bootstrap and rollback)
+        run: node apps/web/scripts/test-access-model-db.mjs
       - name: PostgreSQL fenced actionize lifecycle (permitted convert under an active fence)
         run: node apps/web/scripts/test-knowledge-lifecycle-convert-db.mjs
       - name: PostgreSQL legacy fence cutover (plan, rehearsal, drift refusal, atomic apply)
