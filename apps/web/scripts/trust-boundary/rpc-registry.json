@@ -1,0 +1,705 @@
+{
+  "app_state_fence_private.guard_policy()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "app_state_fence_private.guard_write()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "article_personal_private.owner_change()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "brain_machine_private.compact(value text)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_machine_private.immutable()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "brain_machine_private.quote_ok(v jsonb, body text)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_machine_private.reader_source(p_user uuid, p_saved uuid)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_machine_private.source(p_user uuid, p_saved uuid)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_machine_private.valid_result(v jsonb, j brain_machine_private.job, body text)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.clear_actions()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "brain_reading_private.empty_state(e bigint)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.purge_daily_actions()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "brain_reading_private.purge_learning()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "brain_reading_private.quote(m jsonb, p jsonb)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.reading_access_v1(p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.reading_access_v2(p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.reading_access_v3(p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.source_authorized(u uuid, p jsonb)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.sources(u uuid)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.wilson(k numeric, n numeric, z numeric)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.withdraw_daily_action()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "knowledge_digest_private.compact(value text)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "knowledge_digest_private.immutable()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "knowledge_digest_private.source(p_user uuid, p_saved uuid)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "knowledge_digest_private.valid_digest(d jsonb, body text)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "knowledge_fence_private.finish(p_permit uuid)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "knowledge_fence_private.guard_policy()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "knowledge_fence_private.guard_write()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "knowledge_fence_private.matches(p_op text, p_relation text, p_old jsonb, p_new jsonb, p_expected jsonb)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "knowledge_fence_private.permit(p_user uuid, p_relation text, p_op text, p_id uuid, p_expected jsonb)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "knowledge_goal_private.source(p_user uuid, p_saved uuid, p_review uuid)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "knowledge_grain_private.enqueue()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "knowledge_grain_private.lock_lease(p_user uuid, p_item uuid, p_token uuid)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "knowledge_translation_private.immutable()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "knowledge_translation_private.source(p_user uuid, p_saved_id uuid, p_exclusive boolean)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "llm_private.reject_change()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.access_admin_actor(p_actor uuid)": {
+    "audience": "service"
+  },
+  "public.activate_app_state_write_fence(p_user_id uuid, p_key text)": {
+    "audience": "service"
+  },
+  "public.activate_knowledge_legacy_write_fence(p_user uuid, p_expected_epoch bigint)": {
+    "audience": "service"
+  },
+  "public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid)": {
+    "audience": "authenticated",
+    "reviewed": "ownerAdmin RPC; p_actor is verified against profiles.role=admin inside the function (design §3.1 admin bootstrap)"
+  },
+  "public.admin_owner_default_audit_summary()": {
+    "audience": "service",
+    "reviewed": "admin read-only summary; no per-user rows, service_role only (P0-a3/P0-b1)"
+  },
+  "public.admin_principal_observation_summary()": {
+    "audience": "service",
+    "reviewed": "admin read-only summary; no per-user rows, service_role only (P0-a3/P0-b1)"
+  },
+  "public.admin_register_service_principal(p_kind text, p_token_hash text, p_tenant_scope jsonb, p_label text, p_actor uuid)": {
+    "audience": "authenticated",
+    "reviewed": "ownerAdmin RPC; p_actor is verified against profiles.role=admin inside the function (design §3.1 admin bootstrap)"
+  },
+  "public.admin_revoke_feature(p_user uuid, p_feature text, p_actor uuid)": {
+    "audience": "authenticated",
+    "reviewed": "ownerAdmin RPC; p_actor is verified against profiles.role=admin inside the function (design §3.1 admin bootstrap)"
+  },
+  "public.admin_revoke_service_principal(p_id uuid, p_actor uuid)": {
+    "audience": "authenticated",
+    "reviewed": "ownerAdmin RPC; p_actor is verified against profiles.role=admin inside the function (design §3.1 admin bootstrap)"
+  },
+  "public.admin_set_spend_limit(p_user uuid, p_meter text, p_window text, p_limit_micro_cny bigint, p_actor uuid)": {
+    "audience": "authenticated",
+    "reviewed": "ownerAdmin RPC; p_actor is verified against profiles.role=admin inside the function (design §3.1 admin bootstrap)"
+  },
+  "public.app_state_apply_operation(p_user_id uuid, p_key text, p_operation_id uuid, p_expected_revision uuid, p_create_only boolean, p_value jsonb)": {
+    "audience": "service"
+  },
+  "public.app_state_receipt_immutable()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.app_state_refresh_revision()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.article_personal_access(p_user uuid, p_saved uuid, p_command jsonb)": {
+    "audience": "service"
+  },
+  "public.assert_same_owner()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.brain_daily_access(p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "service"
+  },
+  "public.brain_jev_access(p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "service"
+  },
+  "public.brain_learning_access(p_actor uuid, p_action text, p_input jsonb)": {
+    "audience": "service"
+  },
+  "public.brain_learning_prune()": {
+    "audience": "service",
+    "reviewed": "retention/prune job over all users; no user parameter by design, service_role only"
+  },
+  "public.brain_machine_access(p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "service",
+    "probe_args": {
+      "p_action": "source"
+    }
+  },
+  "public.brain_machine_article_status(p_user uuid, p_saved_ids uuid[])": {
+    "audience": "service",
+    "control": true
+  },
+  "public.brain_machine_feedback_pending(p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "service"
+  },
+  "public.brain_machine_health(p_user uuid)": {
+    "audience": "service"
+  },
+  "public.brain_machine_model(p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "service"
+  },
+  "public.brain_policy_access(p_actor uuid, p_action text, p_input jsonb)": {
+    "audience": "service"
+  },
+  "public.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "service"
+  },
+  "public.handle_new_profile()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.has_feature(p_user uuid, p_feature text)": {
+    "audience": "service",
+    "control": true
+  },
+  "public.issue_api_token(p_kind text, p_label text)": {
+    "audience": "authenticated",
+    "reviewed": "session RPC: auth.uid() is the owner of the token (design §3.1 api_tokens)"
+  },
+  "public.knowledge_activity(p_user uuid, p_from date, p_to date)": {
+    "audience": "service",
+    "control": true
+  },
+  "public.knowledge_briefing_sources(p_user uuid, p_saved uuid[], p_machine boolean)": {
+    "audience": "service",
+    "control": true,
+    "control_expect": "$B.saved"
+  },
+  "public.knowledge_capture(p_user uuid, p_capture jsonb, p_origin_kind text)": {
+    "audience": "service"
+  },
+  "public.knowledge_capture_legacy(p_user uuid, p_capture jsonb, p_options jsonb)": {
+    "audience": "service"
+  },
+  "public.knowledge_channel_import(p_user uuid, p_channel text, p_article jsonb)": {
+    "audience": "service"
+  },
+  "public.knowledge_collected_on(p_user uuid, p_date date, p_limit integer, p_after uuid)": {
+    "audience": "service",
+    "probe_args": {
+      "p_after": null
+    },
+    "control": true
+  },
+  "public.knowledge_coverage_enqueue(p_user uuid, p_item uuid)": {
+    "audience": "service"
+  },
+  "public.knowledge_coverage_job_complete(p_job_id uuid, p_lease_token uuid, p_result jsonb)": {
+    "audience": "service",
+    "reviewed": "worker lease RPC keyed by (job_id, lease_token); tenant comes from the job row, not a parameter (P3-a may add p_user)"
+  },
+  "public.knowledge_coverage_job_fail(p_job_id uuid, p_lease_token uuid, p_error_code text)": {
+    "audience": "service",
+    "reviewed": "worker lease RPC keyed by (job_id, lease_token); tenant comes from the job row, not a parameter (P3-a may add p_user)"
+  },
+  "public.knowledge_coverage_job_input(p_job_id uuid, p_lease_token uuid)": {
+    "audience": "service",
+    "reviewed": "worker lease RPC keyed by (job_id, lease_token); tenant comes from the job row, not a parameter (P3-a may add p_user)"
+  },
+  "public.knowledge_coverage_job_lock(p_job_id uuid, p_lease_token uuid, p_allow_completed boolean)": {
+    "audience": "service",
+    "reviewed": "worker lease RPC keyed by (job_id, lease_token); tenant comes from the job row, not a parameter (P3-a may add p_user)"
+  },
+  "public.knowledge_coverage_job_renew(p_job_id uuid, p_lease_token uuid, p_lease_seconds integer)": {
+    "audience": "service",
+    "reviewed": "worker lease RPC keyed by (job_id, lease_token); tenant comes from the job row, not a parameter (P3-a may add p_user)"
+  },
+  "public.knowledge_coverage_jobs_claim(p_batch_size integer, p_lease_seconds integer)": {
+    "audience": "service",
+    "reviewed": "worker claim across users; P0-d adds per-user caps and rotation"
+  },
+  "public.knowledge_coverage_on_current()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.knowledge_coverage_reconcile(p_user uuid, p_after uuid, p_limit integer)": {
+    "audience": "service"
+  },
+  "public.knowledge_coverage_validate(r knowledge_content_revision, p jsonb)": {
+    "audience": "service",
+    "reviewed": "validation helper taking a revision row; called from triggers and the coverage RPCs"
+  },
+  "public.knowledge_digest_access(p_user uuid, p_saved uuid, p_action text, p_recipe jsonb, p_pins jsonb, p_token uuid, p_digest jsonb)": {
+    "audience": "service",
+    "probe_args": {
+      "p_action": "load"
+    }
+  },
+  "public.knowledge_extract_job_complete(p_job_id uuid, p_lease_token uuid, p_result jsonb)": {
+    "audience": "service",
+    "reviewed": "worker lease RPC keyed by (job_id, lease_token); tenant comes from the job row, not a parameter (P3-a may add p_user)"
+  },
+  "public.knowledge_extract_job_fail(p_job_id uuid, p_lease_token uuid, p_error_code text)": {
+    "audience": "service",
+    "reviewed": "worker lease RPC keyed by (job_id, lease_token); tenant comes from the job row, not a parameter (P3-a may add p_user)"
+  },
+  "public.knowledge_extract_job_input(p_job_id uuid, p_lease_token uuid)": {
+    "audience": "service",
+    "reviewed": "worker lease RPC keyed by (job_id, lease_token); tenant comes from the job row, not a parameter (P3-a may add p_user)"
+  },
+  "public.knowledge_extract_job_lock(p_job_id uuid, p_lease_token uuid, p_allow_completed boolean, p_for_update boolean)": {
+    "audience": "service",
+    "reviewed": "worker lease RPC keyed by (job_id, lease_token); tenant comes from the job row, not a parameter (P3-a may add p_user)"
+  },
+  "public.knowledge_extract_job_renew(p_job_id uuid, p_lease_token uuid, p_lease_seconds integer)": {
+    "audience": "service",
+    "reviewed": "worker lease RPC keyed by (job_id, lease_token); tenant comes from the job row, not a parameter (P3-a may add p_user)"
+  },
+  "public.knowledge_extract_jobs_claim(p_batch_size integer, p_lease_seconds integer)": {
+    "audience": "service",
+    "reviewed": "worker claim across users; P0-d adds per-user caps and rotation"
+  },
+  "public.knowledge_goal_confirm(p_user uuid, p_saved uuid, p_review uuid, p_intent uuid, p_payload jsonb)": {
+    "audience": "service"
+  },
+  "public.knowledge_goal_preflight(p_user uuid, p_saved uuid, p_review uuid)": {
+    "audience": "service"
+  },
+  "public.knowledge_grain_job_complete(p_user uuid, p_item uuid, p_token uuid, p_outcome text, p_grains jsonb)": {
+    "audience": "service"
+  },
+  "public.knowledge_grain_job_fail(p_user uuid, p_item uuid, p_token uuid, p_code text)": {
+    "audience": "service"
+  },
+  "public.knowledge_grain_jobs_claim(p_limit integer, p_lease_seconds integer, p_daily_cap integer)": {
+    "audience": "service",
+    "reviewed": "worker claim across users; P0-d adds per-user caps and rotation"
+  },
+  "public.knowledge_ima_import(p_user uuid, p_article jsonb)": {
+    "audience": "service"
+  },
+  "public.knowledge_legacy_import_apply(p_user uuid, p_saved_id uuid, p_source_hash text, p_url_norm text, p_capture_epoch bigint)": {
+    "audience": "service"
+  },
+  "public.knowledge_legacy_import_plan(p_user uuid, p_after uuid, p_limit integer)": {
+    "audience": "service"
+  },
+  "public.knowledge_legacy_reader_status(p_user uuid, p_saved uuid, p_event uuid, p_status text)": {
+    "audience": "service"
+  },
+  "public.knowledge_legacy_url_norm(u text)": {
+    "audience": "service",
+    "reviewed": "pure normalization helper; no data access"
+  },
+  "public.knowledge_lifecycle_convert(p_user uuid, p_saved uuid, p_corpus_ready boolean)": {
+    "audience": "service"
+  },
+  "public.knowledge_materialization_ack(p_user uuid, p_epoch bigint, p_device uuid, p_item uuid, p_snapshot_token text, p_document_hash text)": {
+    "audience": "service"
+  },
+  "public.knowledge_materialization_device_access(p_token_hash text, p_operation text, p_params jsonb)": {
+    "audience": "service",
+    "reviewed": "device principal RPC: tenant resolved from p_token_hash inside the function (device_grant row)"
+  },
+  "public.knowledge_materialization_eligible(p_user uuid, i content_item, r knowledge_content_revision)": {
+    "audience": "service"
+  },
+  "public.knowledge_materialization_list(p_user uuid, p_epoch bigint, p_after uuid, p_limit integer)": {
+    "audience": "service"
+  },
+  "public.knowledge_materialization_list_pending(p_user uuid, p_epoch bigint, p_device uuid, p_after uuid, p_limit integer)": {
+    "audience": "service"
+  },
+  "public.knowledge_materialization_render(p_user uuid, i content_item, r knowledge_content_revision, p_version text)": {
+    "audience": "service"
+  },
+  "public.knowledge_materialization_snapshot(p_user uuid, p_epoch bigint, p_item uuid)": {
+    "audience": "service",
+    "control": true,
+    "control_expect": "$B.title"
+  },
+  "public.knowledge_read_candidates(p_user uuid, p_identity jsonb, p_limit integer, p_after_time timestamp with time zone, p_after_id uuid)": {
+    "audience": "service"
+  },
+  "public.knowledge_read_policy_activate(p_user uuid, p_event uuid, p_expected_version bigint, p_payload jsonb)": {
+    "audience": "service"
+  },
+  "public.knowledge_read_policy_current(p_user uuid)": {
+    "audience": "service"
+  },
+  "public.knowledge_read_policy_event_immutable()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.knowledge_read_policy_immutable()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.knowledge_reader_command(p_user uuid, p_item uuid, p_event uuid, p_action text, p_payload jsonb, p_expected_version bigint)": {
+    "audience": "service"
+  },
+  "public.knowledge_reading_outcome(p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "service",
+    "probe_args": {
+      "p_action": "get"
+    }
+  },
+  "public.knowledge_revision_immutable()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.knowledge_score_job_complete(p_job_id uuid, p_lease_token uuid, p_result jsonb)": {
+    "audience": "service",
+    "reviewed": "worker lease RPC keyed by (job_id, lease_token); tenant comes from the job row, not a parameter (P3-a may add p_user)"
+  },
+  "public.knowledge_score_job_fail(p_job_id uuid, p_lease_token uuid, p_error_code text)": {
+    "audience": "service",
+    "reviewed": "worker lease RPC keyed by (job_id, lease_token); tenant comes from the job row, not a parameter (P3-a may add p_user)"
+  },
+  "public.knowledge_score_job_input(p_job_id uuid, p_lease_token uuid)": {
+    "audience": "service",
+    "reviewed": "worker lease RPC keyed by (job_id, lease_token); tenant comes from the job row, not a parameter (P3-a may add p_user)"
+  },
+  "public.knowledge_score_job_lock(p_job_id uuid, p_lease_token uuid, p_allow_completed boolean)": {
+    "audience": "service",
+    "reviewed": "worker lease RPC keyed by (job_id, lease_token); tenant comes from the job row, not a parameter (P3-a may add p_user)"
+  },
+  "public.knowledge_score_job_renew(p_job_id uuid, p_lease_token uuid, p_lease_seconds integer)": {
+    "audience": "service",
+    "reviewed": "worker lease RPC keyed by (job_id, lease_token); tenant comes from the job row, not a parameter (P3-a may add p_user)"
+  },
+  "public.knowledge_score_jobs_claim(p_batch_size integer, p_lease_seconds integer)": {
+    "audience": "service",
+    "reviewed": "worker claim across users; P0-d adds per-user caps and rotation"
+  },
+  "public.knowledge_search(p_user uuid, p_query text, p_limit integer, p_filters jsonb, p_machine boolean)": {
+    "audience": "service",
+    "control": true,
+    "control_expect": "$B.secret",
+    "args": {
+      "p_filters": {},
+      "p_limit": 10,
+      "p_machine": false
+    }
+  },
+  "public.knowledge_semantic_search(p_user uuid, p_embedding text, p_limit integer, p_max_distance real, p_filters jsonb, p_exclude uuid[], p_machine boolean)": {
+    "audience": "service",
+    "args": {
+      "p_filters": {},
+      "p_exclude": [],
+      "p_limit": 10,
+      "p_max_distance": 1.5,
+      "p_machine": false
+    },
+    "control": true
+  },
+  "public.knowledge_source_budget_release(p_user uuid, p_id uuid, p_evidence text)": {
+    "audience": "service"
+  },
+  "public.knowledge_source_budget_reserve(p_user uuid, p_id uuid, p_source text, p_provider text, p_operation text, p_amount integer)": {
+    "audience": "service"
+  },
+  "public.knowledge_source_budget_settle(p_user uuid, p_id uuid, p_actual bigint, p_outcome text, p_evidence text)": {
+    "audience": "service"
+  },
+  "public.knowledge_source_budget_start(p_user uuid, p_id uuid)": {
+    "audience": "service"
+  },
+  "public.knowledge_source_policies_current(p_user uuid)": {
+    "audience": "service",
+    "control": true
+  },
+  "public.knowledge_source_policy_update(p_user uuid, p_source text, p_expected_version integer, p_enabled boolean, p_ocr boolean, p_asr boolean, p_provider text, p_cap integer)": {
+    "audience": "service"
+  },
+  "public.knowledge_translation_preflight(p_user uuid, p_saved_id uuid, p_recipe text)": {
+    "audience": "service",
+    "probe_args": {
+      "p_recipe": "bilingual"
+    }
+  },
+  "public.knowledge_translation_publish(p_user uuid, p_saved_id uuid, p_item_id uuid, p_revision_id uuid, p_body_hash text, p_capture_epoch bigint, p_target text, p_recipe text, p_provider text, p_model text, p_prompt_hash text, p_body text)": {
+    "audience": "service"
+  },
+  "public.knowledge_validate_collection_event()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.life_complete_command(p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_apply_links boolean)": {
+    "audience": "service"
+  },
+  "public.life_complete_command_core(p_protocol integer, p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_predecessor_uuid uuid, p_apply_links boolean)": {
+    "audience": "service"
+  },
+  "public.life_complete_command_v2(p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_predecessor_uuid uuid, p_apply_links boolean)": {
+    "audience": "service"
+  },
+  "public.life_completion_updated_at()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.llm_config_current()": {
+    "audience": "service",
+    "reviewed": "deployment-level LLM configuration and usage; P0-d adds user_id to llm_private.usage"
+  },
+  "public.llm_config_history(p_limit integer)": {
+    "audience": "service",
+    "reviewed": "deployment-level LLM configuration and usage; P0-d adds user_id to llm_private.usage"
+  },
+  "public.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb)": {
+    "audience": "service"
+  },
+  "public.llm_test_reserve(p_actor uuid)": {
+    "audience": "service"
+  },
+  "public.llm_usage_record(p_rows jsonb)": {
+    "audience": "service",
+    "reviewed": "deployment-level LLM configuration and usage; P0-d adds user_id to llm_private.usage"
+  },
+  "public.llm_usage_retention()": {
+    "audience": "service",
+    "reviewed": "retention/prune job over all users; no user parameter by design, service_role only"
+  },
+  "public.llm_usage_summary(p_days integer)": {
+    "audience": "service",
+    "reviewed": "deployment-level LLM configuration and usage; P0-d adds user_id to llm_private.usage"
+  },
+  "public.my_workspace_ids()": {
+    "audience": "authenticated",
+    "reviewed": "session helper used inside RLS policies; reads auth.uid() only"
+  },
+  "public.my_writable_workspace_ids()": {
+    "audience": "authenticated",
+    "reviewed": "session helper used inside RLS policies; reads auth.uid() only"
+  },
+  "public.owner_default_app_state()": {
+    "audience": "authenticated",
+    "reviewed": "P0-a3 recording default: returns the owner id and audits the call; removed by P0-h"
+  },
+  "public.owner_default_calendar_events()": {
+    "audience": "authenticated",
+    "reviewed": "P0-a3 recording default: returns the owner id and audits the call; removed by P0-h"
+  },
+  "public.owner_default_goals()": {
+    "audience": "authenticated",
+    "reviewed": "P0-a3 recording default: returns the owner id and audits the call; removed by P0-h"
+  },
+  "public.owner_default_record(p_table text)": {
+    "audience": "service",
+    "reviewed": "P0-a3 recording default: returns the owner id and audits the call; removed by P0-h"
+  },
+  "public.owner_default_saved_urls()": {
+    "audience": "authenticated",
+    "reviewed": "P0-a3 recording default: returns the owner id and audits the call; removed by P0-h"
+  },
+  "public.pa_bridge_canonical_body(p_user uuid, p_item uuid)": {
+    "audience": "service",
+    "control": true,
+    "control_expect": "$B.secret"
+  },
+  "public.pa_bridge_capture(p_user uuid, p_saved uuid, p_candidate uuid, p_title text, p_url text, p_channel text, p_signal text, p_workspace uuid, p_available boolean)": {
+    "audience": "service"
+  },
+  "public.pa_bridge_current_body_sha256(p_user uuid, p_saved uuid)": {
+    "audience": "service",
+    "control": true
+  },
+  "public.pa_bridge_event(p_user uuid, p_saved uuid, p_event uuid, p_type text, p_expected bigint, p_config jsonb, p_occurred_at timestamp with time zone)": {
+    "audience": "service"
+  },
+  "public.pa_bridge_event_apply(p_user uuid, p_saved uuid, p_event uuid, p_type text, p_expected bigint, p_config jsonb, p_occurred_at timestamp with time zone)": {
+    "audience": "service"
+  },
+  "public.pa_bridge_export_snapshot(p_user uuid, p_saved uuid, p_version uuid, p_grant uuid)": {
+    "audience": "service"
+  },
+  "public.pa_bridge_immutable()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.pa_bridge_link(p_user uuid, p_saved uuid, p_item uuid)": {
+    "audience": "service"
+  },
+  "public.pa_bridge_ready()": {
+    "audience": "service",
+    "reviewed": "readiness probe; no data"
+  },
+  "public.pa_bridge_revision()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.pa_bridge_scope_move_guard()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.pa_bridge_snapshot(p_user uuid, p_item uuid, p_saved uuid, p_raw text, p_available boolean)": {
+    "audience": "service"
+  },
+  "public.pa_lh_access(p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "service"
+  },
+  "public.pa_lh_prune()": {
+    "audience": "service",
+    "reviewed": "retention/prune job over all users; no user parameter by design, service_role only"
+  },
+  "public.pa_reader_context(p_user uuid, p_saved uuid)": {
+    "audience": "service",
+    "control": true
+  },
+  "public.pa_reader_delivery(p_user uuid, p_event uuid, p_hash text, p_status text, p_receipt jsonb, p_error text)": {
+    "audience": "service"
+  },
+  "public.pa_reader_delivery_state(p_user uuid, p_workspace uuid)": {
+    "audience": "service"
+  },
+  "public.pa_reader_event_context(p_user uuid, p_event uuid)": {
+    "audience": "service"
+  },
+  "public.pa_reader_pending(p_user uuid, p_workspace uuid, p_retry boolean)": {
+    "audience": "service"
+  },
+  "public.pa_reader_ready()": {
+    "audience": "service",
+    "reviewed": "readiness probe; no data"
+  },
+  "public.principal_observe(p_route text, p_method text, p_provenance text, p_had_bearer boolean, p_had_cookie boolean)": {
+    "audience": "service",
+    "reviewed": "P0-b1 observation sink; writes route/method/provenance counters only"
+  },
+  "public.resolve_api_token(p_hash text)": {
+    "audience": "service",
+    "reviewed": "credential lookup by hash; returns the owner/tenant of a token, service_role only"
+  },
+  "public.resolve_service_principal(p_hash text)": {
+    "audience": "service",
+    "reviewed": "credential lookup by hash; returns the owner/tenant of a token, service_role only"
+  },
+  "public.revoke_api_token(p_id uuid)": {
+    "audience": "authenticated",
+    "reviewed": "session RPC: auth.uid() is the owner of the token (design §3.1 api_tokens)"
+  },
+  "public.search_grains(p_user_id uuid, p_query text, p_limit integer)": {
+    "audience": "authenticated",
+    "reviewed": "SECURITY INVOKER search; RLS applies for authenticated, and P0-a4 double-filters content_item by p_user_id"
+  },
+  "public.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer)": {
+    "audience": "authenticated",
+    "reviewed": "SECURITY INVOKER search; RLS applies for authenticated, and P0-a4 double-filters content_item by p_user_id"
+  },
+  "public.set_updated_at_now()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.spend_admin_actor(p_actor uuid)": {
+    "audience": "service"
+  },
+  "public.spend_release(p_reservation uuid)": {
+    "audience": "service",
+    "reviewed": "keyed by reservation_id; the ledger row carries the user (P0-d)"
+  },
+  "public.spend_reserve(p_user uuid, p_meter text, p_upper_bound_micro_cny bigint, p_request_id uuid, p_attempt_no integer)": {
+    "audience": "service"
+  },
+  "public.spend_settle(p_reservation uuid, p_actual_micro_cny bigint)": {
+    "audience": "service",
+    "reviewed": "keyed by reservation_id; the ledger row carries the user (P0-d)"
+  },
+  "public.spend_status(p_user uuid, p_meter text)": {
+    "audience": "service",
+    "control": true
+  },
+  "public.spend_window_start(p_window text)": {
+    "audience": "service",
+    "reviewed": "pure date helper"
+  },
+  "public.sync_profile_email()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.update_own_profile(p_display_name text, p_locale text, p_timezone text)": {
+    "audience": "authenticated",
+    "reviewed": "session RPC on the caller's own profile (auth.uid())"
+  }
+}
