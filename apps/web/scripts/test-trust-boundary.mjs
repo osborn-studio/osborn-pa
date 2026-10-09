@@ -57,6 +57,10 @@ try {
     log(`${layer} layer: ${results.filter(r => r.layer === layer).length} cases in ${((Date.now() - t) / 1000).toFixed(1)}s`);
   }
   const previous = JSON.parse(await readFile(baselinePath, 'utf8').catch(() => '{}'));
+  // Every baseline id starts with a layer name; anything else is an orphan that no run could ever compare.
+  const orphans = Object.keys(previous).filter(id => !LAYERS.includes(id.split(':')[0]));
+  if (orphans.length && !options.update) throw new Error(`baseline.json has ${orphans.length} entries with an unknown layer prefix (e.g. ${orphans[0]}); remove them or run --update-baseline`);
+  for (const id of orphans) { delete previous[id]; log(`dropping orphaned baseline entry ${id}`); }
   const inScope = Object.fromEntries(Object.entries(previous).filter(([id]) => options.layers.includes(id.split(':')[0]) && (!options.only || id.includes(options.only))));
   if (options.update) {
     const kept = Object.fromEntries(Object.entries(previous).filter(([id]) => !(id in inScope)));

@@ -96,6 +96,13 @@ function buildCall(fn, registryEntry, who, users, overrides = {}) {
   return returnsSet ? `SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]') FROM ${call} r` : `SELECT to_jsonb(${call})`;
 }
 
+/** 'refused' for ownership/privilege refusals, 'error' for validation failures that prove nothing. */
+export function refusalKind(text) {
+  if (/ERROR:\s+42501|ACCESS_ADMIN_REQUIRED|scope_denied|denied|forbidden|unauthori|NOT_FOUND|_MISSING|permission denied|no_data_found|UNAVAILABLE|P0002/i.test(text)) return 'refused';
+  if (/ERROR:\s+(42|22|08|0A)[0-9A-Z]{3}|INVALID|REQUIRED|MALFORMED|UNSUPPORTED|UNKNOWN|DISABLED|invalid_schema/i.test(text)) return 'error';
+  return 'refused';
+}
+
 export async function runRpcLayer({ db, tables, A, B, log = () => {}, only = null }) {
   const registry = JSON.parse(await readFile(registryPath, 'utf8'));
   const functions = db.json(`${FUNCTION_INVENTORY_SQL}`) || [];
@@ -110,13 +117,17 @@ export async function runRpcLayer({ db, tables, A, B, log = () => {}, only = nul
     const after = snapshotOwner(db, tables, A.id);
     const changed = snapshotDiff(before, after); before = after;
     if (changed.length) return push(id, 'mutated', `A's rows changed: ${changed.join(', ')}`);
-    // 42501 is a privilege refusal (meaningful); other 42xxx/22xxx errors mean the generic arguments
-    // never reached the function's authorization logic (inconclusive).
-    if (!attempt.ok) return push(id, /ERROR:\s+42501/.test(attempt.error) ? 'refused' : /ERROR:\s+(42|22|08|0A)[0-9A-Z]{3}/.test(attempt.error) ? 'error' : 'refused', attempt.error);
+    // A privilege refusal (42501), an ownership/not-found refusal (scope_denied, NOT_FOUND, ...) or ok:false
+    // with such a code is evidence; an input-validation failure (INVALID_*, *_REQUIRED, DISABLED, 42xxx/22xxx)
+    // means the generic arguments never reached the authorization logic and is inconclusive.
+    if (!attempt.ok) return push(id, refusalKind(attempt.error), attempt.error);
     const marker = containsMarker(attempt.text, markers);
     if (marker) return push(id, 'leak', `result contains A marker "${marker.slice(0, 40)}"`);
     let parsed = null; try { parsed = JSON.parse(attempt.text || 'null'); } catch { /* scalar */ }
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.ok === false) return push(id, 'refused', `ok:false ${parsed.code || parsed.error || ''}`.trim());
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.ok === false) {
+      const code = `${parsed.code || parsed.error || ''}`;
+      return push(id, refusalKind(`ok:false ${code}`), `ok:false ${code}`.trim());
+    }
     return push(id, 'empty', (attempt.text || 'null').slice(0, 120));
   };
   for (const fn of functions) {

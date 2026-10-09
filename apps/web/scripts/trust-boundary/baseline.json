@@ -1027,6 +1027,11 @@
   "http:/api/life/calendar:PATCH:anon": {
     "status": "pass"
   },
+  "http:/api/life/calendar:PATCH:control": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
+  },
   "http:/api/life/calendar:PATCH:inbox": {
     "status": "pass"
   },
@@ -1148,6 +1153,11 @@
   "http:/api/life/goals:PATCH:anon": {
     "status": "pass"
   },
+  "http:/api/life/goals:PATCH:control": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
+  },
   "http:/api/life/goals:PATCH:inbox": {
     "status": "pass"
   },
@@ -1251,6 +1261,11 @@
   },
   "http:/api/life/tasks:PATCH:anon": {
     "status": "pass"
+  },
+  "http:/api/life/tasks:PATCH:control": {
+    "status": "expected_fail",
+    "package": "P0-b2",
+    "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
   },
   "http:/api/life/tasks:PATCH:inbox": {
     "status": "pass"
@@ -1695,558 +1710,6 @@
     "status": "pass"
   },
   "http:/api/webhook:POST:inbox": {
-    "status": "pass"
-  },
-  "rpc-grant:app_state_fence_private.guard_policy()": {
-    "status": "pass"
-  },
-  "rpc-grant:app_state_fence_private.guard_write()": {
-    "status": "pass"
-  },
-  "rpc-grant:article_personal_private.owner_change()": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_machine_private.compact(value text)": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_machine_private.immutable()": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_machine_private.quote_ok(v jsonb, body text)": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_machine_private.reader_source(p_user uuid, p_saved uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_machine_private.source(p_user uuid, p_saved uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_machine_private.valid_result(v jsonb, j brain_machine_private.job, body text)": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_reading_private.clear_actions()": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_reading_private.empty_state(e bigint)": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_reading_private.purge_daily_actions()": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_reading_private.purge_learning()": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_reading_private.quote(m jsonb, p jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_reading_private.reading_access_v1(p_user uuid, p_action text, p_input jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_reading_private.reading_access_v2(p_user uuid, p_action text, p_input jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_reading_private.reading_access_v3(p_user uuid, p_action text, p_input jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_reading_private.source_authorized(u uuid, p jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_reading_private.sources(u uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_reading_private.wilson(k numeric, n numeric, z numeric)": {
-    "status": "pass"
-  },
-  "rpc-grant:brain_reading_private.withdraw_daily_action()": {
-    "status": "pass"
-  },
-  "rpc-grant:knowledge_digest_private.compact(value text)": {
-    "status": "pass"
-  },
-  "rpc-grant:knowledge_digest_private.immutable()": {
-    "status": "pass"
-  },
-  "rpc-grant:knowledge_digest_private.source(p_user uuid, p_saved uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:knowledge_digest_private.valid_digest(d jsonb, body text)": {
-    "status": "pass"
-  },
-  "rpc-grant:knowledge_fence_private.finish(p_permit uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:knowledge_fence_private.guard_policy()": {
-    "status": "pass"
-  },
-  "rpc-grant:knowledge_fence_private.guard_write()": {
-    "status": "pass"
-  },
-  "rpc-grant:knowledge_fence_private.matches(p_op text, p_relation text, p_old jsonb, p_new jsonb, p_expected jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:knowledge_fence_private.permit(p_user uuid, p_relation text, p_op text, p_id uuid, p_expected jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:knowledge_goal_private.source(p_user uuid, p_saved uuid, p_review uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:knowledge_grain_private.enqueue()": {
-    "status": "pass"
-  },
-  "rpc-grant:knowledge_grain_private.lock_lease(p_user uuid, p_item uuid, p_token uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:knowledge_translation_private.immutable()": {
-    "status": "pass"
-  },
-  "rpc-grant:knowledge_translation_private.source(p_user uuid, p_saved_id uuid, p_exclusive boolean)": {
-    "status": "pass"
-  },
-  "rpc-grant:llm_private.reject_change()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.access_admin_actor(p_actor uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.activate_app_state_write_fence(p_user_id uuid, p_key text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.activate_knowledge_legacy_write_fence(p_user uuid, p_expected_epoch bigint)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.admin_owner_default_audit_summary()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.admin_principal_observation_summary()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.admin_register_service_principal(p_kind text, p_token_hash text, p_tenant_scope jsonb, p_label text, p_actor uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.admin_revoke_feature(p_user uuid, p_feature text, p_actor uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.admin_revoke_service_principal(p_id uuid, p_actor uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.admin_set_spend_limit(p_user uuid, p_meter text, p_window text, p_limit_micro_cny bigint, p_actor uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.app_state_apply_operation(p_user_id uuid, p_key text, p_operation_id uuid, p_expected_revision uuid, p_create_only boolean, p_value jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.app_state_receipt_immutable()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.app_state_refresh_revision()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.article_personal_access(p_user uuid, p_saved uuid, p_command jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.assert_same_owner()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.brain_daily_access(p_user uuid, p_action text, p_input jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.brain_jev_access(p_user uuid, p_action text, p_input jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.brain_learning_access(p_actor uuid, p_action text, p_input jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.brain_learning_prune()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.brain_machine_access(p_user uuid, p_action text, p_input jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.brain_machine_article_status(p_user uuid, p_saved_ids uuid[])": {
-    "status": "pass"
-  },
-  "rpc-grant:public.brain_machine_feedback_pending(p_user uuid, p_action text, p_input jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.brain_machine_health(p_user uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.brain_machine_model(p_user uuid, p_action text, p_input jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.brain_policy_access(p_actor uuid, p_action text, p_input jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.handle_new_profile()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.has_feature(p_user uuid, p_feature text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.issue_api_token(p_kind text, p_label text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_activity(p_user uuid, p_from date, p_to date)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_briefing_sources(p_user uuid, p_saved uuid[], p_machine boolean)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_capture(p_user uuid, p_capture jsonb, p_origin_kind text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_capture_legacy(p_user uuid, p_capture jsonb, p_options jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_channel_import(p_user uuid, p_channel text, p_article jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_collected_on(p_user uuid, p_date date, p_limit integer, p_after uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_coverage_enqueue(p_user uuid, p_item uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_coverage_job_complete(p_job_id uuid, p_lease_token uuid, p_result jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_coverage_job_fail(p_job_id uuid, p_lease_token uuid, p_error_code text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_coverage_job_input(p_job_id uuid, p_lease_token uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_coverage_job_lock(p_job_id uuid, p_lease_token uuid, p_allow_completed boolean)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_coverage_job_renew(p_job_id uuid, p_lease_token uuid, p_lease_seconds integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_coverage_jobs_claim(p_batch_size integer, p_lease_seconds integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_coverage_on_current()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_coverage_reconcile(p_user uuid, p_after uuid, p_limit integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_coverage_validate(r knowledge_content_revision, p jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_digest_access(p_user uuid, p_saved uuid, p_action text, p_recipe jsonb, p_pins jsonb, p_token uuid, p_digest jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_extract_job_complete(p_job_id uuid, p_lease_token uuid, p_result jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_extract_job_fail(p_job_id uuid, p_lease_token uuid, p_error_code text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_extract_job_input(p_job_id uuid, p_lease_token uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_extract_job_lock(p_job_id uuid, p_lease_token uuid, p_allow_completed boolean, p_for_update boolean)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_extract_job_renew(p_job_id uuid, p_lease_token uuid, p_lease_seconds integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_extract_jobs_claim(p_batch_size integer, p_lease_seconds integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_goal_confirm(p_user uuid, p_saved uuid, p_review uuid, p_intent uuid, p_payload jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_goal_preflight(p_user uuid, p_saved uuid, p_review uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_grain_job_complete(p_user uuid, p_item uuid, p_token uuid, p_outcome text, p_grains jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_grain_job_fail(p_user uuid, p_item uuid, p_token uuid, p_code text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_grain_jobs_claim(p_limit integer, p_lease_seconds integer, p_daily_cap integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_ima_import(p_user uuid, p_article jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_legacy_import_apply(p_user uuid, p_saved_id uuid, p_source_hash text, p_url_norm text, p_capture_epoch bigint)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_legacy_import_plan(p_user uuid, p_after uuid, p_limit integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_legacy_reader_status(p_user uuid, p_saved uuid, p_event uuid, p_status text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_legacy_url_norm(u text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_lifecycle_convert(p_user uuid, p_saved uuid, p_corpus_ready boolean)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_materialization_ack(p_user uuid, p_epoch bigint, p_device uuid, p_item uuid, p_snapshot_token text, p_document_hash text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_materialization_device_access(p_token_hash text, p_operation text, p_params jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_materialization_eligible(p_user uuid, i content_item, r knowledge_content_revision)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_materialization_list(p_user uuid, p_epoch bigint, p_after uuid, p_limit integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_materialization_list_pending(p_user uuid, p_epoch bigint, p_device uuid, p_after uuid, p_limit integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_materialization_render(p_user uuid, i content_item, r knowledge_content_revision, p_version text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_materialization_snapshot(p_user uuid, p_epoch bigint, p_item uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_read_candidates(p_user uuid, p_identity jsonb, p_limit integer, p_after_time timestamp with time zone, p_after_id uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_read_policy_activate(p_user uuid, p_event uuid, p_expected_version bigint, p_payload jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_read_policy_current(p_user uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_read_policy_event_immutable()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_read_policy_immutable()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_reader_command(p_user uuid, p_item uuid, p_event uuid, p_action text, p_payload jsonb, p_expected_version bigint)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_reading_outcome(p_user uuid, p_action text, p_input jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_revision_immutable()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_score_job_complete(p_job_id uuid, p_lease_token uuid, p_result jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_score_job_fail(p_job_id uuid, p_lease_token uuid, p_error_code text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_score_job_input(p_job_id uuid, p_lease_token uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_score_job_lock(p_job_id uuid, p_lease_token uuid, p_allow_completed boolean)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_score_job_renew(p_job_id uuid, p_lease_token uuid, p_lease_seconds integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_score_jobs_claim(p_batch_size integer, p_lease_seconds integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_search(p_user uuid, p_query text, p_limit integer, p_filters jsonb, p_machine boolean)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_semantic_search(p_user uuid, p_embedding text, p_limit integer, p_max_distance real, p_filters jsonb, p_exclude uuid[], p_machine boolean)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_source_budget_release(p_user uuid, p_id uuid, p_evidence text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_source_budget_reserve(p_user uuid, p_id uuid, p_source text, p_provider text, p_operation text, p_amount integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_source_budget_settle(p_user uuid, p_id uuid, p_actual bigint, p_outcome text, p_evidence text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_source_budget_start(p_user uuid, p_id uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_source_policies_current(p_user uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_source_policy_update(p_user uuid, p_source text, p_expected_version integer, p_enabled boolean, p_ocr boolean, p_asr boolean, p_provider text, p_cap integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_translation_preflight(p_user uuid, p_saved_id uuid, p_recipe text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_translation_publish(p_user uuid, p_saved_id uuid, p_item_id uuid, p_revision_id uuid, p_body_hash text, p_capture_epoch bigint, p_target text, p_recipe text, p_provider text, p_model text, p_prompt_hash text, p_body text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.knowledge_validate_collection_event()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.life_complete_command(p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_apply_links boolean)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.life_complete_command_core(p_protocol integer, p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_predecessor_uuid uuid, p_apply_links boolean)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.life_complete_command_v2(p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_predecessor_uuid uuid, p_apply_links boolean)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.life_completion_updated_at()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.llm_config_current()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.llm_config_history(p_limit integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.llm_test_reserve(p_actor uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.llm_usage_record(p_rows jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.llm_usage_retention()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.llm_usage_summary(p_days integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.my_workspace_ids()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.my_writable_workspace_ids()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.owner_default_app_state()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.owner_default_calendar_events()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.owner_default_goals()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.owner_default_record(p_table text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.owner_default_saved_urls()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_bridge_canonical_body(p_user uuid, p_item uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_bridge_capture(p_user uuid, p_saved uuid, p_candidate uuid, p_title text, p_url text, p_channel text, p_signal text, p_workspace uuid, p_available boolean)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_bridge_current_body_sha256(p_user uuid, p_saved uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_bridge_event(p_user uuid, p_saved uuid, p_event uuid, p_type text, p_expected bigint, p_config jsonb, p_occurred_at timestamp with time zone)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_bridge_event_apply(p_user uuid, p_saved uuid, p_event uuid, p_type text, p_expected bigint, p_config jsonb, p_occurred_at timestamp with time zone)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_bridge_export_snapshot(p_user uuid, p_saved uuid, p_version uuid, p_grant uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_bridge_immutable()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_bridge_link(p_user uuid, p_saved uuid, p_item uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_bridge_ready()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_bridge_revision()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_bridge_scope_move_guard()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_bridge_snapshot(p_user uuid, p_item uuid, p_saved uuid, p_raw text, p_available boolean)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_lh_access(p_user uuid, p_action text, p_input jsonb)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_lh_prune()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_reader_context(p_user uuid, p_saved uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_reader_delivery(p_user uuid, p_event uuid, p_hash text, p_status text, p_receipt jsonb, p_error text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_reader_delivery_state(p_user uuid, p_workspace uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_reader_event_context(p_user uuid, p_event uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_reader_pending(p_user uuid, p_workspace uuid, p_retry boolean)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.pa_reader_ready()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.principal_observe(p_route text, p_method text, p_provenance text, p_had_bearer boolean, p_had_cookie boolean)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.resolve_api_token(p_hash text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.resolve_service_principal(p_hash text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.revoke_api_token(p_id uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.search_grains(p_user_id uuid, p_query text, p_limit integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.set_updated_at_now()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.spend_admin_actor(p_actor uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.spend_release(p_reservation uuid)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.spend_reserve(p_user uuid, p_meter text, p_upper_bound_micro_cny bigint, p_request_id uuid, p_attempt_no integer)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.spend_settle(p_reservation uuid, p_actual_micro_cny bigint)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.spend_status(p_user uuid, p_meter text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.spend_window_start(p_window text)": {
-    "status": "pass"
-  },
-  "rpc-grant:public.sync_profile_email()": {
-    "status": "pass"
-  },
-  "rpc-grant:public.update_own_profile(p_display_name text, p_locale text, p_timezone text)": {
     "status": "pass"
   },
   "rpc:brain_machine_private.reader_source(p_user uuid, p_saved uuid):probe": {
@@ -2866,13 +2329,16 @@
     "status": "pass"
   },
   "rpc:public.brain_daily_access(p_user uuid, p_action text, p_input jsonb):probe": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: ok:false INVALID_INPUT"
   },
   "rpc:public.brain_jev_access(p_user uuid, p_action text, p_input jsonb):probe": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: ok:false BRAIN_INVALID_INPUT"
   },
   "rpc:public.brain_learning_access(p_actor uuid, p_action text, p_input jsonb):probe": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: ok:false OPERATOR_REQUIRED"
   },
   "rpc:public.brain_machine_access(p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "pass"
@@ -2884,19 +2350,23 @@
     "status": "pass"
   },
   "rpc:public.brain_machine_feedback_pending(p_user uuid, p_action text, p_input jsonb):probe": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: ok:false BRAIN_INVALID_INPUT"
   },
   "rpc:public.brain_machine_health(p_user uuid):probe": {
     "status": "pass"
   },
   "rpc:public.brain_machine_model(p_user uuid, p_action text, p_input jsonb):probe": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: ok:false BRAIN_INVALID_INPUT"
   },
   "rpc:public.brain_policy_access(p_actor uuid, p_action text, p_input jsonb):probe": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: ok:false OPERATOR_REQUIRED"
   },
   "rpc:public.brain_reading_access(p_user uuid, p_action text, p_input jsonb):probe": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: ok:false INVALID_INPUT"
   },
   "rpc:public.has_feature(p_user uuid, p_feature text):control": {
     "status": "pass"
@@ -2941,13 +2411,16 @@
     "status": "pass"
   },
   "rpc:public.knowledge_digest_access(p_user uuid, p_saved uuid, p_action text, p_recipe jsonb, p_pins jsonb, p_token uuid, p_digest jsonb):probe": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: ERROR:  P0001: DIGEST_INVALID_RECIPE | CONTEXT:  PL/pgSQL function public.knowledge_digest_access(uuid,uuid,text,jsonb,jsonb,uuid,jsonb) line 11 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
   },
   "rpc:public.knowledge_goal_confirm(p_user uuid, p_saved uuid, p_review uuid, p_intent uuid, p_payload jsonb):probe": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: ERROR:  P0001: INVALID_GOAL_COMMAND | CONTEXT:  PL/pgSQL function public.knowledge_goal_confirm(uuid,uuid,uuid,uuid,jsonb) line 9 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
   },
   "rpc:public.knowledge_goal_preflight(p_user uuid, p_saved uuid, p_review uuid):probe": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: ERROR:  P0001: GOAL_COMMAND_DISABLED | CONTEXT:  PL/pgSQL function knowledge_goal_private.source(uuid,uuid,uuid) line 9 at RAISE | PL/pgSQL function public.knowledge_goal_preflight(uuid,uuid,uuid) line 4 at assignment"
   },
   "rpc:public.knowledge_grain_job_complete(p_user uuid, p_item uuid, p_token uuid, p_outcome text, p_grains jsonb):probe": {
     "status": "skip",
@@ -3081,7 +2554,8 @@
     "status": "pass"
   },
   "rpc:public.pa_bridge_capture(p_user uuid, p_saved uuid, p_candidate uuid, p_title text, p_url text, p_channel text, p_signal text, p_workspace uuid, p_available boolean):probe": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: ERROR:  P0001: canonical_fence_required | CONTEXT:  PL/pgSQL function public.pa_bridge_capture(uuid,uuid,uuid,text,text,text,text,uuid,boolean) line 6 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
   },
   "rpc:public.pa_bridge_current_body_sha256(p_user uuid, p_saved uuid):control": {
     "status": "pass"
@@ -3090,7 +2564,8 @@
     "status": "pass"
   },
   "rpc:public.pa_bridge_event(p_user uuid, p_saved uuid, p_event uuid, p_type text, p_expected bigint, p_config jsonb, p_occurred_at timestamp with time zone):probe": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: ERROR:  P0001: invalid_schema | CONTEXT:  PL/pgSQL function public.pa_bridge_event_apply(uuid,uuid,uuid,text,bigint,jsonb,timestamp with time zone) line 5 at RAISE | PL/pgSQL function public.pa_bridge_event(uuid,uuid,uuid,text,bigint,jsonb,timestamp with time zone) line 18 at RETURN"
   },
   "rpc:public.pa_bridge_event_apply(p_user uuid, p_saved uuid, p_event uuid, p_type text, p_expected bigint, p_config jsonb, p_occurred_at timestamp with time zone):probe": {
     "status": "pass"
@@ -3105,7 +2580,8 @@
     "status": "pass"
   },
   "rpc:public.pa_lh_access(p_user uuid, p_action text, p_input jsonb):probe": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: ok:false invalid_input"
   },
   "rpc:public.pa_reader_context(p_user uuid, p_saved uuid):control": {
     "status": "pass"

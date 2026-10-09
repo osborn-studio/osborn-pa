@@ -63,10 +63,19 @@ export const OVERRIDES = {
   '/api/knowledge-read': { GET: { control: { query: { id: '$B.saved' }, expect: '$B.title' } } },
   '/api/knowledge-content': { GET: { control: { query: { id: '$B.saved' }, expect: '$B.title' } } },
   '/api/knowledge-stats': { GET: { control: { query: {}, expect: 'status' } } },
-  '/api/life/goals': { GET: { control: { query: {}, expect: '$B.goalTitle' } } },
+  '/api/life/goals': {
+    GET: { control: { query: {}, expect: '$B.goalTitle' } },
+    PATCH: { query: { id: '$A.goal' }, body: { title: 'probe title' }, control: { query: { id: '$B.goal' }, body: { title: 'bravo own title' }, expect: 'status' } },
+  },
+  '/api/life/calendar': {
+    GET: { control: { query: { from: '$today', to: '$today' }, expect: 'status' } },
+    PATCH: { query: { id: '$A.event' }, body: { title: 'probe title' }, control: { query: { id: '$B.event' }, body: { title: 'bravo own title' }, expect: 'status' } },
+  },
   // Tasks are filtered by from/to; the fixture tasks are undated, so the probe is the plain list.
-  '/api/life/tasks': { GET: { strict: true, query: {}, control: { query: {}, expect: '$B.taskTitle' } } },
-  '/api/life/calendar': { GET: { control: { query: { from: '$today', to: '$today' }, expect: 'status' } } },
+  '/api/life/tasks': {
+    GET: { strict: true, query: {}, control: { query: {}, expect: '$B.taskTitle' } },
+    PATCH: { query: { id: '$A.task' }, body: { title: 'probe title' }, control: { query: { id: '$B.task' }, body: { title: 'bravo own title' }, expect: 'status' } },
+  },
   '/api/app-state': {
     GET: { query: { key: 'project-priority-v2' }, control: { query: { key: 'project-priority-v2' }, expect: '$B.stateMarker' } },
     PUT: { query: { key: 'project-priority-v2' }, body: { value: { probe: true }, expected_revision: '$uuid', operation_id: '$uuid' } },
