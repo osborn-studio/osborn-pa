@@ -53,7 +53,9 @@ try {
     const t = Date.now();
     const mod = await import(`./trust-boundary/layers/${layer}.mjs`);
     const run = mod[`run${layer[0].toUpperCase()}${layer.slice(1)}Layer`];
-    results.push(...await run({ webRoot, repoRoot, db, tables, skipped, supabase, A, B, log: verbose, only: options.only }));
+    // Layers prefilter by candidate case ids; the exact substring filter here is what the baseline is scoped with.
+    const produced = await run({ webRoot, repoRoot, db, tables, skipped, supabase, A, B, log: verbose, only: options.only });
+    results.push(...produced.filter(r => !options.only || r.id.includes(options.only)));
     log(`${layer} layer: ${results.filter(r => r.layer === layer).length} cases in ${((Date.now() - t) / 1000).toFixed(1)}s`);
   }
   const previous = JSON.parse(await readFile(baselinePath, 'utf8').catch(() => '{}'));

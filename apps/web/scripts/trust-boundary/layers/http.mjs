@@ -106,7 +106,9 @@ export async function runHttpLayer({ webRoot, db, tables, supabase, A, B, log = 
   await installOutboundGuard();
   applyEnvironment(routeEnvironment({ supabase, A, B }));
   const { NextRequest } = await import('next/server.js');
-  const routes = (await enumerateRoutes(resolve(webRoot, 'app'))).filter(r => !only || r.path.includes(only));
+  // `only` is a case-id substring; a route is skipped only when none of its case ids could match.
+  const caseIds = route => route.methods.flatMap(m => [':B', ':B+inbox', ':inbox', ':anon', ':control', ':owner'].map(v => `http:${route.path}:${m}${v}`));
+  const routes = (await enumerateRoutes(resolve(webRoot, 'app'))).filter(r => !only || caseIds(r).some(id => id.includes(only)));
   const markers = markersOf(A);
   const principalB = { id: B.id, email: B.email, token: supabase.userToken(B.id, B.email) };
   const principalA = { id: A.id, email: A.email, token: supabase.userToken(A.id, A.email) };

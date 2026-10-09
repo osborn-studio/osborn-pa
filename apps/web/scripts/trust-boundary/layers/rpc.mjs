@@ -134,9 +134,9 @@ export async function runRpcLayer({ db, tables, A, B, log = () => {}, only = nul
     return push(id, 'empty', (attempt.text || 'null').slice(0, 120));
   };
   for (const fn of functions) {
-    if (only && !fn.signature.includes(only)) continue;
-    const entry = registry[fn.signature];
     const grantId = `rpc:grant:${fn.signature}`;
+    if (only && ![grantId, `rpc:${fn.signature}:probe`, `rpc:${fn.signature}:control`].some(id => id.includes(only))) continue;
+    const entry = registry[fn.signature];
     // Grants: service → neither API role; authenticated → signed-in users only (anon only when the registry
     // records the reviewed exception); internal → no API role unless it is a trigger function (not callable).
     const grants = `authenticated=${fn.authenticated_execute} anon=${fn.anon_execute} service=${fn.service_execute}`;
