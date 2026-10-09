@@ -6,6 +6,8 @@ const fail = (code, status, extra = {}) => { throw Object.assign(new Error(code)
 function trustedOrigin(provenance, intent) {
   const { source, originKind } = provenance || {};
   if (source === 'session' && ['manual', 'discovery_adoption', 'import'].includes(originKind) && originKind === intent) return originKind;
+  // Personal api_tokens (second-user design §3.1): the entry fixes the origin from the token's kind.
+  if (source === 'api_token' && ['manual', 'import'].includes(originKind) && originKind === intent) return originKind;
   if (source === 'legacy_unknown' && originKind === 'legacy_unknown') return originKind;
   if (source === 'system' && ['import', 'automatic'].includes(originKind) && intent === 'import') return originKind;
   fail('INVALID_PROVENANCE', 400);
