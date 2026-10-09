@@ -142,8 +142,8 @@ BEGIN
     VALUES (v_uid, 'token.issued', jsonb_build_object('id', v_row.id, 'kind', v_row.kind, 'label', v_row.label));
   RETURN jsonb_build_object('ok', true, 'id', v_row.id, 'token', v_token, 'kind', v_row.kind, 'label', v_row.label, 'created_at', v_row.created_at);
 END $$;
-REVOKE ALL ON FUNCTION public.issue_api_token(text, text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.issue_api_token(text, text) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.issue_api_token(text, text) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.issue_api_token(text, text) TO authenticated;
 
 CREATE OR REPLACE FUNCTION public.revoke_api_token(p_id uuid)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '2s' AS $$
@@ -162,8 +162,8 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('ok', true, 'id', v_row.id, 'revoked_at', v_row.revoked_at);
 END $$;
-REVOKE ALL ON FUNCTION public.revoke_api_token(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.revoke_api_token(uuid) TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.revoke_api_token(uuid) FROM PUBLIC, anon, service_role;
+GRANT EXECUTE ON FUNCTION public.revoke_api_token(uuid) TO authenticated;
 
 -- ── resolve_api_token / resolve_service_principal (service only) ──────────────────────────────
 CREATE OR REPLACE FUNCTION public.resolve_api_token(p_hash text)
