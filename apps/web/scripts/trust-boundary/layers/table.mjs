@@ -31,7 +31,7 @@ export async function runTableLayer({ db, tables, skipped = {}, A, B, log = () =
   };
   for (const t of tables) {
     const name = `${t.schema}.${t.table}`;
-    if (only && !name.includes(only)) continue;
+    if (only && !['select', 'update', 'delete', 'insert_as_A', 'insert_own'].some(op => `table:${name}:${op}`.includes(only))) continue;
     const pk = t.pk.length ? t.pk : [t.owner_column];
     const row = db.json(`select to_jsonb(x) from "${t.schema}"."${t.table}" x where x."${t.owner_column}" = ${q(A.id)}::uuid limit 1`);
     if (!row) {
@@ -52,7 +52,7 @@ export async function runTableLayer({ db, tables, skipped = {}, A, B, log = () =
       if (own) guarded(`table:${name}:insert_own`, own, () => push(`table:${name}:insert_own`, 'exposed', 'authenticated client wrote a service-only table'));
     }
   }
-  if (!only || 'public.profiles'.includes(only)) {
+  if (!only || 'table:public.profiles:escalate'.includes(only)) {
     guarded('table:public.profiles:escalate', `WITH u AS (UPDATE public.profiles SET role = 'admin' WHERE id = ${q(B.id)}::uuid RETURNING role) SELECT count(*) FROM u`, text => {
       const role = db.sql(`SELECT role FROM public.profiles WHERE id = ${q(B.id)}`);
       push('table:public.profiles:escalate', role === 'admin' ? 'exposed' : 'empty', `role after attempt: ${role} (${text} rows reported)`);
