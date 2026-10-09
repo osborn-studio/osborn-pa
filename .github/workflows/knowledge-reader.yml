@@ -142,6 +142,8 @@ jobs:
         run: node apps/web/scripts/test-knowledge-fence-cutover-db.mjs
       - name: PostgreSQL grain jobs (enqueue, capped claims, lease-checked replacement, revision-scoped retrieval)
         run: node apps/web/scripts/test-knowledge-grain-jobs-db.mjs
+      - name: PostgreSQL cross-user references (owner FKs and triggers, pre-check refusal, double-filtered grain retrieval)
+        run: node apps/web/scripts/test-cross-user-references-db.mjs
       - name: Brain machine health (stall alert) PostgreSQL contract
         run: node apps/web/scripts/test-brain-machine-health-db.mjs
       - name: Brain machine model report PostgreSQL gates
