@@ -102,9 +102,14 @@ function handleSignedOut() {
  */
 function revalidateProvisional() {
   if (!getScopeUserId() || isScopeVerified()) return;
+  invalidateAndResolve();
+}
+
+/** Drop the memoized answer and resolve again outside the current (auth/event) callback. */
+function invalidateAndResolve() {
   generation += 1;
   resolving = null;
-  setTimeout(() => { if (getScopeUserId() && !isScopeVerified()) void ensureScope(); }, 0);
+  setTimeout(() => { void ensureScope(); }, 0);
 }
 
 let onlineTarget = null;
@@ -122,14 +127,18 @@ function bindAuth(auth) {
       if (event === 'INITIAL_SESSION') return;
       const next = session?.user?.id;
       const current = getScopeUserId();
-      if (isUserId(next) && current && next !== current) {
-        // Account switch without an observed sign-out: treat exactly like a sign-out of the old user.
+      if (!isUserId(next)) return;
+      if (current && next !== current) {
+        // Account switch without an observed sign-out: treat exactly like a sign-out of the old user,
+        // then establish the new user's scope without waiting for a consumer.
         handleSignedOut();
-      } else if (isUserId(next) && !current) {
-        generation += 1;
-        resolving = null; // a new session appeared; re-resolve on the next read
-      } else if (isUserId(next) && next === current) {
-        revalidateProvisional(); // a fresh token for the same user: verify it when next read
+        invalidateAndResolve();
+      } else if (!current) {
+        // A new session appeared (possibly while the initial getUser was still pending, whose
+        // answer is now stale): resolve it now so the scope becomes known without a remount.
+        invalidateAndResolve();
+      } else {
+        revalidateProvisional(); // a fresh token for the same user: verify a provisional scope
       }
     }));
   } catch { boundAuth = null; }
