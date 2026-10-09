@@ -45,8 +45,11 @@ export default function LocalScopeBoot({ reload = defaultReload } = {}) {
     let disposed = false;
     (async () => {
       if (verified) {
-        try { await runLegacyMigration({ userId, verified, replay: (opts) => outbox.replay({ fetcher: fetch, ...opts }) }); }
-        catch (err) { console.warn('[local] legacy migration deferred:', err?.message || err); } // resumed on the next load; nothing is deleted before the journal says so
+        try {
+          const result = await runLegacyMigration({ userId, verified, replay: (opts) => outbox.replay({ fetcher: fetch, ...opts }) });
+          // The replay gate held the user's own queued edits while legacy rows were pending: flush now.
+          if (result?.status === 'done' && !disposed) outbox.replay({ fetcher: fetch }).catch(() => {});
+        } catch (err) { console.warn('[local] legacy migration deferred:', err?.message || err); } // resumed on the next load; nothing is deleted before the journal says so
       }
       const rows = await listQuarantine(userId);
       if (disposed) return;

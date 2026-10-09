@@ -473,7 +473,11 @@ async function reconcileLateLegacyWrites(db, userId) {
         const mine = ours.get(r.seq);
         if (!mine) { if (r.status !== 'synced') additions.push(r); continue; }
         if (r.status === 'synced') {
-          if (mine.table === 'outbox' && mine.row.status !== 'synced') await db.table('outbox').put({ ...mine.row, status: 'synced', last_error: null, updated_at: stamp, legacy_synced_elsewhere: true });
+          // The old tab's receipt covers exactly the payload we copied; a row whose payload changed
+          // since (never merged here by enqueue, but guard anyway) still has to be sent.
+          if (mine.table === 'outbox' && mine.row.status !== 'synced' && bodyOf(mine.row) === mine.row.legacy_body) {
+            await db.table('outbox').put({ ...mine.row, status: 'synced', last_error: null, updated_at: stamp, legacy_synced_elsewhere: true });
+          }
           continue;
         }
         // Same row, newer payload (the old tab merged a later edit into it).

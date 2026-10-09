@@ -460,6 +460,43 @@ describe('runLegacyMigration', () => {
     expect(await Dexie.exists(DB_NAME)).toBe(false);
   });
 
+  it('synced imported receipts survive garbage collection until the legacy source is gone', async () => {
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: request('g1') }, { ref_id: 'g2', request: request('g2') }] });
+    setScope({ userId: A, verified: true });
+    // g1 succeeds, g2 keeps failing with a network error (deferred); then 31 minutes pass.
+    const flaky = vi.fn(async (url) => { if (url.includes('g2')) throw new TypeError('Failed to fetch'); return { ok: true, status: 200 }; });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: flaky }) })).toMatchObject({ status: 'deferred' });
+    const { gcSynced } = await import('../lib/local/outbox.js');
+    await gcSynced(Date.now() + 31 * 60_000);
+    expect((await getDbForUser(A).table('outbox').toArray()).map((r) => [r.ref_id, r.status]).sort()).toEqual([['g1', 'synced'], ['g2', 'pending']]);
+    // Back online: g1 is NOT replayed again (its receipt was kept), g2 goes out, legacy deleted.
+    const sent = [];
+    const ok = vi.fn(async (url) => { sent.push(url); return { ok: true, status: 200 }; });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: ok }) })).toMatchObject({ status: 'done' });
+    expect(sent).toEqual(['/api/life/goals?id=g2']);
+    // Once done, ordinary GC reclaims the receipts.
+    await gcSynced(Date.now() + 31 * 60_000);
+    expect(await getDbForUser(A).table('outbox').count()).toBe(0);
+  });
+
+  it('a post-import edit is a separate entry, so an old tab\'s receipt for the legacy request cannot swallow it', async () => {
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: { ...request('g1'), body: JSON.stringify({ origin: 'legacy' }) } }] });
+    setScope({ userId: A, verified: true });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: null }) })).toMatchObject({ status: 'deferred', copied: 1 });
+    const { enqueue } = await import('../lib/local/outbox.js');
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', headers: {}, body: { origin: 'newer' } } });
+    const rows = (await getDbForUser(A).table('outbox').toArray()).sort((a, b) => a.seq - b.seq);
+    expect(rows.map((r) => [r.seq < 0, JSON.parse(r.request.body).origin])).toEqual([[true, 'legacy'], [false, 'newer']]); // not merged into the import
+    // The old tab syncs the legacy request itself.
+    const legacy = openLegacyDb(); await legacy.open(); await legacy.table('outbox').update(1, { status: 'synced' }); legacy.close();
+    const sent = [];
+    const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done' });
+    expect(sent).toEqual([]); // the legacy receipt acknowledged only the legacy payload; nothing legacy left to send
+    await replay({ fetcher }); // the gate is lifted: ordinary replay sends the user's own edit
+    expect(sent).toEqual(['newer']);
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
