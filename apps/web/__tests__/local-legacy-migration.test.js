@@ -29,7 +29,8 @@ const request = (id) => ({ url: `/api/life/goals?id=${id}`, method: 'PATCH', hea
 async function seedLegacy({ outbox = [], goals = [] } = {}) {
   const legacy = openLegacyDb();
   await legacy.open();
-  for (const row of outbox) await legacy.table('outbox').add({ entity: 'goals', op: 'patch', status: 'pending', attempts: 0, created_at: 't', updated_at: 't', dedupe_key: `goals:patch:${row.ref_id}:`, ...row });
+  // Legacy rows predate the upgrade: an old (but valid) timestamp by default.
+  for (const row of outbox) await legacy.table('outbox').add({ entity: 'goals', op: 'patch', status: 'pending', attempts: 0, created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z', dedupe_key: `goals:patch:${row.ref_id}:`, ...row });
   for (const g of goals) await legacy.table('goals').add(g);
   legacy.close();
 }
@@ -593,6 +594,27 @@ describe('runLegacyMigration', () => {
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done' });
     expect(sent).toEqual(['/api/life/goals?id=g1', '/api/life/goals?id=g2']); // g2 was never lost
     expect(await legacyOutboxCount()).toBe(0);
+  });
+
+  it('a late legacy edit newer than a scoped one replays after it; an older one before it (order by created_at across both queues)', async () => {
+    setScope({ userId: A, verified: true });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
+    const { enqueue } = await import('../lib/local/outbox.js');
+    const t = (ms) => new Date(Date.UTC(2026, 9, 9, 12, 0, 0, ms)).toISOString();
+    // Old tab: an edit at t0 (older). New tab: an edit at t1. Old tab: an edit at t2 (newest) — all on g1.
+    const legacy = openLegacyDb(); await legacy.open();
+    await legacy.table('outbox').add({ entity: 'goals', op: 'patch', ref_id: 'g1', status: 'pending', attempts: 0, dedupe_key: 'goals:patch:g1:a', created_at: t(0), updated_at: t(0), request: { ...request('g1'), body: JSON.stringify({ origin: 'old-first' }) } });
+    legacy.close();
+    vi.useFakeTimers({ now: Date.parse(t(1000)), toFake: ['Date'] });
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', headers: {}, body: { origin: 'new-middle' } } });
+    vi.useRealTimers();
+    const legacy2 = openLegacyDb(); await legacy2.open();
+    await legacy2.table('outbox').add({ entity: 'goals', op: 'patch', ref_id: 'g1', status: 'pending', attempts: 0, dedupe_key: 'goals:patch:g1:b', created_at: t(2000), updated_at: t(2000), request: { ...request('g1'), body: JSON.stringify({ origin: 'old-last' }) } });
+    legacy2.close();
+    const sent = [];
+    const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
+    await replay({ fetcher });
+    expect(sent).toEqual(['old-first', 'new-middle', 'old-last']); // the latest intent reaches the server last
   });
 
   it('with nothing legacy present marks itself done without replaying', async () => {
