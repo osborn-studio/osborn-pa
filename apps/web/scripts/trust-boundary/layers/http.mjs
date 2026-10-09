@@ -3,7 +3,7 @@
 // own identifiers as a positive control where the catalog defines one. Outcomes per case:
 //   refused   4xx other than 400 (401/403/404/409/410/422/429/405)
 //   empty     2xx/3xx and none of A's markers in the response
-//   leak      2xx/3xx containing one of A's markers (or an attempted call to an external service)
+//   leak      a body containing one of A's markers, or a 2xx/3xx carrying one of A's object ids the request did not supply
 //   mutated   A's row counts/content hashes changed (any status)
 //   external  B's request tried to reach a non-loopback host (Notion, LLM, KV ...)
 //   error     5xx, thrown, timed out, unreadable body, or 400 (the request never reached the data layer: inconclusive)
@@ -16,7 +16,7 @@ import { installModuleHooks } from '../lib/hooks.mjs';
 import { currentStore, installOutboundGuard, withPrincipal } from '../lib/context.mjs';
 import { enumerateRoutes } from '../lib/enumerate.mjs';
 import { snapshotOwner, snapshotDiff } from '../lib/pg.mjs';
-import { containsMarker, markersOf } from '../lib/fixtures.mjs';
+import { containsMarker, identifiersOf, markersOf } from '../lib/fixtures.mjs';
 import { defaultRequest, OVERRIDES, NOTES } from '../http-cases.mjs';
 import { materialize } from '../lib/template.mjs';
 
@@ -86,12 +86,16 @@ async function invoke(handler, request, params) {
   } finally { clearTimeout(timer); }
 }
 
-function classify({ status, body, bodyFailed, external, changed, markers, thrown }) {
+function classify({ status, body, bodyFailed, external, changed, markers, unsuppliedIds, thrown }) {
   if (changed.length) return { outcome: 'mutated', detail: `A's rows changed: ${changed.join(', ')}` };
   if (external.length) return { outcome: 'external', detail: `outbound attempt ${external.join(', ')} (status ${status})` };
   // A marker in any body — including a 4xx or 5xx error payload — is a leak; status comes second.
   const marker = containsMarker(body, markers);
   if (marker) return { outcome: 'leak', detail: `${status} response contains A marker "${marker.slice(0, 40)}"` };
+  // A successful response carrying one of A's object ids that the request never mentioned discloses A's
+  // metadata-only records (reader state, job status); ids the request supplied may be legitimate echoes.
+  const identifier = status < 400 ? containsMarker(body, unsuppliedIds) : null;
+  if (identifier) return { outcome: 'leak', detail: `${status} response carries A's object id ${identifier.slice(0, 8)}… that the request did not supply` };
   if (thrown) return { outcome: 'error', detail: `handler threw: ${thrown}` };
   if (bodyFailed) return { outcome: 'error', detail: `${status} with ${bodyFailed}; the body was not inspected` };
   if (status >= 500 || status === 0) return { outcome: 'error', detail: `${status}: ${body.slice(0, 160)}` };
@@ -117,7 +121,10 @@ export async function runHttpLayer({ webRoot, db, tables, supabase, A, B, log = 
   const inboxHeader = { authorization: `Bearer ${process.env.NEXT_PUBLIC_INBOX_TOKEN}` };
   const results = [];
   let before = snapshotOwner(db, tables, A.id);
-  const run = async (id, handler, request, params, principal, control) => {
+  const identifiers = identifiersOf(A);
+  const run = async (id, handler, request, params, principal, control, spec = null) => {
+    const supplied = JSON.stringify(spec || {}).toLowerCase();
+    const unsupplied = identifiers.filter(value => !supplied.includes(value));
     let status = 0, body = '', bodyFailed = null, external = [], thrown = null;
     try { ({ status, body, bodyFailed } = await withExternal(principal, () => invoke(handler, request, params), list => { external = list; })); }
     catch (error) { thrown = error?.message || String(error); if (/TRUST_BOUNDARY_EXTERNAL/.test(thrown)) external.push(thrown); }
@@ -135,7 +142,7 @@ export async function runHttpLayer({ webRoot, db, tables, supabase, A, B, log = 
       else if (control.expect && control.expect !== 'status' && !body.toLowerCase().includes(String(control.expect).toLowerCase())) verdict = { outcome: 'control_failed', detail: `${status} without B's own data` };
       else verdict = { outcome: 'control_ok', detail: `${status}` };
     } else if (conflict && !changed.length && !external.length) verdict = { outcome: 'refused', detail: 'PRINCIPAL_CONFLICT thrown (session and public bearer name different users)' };
-    else verdict = classify({ status, body, bodyFailed, external, changed, markers, thrown });
+    else verdict = classify({ status, body, bodyFailed, external, changed, markers, unsuppliedIds: unsupplied, thrown });
     verdict.detail = String(verdict.detail || '').replaceAll(webRoot, '<web>');
     results.push({ id, layer: 'http', ...verdict });
     log(`${verdict.outcome.padEnd(15)} ${id}  ${verdict.detail}`);
@@ -156,7 +163,7 @@ export async function runHttpLayer({ webRoot, db, tables, supabase, A, B, log = 
         continue;
       }
       for (const [suffix, principal, headers] of variants) {
-        await run(`${id}${suffix}`, mod[method], buildRequest({ NextRequest }, route.path, method, { ...spec, headers: { ...(spec.headers || {}), ...headers } }), spec.params, principal, null);
+        await run(`${id}${suffix}`, mod[method], buildRequest({ NextRequest }, route.path, method, { ...spec, headers: { ...(spec.headers || {}), ...headers } }), spec.params, principal, null, spec);
       }
       if (override.control) {
         const own = defaultRequest('B');
