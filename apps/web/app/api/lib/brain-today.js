@@ -85,10 +85,24 @@ export async function getBrainTodayMailbox() {
   return redis ? createBrainTodayMailbox({ redis }) : null;
 }
 
+const senderIdPattern = /^-?\d{1,20}$/;
+
+/** The Telegram sender of a callback (`callback_query.from.id`), or null for anonymous/bot/missing. */
+export function callbackSenderId(query) {
+  const from = query?.from;
+  if (!from || from.is_bot === true) return null;
+  if (typeof from.id !== "number" && typeof from.id !== "string") return null;
+  return senderIdPattern.test(String(from.id)) ? String(from.id) : null;
+}
+
+// A receipt is only parsed for a callback with an identifiable sender (design §3.4: callbacks are
+// authorized by `from.id`, never by the chat they arrived in). The caller still checks that sender.
 export function parseBrainTodayCallback(query) {
   if (!query || typeof query.id !== "string" || !callbackIdPattern.test(query.id)) {
     throw new Error("invalid_brain_today_callback");
   }
+  const sender_id = callbackSenderId(query);
+  if (!sender_id) throw new Error("invalid_brain_today_callback");
   const match = typeof query.data === "string" ? callbackPattern.exec(query.data) : null;
   if (!match) throw new Error("invalid_brain_today_callback");
   return {
