@@ -91,12 +91,14 @@ export default function ReadingOutcome({ savedId, onChange }) {
           {state.counts && <span>盲标成对 {state.counts.paired_blind} / 20</span>}
           <a href="/knowledge/outcomes" style={{ color: 'var(--primary, #4ecdc4)' }}>校准报告</a>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <input type="checkbox" checked={labelling} onChange={(e) => setLabelling(e.target.checked)} /> 标注模式
+            <input type="checkbox" checked={labelling} disabled={!labellingReady} onChange={(e) => setLabelling(e.target.checked)} /> 标注模式
           </label>
         </span>
       </div>
       {state.loaded && !o?.before_label && !o?.after_label && <div role="group" aria-label="读前判断" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        {BEFORE.map(([k, text]) => <button key={k} type="button" disabled={busy} style={chip(false)} onClick={() => submit({ action: 'before', label: k, blind: blindNow() })}>{text}</button>)}
+        {/* The before label is immutable and its `blind` flag depends on the per-user labelling mode:
+            no submission until that preference is readable (design §3.7). */}
+        {BEFORE.map(([k, text]) => <button key={k} type="button" disabled={busy || !labellingReady} style={chip(false)} onClick={() => submit({ action: 'before', label: k, blind: blindNow() })}>{text}</button>)}
         <span style={{ alignSelf: 'center', fontSize: 12, color: 'var(--text-muted, #8a97a8)' }}>{labelling ? '先判断，再看 Brain 结论' : '开启标注模式可在判断前隐藏 Brain 结论'}</span>
       </div>}
       {state.loaded && (o?.before_label || o?.after_label) && <div role="group" aria-label="读后结果" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
