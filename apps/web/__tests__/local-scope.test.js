@@ -259,6 +259,26 @@ describe('ensureScope', () => {
     auth2.emit('TOKEN_REFRESHED', { user: { id: A } });
     expect(await ensureScope()).toEqual({ userId: A, verified: true });
   });
+  it('reconnecting verifies a provisional scope on its own (no consumer call needed)', async () => {
+    vi.stubGlobal('window', new EventTarget());
+    const auth = stubAuth({ networkDown: true, stored: A, user: A });
+    _configureSessionScopeForTests({ auth });
+    expect(await ensureScope()).toEqual({ userId: A, verified: false });
+    const seen = [];
+    onScopeChange((s) => seen.push(s));
+    auth.getUser = vi.fn(async () => ({ data: { user: { id: A } }, error: null }));
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(isScopeVerified()).toBe(true));
+    expect(seen).toEqual([{ userId: A, verified: true }]);
+  });
+  it('a verified sign-in never moves health slots another account has claimed', async () => {
+    localStorage.setItem('pa.local.legacyClaim', A);
+    localStorage.setItem('osborn-pa:life-horizon:v1:profile', 'A-health');
+    _configureSessionScopeForTests({ auth: stubAuth({ user: B }) });
+    await ensureScope();
+    expect(localStorage.getItem('osborn-pa:life-horizon:v1:profile')).toBe('A-health');
+    expect(localStorage.getItem(durableStorageKey('osborn-pa:life-horizon:v1:profile', B))).toBeNull();
+  });
   it('a provisional (offline) scope leaves legacy data untouched', async () => {
     localStorage.setItem('osborn-pa:life-horizon:v1:profile', 'legacy');
     _configureSessionScopeForTests({ auth: stubAuth({ networkDown: true, stored: A }) });
