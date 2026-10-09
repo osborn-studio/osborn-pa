@@ -86,7 +86,7 @@ export async function searchGrainsVector(query, scope = {}, opts = {}) {
   if (!q || !scope.userId) return { query: q, hits: [] };
 
   const embed = opts.embed || embedText;
-  const vector = await embed(q);
+  const vector = await embed(q, { userId: scope.userId });   // the searching user pays for the query embedding
   if (!Array.isArray(vector) || vector.length === 0) return { query: q, hits: [] };
 
   const limit = Number.isInteger(opts.limit) ? opts.limit : 10;

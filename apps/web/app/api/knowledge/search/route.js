@@ -36,6 +36,8 @@ export async function GET(request) {
           : await searchGrainsHybrid(q, scope, { limit });
     return NextResponse.json({ query: result.query, mode: result.mode, count: result.hits.length, hits: result.hits });
   } catch (err) {
+    // Quota exhausted (or no limit row) is the user's state, not an outage (design §3.5).
+    if (err?.spend) return NextResponse.json({ error: err.code === "SPEND_LIMIT" ? "今日额度已用完" : "额度不可用", code: err.code }, { status: err.status });
     console.error("[knowledge/search]", { code: err?.code || "unavailable" });
     return NextResponse.json({ error: "Knowledge search unavailable" }, { status: 500 });
   }
