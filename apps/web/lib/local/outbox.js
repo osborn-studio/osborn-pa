@@ -120,10 +120,10 @@ async function enqueueReader(db, entry, userId) {
       && last.dedupe_key === makeDedupeKey({ ...last, dedupeBucket: lastBucket })
       && last.dedupe_key === entry.dedupe_key) {
       seq = last.seq;
-      await db.table('outbox').put({ ...last, request, updated_at: stamp });
+      await db.table('outbox').put({ ...last, request, updated_at: stamp, intent_at: stamp });
     } else {
       seq = await db.table('outbox').add({ ...entry, request, user_id: userId, status: OUTBOX_STATUS.pending,
-        attempts: 0, created_at: stamp, updated_at: stamp });
+        attempts: 0, created_at: stamp, updated_at: stamp, intent_at: stamp });
     }
   }));
   if (written !== true) return null;
@@ -237,6 +237,7 @@ export async function enqueue({ entity, op, ref_id = null, request, dedupeBucket
         last_attempt_at: null,
         last_error: null,
         updated_at: now,
+        intent_at: now, // the user's latest intent on this record (updated_at also moves on retries)
       };
       await db2.table('outbox').put(merged);
       resultSeq = existing.seq;
@@ -256,6 +257,7 @@ export async function enqueue({ entity, op, ref_id = null, request, dedupeBucket
       last_error: null,
       created_at: now,
       updated_at: now,
+      intent_at: now,
     };
     resultSeq = await db2.table('outbox').add(inserted);
   });
