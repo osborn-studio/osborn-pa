@@ -91,12 +91,33 @@ export function moveLegacyDurableKeys(userId, storage) {
       const value = storage?.getItem(key);
       if (value == null) continue;
       const target = durableStorageKey(key, userId);
-      if (storage.getItem(target) == null) storage.setItem(target, value);
+      const existing = storage.getItem(target);
+      if (existing == null) {
+        storage.setItem(target, value);
+      } else if (existing !== value) {
+        // The user already saved this slot in the new namespace (e.g. offline, under a provisional
+        // session) before the legacy copy could be adopted. The legacy envelope is the only copy of
+        // its previous values: keep it whole under a durable conflict key, then fill in the fields
+        // the newer value lacks. Nothing is removed before both writes succeeded.
+        storage.setItem(durableStorageKey(`${key}:conflict`, userId), value);
+        const merged = mergeEnvelopes(existing, value);
+        if (merged) storage.setItem(target, merged);
+      }
       storage.removeItem(key);
       moved += 1;
     } catch { /* leave the legacy key in place; retried on the next run */ }
   }
   return moved;
+}
+
+/** Newer envelope wins per field; legacy fields it lacks are kept. Null when the shapes do not merge. */
+export function mergeEnvelopes(existingRaw, legacyRaw) {
+  try {
+    const existing = JSON.parse(existingRaw), legacy = JSON.parse(legacyRaw);
+    const plain = (v) => v && typeof v === 'object' && !Array.isArray(v);
+    if (!plain(existing) || !plain(legacy) || !plain(existing.value) || !plain(legacy.value)) return null;
+    return JSON.stringify({ ...existing, value: { ...legacy.value, ...existing.value } });
+  } catch { return null; }
 }
 
 function removeLegacyCaches(storage) {
