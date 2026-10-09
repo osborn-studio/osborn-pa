@@ -102,7 +102,7 @@ try {
   const job = item => JSON.parse(sql(`SELECT to_jsonb(j) FROM knowledge_grain_job j WHERE item_id=${q(item)}`) || 'null');
   const claim = (limit = 5, cap = 100, userCap = null, lease = 60) =>
     JSON.parse(sql(`SET ROLE service_role; SELECT public.knowledge_grain_jobs_claim(${limit},${lease},${cap}${userCap === null ? '' : ',' + userCap})`));
-  const defer = (j, until = null) => JSON.parse(sql(`SET ROLE service_role; SELECT public.knowledge_grain_job_defer(${q(j.user_id)},${q(j.item_id)},${q(j.lease_token)},${until === null ? 'NULL' : q(until)})`));
+  const defer = (j, until = null, paid = null) => JSON.parse(sql(`SET ROLE service_role; SELECT public.knowledge_grain_job_defer(${q(j.user_id)},${q(j.item_id)},${q(j.lease_token)},${until === null ? 'NULL' : q(until)}${paid === null ? '' : ',' + paid})`));
   const attempts = (where = 'true') => Number(sql(`SELECT count(*) FROM knowledge_grain_attempt WHERE ${where}`));
   const settleAll = jobs => { for (const j of jobs) sql(`SET ROLE service_role; SELECT public.knowledge_grain_job_complete(${q(j.user_id)},${q(j.item_id)},${q(j.lease_token)},'skipped','[]'::jsonb)`); };
 
@@ -163,9 +163,20 @@ try {
   sql(`UPDATE knowledge_grain_job SET next_run_at=now() WHERE item_id=${q(leased.item_id)}`);
   const third = claim(1, 100, 5).jobs.find(x => x.item_id === leased.item_id);
   assert.ok(new Date(defer(third, '2000-01-01T00:00:00Z').next_run_at).getTime() > Date.now() - 60_000);
+  // p_paid = true (extraction paid, embedding refused): the attempt row stays as a retry for the caps,
+  // the article still gets its retry budget back.
+  sql(`UPDATE knowledge_grain_job SET next_run_at=now() WHERE item_id=${q(leased.item_id)}`);
+  const paidClaim = claim(1, 100, 5).jobs.find(x => x.item_id === leased.item_id);
+  const paidBefore = attempts(`user_id=${q(B)}`);
+  d = defer(paidClaim, until, true);
+  assert.deepEqual([d.ok, d.state, d.attempts, d.paid], [true, 'queued', 0, true]);
+  assert.equal(attempts(`user_id=${q(B)}`), paidBefore, 'a paid attempt stays counted');
+  assert.deepEqual(JSON.parse(sql(`SELECT jsonb_build_object('outcome', outcome, 'error_code', error_code, 'finished', finished_at IS NOT NULL) FROM knowledge_grain_attempt WHERE lease_token=${q(paidClaim.lease_token)}`)), { outcome: 'retry', error_code: 'SPEND_LIMIT', finished: true });
+  assert.deepEqual([job(leased.item_id).state, job(leased.item_id).attempts], ['queued', 0]);
   fails(`SET ROLE service_role; SELECT public.knowledge_grain_job_defer(NULL,${q(leased.item_id)},${q(randomUUID())},NULL)`, /GRAIN_INVALID_INPUT/);
   for (const role of ['anon', 'authenticated']) {
     fails(`SET ROLE ${role}; SELECT public.knowledge_grain_job_defer(${q(B)},${q(leased.item_id)},${q(randomUUID())},NULL)`, /permission denied/);
+    fails(`SET ROLE ${role}; SELECT public.knowledge_grain_job_defer(${q(B)},${q(leased.item_id)},${q(randomUUID())},NULL,true)`, /permission denied/);
     fails(`SET ROLE ${role}; SELECT public.knowledge_grain_jobs_claim(1,60,100,5)`, /permission denied/);
   }
 

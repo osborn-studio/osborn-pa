@@ -3,6 +3,7 @@
 -- without user_id and drops llm_private.usage.user_id (attribution is lost). Jobs deferred with
 -- error_code SPEND_LIMIT stay queued at their next_run_at. Safe to run twice.
 BEGIN;
+DROP FUNCTION IF EXISTS public.knowledge_grain_job_defer(uuid, uuid, uuid, timestamptz, boolean);
 DROP FUNCTION IF EXISTS public.knowledge_grain_job_defer(uuid, uuid, uuid, timestamptz);
 DROP FUNCTION IF EXISTS public.knowledge_grain_jobs_claim(integer, integer, integer, integer);
 -- Claim due jobs within a deployment-wide daily attempt cap (UTC day). Serialized so concurrent

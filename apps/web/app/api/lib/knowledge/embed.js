@@ -52,11 +52,19 @@ async function callEmbeddings(inputs, opts = {}) {
     latency_ms: Math.max(0, Date.now() - started), user_id: opts.userId ?? null,
   });
   // I8: one request, one attempt, reserved at input bytes × price before the provider is contacted.
-  const spend = await admitAttempt({
-    userId: opts.userId, meter: "embedding", requestId: randomUUID(), attemptNo: 1,
-    bound: upperBoundMicroCny({ inputTokens: inputTokenUpperBound(inputs.map((content) => ({ content }))), maxOutputTokens: 0,
-      priceInMicroPerMillion: EMBEDDING_PRICE.input, priceOutMicroPerMillion: EMBEDDING_PRICE.output }),
-  });
+  // A caller abort during admission keeps the fail-safe contract (null, recorded as aborted);
+  // spend refusals propagate.
+  let spend;
+  try {
+    spend = await admitAttempt({
+      userId: opts.userId, meter: "embedding", requestId: randomUUID(), attemptNo: 1, signal: opts.signal, timeoutMs: opts.timeoutMs || DEFAULT_TIMEOUT_MS,
+      bound: upperBoundMicroCny({ inputTokens: inputTokenUpperBound(inputs.map((content) => ({ content }))), maxOutputTokens: 0,
+        priceInMicroPerMillion: EMBEDDING_PRICE.input, priceOutMicroPerMillion: EMBEDDING_PRICE.output }),
+    });
+  } catch (error) {
+    if (error?.code === "LLM_ABORTED") { record(false, "aborted"); return null; }
+    throw error;
+  }
   const settleFrom = (tokens) => {
     const actual = costMicroCny({ input: tokens, output: tokens == null ? null : 0 }, EMBEDDING_PRICE.input, EMBEDDING_PRICE.output);
     return actual == null ? spend.keep() : spend.settle(actual);

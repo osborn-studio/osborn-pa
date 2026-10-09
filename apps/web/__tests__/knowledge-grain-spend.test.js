@@ -52,7 +52,7 @@ describe("runGrainWorker — quota", () => {
     const db = fakeDb([jobOf(1)]);
     const d = deps({ extract: vi.fn(async () => { throw Object.assign(new Error(code), { code }); }) });
     expect(await runGrainWorker(db, d)).toEqual({ claimed: 1, done: 0, skipped: 0, retried: 0, deferred: 1, lost: 0 });
-    expect(db.calls.find(([n]) => n === "knowledge_grain_job_defer")[1]).toEqual({ p_user: "u", p_item: "i1", p_token: "t1", p_until: "2026-10-12T00:00:00.000Z" });
+    expect(db.calls.find(([n]) => n === "knowledge_grain_job_defer")[1]).toEqual({ p_user: "u", p_item: "i1", p_token: "t1", p_until: "2026-10-12T00:00:00.000Z", p_paid: false });
     expect(db.calls.some(([n]) => n === "knowledge_grain_job_fail")).toBe(false);
     expect(d.embed).not.toHaveBeenCalled();
   });
@@ -60,7 +60,8 @@ describe("runGrainWorker — quota", () => {
     const db = fakeDb([jobOf(1), jobOf(2)]);
     const embed = vi.fn().mockRejectedValueOnce(spendRefusal("SPEND_LIMIT")).mockRejectedValueOnce(new Error("boom"));
     expect(await runGrainWorker(db, deps({ embed }))).toMatchObject({ deferred: 1, retried: 1, done: 0 });
-    expect(db.calls.find(([n]) => n === "knowledge_grain_job_defer")[1]).toMatchObject({ p_item: "i1" });
+    // Extraction was already paid: the defer keeps that attempt in the daily-cap ledger.
+    expect(db.calls.find(([n]) => n === "knowledge_grain_job_defer")[1]).toMatchObject({ p_item: "i1", p_paid: true });
     expect(db.calls.find(([n]) => n === "knowledge_grain_job_fail")[1]).toMatchObject({ p_item: "i2", p_code: "GRAIN_EMBEDDING_FAILED" });
   });
   it("a lost lease on defer is counted as lost, not deferred", async () => {
