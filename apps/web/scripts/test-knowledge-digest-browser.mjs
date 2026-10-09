@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { resolve,join } from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from 'playwright';
+import {fixtureScopePrelude} from './lib/fixture-scope.mjs'; // per-user local storage (design §3.7)
 import assert from 'node:assert/strict';
 // Real retained ReadingPanel and production hook, synthetic endpoints, isolated browser.
 // No user profile, application credentials, live providers or application database.
@@ -11,7 +12,7 @@ const temp=await mkdtemp(join(tmpdir(),'pa-digest-browser-'));
 const pins={item_id:'item',revision_id:'revision',body_hash:'hash',capture_epoch:1};
 const retainedId='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const saved=new Map(),calls=[];let held=null,holdNext=false;
-await build({stdin:{contents:`import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
+await build({stdin:{contents:`${fixtureScopePrelude()}import React,{useState} from 'react';import {createRoot} from 'react-dom/client';
 import KnowledgePage from ${JSON.stringify(resolve('apps/web/app/knowledge/page.js'))};
 import ReadingPanel from ${JSON.stringify(resolve('apps/web/components/knowledge/ReadingPanel.jsx'))};
 import {useDigestReader} from ${JSON.stringify(resolve('apps/web/components/knowledge/useDigestReader.js'))};

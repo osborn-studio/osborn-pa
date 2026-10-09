@@ -51,8 +51,9 @@ export async function getCachedDate(date) {
  * @param {Array<object>} events
  * @param {object} range
  */
-export async function replaceRange(events, { from, to } = {}) {
+export async function replaceRange(events, { from, to, userId } = {}) {
   if (!Array.isArray(events)) return;
+  // `userId` (optional): the account the range was fetched for (write bound to its database).
   await safeWrite(async (db) => {
     if (from && to) {
       const stale = await db
@@ -67,16 +68,16 @@ export async function replaceRange(events, { from, to } = {}) {
         events.map((e) => ({ ...e, _cachedAt: new Date().toISOString() })),
       );
     }
-  });
-  await stampSync(ENTITY, { from: from || null, to: to || null });
+  }, { userId });
+  await stampSync(ENTITY, { from: from || null, to: to || null }, { userId });
 }
 
 /**
  * Replace the cache slice for a single date.
  */
-export async function replaceDate(events, date) {
+export async function replaceDate(events, date, { userId } = {}) {
   if (!date) return;
-  await replaceRange(events, { from: date, to: date });
+  await replaceRange(events, { from: date, to: date, userId });
 }
 
 /**

@@ -10,6 +10,8 @@ import MicButton from "./MicButton";
 import { collectGoalDueDatesFromEvents } from "./goal-metadata";
 import scheduleRepo from "../lib/local/repos/schedule";
 import outbox from "../lib/local/outbox";
+import { getScopeUserId } from "../lib/local/scope";
+import { ensureScope } from "../lib/local/session-scope";
 import EventActionMenu from "./schedule/EventActionMenu";
 import AddLinkedGoalModal from "./schedule/AddLinkedGoalModal";
 import {
@@ -437,13 +439,16 @@ export default function WeekGridView({ inboxToken, onAddLinkedGoal, dayCount = 7
     }
 
     try {
+      await ensureScope(); // 先确定账号（I10）
+      const requester = getScopeUserId(); // 响应只属于发起请求的账号
       const res = await fetch(`/api/notion-schedule?from=${from}&to=${to}`, { headers: authHdr });
       if (res.ok) {
         const items = await res.json();
         if (seq !== fetchSeqRef.current) return; // 过期响应，丢弃
+        if (getScopeUserId() !== requester) return; // 账号已切换，丢弃
         setEvents(items);
         broadcastGoalDueDates(items);
-        scheduleRepo.replaceRange(items || [], { from, to }).catch(() => {});
+        scheduleRepo.replaceRange(items || [], { from, to, userId: requester }).catch(() => {});
       }
     } catch { /* silent — 缓存兜底已生效（若有） */ }
     finally {

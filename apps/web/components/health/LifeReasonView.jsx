@@ -5,8 +5,9 @@
 // the versioned life-horizon-store profile slot; nothing leaves the
 // device unless the adapter later projects it through toCloudSummary.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadSlot, saveSlot } from '../../lib/life-horizon-store';
+import { useLocalScope } from '../useLocalScope';
 
 const DEFAULTS = {
   wakeAnchor: '06:30',
@@ -124,15 +125,29 @@ export default function LifeReasonView() {
   const [values, setValues] = useState(DEFAULTS);
   const [savedAt, setSavedAt] = useState(null);
   const [hydrated, setHydrated] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
 
+  const { ready: scopeReady, userId: scopeUser, verified: scopeVerified } = useLocalScope();
+  // Per-user slots (design §3.7): hydrate for the current account; start over when the account
+  // changes (another tab may have switched). When the SAME account merely becomes verified
+  // (reconnect adopts the legacy slot), re-hydrate only a pristine form: unsaved edits are kept.
+  const latestValues = useRef(values);
+  latestValues.current = values;
+  const hydratedFor = useRef(undefined);
+  const hydratedSnapshot = useRef(null);
   useEffect(() => {
+    if (!scopeReady) { setHydrated(false); return; }
+    const userChanged = hydratedFor.current !== scopeUser;
+    const pristine = hydratedSnapshot.current === null || JSON.stringify(latestValues.current) === hydratedSnapshot.current;
+    if (!userChanged && !pristine) return;
     const stored = loadSlot('profile');
-    if (stored && typeof stored === 'object') {
-      setValues((current) => ({ ...current, ...stored }));
-      if (typeof stored.updatedAt === 'string') setSavedAt(stored.updatedAt);
-    }
+    const next = stored && typeof stored === 'object' ? { ...DEFAULTS, ...stored } : DEFAULTS;
+    setValues(next);
+    setSavedAt(stored && typeof stored.updatedAt === 'string' ? stored.updatedAt : null);
     setHydrated(true);
-  }, []);
+    hydratedFor.current = scopeUser;
+    hydratedSnapshot.current = JSON.stringify(next);
+  }, [scopeReady, scopeUser, scopeVerified]); // verified: legacy device-only slots were adopted
 
   const set = useCallback((key, value) => {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -143,7 +158,10 @@ export default function LifeReasonView() {
       if (event && typeof event.preventDefault === 'function') event.preventDefault();
       const nextAt = new Date().toISOString();
       const payload = { ...values, updatedAt: nextAt };
-      saveSlot('profile', payload);
+      // Slots are per signed-in user: without a known account nothing is stored, and that is reported.
+      const saved = saveSlot('profile', payload);
+      setSaveFailed(!saved);
+      if (!saved) return;
       setSavedAt(nextAt);
     },
     [values],
@@ -268,9 +286,10 @@ export default function LifeReasonView() {
       </section>
 
       <div style={SAVE_ROW}>
-        <button type="submit" style={SAVE_BUTTON} aria-label="保存 Life Reason 基线到本地设备">
+        <button type="submit" style={SAVE_BUTTON} aria-label="保存 Life Reason 基线到本地设备" disabled={!hydrated || !scopeUser}>
           保存基线到本地
         </button>
+        {saveFailed && <p role="alert" style={HINT}>未保存：尚未确认登录账号，请稍后重试。</p>}
         <p style={HINT}>
           {hydrated
             ? savedAt

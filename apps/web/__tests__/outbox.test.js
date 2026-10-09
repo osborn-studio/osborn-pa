@@ -5,7 +5,8 @@ import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Dexie from 'dexie';
 
-import { DB_NAME, getDb, _resetDbSingletonForTests } from '../lib/local/db.js';
+import { getDb, _resetDbSingletonForTests } from '../lib/local/db.js';
+import { dbName, setScope, _resetScopeForTests } from '../lib/local/scope.js';
 import outbox, {
   enqueue,
   listPending,
@@ -19,9 +20,13 @@ import outbox, {
   MAX_ATTEMPTS,
 } from '../lib/local/outbox.js';
 
+// The queue lives in the signed-in user's database (design §3.7).
+const USER = '11111111-1111-4111-8111-111111111111';
 async function freshDb() {
   _resetDbSingletonForTests();
-  await Dexie.delete(DB_NAME);
+  _resetScopeForTests();
+  setScope({ userId: USER, verified: true });
+  await Dexie.delete(dbName(USER));
 }
 
 beforeEach(async () => {

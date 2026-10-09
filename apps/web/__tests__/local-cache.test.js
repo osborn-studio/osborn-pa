@@ -11,9 +11,8 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import Dexie from 'dexie';
 
 import {
-  DB_NAME,
   DB_VERSION,
-  STORES,
+  USER_STORES,
   getDb,
   readSyncState,
   writeSyncState,
@@ -22,9 +21,16 @@ import {
 import knowledgeRepo from '../lib/local/repos/knowledge.js';
 import goalRepo from '../lib/local/repos/goal.js';
 import scheduleRepo from '../lib/local/repos/schedule.js';
+import { dbName, setScope, _resetScopeForTests } from '../lib/local/scope.js';
 
+// Caches live in the signed-in user's database (design §3.7).
+const USER = '11111111-1111-4111-8111-111111111111';
+const DB_NAME = dbName(USER);
+const STORES = USER_STORES;
 async function freshDb() {
   _resetDbSingletonForTests();
+  _resetScopeForTests();
+  setScope({ userId: USER, verified: true });
   await Dexie.delete(DB_NAME);
 }
 

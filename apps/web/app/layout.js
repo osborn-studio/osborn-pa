@@ -12,6 +12,7 @@ import OsbornMoneyEntry from "../components/OsbornMoneyEntry";
 import SwRegister from "../components/SwRegister";
 import SyncStatus from "../components/SyncStatus";
 import OutboxReplay from "../components/OutboxReplay";
+import LocalScopeBoot from "../components/LocalScopeBoot";
 
 export const metadata = {
   title: 'OSBORN PA',
@@ -67,6 +68,7 @@ export default async function RootLayout({ children }) {
             </Suspense>
           ) : legacy}
           <SwRegister />
+          <LocalScopeBoot />
           <OutboxReplay />
         </NextIntlClientProvider>
       </body>

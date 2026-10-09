@@ -355,5 +355,10 @@
     "unavailable": "数据暂不可用。",
     "unknown": "数据暂不可用，不能据此判断为零。",
     "cached": "本地缓存，尚未联网验证。"
+  },
+  "localData": {
+    "quarantineNotice": "升级前有 {count} 条未同步的变更无法发送，已隔离保存在本浏览器。",
+    "exportQuarantine": "导出 JSON",
+    "dismiss": "知道了"
   }
 }

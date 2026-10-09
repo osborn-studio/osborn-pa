@@ -16,6 +16,8 @@
 // hitting Notion/Supabase or touching real IndexedDB.
 
 import defaultKnowledgeRepo from './local/repos/knowledge';
+import { getScopeUserId } from './local/scope.js';
+import { ensureScope } from './local/session-scope.js';
 
 const DEFAULT_PAGE_SIZE = 50;
 const DEFAULT_CONCURRENCY = 4;
@@ -47,6 +49,8 @@ export async function loadAllArticles({
   pageSize = DEFAULT_PAGE_SIZE,
   concurrency = DEFAULT_CONCURRENCY,
 } = {}) {
+  await ensureScope(); // the account must be known before anything is fetched or cached (I10)
+  const requester = getScopeUserId(); // the account this load belongs to
   const fetchFn = fetchImpl || (typeof fetch !== 'undefined' ? fetch : null);
   if (!fetchFn) {
     const err = new Error('no fetch available in this environment');
@@ -91,7 +95,8 @@ export async function loadAllArticles({
 
   // Upsert metadata into IDB so the list view is fresh even if the user
   // had a stale snapshot.
-  try { await repo.replaceArticles(allArticles); }
+  if (getScopeUserId() !== requester) throw new Error('ACCOUNT_CHANGED'); // never cache under another account
+  try { await repo.replaceArticles(allArticles, { userId: requester }); }
   catch { /* IDB failure isn't fatal — content stage still tries to write */ }
 
   // ── Stage 2: fetch missing content ────────────────────────────────────────
@@ -118,8 +123,9 @@ export async function loadAllArticles({
         const res = await fetchFn(`/api/knowledge-content?id=${id}`, { headers });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = await res.json();
+        if (getScopeUserId() !== requester) throw new Error('ACCOUNT_CHANGED');
         if (data && data.content) {
-          await repo.setArticleContent(id, data.content);
+          await repo.setArticleContent(id, data.content, { userId: requester });
         }
       } catch (err) {
         errors += 1;
