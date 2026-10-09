@@ -12,6 +12,7 @@ import { getBrowserSupabase } from '../../../lib/supabase/client';
 import { AUTH_S } from '../../auth-ui';
 
 const CHANNEL = 'telegram';
+const POLL_MS = 4000;
 
 function Section({ title, children }) {
   return (
@@ -43,14 +44,42 @@ export default function ChannelSettingsPage() {
       const supabase = getBrowserSupabase();
       const { data, error } = await supabase.rpc('channel_binding_status', { p_channel: CHANNEL });
       if (error) throw error;
-      setBinding(data && typeof data === 'object' ? data : null);
+      const next = data && typeof data === 'object' ? data : null;
+      setBinding(next);
+      // The /link command was consumed in Telegram: drop the one-time code from the screen.
+      if (next?.verified_at) setLink(null);
+      return next;
     } catch {
       setBinding(null);
       setMsg({ type: 'err', text: t('channelLoadFailed') });
+      return null;
     }
   }, [t]);
 
   useEffect(() => { load(); }, [load]);
+
+  // The binding completes in Telegram, not on this page: while a code is pending, poll the status
+  // every few seconds until it verifies or the code expires, and refresh whenever the tab regains
+  // focus (the user comes back from Telegram).
+  useEffect(() => {
+    if (!link) return undefined;
+    const expiresAt = link.expiresAt ? Date.parse(link.expiresAt) : NaN;
+    const timer = setInterval(() => {
+      if (Number.isFinite(expiresAt) && Date.now() > expiresAt) { setLink(null); return; }
+      load();
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [link, load]);
+
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === 'visible') load(); };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [load]);
 
   const begin = async () => {
     setMsg({ type: '', text: '' });

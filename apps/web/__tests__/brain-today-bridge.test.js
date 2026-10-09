@@ -54,6 +54,9 @@ class FakeRedis {
   async expire() {}
 }
 
+// The owner's delivery destination (env fallback while never bound; see channel-binding.js).
+const destination = async () => ({ chatId: "99999", source: "env_fallback" });
+
 const payload = {
   schema_version: "osborn-brain-telegram-message-v1",
   idempotency_key: "brain-today:2026-07-18:card_6fa91ccc562fb8262eb5db45c99c306a",
@@ -88,7 +91,7 @@ describe("OSBORN Brain Today PA bridge", () => {
 
   it("sends once and returns the stored Telegram message for an idempotent retry", async () => {
     const send = vi.fn().mockResolvedValue({ ok: true, messageId: "901" });
-    const deps = { authenticate: () => true, getMailbox: async () => mailbox, send };
+    const deps = { authenticate: () => true, destination, getMailbox: async () => mailbox, send };
 
     const first = await handleBrainTodayPost(request("POST", payload), deps);
     const duplicate = await handleBrainTodayPost(request("POST", payload), deps);
@@ -103,6 +106,7 @@ describe("OSBORN Brain Today PA bridge", () => {
     expect(send).toHaveBeenCalledTimes(1);
     expect(send.mock.calls[0][0]).toBe(payload.text);
     expect(send.mock.calls[0][1]).toEqual({
+      chatId: "99999",
       parseMode: null,
       requireMessageId: true,
       replyMarkup: {
@@ -113,13 +117,13 @@ describe("OSBORN Brain Today PA bridge", () => {
 
   it("releases a reservation only when Telegram explicitly rejects before sending", async () => {
     const failed = await handleBrainTodayPost(request("POST", payload), {
-      authenticate: () => true,
+      authenticate: () => true, destination,
       getMailbox: async () => mailbox,
       send: vi.fn().mockResolvedValue({ ok: false, retrySafe: true }),
     });
     const retrySend = vi.fn().mockResolvedValue({ ok: true, messageId: "902" });
     const retried = await handleBrainTodayPost(request("POST", payload), {
-      authenticate: () => true,
+      authenticate: () => true, destination,
       getMailbox: async () => mailbox,
       send: retrySend,
     });
@@ -132,7 +136,7 @@ describe("OSBORN Brain Today PA bridge", () => {
 
   it("holds a transport-uncertain send instead of risking a duplicate retry", async () => {
     const send = vi.fn().mockRejectedValue(new Error("response lost"));
-    const deps = { authenticate: () => true, getMailbox: async () => mailbox, send };
+    const deps = { authenticate: () => true, destination, getMailbox: async () => mailbox, send };
 
     const first = await handleBrainTodayPost(request("POST", payload), deps);
     const retry = await handleBrainTodayPost(request("POST", payload), deps);
@@ -150,7 +154,7 @@ describe("OSBORN Brain Today PA bridge", () => {
     };
     const send = vi.fn().mockResolvedValue({ ok: true, messageId: "903" });
     const deps = {
-      authenticate: () => true,
+      authenticate: () => true, destination,
       getMailbox: async () => uncertainMailbox,
       send,
     };
@@ -174,7 +178,7 @@ describe("OSBORN Brain Today PA bridge", () => {
     await mailbox.enqueueReceipt(parsed);
 
     const response = await handleBrainTodayGet(request("GET"), {
-      authenticate: () => true,
+      authenticate: () => true, destination,
       getMailbox: async () => mailbox,
     });
 
@@ -215,7 +219,7 @@ describe("OSBORN Brain Today PA bridge", () => {
     const send = vi.fn().mockResolvedValue({ ok: true, messageId: "904" });
 
     const response = await handleBrainTodayPost(request("POST", { ...payload, buttons }), {
-      authenticate: () => true,
+      authenticate: () => true, destination,
       getMailbox: async () => mailbox,
       send,
     });
@@ -236,6 +240,23 @@ describe("OSBORN Brain Today PA bridge", () => {
     expect(send.mock.calls[0][1].replyMarkup.inline_keyboard[0]).toHaveLength(5);
   });
 
+  it("delivers to the owner's verified binding and sends nothing without one (P0-e §3.4)", async () => {
+    const send = vi.fn().mockResolvedValue({ ok: true, messageId: "903" });
+    const base = { authenticate: () => true, getMailbox: async () => mailbox, send };
+    const unbound = await handleBrainTodayPost(request("POST", payload), { ...base, destination: async () => null });
+    expect(unbound.status).toBe(503);
+    expect(await unbound.json()).toEqual({ error: "no_channel_binding" });
+    const broken = await handleBrainTodayPost(request("POST", payload), { ...base, destination: async () => { throw new Error("down"); } });
+    expect(broken.status).toBe(503);
+    expect(await broken.json()).toEqual({ error: "binding_unavailable" });
+    expect(send).not.toHaveBeenCalled();
+    // Nothing was reserved: the same card still delivers once a binding exists, to the bound chat.
+    const bound = await handleBrainTodayPost(request("POST", payload), { ...base, destination: async () => ({ chatId: "31337", source: "binding" }) });
+    expect(await bound.json()).toEqual({ ok: true, status: "delivered", message_id: "903" });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][1].chatId).toBe("31337");
+  });
+
   it("fails closed for unauthorized, malformed, or unavailable-idempotency requests", async () => {
     const send = vi.fn();
     const unauthorized = await handleBrainTodayPost(request("POST", payload), {
@@ -245,10 +266,10 @@ describe("OSBORN Brain Today PA bridge", () => {
     });
     const malformed = await handleBrainTodayPost(
       request("POST", { ...payload, extra: "not allowed" }),
-      { authenticate: () => true, getMailbox: async () => mailbox, send },
+      { authenticate: () => true, destination, getMailbox: async () => mailbox, send },
     );
     const unavailable = await handleBrainTodayPost(request("POST", payload), {
-      authenticate: () => true,
+      authenticate: () => true, destination,
       getMailbox: async () => null,
       send,
     });

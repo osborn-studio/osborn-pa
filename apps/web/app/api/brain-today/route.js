@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getBrainTodayMailbox } from "../lib/brain-today.js";
 import { cronAuth } from "../lib/notion.js";
 import { sendTelegramMessage } from "../lib/telegram.js";
+import { telegramDestination } from "../lib/channel-binding.js";
 
 const idempotencyPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/;
 const callbackPattern = /^ob1:[oasdu]:card_[0-9a-f]{32}$/;
@@ -19,6 +20,19 @@ export async function handleBrainTodayPost(request, overrides = {}) {
   }
   if (!isValidMessage(body)) {
     return NextResponse.json({ error: "invalid_message" }, { status: 400 });
+  }
+  // Today cards go to the owner's verified Telegram binding (second-user design §3.4): the same
+  // destination the webhook's callback gate accepts. Owner-only env fallback while never bound;
+  // un-verified or revoked → nothing is sent and nothing is reserved, so a later retry can deliver.
+  const destinationOf = overrides.destination || (() => telegramDestination(process.env.OWNER_USER_ID, process.env));
+  let destination;
+  try {
+    destination = await destinationOf();
+  } catch {
+    return NextResponse.json({ error: "binding_unavailable" }, { status: 503 });
+  }
+  if (!destination?.chatId) {
+    return NextResponse.json({ error: "no_channel_binding" }, { status: 503 });
   }
   const getMailbox = overrides.getMailbox || getBrainTodayMailbox;
   const mailbox = await getMailbox();
@@ -40,6 +54,7 @@ export async function handleBrainTodayPost(request, overrides = {}) {
   let result;
   try {
     result = await send(body.text, {
+      chatId: destination.chatId,
       parseMode: null,
       requireMessageId: true,
       replyMarkup: {
