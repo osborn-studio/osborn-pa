@@ -28,7 +28,7 @@ import { applyGoalPatch } from "./goal-patch-state";
 import { buildGoalCreatePayload } from "./goal-create";
 import goalRepo from "../lib/local/repos/goal";
 import outbox from "../lib/local/outbox";
-import { scopedGetItem, scopedSetItem } from "../lib/local/scope";
+import { getScopeUserId, scopedGetItem, scopedSetItem, storageKey } from "../lib/local/scope";
 import { ensureScope } from "../lib/local/session-scope";
 
 // --- 演示数据 ---
@@ -380,16 +380,21 @@ export default function TideCalendar({ surface = "shell", queryView }) {
   //   2. goalRepo IDB（离线/弱网持久层，跨浏览器会话）
   const fetchNotionGoals = useCallback(async (silent = false) => {
     if (!inboxToken) return null;
+    // The response belongs to the account that made the request: if the browser
+    // switched accounts meanwhile, neither cache nor UI may receive it (I10).
+    const requester = getScopeUserId();
     try {
       const res = await fetch(GOALS_API, { headers: notionHeaders });
+      if (getScopeUserId() !== requester) return null;
       if (!res.ok) {
         const err = await res.json().catch(() => ({}));
         if (!silent) setNotionToast({ type: "error", msg: err.message || "目标加载失败" });
         return null;
       }
       const all = await res.json();
+      if (getScopeUserId() !== requester) return null;
       writeCache(all);
-      goalRepo.replaceGoals(all || []).catch(() => {});
+      goalRepo.replaceGoals(all || [], { userId: requester }).catch(() => {});
       return splitGoals(all);
     } catch {
       if (!silent) setNotionToast({ type: "error", msg: "云端连接失败，显示本地缓存" });
@@ -503,7 +508,9 @@ export default function TideCalendar({ surface = "shell", queryView }) {
       if (document.visibilityState === "visible") scheduleRefresh();
     };
     const onStorage = (event) => {
-      if (event.key !== CACHE_KEY) return;
+      // Only this account's cache key; other accounts' writes are ignored.
+      const uid = getScopeUserId();
+      if (!uid || event.key !== storageKey(CACHE_KEY, uid)) return;
       applyFreshCache();
       scheduleRefresh();
     };

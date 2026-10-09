@@ -126,8 +126,12 @@ export default function LifeReasonView() {
   const [savedAt, setSavedAt] = useState(null);
   const [hydrated, setHydrated] = useState(false);
 
-  const { ready: scopeReady } = useLocalScope();
+  const { ready: scopeReady, userId: scopeUser } = useLocalScope();
   useEffect(() => {
+    // Per-user slots: start from defaults for this user (another tab may have switched accounts).
+    setValues(DEFAULTS);
+    setSavedAt(null);
+    setHydrated(false);
     if (!scopeReady) return;
     const stored = loadSlot('profile');
     if (stored && typeof stored === 'object') {
@@ -135,7 +139,7 @@ export default function LifeReasonView() {
       if (typeof stored.updatedAt === 'string') setSavedAt(stored.updatedAt);
     }
     setHydrated(true);
-  }, [scopeReady]);
+  }, [scopeReady, scopeUser]);
 
   const set = useCallback((key, value) => {
     setValues((prev) => ({ ...prev, [key]: value }));

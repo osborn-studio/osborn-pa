@@ -11,7 +11,7 @@
 //
 // Phase B will add `enqueueOutbox` + replay; not implemented here.
 
-import { getDb, writeSyncState } from '../db.js';
+import { getDb, getDbForUser, writeSyncState } from '../db.js';
 import { getScopeUserId } from '../scope.js';
 import { ensureScope } from '../session-scope.js';
 
@@ -62,7 +62,10 @@ export async function writeIn(db, fn) {
 /**
  * Run an IDB write inside a try/catch. Resolves regardless of failure.
  */
-export async function safeWrite(fn) {
+export async function safeWrite(fn, { userId } = {}) {
+  // `userId`: write to that user's database regardless of the current scope
+  // (a response captured for one account must never land in another's cache).
+  if (userId) return writeIn(getDbForUser(userId), fn);
   if (!getScopeUserId()) await ensureScope();
   const db = getDb();
   if (!db) return false;

@@ -21,6 +21,13 @@ import { DB_NAME, getDbForUser, openLegacyDb } from './db.js';
 import { isUserId, durableStorageKey } from './scope.js';
 
 export const META_KEY = 'legacy_migration';
+/**
+ * Browser-wide claim on the unsuffixed legacy source: the first VERIFIED user to
+ * migrate owns it; no other account ever copies (and relabels) those mutations.
+ * Registration stays closed through Phase 0 (design §3.8), so the first verified
+ * session after the upgrade in this browser is the owner's. Durable, never purged.
+ */
+export const CLAIM_KEY = 'pa.local.legacyClaim';
 export const STAGES = Object.freeze({ copied: 'copied', quarantined: 'quarantined', done: 'done' });
 
 /** Unsuffixed cache keys deleted at the end of the migration (rebuildable from PA Cloud). */
@@ -140,9 +147,19 @@ export async function runLegacyMigration(options = {}) {
   return migrate(options);
 }
 
+function claimLegacy(storage, userId) {
+  try {
+    const current = storage?.getItem(CLAIM_KEY);
+    if (current) return current === userId;
+    storage?.setItem(CLAIM_KEY, userId);
+    return storage?.getItem(CLAIM_KEY) === userId;
+  } catch { return false; }
+}
+
 async function migrate({ userId, replay, storage = globalThis.localStorage }) {
   const db = getDbForUser(userId);
   if (!db) return { status: 'unavailable', quarantined: 0, copied: 0 };
+  if (!claimLegacy(storage, userId)) return { status: 'claimed-by-other', quarantined: 0, copied: 0 };
 
   let meta = await db.table('meta').get(META_KEY);
   if (meta?.stage === STAGES.done) return { status: 'done', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
