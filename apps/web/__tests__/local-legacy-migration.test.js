@@ -643,6 +643,27 @@ describe('runLegacyMigration', () => {
     expect(intentStampOf({ created_at: t(0), updated_at: t(5000), last_attempt_at: t(5000) })).toBe(Date.parse(t(0)));
   });
 
+  it('a copied row whose source payload changed is re-placed by its new intent, not updated at its old position', async () => {
+    const t = (ms) => new Date(Date.UTC(2026, 9, 9, 12, 0, 0, ms)).toISOString();
+    await seedLegacy({ outbox: [{ ref_id: 'g1', created_at: t(0), updated_at: t(0), request: { ...request('g1'), body: JSON.stringify({ origin: 'old-t0' }) } }] });
+    setScope({ userId: A, verified: true });
+    // Copy, with the old tab updating the row in place right after the snapshot (so it is not drained)…
+    const oldTabEdit = async () => { const l = openLegacyDb(); await l.open(); await l.table('outbox').update(1, { request: { ...request('g1'), body: JSON.stringify({ origin: 'old-t2' }) }, updated_at: t(2000), last_attempt_at: null }); l.close(); };
+    // …while the new bundle had queued its own edit at t1 before that.
+    const { enqueue } = await import('../lib/local/outbox.js');
+    vi.useFakeTimers({ now: Date.parse(t(1000)), toFake: ['Date'] });
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', headers: {}, body: { origin: 'new-t1' } } });
+    vi.useRealTimers();
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: null }), _afterCopy: oldTabEdit })).toMatchObject({ status: 'deferred' });
+    const rows = (await getDbForUser(A).table('outbox').toArray()).sort((a, b) => a.seq - b.seq);
+    expect(rows.map((r) => JSON.parse(r.request.body).origin)).toEqual(['new-t1', 'old-t2']); // re-placed after the t1 edit
+    const sent = [];
+    const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done' });
+    await replay({ fetcher });
+    expect(sent).toEqual(['new-t1', 'old-t2']); // the newest intent reaches the server last; old-t0 never sent
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });

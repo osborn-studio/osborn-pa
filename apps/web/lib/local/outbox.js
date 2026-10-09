@@ -496,19 +496,24 @@ async function _replayImpl({
   // replay started for: an account switch while a request is in flight must not
   // touch the next user's queue (sequence numbers restart per database).
   await recoverInFlight(db, include);
-  const pending = (await listPendingIn(db)).filter(include);
+  const allPending = await listPendingIn(db);
+  const pending = allPending.filter(include);
   const summary = { attempted: 0, synced: 0, failed: 0, dead: 0 };
 
   const blockedKnowledge = new Set((await listDeadIn(db)).filter(isBridge).map(r => r.ref_id));
-  // Imported legacy mutations (negative seq) are older than everything else here. While one is
-  // still unresolved for a record, a newer mutation of the same record waits: sending the newer
-  // one first and retrying the older afterwards would overwrite the user's latest change.
-  // The set shrinks as legacy rows resolve (synced, or dead → quarantined by the migration) in this
-  // very pass, so a newer row follows its predecessor within the same replay.
-  const legacyOpen = new Map(pending.filter((r) => r.legacy_migrated).map((r) => [r.seq, r]));
+  // Per-record order holds across the WHOLE queue, whatever this pass may send: a mutation waits
+  // while an earlier pending mutation of the same record (imported legacy row placed by intent,
+  // a row in backoff, or one outside this pass's filter) is still unsent. Sending the newer one
+  // first and the older one later would overwrite the user's latest change. The set of resolved
+  // predecessors grows within the pass, so a successor follows its predecessor in the same replay.
+  // Ordered knowledge rows (Reader / bridge) enforce their own per-item order below and are not
+  // counted here; `waiting` is a benign wait, distinct from `blocked` (a dead predecessor).
+  const resolved = new Set();
+  const earlierUnsent = (entry) => !isOrderedKnowledge(entry) && allPending.some((r) => r.seq < entry.seq && !resolved.has(r.seq)
+    && r.entity === entry.entity && r.ref_id != null && r.ref_id === entry.ref_id);
   for (let entry of pending) {
-    if (!entry.legacy_migrated && [...legacyOpen.values()].some((r) => r.seq < entry.seq && r.entity === entry.entity && r.ref_id != null && r.ref_id === entry.ref_id)) {
-      summary.blocked = (summary.blocked || 0) + 1;
+    if (earlierUnsent(entry)) {
+      summary.waiting = (summary.waiting || 0) + 1;
       continue;
     }
     // The scope changed under us (sign-out / account switch): stop; nothing is sent under another session.
@@ -611,7 +616,7 @@ async function _replayImpl({
         last_error: null,
       }, now);
       summary.synced += 1;
-      legacyOpen.delete(entry.seq);
+      resolved.add(entry.seq);
       // Notify any per-entry callback the caller registered out-of-band.
     } else {
       const nextAttempts = terminal ? MAX_ATTEMPTS : (entry.attempts || 0) + 1;
@@ -629,7 +634,7 @@ async function _replayImpl({
           retryable: !durablyRejected && (!terminal || !!entry.knowledge_ambiguous) });
       }
       await markStatus(db, entry.seq, next, now);
-      if (next.status === OUTBOX_STATUS.dead) { summary.dead += 1; legacyOpen.delete(entry.seq); }
+      if (next.status === OUTBOX_STATUS.dead) { summary.dead += 1; resolved.add(entry.seq); }
       else summary.failed += 1;
     }
     notify();
