@@ -244,6 +244,36 @@ describe('runLegacyMigration', () => {
     expect(quarantined[0]).toMatchObject({ knowledge_attempted: true, knowledge_ambiguous: true, knowledge_rejected: false });
   });
 
+  it('ordinary replay waits until the legacy outbox has been copied, so older mutations are sent first', async () => {
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: { ...request('g1'), body: JSON.stringify({ origin: 'legacy' }) } }] });
+    setScope({ userId: A, verified: false }); // offline, provisional: the user keeps editing
+    const { enqueue } = await import('../lib/local/outbox.js');
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', headers: {}, body: { origin: 'newer' } } });
+    const sent = [];
+    const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
+    // Reconnect: OutboxReplay fires before verification/migration — nothing may be sent yet.
+    const first = await replay({ fetcher });
+    expect(first.attempted).toBe(0); expect(first.deferred_legacy).toBeTruthy();
+    setScope({ userId: A, verified: true });
+    const second = await replay({ fetcher });
+    expect(second.attempted).toBe(0); expect(second.deferred_legacy).toBeTruthy();
+    expect(sent).toEqual([]);
+    // The migration copies, then its replay flushes both in order; afterwards ordinary replay is free.
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done', copied: 1 });
+    expect(sent).toEqual(['legacy', 'newer']);
+    expect(await replay({ fetcher })).toEqual({ attempted: 0, synced: 0, failed: 0, dead: 0 });
+  });
+
+  it('ordinary replay is not held up by legacy data another account has claimed', async () => {
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: request('g1') }] });
+    storage.setItem(CLAIM_KEY, B);
+    setScope({ userId: A, verified: true });
+    const { enqueue } = await import('../lib/local/outbox.js');
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g2', request: { url: '/api/life/goals?id=g2', method: 'PATCH', headers: {}, body: {} } });
+    const fetcher = vi.fn(async () => ({ ok: true, status: 200 }));
+    expect(await replay({ fetcher })).toMatchObject({ attempted: 1, synced: 1 });
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
