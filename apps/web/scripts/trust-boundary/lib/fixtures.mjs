@@ -10,6 +10,10 @@ export const METERS = ['llm_text', 'embedding', 'brain_analysis'];
 
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 
+/** A 1024-dimensional unit vector with the 1 at `index`; A's grain uses index 1, B's index 2. */
+export const unitVector = index => `[${Array.from({ length: 1024 }, (_, k) => (k === index ? 1 : 0)).join(',')}]`;
+export const EMBEDDING_INDEX = Object.freeze({ alpha: 1, bravo: 2 });
+
 function user(tag) {
   const id = randomUUID(), nonce = randomUUID().slice(0, 8);
   const secret = `${tag}-secret-${nonce}`;
@@ -67,7 +71,8 @@ export function seedUsers(db) {
     u.item = db.sql(`SELECT id FROM public.content_item WHERE saved_url_id=${q(saved)} AND user_id=${q(u.id)}`);
     u.revision = db.sql(`SELECT current_revision_id FROM public.content_item WHERE id=${q(u.item)}`);
     u.canonical = db.sql(`SELECT canonical_id FROM public.content_item WHERE id=${q(u.item)}`);
-    db.sql(`INSERT INTO public.grain(user_id,content_item_id,revision_id,ordinal,kind,text) VALUES (${q(u.id)},${q(u.item)},${q(u.revision)},1,'claim',${q(`${u.tag}secret${u.nonce} grain claim`)});
+    // The grain carries an embedding so the vector searches have something to find (and to leak).
+    db.sql(`INSERT INTO public.grain(user_id,content_item_id,revision_id,ordinal,kind,text,embedding) VALUES (${q(u.id)},${q(u.item)},${q(u.revision)},1,'claim',${q(`${u.tag}secret${u.nonce} grain claim`)},${q(unitVector(EMBEDDING_INDEX[u.tag]))}::vector);
       INSERT INTO public.knowledge_reader_state(user_id,item_id,opened_at) VALUES (${q(u.id)},${q(u.item)},now());
       INSERT INTO brain_machine_private.job(id,user_id,saved_id,pins,model,recipe,authorized_at,expires_at,state)
         VALUES (${q(u.job)},${q(u.id)},${q(saved)},${qj({ saved_id: saved, item_id: u.item, revision_id: u.revision, capture_epoch: 1, workspace_id: null })},'deepseek-flash','pa-brain-machine/1',now(),now()+interval '1 day','pending');

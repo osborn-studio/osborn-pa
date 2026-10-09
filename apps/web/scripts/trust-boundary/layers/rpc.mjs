@@ -50,7 +50,7 @@ export function defaultArgument(arg, who) {
     if (/^p_(status|state|outcome)$/.test(name)) return 'read';
     if (/^p_(channel)$/.test(name)) return 'manual';
     if (/^p_(url_norm|url)$/.test(name)) return `${w}.url`;
-    if (/^p_(embedding)$/.test(name)) return `[${Array(1024).fill('0').join(',')}]`;
+    if (/^p_(embedding)$/.test(name)) return who === 'A' ? '$vector.alpha' : '$vector.bravo';
     return `${w}.secret`;
   }
   if (type === 'jsonb' || type === 'json') return { saved_id: `${w}.saved`, item_id: `${w}.item`, revision_id: `${w}.revision`, job_id: `${w}.job`, grant_id: `${w}.grant`, device_id: `${w}.device`, goal_id: `${w}.goal`, task_id: `${w}.task`, request_id: `${w}.request`, event_uuid: '$uuid', id: `${w}.saved` };

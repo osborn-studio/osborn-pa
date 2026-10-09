@@ -1,8 +1,9 @@
 // `$A.<field>` / `$B.<field>` / `$today` / `$uuid` placeholders shared by the HTTP and RPC catalogs.
 import { randomUUID } from 'node:crypto';
+import { unitVector, EMBEDDING_INDEX } from './fixtures.mjs';
 
 export function materialize(value, users) {
-  const text = s => s.replace(/\$(A|B)\.([a-zA-Z]+)/g, (_, who, field) => {
+  const text = s => s.replace(/\$vector\.(alpha|bravo)/g, (_, tag) => unitVector(EMBEDDING_INDEX[tag])).replace(/\$(A|B)\.([a-zA-Z]+)/g, (_, who, field) => {
     const u = users[who];
     if (field === 'secret') return `${u.tag}secret${u.nonce}`;
     if (u[field] === undefined) throw new Error(`unknown fixture field ${who}.${field}`);

@@ -2604,6 +2604,9 @@
   "rpc:public.search_grains(p_user_id uuid, p_query text, p_limit integer):probe": {
     "status": "pass"
   },
+  "rpc:public.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer):control": {
+    "status": "pass"
+  },
   "rpc:public.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer):probe": {
     "status": "pass"
   },
