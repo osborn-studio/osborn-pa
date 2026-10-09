@@ -13,6 +13,7 @@ import { privilegedAuth } from "../lib/auth/integration-auth.js";
 import { workspaceSavedUrlIds } from "../lib/knowledge/workspace-store.js";
 import { resolveAuthorizedUser, buildScope } from "../lib/auth/resolve-user.js";
 import { attachMachineBadges } from "../lib/brain-cloud/list-badges.js";
+import { featureEnabled } from "../lib/auth/feature-flag.js";
 import { orderSearchPage, searchKnowledge, semanticHits } from "../lib/knowledge/text-search.js";
 
 // A uuid that never matches a real row. An empty workspace must yield an
@@ -92,7 +93,7 @@ export async function GET(request) {
     }
     const searchFilters = { status, folder, tag,
       corpus_state: lifecycleReady ? corpusState : null, action_state: lifecycleReady ? actionState : null };
-    const machine = process.env.BRAIN_MACHINE_ENABLED === "owner";
+    const machine = await featureEnabled("BRAIN_MACHINE_ENABLED", userId);
     const lexicalHits = serviceDb ? await searchKnowledge(serviceDb, userId, q, searchFilters, { machine }) : null;
     // Semantically related articles (knowledge loop item 7) follow the keyword hits; the list
     // filters below apply to both. Any embedding or retrieval failure keeps keyword-only results.

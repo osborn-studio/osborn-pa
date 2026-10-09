@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { attachMachineBadges } from "../app/api/lib/brain-cloud/list-badges.js";
 
 const OWNER = "00000000-0000-4000-8000-00000000000a";
-const env = { BRAIN_MACHINE_ENABLED: "owner" };
+const env = { BRAIN_MACHINE_ENABLED: "owner", OWNER_USER_ID: OWNER };
 const articles = () => [{ id: "a1", title: "A" }, { id: "a2", title: "B" }, { id: "a3", title: "C" }];
 
 describe("attachMachineBadges", () => {
@@ -20,11 +20,14 @@ describe("attachMachineBadges", () => {
     expect(out[2]).not.toHaveProperty("machine");
   });
 
-  it("does nothing when the machine is off, for no articles, or without a user", async () => {
+  it("does nothing when the machine is off, for no articles, without a user, or for a user outside the flag", async () => {
     const db = { rpc: vi.fn() };
     expect(await attachMachineBadges(articles(), { db, userId: OWNER, env: {} })).toEqual(articles());
     expect(await attachMachineBadges([], { db, userId: OWNER, env })).toEqual([]);
     expect(await attachMachineBadges(articles(), { db, userId: null, env })).toEqual(articles());
+    // The flag is per user (feature-flag.js): value owner admits only OWNER_USER_ID.
+    expect(await attachMachineBadges(articles(), { db, userId: "00000000-0000-4000-8000-00000000000b", env })).toEqual(articles());
+    expect(await attachMachineBadges(articles(), { db, userId: OWNER, env: { BRAIN_MACHINE_ENABLED: "owner" } })).toEqual(articles());
     expect(db.rpc).not.toHaveBeenCalled();
   });
 

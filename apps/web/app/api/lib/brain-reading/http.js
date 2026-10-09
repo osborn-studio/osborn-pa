@@ -2,6 +2,7 @@ import {validateAction} from './actions.js';
 import {validateLoopInput} from './daily.js';
 import {parseStrict} from '../bridge/json.js';
 import {exact,uuid,fail,validateEvent} from './state.js';
+import {featureEnabled} from '../auth/feature-flag.js';
 const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
 export async function readInput(request){
  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')fail('JSON_REQUIRED',415);
@@ -18,9 +19,10 @@ export function createHandler({env,authenticate,service,machineBadges}) {
    if(request.headers.get('sec-fetch-site')==='cross-site'||(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin))fail('ORIGIN_REJECTED',403);
    const identity=await authenticate(request);
    if(!uuid(identity.userId)||identity.source!=='session'||identity.userId!==config.OWNER_USER_ID)fail('SESSION_REQUIRED',403);
+   const readingOn=await featureEnabled('BRAIN_READING_ENABLED',identity.userId,config),dailyLoopOn=await featureEnabled('BRAIN_DAILY_LOOP_ENABLED',identity.userId,config);
    const v=await readInput(request);
    const loopAction=['daily','loop_state','action_create','action_complete'].includes(v?.action);
-   if(loopAction&&config.BRAIN_DAILY_LOOP_ENABLED!=='owner')fail('DAILY_LOOP_DISABLED',503);if(config.BRAIN_READING_ENABLED!=='owner'&&!['state','clear'].includes(v?.action))fail('READING_DISABLED',503);let fields;
+   if(loopAction&&!dailyLoopOn)fail('DAILY_LOOP_DISABLED',503);if(!readingOn&&!['state','clear'].includes(v?.action))fail('READING_DISABLED',503);let fields;
    if(loopAction){const {action,...input}=v;validateLoopInput(action,input);fields=Object.keys(v);}
    else if(v?.action==='state')fields=['action'];
    else if(v?.action==='actions')fields=['action','input'];
@@ -38,12 +40,12 @@ export function createHandler({env,authenticate,service,machineBadges}) {
    if(v.action==='clear'&&(!uuid(v.event_id)||!Number.isSafeInteger(v.expected_revision)||v.expected_revision<0))fail('INVALID_INPUT',422);
    // A dark launch with no ledger must present setup status, not a backend error.
    // Once enrolled, still load real state while disabled so erasure stays available.
-   if(v.action==='state'&&config.BRAIN_READING_ENABLED!=='owner'&&!config.BRAIN_READING_LEDGER_URL)return reply({ok:true,state:null,availability:'not_enabled',policy_enabled:false,daily_loop_enabled:false});
+   if(v.action==='state'&&!readingOn&&!config.BRAIN_READING_LEDGER_URL)return reply({ok:true,state:null,availability:'not_enabled',policy_enabled:false,daily_loop_enabled:false});
    const s=service();const {action,...input}=v;
    const result=await s[action](identity.userId,action==='event'?v.event:action==='actions'?v.input:input);
    // Display only (knowledge loop item 5): each planned article's Brain verdict. Never part of the
    // stored plan or its ranking; a failed read leaves the plan unchanged.
-   if(action==='plan'&&machineBadges&&Array.isArray(result?.plan?.selected)&&result.plan.selected.length){try{const annotated=await machineBadges(identity.userId,result.plan.selected);if(Array.isArray(annotated)&&annotated.length===result.plan.selected.length)result.plan.selected=annotated;}catch{}}if(action==='state'&&config.BRAIN_READING_ENABLED!=='owner')result.policy_enabled=false;if(action==='state')result.daily_loop_enabled=config.BRAIN_DAILY_LOOP_ENABLED==='owner';return reply(result);
+   if(action==='plan'&&machineBadges&&Array.isArray(result?.plan?.selected)&&result.plan.selected.length){try{const annotated=await machineBadges(identity.userId,result.plan.selected);if(Array.isArray(annotated)&&annotated.length===result.plan.selected.length)result.plan.selected=annotated;}catch{}}if(action==='state'&&!readingOn)result.policy_enabled=false;if(action==='state')result.daily_loop_enabled=dailyLoopOn;return reply(result);
   }catch(error){
    const code=typeof error.code==='string'&&/^[A-Z_]{1,64}$/.test(error.code)?error.code:'READING_UNAVAILABLE';
    return reply({ok:false,code},error.status||503);

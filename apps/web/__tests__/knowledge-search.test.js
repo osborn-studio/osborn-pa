@@ -101,7 +101,7 @@ describe("knowledge-list route wiring", () => {
   it("uses ranked search for owner queries outside a workspace and keeps the title match otherwise", () => {
     expect(SRC).toMatch(/const searchFilters = \{ status, folder, tag/);
     expect(SRC).toMatch(/searchKnowledge\(serviceDb, userId, q, searchFilters, \{ machine \}\)/);
-    expect(SRC).toMatch(/const machine = process\.env\.BRAIN_MACHINE_ENABLED === "owner"/);
+    expect(SRC).toMatch(/const machine = await featureEnabled\("BRAIN_MACHINE_ENABLED", userId\)/);
     expect(SRC).toMatch(/query\.in\("id", searchIds\)/);
     expect(SRC).toMatch(/query\.ilike\("title", `%\$\{q\}%`\)/);
     expect(SRC).toMatch(/orderSearchPage\(/);

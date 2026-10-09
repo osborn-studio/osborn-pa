@@ -10,6 +10,7 @@ import { localDateISO } from "../../../lib/i18n/timezone.js";
 import { Redis } from "@upstash/redis";
 import { createHash } from "node:crypto";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { featureEnabled } from "../lib/auth/feature-flag.js";
 
 async function auth(request) {
   return privilegedAuth(request);
@@ -22,7 +23,7 @@ async function briefingSources(userId, savedIds) {
   if (!userId || savedIds.length === 0) return new Map();
   try {
     const request = getServiceSupabase().rpc("knowledge_briefing_sources", {
-      p_user: userId, p_saved: savedIds.slice(0, 50), p_machine: process.env.BRAIN_MACHINE_ENABLED === "owner",
+      p_user: userId, p_saved: savedIds.slice(0, 50), p_machine: await featureEnabled("BRAIN_MACHINE_ENABLED", userId),
     });
     // Bounded: a stalled read falls back to the legacy fields instead of holding the route.
     const { data, error } = await (typeof request?.abortSignal === "function" ? request.abortSignal(AbortSignal.timeout(5000)) : request);
