@@ -101,6 +101,7 @@ const built = await build({
         if (cache) localStorage.setItem('humaner_notion_goals_cache', JSON.stringify({data: cache, ts: Date.now()}));
       },
       legacyExists: async () => (await indexedDB.databases()).some(d => d.name === DB_NAME),
+      async legacyOutboxCount() { if (!(await indexedDB.databases()).some(d => d.name === DB_NAME)) return 0; const l = openLegacyDb(); await l.open(); try { return await l.table('outbox').count(); } finally { l.close(); } },
       async storage() {
         const local = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); local[k] = localStorage.getItem(k); }
         const sessionKeys = []; for (let i = 0; i < sessionStorage.length; i++) sessionKeys.push(sessionStorage.key(i));
@@ -273,7 +274,7 @@ try {
     // Without a session: legacy data untouched even with the boot component mounted.
     await page.evaluate(() => window.fixture.mount({ boot: true }));
     await page.waitForTimeout(1500);
-    assert.equal(await page.evaluate(() => window.fixture.legacyExists()), true, 'legacy database untouched without a session');
+    assert.equal(await page.evaluate(() => window.fixture.legacyOutboxCount()), 2, 'legacy outbox untouched without a session');
     assert.ok(await page.evaluate(() => localStorage.getItem('humaner_notion_goals_cache')), 'legacy cache untouched without a session');
     assert.equal((await page.evaluate(() => document.body.innerText)).toLowerCase().includes(A.goalTitle.toLowerCase()), false, 'the unsuffixed cache is never rendered');
     await page.evaluate(() => window.fixture.unmount());
@@ -282,8 +283,9 @@ try {
     await page.evaluate(([e, p]) => window.fixture.signIn(e, p), [A.email, A.password]);
     await page.reload(); await page.waitForFunction(() => window.fixture);
     await page.evaluate(() => window.fixture.mount({ boot: true }));
-    // Poll from Node: waitForFunction treats a returned Promise as a truthy value.
-    for (const deadline = Date.now() + 20000; await page.evaluate(() => window.fixture.legacyExists());) { assert.ok(Date.now() < deadline, 'legacy database deleted after migration'); await page.waitForTimeout(250); }
+    // Poll from Node: waitForFunction treats a returned Promise as a truthy value. The legacy database is
+    // kept as an emptied shell (old tabs cannot be fenced); its outbox must be drained and the journal done.
+    for (const deadline = Date.now() + 20000; !(await page.evaluate(async uid => (await window.fixture.legacyOutboxCount()) === 0 && (await window.fixture.metaOf(uid)).some(m => m.stage === 'done'), A.id));) { assert.ok(Date.now() < deadline, 'legacy outbox drained and migration done'); await page.waitForTimeout(250); }
     assert.deepEqual(patches.filter(p => p.id === A.goal), [{ user: A.id, id: A.goal }], 'legacy entry replayed under A\'s verified session');
     assert.ok(patches.filter(p => p.id.startsWith('fail')).length >= 3, 'failing legacy entry exhausted its attempts');
     const quarantine = await page.evaluate(uid => window.fixture.quarantineOf(uid), A.id);

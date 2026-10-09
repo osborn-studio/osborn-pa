@@ -34,6 +34,17 @@ async function seedLegacy({ outbox = [], goals = [] } = {}) {
   legacy.close();
 }
 
+/** The legacy database is kept as an emptied shell (see legacy-migration.js step 4): what matters is that its outbox is drained and its caches cleared. */
+async function legacyOutboxCount() {
+  if (!(await Dexie.exists(DB_NAME))) return 0;
+  const legacy = openLegacyDb(); await legacy.open();
+  try { return await legacy.table('outbox').count(); } finally { legacy.close(); }
+}
+async function legacyCacheRows() {
+  const legacy = openLegacyDb(); await legacy.open();
+  try { return (await legacy.table('goals').count()) + (await legacy.table('knowledge').count()) + (await legacy.table('schedule').count()); } finally { legacy.close(); }
+}
+
 let storage;
 beforeEach(async () => {
   _resetDbSingletonForTests(); _resetScopeForTests();
@@ -66,7 +77,8 @@ describe('runLegacyMigration', () => {
     expect(sent).toEqual(['/api/life/goals?id=g1', '/api/life/goals?id=g2']); // seq order preserved
     const db = getDbForUser(A);
     expect((await db.table('outbox').toArray()).map((r) => [r.status, r.user_id, r.legacy_seq])).toEqual([['synced', A, 1], ['synced', A, 2]]);
-    expect(await Dexie.exists(DB_NAME)).toBe(false);
+    expect(await legacyOutboxCount()).toBe(0);
+    expect(await legacyCacheRows()).toBe(0); // the legacy goals cache is cleared; the shell stays
     for (const k of LEGACY_CACHE_KEYS) expect(storage.getItem(k)).toBeNull();
     // Device-only health data is moved, never deleted.
     expect(storage.getItem(LEGACY_DURABLE_KEYS[0])).toBeNull();
@@ -89,7 +101,7 @@ describe('runLegacyMigration', () => {
     const exported = JSON.parse(await exportQuarantine(A));
     expect(exported).toMatchObject({ user_id: A, count: 1 });
     expect(exported.rows[0].request.url).toBe('/api/life/goals?id=bad');
-    expect(await Dexie.exists(DB_NAME)).toBe(false);
+    expect(await legacyOutboxCount()).toBe(0);
   });
 
   it('defers (keeps legacy data) while offline and resumes without duplicating copied rows', async () => {
@@ -108,7 +120,7 @@ describe('runLegacyMigration', () => {
     expect(second).toEqual({ status: 'done', quarantined: 0, copied: 1 });
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(await getDbForUser(A).table('outbox').count()).toBe(1);
-    expect(await Dexie.exists(DB_NAME)).toBe(false);
+    expect(await legacyOutboxCount()).toBe(0);
   });
 
   it('two tabs migrating at once copy each legacy entry exactly once', async () => {
@@ -197,7 +209,7 @@ describe('runLegacyMigration', () => {
     const quarantine = await listQuarantine(A);
     expect(quarantine.map((r) => [r.legacy_seq, r.status])).toEqual([[1, 'dead'], [2, 'dead']]);
     expect(await getDbForUser(A).table('outbox').count()).toBe(0);
-    expect(await Dexie.exists(DB_NAME)).toBe(false);
+    expect(await legacyOutboxCount()).toBe(0);
   });
 
   it('Reader chains follow replay\'s rule: an ambiguous dead predecessor blocks, a rejected one does not', async () => {
@@ -391,25 +403,26 @@ describe('runLegacyMigration', () => {
     expect(sent).toEqual(['legacy', 'other-record', 'legacy', 'newer']); // g1's newer change never precedes its legacy retry
   });
 
-  it('mutations an old tab wrote after the snapshot are imported, not deleted; ones it synced are not sent twice', async () => {
+  it('mutations an old tab writes after the snapshot are imported, never lost; rows already copied are gone from its view', async () => {
     await seedLegacy({ outbox: [{ ref_id: 'g1', request: { ...request('g1'), body: JSON.stringify({ origin: 'first' }) } }, { ref_id: 'g2', request: { ...request('g2'), body: JSON.stringify({ origin: 'second' }) } }] });
     setScope({ userId: A, verified: true });
     // Copy, then deferred (offline).
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: null }) })).toMatchObject({ status: 'deferred', copied: 2 });
-    // Meanwhile an old tab: enqueues g3 and itself syncs g2.
+    // The copied rows were drained from the source; an old tab sees only what it writes now.
+    expect(await legacyOutboxCount()).toBe(0);
     const legacy = openLegacyDb(); await legacy.open();
     await legacy.table('outbox').add({ entity: 'goals', op: 'patch', ref_id: 'g3', status: 'pending', attempts: 0, dedupe_key: 'goals:patch:g3:', created_at: 't', updated_at: 't', request: { ...request('g3'), body: JSON.stringify({ origin: 'late' }) } });
-    await legacy.table('outbox').update(2, { status: 'synced' });
+    expect(await legacy.table('outbox').update(2, { status: 'synced' })).toBe(0); // nothing to mark: already ours
     legacy.close();
     const sent = [];
     const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
-    // Online: the reconcile before replay finds g3 (imported after the first batch) and the synced g2.
+    // Online: the reconcile before replay imports g3 after the first batch; everything goes out in order.
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done' });
-    expect(sent).toEqual(['first', 'late']); // g2 was synced by the old tab: never sent again
+    expect(sent).toEqual(['first', 'second', 'late']);
     const rows = (await getDbForUser(A).table('outbox').toArray()).sort((a, b) => a.seq - b.seq);
-    expect(rows.map((r) => [JSON.parse(r.request.body).origin, r.status, !!r.legacy_late, !!r.legacy_synced_elsewhere])).toEqual([['first', 'synced', false, false], ['second', 'synced', false, true], ['late', 'synced', true, false]]);
+    expect(rows.map((r) => [JSON.parse(r.request.body).origin, r.status, !!r.legacy_late])).toEqual([['first', 'synced', false], ['second', 'synced', false], ['late', 'synced', true]]);
     expect(rows[2].seq).toBeGreaterThan(-1); expect(rows[2].seq).toBeLessThan(0);
-    expect(await Dexie.exists(DB_NAME)).toBe(false);
+    expect(await legacyOutboxCount()).toBe(0);
   });
 
   it('a legacy database re-created by an old tab after completion is imported again', async () => {
@@ -420,17 +433,17 @@ describe('runLegacyMigration', () => {
     const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done' });
     expect(sent).toEqual(['reborn']);
-    expect(await Dexie.exists(DB_NAME)).toBe(false);
+    expect(await legacyOutboxCount()).toBe(0);
   });
 
-  it('an old tab updating an already-copied row (newer payload) is honored, and successive late batches get unique keys', async () => {
+  it('an old tab\'s later edit of a copied record arrives as a new row and is sent after it; successive late batches get unique keys', async () => {
     await seedLegacy({ outbox: [{ ref_id: 'g1', request: { ...request('g1'), body: JSON.stringify({ origin: 'v1' }) } }] });
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: null }) })).toMatchObject({ status: 'deferred', copied: 1 });
-    // Old tab: merges a newer edit into the same legacy row, then (later) adds two rows one at a time.
+    // Old tab: its dedupe finds no pending row for g1 any more (drained), so a later edit is a NEW row; then it adds more, one run at a time.
     let legacy = openLegacyDb(); await legacy.open();
-    await legacy.table('outbox').update(1, { request: { ...request('g1'), body: JSON.stringify({ origin: 'v2' }) } });
     await legacy.table('outbox').add({ entity: 'goals', op: 'patch', ref_id: 'g2', status: 'pending', attempts: 0, dedupe_key: 'goals:patch:g2:', created_at: 't', updated_at: 't', request: { ...request('g2'), body: JSON.stringify({ origin: 'late-1' }) } });
+    await legacy.table('outbox').add({ entity: 'goals', op: 'patch', ref_id: 'g1', status: 'pending', attempts: 0, dedupe_key: 'goals:patch:g1:', created_at: 't', updated_at: 't', request: { ...request('g1'), body: JSON.stringify({ origin: 'v2' }) } });
     legacy.close();
     // Still offline: reconcile runs, nothing sent.
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: null }) })).toMatchObject({ status: 'deferred' });
@@ -440,24 +453,25 @@ describe('runLegacyMigration', () => {
     const sent = [];
     const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done' });
-    expect(sent).toEqual(['v2', 'late-1', 'late-2']); // the newer payload, never v1; late rows in arrival order
+    expect(sent).toEqual(['v1', 'late-1', 'v2', 'late-2']); // original first, then the later edits in arrival order
+    expect(sent.lastIndexOf('v2')).toBeGreaterThan(sent.indexOf('v1')); // the newer edit of g1 reaches the server last
     const seqs = (await getDbForUser(A).table('outbox').toArray()).map((r) => r.seq).sort((a, b) => a - b);
-    expect(new Set(seqs).size).toBe(3);
+    expect(new Set(seqs).size).toBe(4);
     expect(seqs.every((s) => s < 0)).toBe(true);
-    expect(await Dexie.exists(DB_NAME)).toBe(false);
+    expect(await legacyOutboxCount()).toBe(0);
   });
 
-  it('a re-created legacy database (sequence numbers restart) is a new generation: its rows are imported', async () => {
+  it('rows an old tab writes into the shell after completion are imported on the next verified load', async () => {
     await seedLegacy({ outbox: [{ ref_id: 'g1', request: { ...request('g1'), body: JSON.stringify({ origin: 'gen1' }) } }] });
     setScope({ userId: A, verified: true });
     const sent = [];
     const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done', copied: 1 });
-    // An old tab re-creates the database; its first row again has seq 1.
+    // An old tab writes into the kept shell after the migration finished.
     await seedLegacy({ outbox: [{ ref_id: 'g7', request: { ...request('g7'), body: JSON.stringify({ origin: 'gen2' }) } }] });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done' });
     expect(sent).toEqual(['gen1', 'gen2']);
-    expect(await Dexie.exists(DB_NAME)).toBe(false);
+    expect(await legacyOutboxCount()).toBe(0);
   });
 
   it('synced imported receipts survive garbage collection until the legacy source is gone', async () => {
@@ -487,14 +501,27 @@ describe('runLegacyMigration', () => {
     await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', headers: {}, body: { origin: 'newer' } } });
     const rows = (await getDbForUser(A).table('outbox').toArray()).sort((a, b) => a.seq - b.seq);
     expect(rows.map((r) => [r.seq < 0, JSON.parse(r.request.body).origin])).toEqual([[true, 'legacy'], [false, 'newer']]); // not merged into the import
-    // The old tab syncs the legacy request itself.
-    const legacy = openLegacyDb(); await legacy.open(); await legacy.table('outbox').update(1, { status: 'synced' }); legacy.close();
     const sent = [];
     const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done' });
-    expect(sent).toEqual([]); // the legacy receipt acknowledged only the legacy payload; nothing legacy left to send
-    await replay({ fetcher }); // the gate is lifted: ordinary replay sends the user's own edit
-    expect(sent).toEqual(['newer']);
+    expect(sent).toEqual(['legacy', 'newer']); // the import first, the user's own later edit last — never merged into it
+  });
+
+  it('a tab still running the pre-upgrade bundle keeps working against the shell, and what it writes is never lost', async () => {
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: request('g1') }] });
+    const oldTab = openLegacyDb(); await oldTab.open(); // a pre-upgrade bundle holding the database open
+    setScope({ userId: A, verified: true });
+    const sent = [];
+    const fetcher = vi.fn(async (url) => { sent.push(url); return { ok: true, status: 200 }; });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done', copied: 1 });
+    expect(sent).toEqual(['/api/life/goals?id=g1']);
+    // The old tab acknowledges a new mutation right after we finished (the database is still there).
+    await oldTab.table('outbox').add({ entity: 'goals', op: 'patch', ref_id: 'g2', status: 'pending', attempts: 0, dedupe_key: 'goals:patch:g2:', created_at: 't', updated_at: 't', request: request('g2') });
+    oldTab.close();
+    // Next verified load: imported and sent; nothing was deleted uncopied.
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done' });
+    expect(sent).toEqual(['/api/life/goals?id=g1', '/api/life/goals?id=g2']);
+    expect(await legacyOutboxCount()).toBe(0);
   });
 
   it('with nothing legacy present marks itself done without replaying', async () => {
