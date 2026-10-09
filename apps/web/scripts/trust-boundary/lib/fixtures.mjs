@@ -36,6 +36,15 @@ export function markersOf(u) {
     .filter(Boolean).map(m => m.toLowerCase());
 }
 
+/**
+ * A's object identifiers (saved, item, revision, job, grant, device, goal, task, event, workspace, request,
+ * canonical). In a SUCCESSFUL result they are a disclosure even without any title or body text (identifier-only
+ * payloads such as job status); refusal payloads are excluded because they may legitimately echo the input.
+ */
+export function identifiersOf(u) {
+  return [u.saved, u.item, u.revision, u.job, u.grant, u.device, u.goal, u.task, u.event, u.workspace, u.request, u.canonical, u.apiToken].filter(Boolean).map(m => m.toLowerCase());
+}
+
 export function containsMarker(text, markers) {
   const haystack = String(text ?? '').toLowerCase();
   return markers.find(m => haystack.includes(m)) || null;
