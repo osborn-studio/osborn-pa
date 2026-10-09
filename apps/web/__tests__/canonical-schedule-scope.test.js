@@ -66,10 +66,10 @@ describe('createScheduleItem scope', () => {
     expect(fake.calls.insertPayload.user_id).toBe(OWNER);
   });
 
-  it('omits user_id when no scope (column default applies)', async () => {
+  it('fails closed without a user instead of leaning on the column default (P0-a3)', async () => {
     fake = makeFakeSupabase([ROW]);
-    await createScheduleItem({ title: 't', date: '2026-07-03' });
-    expect(fake.calls.insertPayload.user_id).toBeUndefined();
+    await expect(createScheduleItem({ title: 't', date: '2026-07-03' })).rejects.toMatchObject({ code: 'USER_REQUIRED', statusCode: 401 });
+    expect(fake.calls.insertPayload).toBeNull();
   });
 });
 
