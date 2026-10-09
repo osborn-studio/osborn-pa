@@ -310,6 +310,22 @@ describe('ensureScope', () => {
       await expect(runLegacyMigration({ userId: A, verified: true, replay })).resolves.toMatchObject({ status: expect.any(String) });
     } finally { delete globalThis.localStorage; }
   });
+  it('the verdict-exposure history is durable: it survives sign-out and the legacy key is moved, not deleted', async () => {
+    const { markVerdictSeen, wasVerdictSeen, SEEN_KEY } = await import('../components/knowledge/useLabellingMode.js');
+    localStorage.setItem(SEEN_KEY, JSON.stringify(['legacy-article'])); // pre-upgrade, unsuffixed
+    const auth = stubAuth({ user: A });
+    _configureSessionScopeForTests({ auth });
+    await ensureScope();
+    expect(localStorage.getItem(SEEN_KEY)).toBeNull(); // adopted into the user's durable namespace
+    expect(wasVerdictSeen('legacy-article')).toBe(true);
+    markVerdictSeen('seen-article');
+    expect(localStorage.getItem(durableStorageKey(SEEN_KEY, A))).toContain('seen-article');
+    await auth.signOut();
+    expect(localStorage.getItem(durableStorageKey(SEEN_KEY, A))).toContain('seen-article'); // not a cache
+    auth.user = A; auth.emit('SIGNED_IN', { user: { id: A } });
+    await ensureScope();
+    expect(wasVerdictSeen('seen-article')).toBe(true); // a seen article can never be labelled blind later
+  });
   it('a provisional (offline) scope leaves legacy data untouched', async () => {
     localStorage.setItem('osborn-pa:life-horizon:v1:profile', 'legacy');
     _configureSessionScopeForTests({ auth: stubAuth({ networkDown: true, stored: A }) });

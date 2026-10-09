@@ -1,8 +1,11 @@
 'use client';
 // Blind labelling mode (knowledge loop item 9): while on, Brain verdicts stay hidden in the list and
 // plan, and on an article until its before-reading label is given. Per-viewer convenience only.
-// Stored per signed-in user (`pa.reader.labelling:<uid>`, `pa.reader.verdictSeen:<uid>`, design §3.7):
-// which verdicts one account has seen must not leak into another account's blind labels.
+// Stored per signed-in user (design §3.7): the mode is a cache-class preference
+// (`pa.reader.labelling:<uid>`, cleared on sign-out); the verdict-exposure history is DURABLE
+// per-user data (`pa.reader.verdictSeen:keep:<uid>`): nothing on the server can rebuild which
+// verdicts this account has already seen, and a sign-out must not let a seen article be labelled
+// "blind" later. Neither leaks into another account's blind labels.
 import { useCallback, useEffect, useState } from 'react';
 import { getScopeUserId, onScopeChange, scopedGetItem, scopedSetItem, storageKey } from '../../lib/local/scope.js';
 import { ensureScope } from '../../lib/local/session-scope.js';
@@ -13,14 +16,14 @@ const EVENT = 'pa-labelling-mode';
 const SEEN_LIMIT = 2000;
 const read = () => scopedGetItem(LABELLING_KEY) === 'on';
 export const readLabellingMode = read;
-const seen = () => { try { const v = JSON.parse(scopedGetItem(SEEN_KEY) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+const seen = () => { try { const v = JSON.parse(scopedGetItem(SEEN_KEY, { durable: true }) || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
 /** Articles whose Brain verdict has been shown to this account on this device; a later label is not blind. */
 export function wasVerdictSeen(savedId) { return !!savedId && seen().includes(savedId); }
 export function markVerdictSeen(savedId) {
   if (!savedId) return;
   const ids = seen();
   if (ids.includes(savedId)) return;
-  scopedSetItem(SEEN_KEY, JSON.stringify([...ids, savedId].slice(-SEEN_LIMIT)));
+  scopedSetItem(SEEN_KEY, JSON.stringify([...ids, savedId].slice(-SEEN_LIMIT)), { durable: true });
 }
 
 // Returns [on, set, ready]. Until the stored preference is read (`ready`), callers must treat the

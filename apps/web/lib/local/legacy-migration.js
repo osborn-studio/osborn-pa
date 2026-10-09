@@ -43,15 +43,20 @@ export const LEGACY_CACHE_KEYS = Object.freeze([
   'humaner_notion_goals_cache',
   'humaner_gcal_cache',
   'pa.reader.labelling',
-  'pa.reader.verdictSeen',
   'osborn.activeWorkspaceId',
 ]);
 
-/** Unsuffixed device-only keys moved (never deleted) into the user's durable namespace. */
+/**
+ * Unsuffixed device-only keys moved (never deleted) into the user's durable
+ * namespace: health slots, and the verdict-exposure history (which verdicts the
+ * account has seen — nothing on the server can rebuild it, and losing it would
+ * let a seen article be labelled "blind").
+ */
 export const LEGACY_DURABLE_KEYS = Object.freeze([
   'osborn-pa:life-horizon:v1:profile',
   'osborn-pa:life-horizon:v1:signals',
   'osborn-pa:life-horizon:v1:authorization',
+  'pa.reader.verdictSeen',
 ]);
 
 const MAX_REPLAY_ROUNDS = 6;
