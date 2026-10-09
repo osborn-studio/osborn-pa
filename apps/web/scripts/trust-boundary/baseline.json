@@ -3320,20 +3320,16 @@
     "status": "pass"
   },
   "table:public.knowledge_grain_attempt:delete": {
-    "status": "skip",
-    "reason": "skipped: no fixture row for A: ERROR:  cannot insert a non-DEFAULT value into column \"id\" | DETAIL:  Column \"id\" is an identity column defined as GENERATED ALWAYS. | HINT:  Use OVERRIDING SYSTEM VALUE to override."
+    "status": "pass"
   },
   "table:public.knowledge_grain_attempt:insert_as_A": {
-    "status": "skip",
-    "reason": "skipped: no fixture row for A: ERROR:  cannot insert a non-DEFAULT value into column \"id\" | DETAIL:  Column \"id\" is an identity column defined as GENERATED ALWAYS. | HINT:  Use OVERRIDING SYSTEM VALUE to override."
+    "status": "pass"
   },
   "table:public.knowledge_grain_attempt:select": {
-    "status": "skip",
-    "reason": "skipped: no fixture row for A: ERROR:  cannot insert a non-DEFAULT value into column \"id\" | DETAIL:  Column \"id\" is an identity column defined as GENERATED ALWAYS. | HINT:  Use OVERRIDING SYSTEM VALUE to override."
+    "status": "pass"
   },
   "table:public.knowledge_grain_attempt:update": {
-    "status": "skip",
-    "reason": "skipped: no fixture row for A: ERROR:  cannot insert a non-DEFAULT value into column \"id\" | DETAIL:  Column \"id\" is an identity column defined as GENERATED ALWAYS. | HINT:  Use OVERRIDING SYSTEM VALUE to override."
+    "status": "pass"
   },
   "table:public.knowledge_grain_job:delete": {
     "status": "pass"

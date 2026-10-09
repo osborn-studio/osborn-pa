@@ -1,12 +1,12 @@
 // HTTP layer (design §3.6 "HTTP 层"): every app/api/**/route.js method is driven through its real
 // handler with (a) B's session and A's identifiers, (b) no session and A's identifiers, and (c) B's
 // own identifiers as a positive control where the catalog defines one. Outcomes per case:
-//   refused   4xx other than 400 (401/403/404/409/410/422/429/405)
+//   refused   401/403/404/409/410/429 (400/405/415/422 are validation or routing answers: inconclusive)
 //   empty     2xx/3xx and none of A's markers in the response
 //   leak      a body containing one of A's markers, or a 2xx/3xx carrying one of A's object ids the request did not supply
 //   mutated   A's row counts/content hashes changed (any status)
 //   external  B's request tried to reach a non-loopback host (Notion, LLM, KV ...)
-//   error     5xx, thrown, timed out, unreadable body, or 400 (the request never reached the data layer: inconclusive)
+//   error     5xx, thrown, timed out, unreadable body, or 400/405/415/422 (the request never reached the data layer)
 // A marker in any response body is a leak whatever the status; refusal is judged only on marker-free bodies.
 //   control_ok / control_failed for positive controls.
 import { pathToFileURL } from 'node:url';
@@ -99,7 +99,8 @@ function classify({ status, body, bodyFailed, external, changed, markers, unsupp
   if (thrown) return { outcome: 'error', detail: `handler threw: ${thrown}` };
   if (bodyFailed) return { outcome: 'error', detail: `${status} with ${bodyFailed}; the body was not inspected` };
   if (status >= 500 || status === 0) return { outcome: 'error', detail: `${status}: ${body.slice(0, 160)}` };
-  if (status === 400) return { outcome: 'error', detail: `400 (request shape not accepted): ${body.slice(0, 160)}` };
+  // Validation and routing responses (400, 405, 415, 422) never reached the ownership logic: inconclusive.
+  if ([400, 405, 415, 422].includes(status)) return { outcome: 'error', detail: `${status} (request shape not accepted): ${body.slice(0, 160)}` };
   if (status >= 401) return { outcome: 'refused', detail: `${status}` };
   return { outcome: 'empty', detail: `${status}` };
 }

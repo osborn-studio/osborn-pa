@@ -107,7 +107,8 @@ const CHECK_VALUES = /ARRAY\[((?:'[^']*'::text(?:,\s*)?)+)\]/;
 function tableColumns(db, t) {
   const rel = `"${t.schema}"."${t.table}"`;
   return db.json(`select coalesce(jsonb_agg(c order by c.num), '[]') from (
-      select a.attnum as num, a.attname as name, format_type(a.atttypid, a.atttypmod) as type, a.attnotnull as notnull, d.adbin is not null as has_default,
+      select a.attnum as num, a.attname as name, format_type(a.atttypid, a.atttypmod) as type, a.attnotnull as notnull,
+      (d.adbin is not null or a.attidentity <> '') as has_default,
         (select pg_get_constraintdef(x.oid) from pg_constraint x where x.conrelid = a.attrelid and x.contype = 'c' and x.conkey = array[a.attnum] limit 1) as "check",
         (select f.confrelid::regclass::text from pg_constraint f where f.conrelid = a.attrelid and f.contype = 'f' and f.conkey = array[a.attnum] limit 1) as ref
       from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
