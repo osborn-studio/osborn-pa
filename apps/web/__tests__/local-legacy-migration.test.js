@@ -274,6 +274,23 @@ describe('runLegacyMigration', () => {
     expect(await replay({ fetcher })).toMatchObject({ attempted: 1, synced: 1 });
   });
 
+  it('never discards a legacy health slot the user already overwrote offline: it is kept for recovery and merged', async () => {
+    const { mergeEnvelopes } = await import('../lib/local/legacy-migration.js');
+    setScope({ userId: A, verified: true });
+    const legacy = JSON.stringify({ version: 1, value: { nutrition: { kcal: 1800 }, updatedAt: 'old' } });
+    storage.setItem(LEGACY_DURABLE_KEYS[1], legacy); // signals
+    storage.setItem(durableStorageKey(LEGACY_DURABLE_KEYS[1], A), JSON.stringify({ version: 1, value: { sleep: 7, updatedAt: 'new' } })); // saved offline before verification
+    expect(await runLegacyMigration({ userId: A, verified: true, replay })).toMatchObject({ status: 'done' });
+    expect(storage.getItem(LEGACY_DURABLE_KEYS[1])).toBeNull();
+    expect(JSON.parse(storage.getItem(durableStorageKey(LEGACY_DURABLE_KEYS[1], A)))).toEqual({ version: 1, value: { nutrition: { kcal: 1800 }, sleep: 7, updatedAt: 'new' } });
+    expect(storage.getItem(durableStorageKey(`${LEGACY_DURABLE_KEYS[1]}:conflict`, A))).toBe(legacy);
+    expect(mergeEnvelopes('{"version":1,"value":[1]}', legacy)).toBeNull(); // unmergeable shapes keep the newer value as is
+    // A conflict key is durable: sign-out never clears it.
+    const { clearUserCaches } = await import('../lib/local/scope.js');
+    clearUserCaches(A, { storages: [storage] });
+    expect(storage.getItem(durableStorageKey(`${LEGACY_DURABLE_KEYS[1]}:conflict`, A))).toBe(legacy);
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
