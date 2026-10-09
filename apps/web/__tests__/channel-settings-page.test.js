@@ -21,6 +21,13 @@ describe('/settings/channels', () => {
     // The one-time command is built from the nonce returned once and never persisted client-side.
     expect(page).toMatch(/`\/link \$\{data\.nonce\}`/);
     expect(page).not.toMatch(/localStorage|sessionStorage|document\.cookie/);
+    // The link completes in Telegram: the page polls while a code is pending, refreshes on focus,
+    // and clears the one-time command once verified or expired.
+    expect(page).toMatch(/setInterval\(/);
+    expect(page).toMatch(/addEventListener\('focus', refresh\)/);
+    expect(page).toMatch(/addEventListener\('visibilitychange', refresh\)/);
+    expect(page).toMatch(/if \(next\?\.verified_at\) setLink\(null\);/);
+    expect(page).toMatch(/Date\.now\(\) > expiresAt\) \{ setLink\(null\)/);
   });
   it('is linked from the account page and registered in the i18n guard with keys in both catalogs', () => {
     expect(read('app/settings/account/page.js')).toMatch(/href="\/settings\/channels"/);
