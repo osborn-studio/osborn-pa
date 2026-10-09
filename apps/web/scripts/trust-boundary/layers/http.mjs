@@ -43,13 +43,29 @@ export function routeEnvironment({ supabase, A, B }) {
   };
 }
 
+/** Process variables the route modules may inherit from the invoking shell; everything else is dropped. */
+export const INHERITED_ENV = ['PATH', 'HOME', 'TMPDIR', 'TMP', 'TEMP', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TZ', 'CI', 'SHELL', 'USER', 'LOGNAME', 'NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS',
+  'PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE', 'POSTGREST_BIN', 'PLAYWRIGHT_BROWSERS_PATH', 'KNOWLEDGE_UI_EVIDENCE', 'XDG_CACHE_HOME', 'XDG_CONFIG_HOME', 'DISPLAY'];
+
+/**
+ * The environment a route module sees: only INHERITED_ENV from the shell plus `env`. A fresh CI checkout and a
+ * developer shell with a populated .env must compute the same outcomes, so nothing else may leak in.
+ */
+export function scrubbedEnvironment(current, env) {
+  const next = {};
+  for (const key of INHERITED_ENV) if (current[key] !== undefined) next[key] = current[key];
+  return { ...next, ...env };
+}
+
 const UNSET = ['NOTION_TOKEN', 'NOTION_GOALS_DATABASE_ID', 'REDIS_URL', 'KV_REST_API_URL', 'KV_REST_API_TOKEN', 'UPSTASH_REDIS_REST_URL', 'UPSTASH_REDIS_REST_TOKEN',
   'OPENAI_API_KEY', 'GEMINI_API_KEY', 'MINIMAX_API_KEY', 'DASHSCOPE_API_KEY', 'DASHSCOPE_VL_API_KEY', 'JINA_API_KEY', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID',
   'OBSIDIAN_WRITE_URL', 'OBSIDIAN_VAULT_PATH', 'FB_PAGE_TOKEN', 'FB_APP_SECRET', 'FB_VERIFY_TOKEN', 'FEISHU_APP_ID', 'FEISHU_APP_SECRET', 'FEISHU_VERIFICATION_TOKEN', 'DISCORD_PUBLIC_KEY', 'HUMANER_URL', 'OSBORN_PA_URL', 'VERCEL_URL'];
 
 export function applyEnvironment(env) {
+  const next = scrubbedEnvironment(process.env, env);
+  for (const key of Object.keys(process.env)) if (!(key in next)) delete process.env[key];
   for (const key of UNSET) delete process.env[key];
-  Object.assign(process.env, env);
+  Object.assign(process.env, next);
 }
 
 function buildRequest({ NextRequest }, path, method, spec) {
@@ -113,6 +129,16 @@ export async function runHttpLayer({ webRoot, db, tables, supabase, A, B, log = 
   installModuleHooks({ webRoot });
   await installOutboundGuard();
   applyEnvironment(routeEnvironment({ supabase, A, B }));
+  // Next runs route handlers with the app directory as the working directory (routes resolve `public/...`
+  // from process.cwd()); the gate must see the same files whether it is started from the repo root (CI) or
+  // from apps/web, so it runs the layer from webRoot and restores the caller's directory afterwards.
+  const previousCwd = process.cwd();
+  process.chdir(webRoot);
+  try { return await driveRoutes({ webRoot, db, tables, supabase, A, B, log, only }); }
+  finally { process.chdir(previousCwd); }
+}
+
+async function driveRoutes({ webRoot, db, tables, supabase, A, B, log, only }) {
   const { NextRequest } = await import('next/server.js');
   // `only` is a case-id substring; a route is skipped only when none of its case ids could match.
   const caseIds = route => route.methods.flatMap(m => [':B', ':B+inbox', ':inbox', ':anon', ':control', ':owner'].map(v => `http:${route.path}:${m}${v}`));

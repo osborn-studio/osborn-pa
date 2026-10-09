@@ -36,6 +36,16 @@ Runtime is about 40–60 s locally. CI (`knowledge-reader.yml`, right after "Bra
 (stall alert) PostgreSQL contract") runs `http,table,rpc` on both Node versions and adds `browser` on
 Node 24; PostgREST v13.0.4 is installed from the pinned release checksum.
 
+## Determinism rule
+
+The gate must produce identical results on a fresh checkout and in any developer shell. Therefore the
+HTTP layer runs with `apps/web` as the working directory (routes resolve `public/...` from `process.cwd()`,
+as under Next), drops every process variable except a short inherited list (`PATH`, `HOME`, `PG*`, locale,
+`CI`, ...) before applying the synthetic route environment, never loads `.env*`, and fixtures are seeded
+from the migration chain only. A case whose outcome depends on a file or variable present only locally is
+a bug in the gate, not a baseline entry: make it deterministic (seed it, or point the probe at a tracked
+file) rather than recording it as `skip`.
+
 ## Reading the baseline
 
 `apps/web/scripts/trust-boundary/baseline.json` has one entry per case id:

@@ -114,3 +114,13 @@ describe('trust-boundary request synthesis', () => {
     expect(defaultRequest('B').query.q).toBe('$B.needle');
   });
 });
+
+describe('trust-boundary route environment', () => {
+  it('keeps only the inherited process variables plus the route environment', async () => {
+    const { scrubbedEnvironment, INHERITED_ENV } = await import('../scripts/trust-boundary/layers/http.mjs');
+    const shell = { PATH: '/bin', HOME: '/h', NOTION_TOKEN: 'secret', SUPABASE_URL: 'https://real.supabase.co', OWNER_USER_ID: 'me', KNOWLEDGE_READER_V2: 'owner', PGUSER: 'postgres' };
+    const env = scrubbedEnvironment(shell, { SUPABASE_URL: 'http://127.0.0.1:1', OWNER_USER_ID: 'A' });
+    expect(env).toEqual({ PATH: '/bin', HOME: '/h', PGUSER: 'postgres', SUPABASE_URL: 'http://127.0.0.1:1', OWNER_USER_ID: 'A' });
+    expect(INHERITED_ENV).not.toContain('SUPABASE_URL');
+  });
+});
