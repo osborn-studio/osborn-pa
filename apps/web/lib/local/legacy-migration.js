@@ -202,14 +202,21 @@ async function migrate({ userId, replay, storage = globalThis.localStorage }) {
       if (!summary || !summary.attempted) break; // no fetcher / no scope / nothing sendable: resume on the next load
       const after = await db.table('outbox').filter((r) => r.legacy_migrated && before.has(r.seq)).toArray();
       const touched = after.filter((r) => (r.attempts || 0) > (before.get(r.seq).attempts || 0) || r.status === 'dead');
-      if (touched.length && touched.every((r) => r.status !== 'synced' && isTransportFailure(r.last_error))) {
-        await db.table('outbox').bulkPut(touched.map((r) => {
+      // Per entry: a transport failure gets its retry budget back (the server never saw it);
+      // a server refusal keeps counting. If nothing but transport failures happened, stop here.
+      const transportFailed = touched.filter((r) => r.status !== 'synced' && isTransportFailure(r.last_error));
+      if (transportFailed.length) {
+        await db.table('outbox').bulkPut(transportFailed.map((r) => {
           const prev = before.get(r.seq);
           return { ...r, status: prev.status === 'in_flight' ? 'pending' : prev.status, attempts: prev.attempts || 0, last_attempt_at: prev.last_attempt_at || null, last_error: prev.last_error || null };
         }));
-        break; // transport unavailable: keep everything and resume on the next load
+        if (transportFailed.length === touched.length) break; // transport unavailable: resume on the next load
       }
     }
+    // Ordered knowledge chains: a pending successor behind a dead predecessor for the same item can
+    // never be sent (replay blocks it on purpose). The whole chain is exported, in order, instead of
+    // leaving the migration deferred forever.
+    await markChainsBlockedByDeadPredecessor(db);
     if ((await legacyPending()) > 0) return { status: 'deferred', quarantined: 0, copied: meta.copied || 0 };
 
     await db.transaction('rw', db.table('outbox'), db.table('quarantine'), db.table('meta'), async () => {
@@ -237,6 +244,19 @@ async function migrate({ userId, replay, storage = globalThis.localStorage }) {
     await db.table('meta').put({ ...meta, stage: STAGES.done, done_at: new Date().toISOString() });
   }
   return { status: 'done', quarantined: meta.quarantined || 0, copied: meta.copied || 0 };
+}
+
+const isLegacyBridge = (r) => r.legacy_migrated && r.entity === 'knowledge' && String(r.dedupe_key || '').startsWith('knowledge:event:');
+
+async function markChainsBlockedByDeadPredecessor(db) {
+  const rows = (await db.table('outbox').filter(isLegacyBridge).toArray()).sort((a, b) => a.seq - b.seq);
+  const deadItems = new Map(); // ref_id → seq of the first dead row
+  for (const r of rows) if (r.status === 'dead' && !deadItems.has(r.ref_id)) deadItems.set(r.ref_id, r.seq);
+  const blocked = rows.filter((r) => (r.status === 'pending' || r.status === 'in_flight') && deadItems.has(r.ref_id) && deadItems.get(r.ref_id) < r.seq);
+  if (!blocked.length) return 0;
+  const stamp = new Date().toISOString();
+  await db.table('outbox').bulkPut(blocked.map((r) => ({ ...r, status: 'dead', last_error: 'blocked by an unreplayable earlier change to the same item', updated_at: stamp })));
+  return blocked.length;
 }
 
 /** Rows in the user's quarantine store (never deleted automatically). */

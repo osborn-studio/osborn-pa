@@ -29,7 +29,7 @@ const request = (id) => ({ url: `/api/life/goals?id=${id}`, method: 'PATCH', hea
 async function seedLegacy({ outbox = [], goals = [] } = {}) {
   const legacy = openLegacyDb();
   await legacy.open();
-  for (const row of outbox) await legacy.table('outbox').add({ entity: 'goals', op: 'patch', status: 'pending', attempts: 0, created_at: 't', updated_at: 't', ...row, dedupe_key: `goals:patch:${row.ref_id}:` });
+  for (const row of outbox) await legacy.table('outbox').add({ entity: 'goals', op: 'patch', status: 'pending', attempts: 0, created_at: 't', updated_at: 't', dedupe_key: `goals:patch:${row.ref_id}:`, ...row });
   for (const g of goals) await legacy.table('goals').add(g);
   legacy.close();
 }
@@ -167,6 +167,37 @@ describe('runLegacyMigration', () => {
     const online = vi.fn(async () => ({ ok: true, status: 200 }));
     expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: online }) })).toEqual({ status: 'done', quarantined: 0, copied: 1 });
     expect(online).toHaveBeenCalledTimes(1);
+  });
+
+  it('a mixed round keeps the budget of the transport-failed entry while a server refusal counts', async () => {
+    await seedLegacy({ outbox: [{ ref_id: 'server', request: request('server') }, { ref_id: 'net', request: request('net') }] });
+    setScope({ userId: A, verified: true });
+    const mixed = vi.fn(async (url) => { if (url.includes('net')) throw new TypeError('Failed to fetch'); return { ok: false, status: 500 }; });
+    const result = await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: mixed }) });
+    expect(result).toMatchObject({ status: 'deferred', copied: 2 });
+    const rows = await getDbForUser(A).table('outbox').toArray();
+    expect(rows.find((r) => r.ref_id === 'server')).toMatchObject({ status: 'dead', attempts: 3 });
+    expect(rows.find((r) => r.ref_id === 'net')).toMatchObject({ status: 'pending', attempts: 0, last_error: null });
+    expect(await listQuarantine(A)).toEqual([]); // nothing quarantined while the transport is down
+    // Online again: the network-failed entry is sent; the refused one is quarantined.
+    const online = vi.fn(async () => ({ ok: true, status: 200 }));
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: online }) })).toEqual({ status: 'done', quarantined: 1, copied: 2 });
+    expect(online.mock.calls.map(([url]) => url)).toEqual(['/api/life/goals?id=net']);
+    expect((await listQuarantine(A)).map((r) => r.ref_id)).toEqual(['server']);
+  });
+
+  it('a knowledge chain blocked behind a dead predecessor is quarantined in order instead of deferring forever', async () => {
+    const bridge = (status, seqHint) => ({ entity: 'knowledge', op: 'event', ref_id: 'item-1', status, attempts: status === 'dead' ? 3 : 0, dedupe_key: `knowledge:event:item-1:${seqHint}`, request: { url: '/api/knowledge-read', method: 'POST', headers: {}, body: JSON.stringify({ id: 'item-1', event_id: seqHint, expected_revision: seqHint }) } });
+    await seedLegacy({ outbox: [bridge('dead', 1), bridge('pending', 2)] });
+    setScope({ userId: A, verified: true });
+    const fetcher = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }));
+    const result = await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) });
+    expect(result).toEqual({ status: 'done', quarantined: 2, copied: 2 });
+    expect(fetcher).not.toHaveBeenCalled(); // the successor was never sent out of order
+    const quarantine = await listQuarantine(A);
+    expect(quarantine.map((r) => [r.legacy_seq, r.status])).toEqual([[1, 'dead'], [2, 'dead']]);
+    expect(await getDbForUser(A).table('outbox').count()).toBe(0);
+    expect(await Dexie.exists(DB_NAME)).toBe(false);
   });
 
   it('with nothing legacy present marks itself done without replaying', async () => {
