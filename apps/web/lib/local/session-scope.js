@@ -20,7 +20,7 @@
 import { getBrowserSupabase } from '../supabase/client.js';
 import { clearScope, clearUserCaches, getScope, getScopeUserId, isScopeVerified, isUserId, setScope } from './scope.js';
 import { clearUserCacheTables } from './db.js';
-import { moveLegacyDurableKeys } from './legacy-migration.js';
+import { adoptLegacyDurableKeys } from './legacy-migration.js';
 
 export const PURGE_MARKER_KEY = 'pa.local.purgePending'; // JSON array of user ids with an unfinished IDB cache purge
 
@@ -179,7 +179,10 @@ async function resolve() {
   // that read on the scope/verified change (health slots) never see an empty
   // namespace while the asynchronous outbox migration is still running.
   // A storage failure here must never cost the verified scope (reads and APIs still work).
-  if (verified) { try { moveLegacyDurableKeys(userId); } catch { /* deferred to the next run */ } }
+  if (verified) {
+    try { await adoptLegacyDurableKeys(userId); } catch { /* deferred to the next run */ }
+    if (stale()) return getScope();
+  }
   setScope({ userId, verified });
   return getScope();
 }

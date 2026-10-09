@@ -68,13 +68,14 @@ function hasLegacyKeys(storage) {
  * true = ours, false = another account holds it, null = localStorage cannot
  * record a claim (unavailable or full) — callers then use the IndexedDB claim.
  */
-export function claimLegacySource(userId, storage) {
+export function claimLegacySource(userId, storage, { create = true } = {}) {
   if (!isUserId(userId)) return false;
   storage = storeOf(storage);
   if (!storage) return null;
   try {
     const current = storage.getItem(CLAIM_KEY);
     if (current) return current === userId;
+    if (!create) return null; // unclaimed here; the caller consults the legacy database first
     storage.setItem(CLAIM_KEY, userId);
     const readback = storage.getItem(CLAIM_KEY);
     return readback === userId ? true : readback ? false : null;
@@ -87,7 +88,7 @@ export function claimLegacySource(userId, storage) {
  * there is something to claim). true = ours, false = another account's,
  * null = IndexedDB unavailable too.
  */
-export async function claimLegacySourceInDb(userId) {
+export async function claimLegacySourceInDb(userId, { create = true } = {}) {
   if (!isUserId(userId)) return false;
   try {
     if (!(await legacyDbExists())) return true; // nothing to claim
@@ -98,6 +99,7 @@ export async function claimLegacySourceInDb(userId) {
       return await legacy.transaction('rw', legacy.table('sync_state'), async () => {
         const row = await legacy.table('sync_state').get('legacy_claim');
         if (row?.user_id) return row.user_id === userId;
+        if (!create) return null; // unclaimed
         await legacy.table('sync_state').put({ entity: 'legacy_claim', user_id: userId, claimed_at: new Date().toISOString() });
         return true;
       });
@@ -105,10 +107,30 @@ export async function claimLegacySourceInDb(userId) {
   } catch { return null; }
 }
 
-/** Resolve the claim through localStorage first, then the legacy database. */
-async function resolveClaim(userId, storage) {
-  const local = claimLegacySource(userId, storage);
-  return local === null ? claimLegacySourceInDb(userId) : local;
+/**
+ * Resolve ownership of the legacy source, reconciling BOTH claim stores before
+ * granting it: an existing claim in either store (localStorage, or the legacy
+ * database when localStorage was unavailable at the time) is honored, and a
+ * fresh claim is recorded in both. true = ours, false = another account's,
+ * null = no store can hold a claim.
+ */
+export async function resolveLegacyClaim(userId, storage) {
+  storage = storeOf(storage);
+  const local = claimLegacySource(userId, storage, { create: false });
+  if (local === false) return false;
+  const inDb = await claimLegacySourceInDb(userId); // honors an existing row, otherwise claims
+  if (inDb === false) return false;
+  if (inDb === null && local === null) return null;
+  if (local === null) claimLegacySource(userId, storage); // mirror the (new or confirmed) claim locally, best effort
+  return true;
+}
+
+/** Resolve the claim, then adopt the owner's device-only keys. Returns the number of keys moved. */
+export async function adoptLegacyDurableKeys(userId, storage) {
+  storage = storeOf(storage);
+  if (!storage || !isUserId(userId)) return 0;
+  if ((await resolveLegacyClaim(userId, storage)) !== true) return 0;
+  return moveLegacyDurableKeys(userId, storage);
 }
 
 /**
@@ -120,7 +142,9 @@ async function resolveClaim(userId, storage) {
  */
 export function moveLegacyDurableKeys(userId, storage) {
   storage = storeOf(storage);
-  if (!storage || claimLegacySource(userId, storage) !== true) return 0;
+  // Read-only check: the claim must already have been resolved (resolveLegacyClaim) so a local
+  // claim is never minted for an account that the legacy database says is not the owner.
+  if (!storage || claimLegacySource(userId, storage, { create: false }) !== true) return 0;
   let moved = 0;
   for (const key of LEGACY_DURABLE_KEYS) {
     try {
@@ -243,7 +267,7 @@ async function migrate({ userId, replay, storage }) {
   storage = storeOf(storage);
   const db = getDbForUser(userId);
   if (!db) return { status: 'unavailable', quarantined: 0, copied: 0 };
-  const claim = await resolveClaim(userId, storage);
+  const claim = await resolveLegacyClaim(userId, storage);
   if (claim === null) return { status: 'unavailable', quarantined: 0, copied: 0 };
   if (claim === false) return { status: 'claimed-by-other', quarantined: 0, copied: 0 };
 
@@ -378,10 +402,11 @@ export async function legacyCopyPending(db, userId, storage) {
     let claim = null;
     try { claim = storage?.getItem(CLAIM_KEY) || null; } catch { claim = null; }
     if (claim) return claim === userId; // another account's legacy data is not ours to wait for
-    // No localStorage claim readable: consult the durable claim in the legacy database. An
-    // unavailable claim store must not wedge the queue forever (the ordering risk is accepted).
-    const inDb = await claimLegacySourceInDb(userId);
-    return inDb === true;
+    // No localStorage claim: consult the legacy database's claim without creating one (the
+    // migration claims). Unclaimed → wait (the migration runs right after verification);
+    // another account's → not ours; no store at all → never wedge the queue.
+    const inDb = await claimLegacySourceInDb(userId, { create: false });
+    return inDb !== false;
   } catch { return false; } // an unreadable journal must not wedge the queue
 }
 

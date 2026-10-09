@@ -486,7 +486,17 @@ async function _replayImpl({
   const summary = { attempted: 0, synced: 0, failed: 0, dead: 0 };
 
   const blockedKnowledge = new Set((await listDeadIn(db)).filter(isBridge).map(r => r.ref_id));
+  // Imported legacy mutations (negative seq) are older than everything else here. While one is
+  // still unresolved for a record, a newer mutation of the same record waits: sending the newer
+  // one first and retrying the older afterwards would overwrite the user's latest change.
+  // The set shrinks as legacy rows resolve (synced, or dead → quarantined by the migration) in this
+  // very pass, so a newer row follows its predecessor within the same replay.
+  const legacyOpen = new Map(pending.filter((r) => r.legacy_migrated).map((r) => [r.seq, r]));
   for (let entry of pending) {
+    if (!entry.legacy_migrated && [...legacyOpen.values()].some((r) => r.seq < entry.seq && r.entity === entry.entity && r.ref_id != null && r.ref_id === entry.ref_id)) {
+      summary.blocked = (summary.blocked || 0) + 1;
+      continue;
+    }
     // The scope changed under us (sign-out / account switch): stop; nothing is sent under another session.
     if (getScopeUserId() !== userId) break;
     // An entry created by another user is never sent under this session; it stays in its own namespace.
@@ -587,6 +597,7 @@ async function _replayImpl({
         last_error: null,
       }, now);
       summary.synced += 1;
+      legacyOpen.delete(entry.seq);
       // Notify any per-entry callback the caller registered out-of-band.
     } else {
       const nextAttempts = terminal ? MAX_ATTEMPTS : (entry.attempts || 0) + 1;
@@ -604,7 +615,7 @@ async function _replayImpl({
           retryable: !durablyRejected && (!terminal || !!entry.knowledge_ambiguous) });
       }
       await markStatus(db, entry.seq, next, now);
-      if (next.status === OUTBOX_STATUS.dead) summary.dead += 1;
+      if (next.status === OUTBOX_STATUS.dead) { summary.dead += 1; legacyOpen.delete(entry.seq); }
       else summary.failed += 1;
     }
     notify();
