@@ -7,12 +7,12 @@ import { it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ReadingOutcome from '../components/knowledge/ReadingOutcome.jsx';
 import { VerdictBadge } from '../components/knowledge/VerdictBadge.jsx';
 import { LABELLING_KEY, SEEN_KEY, markVerdictSeen } from '../components/knowledge/useLabellingMode.js';
-import { setScope, storageKey, _resetScopeForTests } from '../lib/local/scope.js';
+import { setScope, storageKey, durableStorageKey, _resetScopeForTests } from '../lib/local/scope.js';
 import { _configureSessionScopeForTests } from '../lib/local/session-scope.js';
 
 // Labelling state is stored per signed-in user (design §3.7): `pa.reader.labelling:<uid>`.
 const USER = '11111111-1111-4111-8111-111111111111';
-const LKEY = storageKey(LABELLING_KEY, USER), SKEY = storageKey(SEEN_KEY, USER);
+const LKEY = storageKey(LABELLING_KEY, USER), SKEY = durableStorageKey(SEEN_KEY, USER); // exposure history is durable per user
 
 let host, root, calls;
 const reply = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
