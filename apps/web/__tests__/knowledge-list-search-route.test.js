@@ -6,7 +6,10 @@ vi.mock('../app/api/lib/brain-cloud/list-badges.js', () => ({ attachMachineBadge
 vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ privilegedAuth: async () => true }));
 vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveAuthorizedUser: vi.fn(), buildScope: ({userId}) => ({ userId, scopeReads: true }) }));
 vi.mock('../app/api/lib/knowledge/workspace-store.js', () => ({ workspaceSavedUrlIds: vi.fn() }));
+vi.mock('../app/api/lib/knowledge/text-search.js', async importOriginal => ({ ...(await importOriginal()), semanticHits: vi.fn(async () => []) }));
 import { getSupabase } from '../app/api/lib/knowledge/supabase.js';
+import { semanticHits } from '../app/api/lib/knowledge/text-search.js';
+import { spendRefusal } from '../app/api/lib/llm/admission.js';
 import { resolveAuthorizedUser } from '../app/api/lib/auth/resolve-user.js';
 import { workspaceSavedUrlIds } from '../app/api/lib/knowledge/workspace-store.js';
 let GET, calls, rows, failCount;
@@ -55,6 +58,16 @@ describe('ranked search through the list', () => {
     expect(unread.articles.map(a => a.id)).toEqual(['a']);
     const paged = await (await request('q=x&limit=1&page=2')).json();
     expect(paged.articles.map(a => a.id)).toEqual(['a']); expect(paged.pages).toBe(2);
+  });
+  it('an exhausted embedding quota keeps the keyword hits and says why the semantic half is missing', async () => {
+    semanticHits.mockRejectedValueOnce(spendRefusal('SPEND_LIMIT', { remaining: 0 }));
+    const body = await (await request('q=大模型')).json();
+    expect(body.articles.map(a => a.id)).toEqual(['c', 'a']);
+    expect(body.search).toEqual({ ranked: true, matched: 3, semantic_quota: { code: 'SPEND_LIMIT', message: '今日额度已用完' } });
+    expect(semanticHits).toHaveBeenCalledWith(expect.anything(), 'alice', '大模型', expect.objectContaining({ exclude: expect.any(Set) }));
+    // Other semantic failures still degrade silently to keyword-only results.
+    semanticHits.mockRejectedValueOnce(new Error('KNOWLEDGE_SEMANTIC_UNAVAILABLE'));
+    expect((await (await request('q=大模型')).json()).search).toEqual({ ranked: true, matched: 3 });
   });
   it('no hits is an empty page, never an unfiltered list', async () => {
     search.rpc = vi.fn(async () => ({ data: [], error: null }));
