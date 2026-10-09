@@ -31,6 +31,7 @@ let subscription = null;
 // Bumped on every auth change: a resolution started under an older generation
 // may not publish its (possibly stale) answer or purge anything.
 let generation = 0;
+let signingOut = false;
 
 function localStore() {
   try { return globalThis.localStorage || null; } catch { return null; }
@@ -109,7 +110,7 @@ function revalidateProvisional() {
 function invalidateAndResolve() {
   generation += 1;
   resolving = null;
-  setTimeout(() => { void ensureScope(); }, 0);
+  setTimeout(() => { if (!signingOut) void ensureScope(); }, 0);
 }
 
 let onlineTarget = null;
@@ -194,6 +195,7 @@ async function resolve() {
  */
 export function ensureScope() {
   if (typeof window === 'undefined') return Promise.resolve(getScope());
+  if (signingOut) return Promise.resolve(getScope()); // an explicit sign-out is ending this session: nothing to resolve
   if (resolving) return resolving;
   const started = generation;
   const run = resolve().catch(() => { if (generation === started) clearScope(); return getScope(); });
@@ -207,7 +209,6 @@ export function ensureScope() {
  * in-memory scope first (so replay stops and nothing of this user stays
  * readable), then end the Supabase session. Pending mutations are kept.
  */
-let signingOut = false;
 /** True while an explicit sign-out (account page) is in progress: the page must not reload under it. */
 export function isSigningOut() { return signingOut; }
 
@@ -217,8 +218,11 @@ export async function signOutAndClear({ auth } = {}) {
   try {
     generation += 1;
     resolving = null;
+    // Scope first, synchronously: from here no read, write, replay or late response (requester
+    // check) touches this user's namespace, and ensureScope() does not re-resolve the still-live
+    // session while the purge and the logout request are in flight.
+    clearScope(); // LocalScopeBoot does not reload while signingOut
     if (previous) await purgeUserCaches(previous).catch(() => false);
-    clearScope(); // stops replay and reads; LocalScopeBoot does not reload while signingOut
     const a = auth || authFactory();
     await a.signOut(); // the caller navigates (to /login) once the session has ended
   } finally { signingOut = false; }
@@ -232,6 +236,7 @@ export function _configureSessionScopeForTests({ auth } = {}) {
   try { onlineTarget?.removeEventListener('online', revalidateProvisional); } catch { /* ignore */ }
   onlineTarget = null;
   resolving = null;
+  signingOut = false;
   generation += 1;
   authFactory = auth === undefined
     ? () => getBrowserSupabase().auth
