@@ -101,10 +101,14 @@ const settleWait = ms => new Promise(resolve => { const t = setTimeout(resolve, 
  * reservation that lands after the bound simply stays reserved until reconciliation.
  */
 export async function admitAttempt({ userId, meter, bound, requestId, attemptNo, signal, timeoutMs = ADMISSION_TIMEOUT_MS }) {
+  // Cancelled before anything was reserved: no reservation is started at all.
+  if (signal?.aborted) throw new LLMError('LLM_ABORTED', 'aborted', 499);
   const timeout = AbortSignal.timeout(Math.max(1, Math.min(timeoutMs, ADMISSION_TIMEOUT_MS)));
   const guard = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const reservation = Promise.resolve().then(() => gate.reserve({ userId, meter, bound, requestId, attemptNo }));
+  reservation.catch(() => {});   // when the guard wins, a late rejection is never unhandled
   let r;
-  try { r = await untilAbort(gate.reserve({ userId, meter, bound, requestId, attemptNo }), guard); }
+  try { r = await untilAbort(reservation, guard); }
   catch (error) {
     if (signal?.aborted) throw new LLMError('LLM_ABORTED', 'aborted', 499);
     if (timeout.aborted) throw spendRefusal('SPEND_UNAVAILABLE', { reason: 'timeout' });

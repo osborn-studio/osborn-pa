@@ -4,9 +4,9 @@
 // retries). Every paid attempt was counted against the daily cap when it was claimed.
 // Spend admission (second-user design §3.5): job.user_id is the billed tenant for extraction
 // (llm_text) and embedding. A quota refusal is not a failure: the job is deferred to the next UTC
-// day (knowledge_grain_job_defer) and never becomes `failed` for it. A refusal before extraction
-// leaves no attempt at all; a refusal at the embedding step keeps the attempt in the daily-cap
-// ledger (extraction was paid) while still giving the article its retry budget back.
+// day (knowledge_grain_job_defer) and never becomes `failed` for it. A refusal before any paid call
+// leaves no attempt at all; a refusal after one (a billed extraction attempt, or the embedding
+// step) keeps the attempt in the daily-cap ledger while still giving the article its retry back.
 import { extractGrainsStrict } from "./grain-extract.js";
 import { embedBatch } from "./embed.js";
 import { usageRecorder } from "../llm/usage.js";
@@ -51,7 +51,7 @@ export async function runGrainWorker(db, {
     try {
       grains = await extract({ title: job.title, content: job.body }, { signal, usage, userId: job.user_id });
     } catch (error) {
-      if (SPEND_DEFER_CODES.has(error?.code)) return defer(job, false);
+      if (SPEND_DEFER_CODES.has(error?.code)) return defer(job, error.paid === true);
       const timedOut = signal.aborted || error?.name === "TimeoutError" || error?.name === "AbortError";
       return fail(job, timedOut ? "GRAIN_DEADLINE" : /^GRAIN_[A-Z_]+$/.test(error?.code || "") ? error.code : "GRAIN_EXTRACT_FAILED");
     }

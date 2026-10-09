@@ -132,12 +132,15 @@ describe('complete — reservation per provider attempt', () => {
     expect(fetch).not.toHaveBeenCalled();
     await drain(); expect(rows).toEqual([]);
   });
-  it('SPEND_LIMIT on the second attempt ends the call instead of trying the next provider', async () => {
+  it('SPEND_LIMIT on the second attempt ends the call instead of trying the next provider, flagged paid', async () => {
     let n = 0;
     gate = recordingSpendGate({ refuse: async () => { if (++n === 2) throw spendRefusal('SPEND_LIMIT'); } }); __setSpendGateForTests(gate);
     vi.stubGlobal('fetch', seq(status(503), ok('{"a":1}')));
-    await expect(complete({ snapshot: await priced('classify'), userId: USER, messages: [] })).rejects.toMatchObject({ code: 'SPEND_LIMIT' });
+    await expect(complete({ snapshot: await priced('classify'), userId: USER, messages: [] })).rejects.toMatchObject({ code: 'SPEND_LIMIT', paid: true });
     expect(fetch).toHaveBeenCalledTimes(1);
+    // A refusal before any provider attempt is not paid.
+    gate = recordingSpendGate({ refuse: async () => { throw spendRefusal('SPEND_LIMIT'); } }); __setSpendGateForTests(gate);
+    await expect(complete({ snapshot: await priced('classify'), userId: USER, messages: [] })).rejects.toMatchObject({ code: 'SPEND_LIMIT', paid: false });
   });
 });
 
@@ -152,6 +155,30 @@ describe('complete — accounting is bounded by the request', () => {
     await expect(complete({ snapshot: s, userId: USER, messages: [] })).rejects.toMatchObject({ code: 'SPEND_UNAVAILABLE', reason: 'timeout' });
     expect(Date.now() - t0).toBeLessThan(3000);
     expect(fetch).not.toHaveBeenCalled();
+  });
+  it('an already-aborted caller never starts a reservation', async () => {
+    const reserve = vi.fn(async () => { throw spendRefusal('SPEND_LIMIT'); });
+    __setSpendGateForTests({ reserve, settle: async () => {}, release: async () => {} });
+    const c = new AbortController(); c.abort();
+    vi.stubGlobal('fetch', vi.fn());
+    await expect(complete({ snapshot: await priced('classify'), userId: USER, messages: [], signal: c.signal })).rejects.toMatchObject({ code: 'LLM_ABORTED' });
+    expect(reserve).not.toHaveBeenCalled(); expect(fetch).not.toHaveBeenCalled();
+    // embed keeps its fail-safe contract on an aborted caller and starts nothing either.
+    const usage = { rows: [], add(row) { this.rows.push(row); } };
+    expect(await embedText('x', { apiKey: 'k', fetch, usage, signal: c.signal, userId: USER })).toBeNull();
+    expect(usage.rows[0].error_class).toBe('aborted'); expect(reserve).not.toHaveBeenCalled();
+  });
+  it('a reservation that rejects after the caller aborted is handled, not an unhandled rejection', async () => {
+    let rejectReserve;
+    __setSpendGateForTests({ reserve: () => new Promise((_, reject) => { rejectReserve = reject; }), settle: async () => {}, release: async () => {} });
+    const unhandled = vi.fn(); process.on('unhandledRejection', unhandled);
+    const c = new AbortController();
+    const p = complete({ snapshot: await priced('classify'), userId: USER, messages: [], signal: c.signal });
+    setTimeout(() => { c.abort(); rejectReserve(spendRefusal('SPEND_LIMIT')); }, 20);
+    await expect(p).rejects.toMatchObject({ code: 'LLM_ABORTED' });
+    await new Promise(r => setTimeout(r, 30));
+    process.off('unhandledRejection', unhandled);
+    expect(unhandled).not.toHaveBeenCalled();
   });
   it('a caller abort during the reservation is LLM_ABORTED, no provider call', async () => {
     __setSpendGateForTests(hanging());
