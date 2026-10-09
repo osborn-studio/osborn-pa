@@ -115,7 +115,7 @@ async function enqueueReader(db, entry, userId) {
     // different bucket would change the meaning/order of the user's intents.
     const lastBody = last && parseBody(last.request.body);
     const lastBucket = readerStatusBucket(lastBody?.status);
-    if (last && last.status === OUTBOX_STATUS.pending && !readerAttempted(last)
+    if (last && last.status === OUTBOX_STATUS.pending && !readerAttempted(last) && !last.legacy_migrated
       && lastBody.event_uuid && lastBucket
       && last.dedupe_key === makeDedupeKey({ ...last, dedupeBucket: lastBucket })
       && last.dedupe_key === entry.dedupe_key) {
@@ -225,7 +225,15 @@ export async function enqueue({ entity, op, ref_id = null, request, dedupeBucket
         && row.dedupe_key === dedupeKey && !row.legacy_migrated,
       )
       .toArray();
-    const existing = matching.sort((a, b) => b.seq - a.seq)[0];
+    let existing = matching.sort((a, b) => b.seq - a.seq)[0];
+    // An imported legacy mutation of the same record placed AFTER the match (by intent) must stay
+    // between it and this newer edit: merging would move this edit ahead of it, so append instead.
+    if (existing) {
+      const intervening = await db2.table('outbox').filter((row) => row.legacy_migrated && row.seq > existing.seq
+        && (row.status === OUTBOX_STATUS.pending || row.status === OUTBOX_STATUS.inFlight)
+        && row.entity === entity && row.ref_id != null && row.ref_id === ref_id).count();
+      if (intervening) existing = null;
+    }
 
     if (existing) {
       const wasDead = existing.status === OUTBOX_STATUS.dead;
