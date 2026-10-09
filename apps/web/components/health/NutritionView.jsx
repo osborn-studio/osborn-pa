@@ -129,6 +129,7 @@ export default function NutritionView() {
   const [values, setValues] = useState(DEFAULT_NUTRITION);
   const [savedAt, setSavedAt] = useState(null);
   const [hydrated, setHydrated] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
 
   const { ready: scopeReady, userId: scopeUser, verified: scopeVerified } = useLocalScope();
   // Per-user slots (design §3.7): hydrate for the current account; start over when the account
@@ -175,7 +176,10 @@ export default function NutritionView() {
         nutrition: { ...values, updatedAt: nextAt },
         updatedAt: nextAt,
       };
-      saveSlot('signals', merged);
+      // Slots are per signed-in user: without a known account nothing is stored, and that is reported.
+      const saved = saveSlot('signals', merged);
+      setSaveFailed(!saved);
+      if (!saved) return;
       setSavedAt(nextAt);
     },
     [values],
@@ -326,9 +330,10 @@ export default function NutritionView() {
       </section>
 
       <div style={SAVE_ROW}>
-        <button type="submit" style={SAVE_BUTTON} aria-label="将今日营养输入保存到本地设备">
+        <button type="submit" style={SAVE_BUTTON} aria-label="将今日营养输入保存到本地设备" disabled={!hydrated || !scopeUser}>
           保存到本地
         </button>
+        {saveFailed && <p role="alert" style={HINT}>未保存：尚未确认登录账号，请稍后重试。</p>}
         <p style={HINT}>
           {hydrated
             ? savedAt

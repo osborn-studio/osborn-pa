@@ -291,6 +291,23 @@ describe('runLegacyMigration', () => {
     expect(storage.getItem(durableStorageKey(`${LEGACY_DURABLE_KEYS[1]}:conflict`, A))).toBe(legacy);
   });
 
+  it('a new edit merges into the newest matching row, never into an imported legacy row ahead of it', async () => {
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: { ...request('g1'), body: JSON.stringify({ done: true, origin: 'legacy' }) } }] });
+    setScope({ userId: A, verified: false });
+    const { enqueue } = await import('../lib/local/outbox.js');
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', headers: {}, body: { done: false, origin: 'scoped' } } });
+    setScope({ userId: A, verified: true });
+    // Copied but deferred (offline): both rows now share the dedupe key, legacy at a negative seq.
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher: null }) })).toMatchObject({ status: 'deferred', copied: 1 });
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', headers: {}, body: { done: false, origin: 'latest' } } });
+    const rows = (await getDbForUser(A).table('outbox').toArray()).sort((a, b) => a.seq - b.seq);
+    expect(rows.map((r) => [r.seq < 0, JSON.parse(r.request.body).origin])).toEqual([[true, 'legacy'], [false, 'latest']]);
+    const sent = [];
+    const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) })).toMatchObject({ status: 'done' });
+    expect(sent).toEqual(['legacy', 'latest']); // the latest intent reaches the server last
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
