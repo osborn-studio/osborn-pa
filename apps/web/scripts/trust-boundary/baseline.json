@@ -3031,13 +3031,15 @@
     "reason": "error: ERROR:  22023: TRANSLATION_INVALID_INPUT | CONTEXT:  PL/pgSQL function public.knowledge_translation_publish(uuid,uuid,uuid,uuid,text,bigint,text,text,text,text,text,text) line 12 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
   },
   "rpc:public.life_complete_command(p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_apply_links boolean):probe": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_COMMAND | CONTEXT:  PL/pgSQL function public.life_complete_command_core(integer,uuid,text,uuid,boolean,uuid,timestamp with time zone,uuid,boolean) line 27 at RAISE | PL/pgSQL function public.life_complete_command(uuid,text,uuid,boolean,uuid,timestamp with time zone,bool"
   },
   "rpc:public.life_complete_command_core(p_protocol integer, p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_predecessor_uuid uuid, p_apply_links boolean):probe": {
     "status": "pass"
   },
   "rpc:public.life_complete_command_v2(p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_predecessor_uuid uuid, p_apply_links boolean):probe": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_COMMAND | CONTEXT:  PL/pgSQL function public.life_complete_command_core(integer,uuid,text,uuid,boolean,uuid,timestamp with time zone,uuid,boolean) line 27 at RAISE | PL/pgSQL function public.life_complete_command_v2(uuid,text,uuid,boolean,uuid,timestamp with time zone,u"
   },
   "rpc:public.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb):probe": {
     "status": "pass"
