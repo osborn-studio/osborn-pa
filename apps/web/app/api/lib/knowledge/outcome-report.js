@@ -6,6 +6,8 @@ import { analysisVerdict } from "../brain-cloud/verdict.js";
 import { DIMENSIONS } from "../brain-cloud/contract.js";
 
 export const OUTCOME_TARGET = 20;
+import { tooQuick } from "./outcome-rules.js";
+export { MIN_READ_SECONDS, tooQuick } from "./outcome-rules.js";
 export const BEFORE_LABELS = ["worth_reading", "skim", "skip"];
 export const VERDICT_CLASSES = ["read", "skim", "verify", "skip", "none"];
 
@@ -26,12 +28,14 @@ const rate = (n, positive) => ({ n, positive, rate: n ? positive / n : null });
 const verdictAtDecision = (row) => (row.before_label ? row.before_verdict ?? null : row.after_verdict ?? null);
 
 export function buildOutcomeReport(rows = []) {
-  const paired = rows.filter((r) => r.before_label && r.after_label);
+  const allPaired = rows.filter((r) => r.before_label && r.after_label);
+  const paired = allPaired.filter((r) => !tooQuick(r));
   const pairedBlind = paired.filter((r) => r.before_blind === true).length;
   const progress = {
     before: rows.filter((r) => r.before_label).length,
     after: rows.filter((r) => r.after_label).length,
-    paired: paired.length,
+    paired: allPaired.length,
+    too_quick: allPaired.length - paired.length,
     paired_blind: pairedBlind,
     target: OUTCOME_TARGET,
     sufficient: pairedBlind >= OUTCOME_TARGET,
@@ -46,7 +50,7 @@ export function buildOutcomeReport(rows = []) {
     agreementN += 1;
   }
 
-  const outcomes = rows.filter((r) => r.after_label);
+  const outcomes = rows.filter((r) => r.after_label && !tooQuick(r));
   const tally = (keyOf, keys) => Object.fromEntries(keys.map((k) => {
     const group = outcomes.filter((r) => keyOf(r) === k);
     return [k, rate(group.length, group.filter((r) => isPositiveOutcome(r)).length)];
