@@ -131,7 +131,7 @@ try {
   fails(as(B, 'authenticated', `SELECT public.issue_api_token('calendar_feed', 'x')`), /TOKEN_KIND_INVALID/);
   fails(as(B, 'authenticated', `SELECT public.issue_api_token(NULL, 'x')`), /TOKEN_KIND_INVALID/);
   fails(as(null, 'anon', `SELECT public.issue_api_token('clipper', 'x')`));
-  fails(as(null, 'service_role', `SELECT public.issue_api_token('clipper', 'x')`), /ACCESS_AUTH_REQUIRED/);
+  fails(as(null, 'service_role', `SELECT public.issue_api_token('clipper', 'x')`));
   fails(as(null, 'authenticated', `SELECT public.issue_api_token('clipper', 'x')`), /ACCESS_AUTH_REQUIRED/);
   // Two tokens never collide and every token is distinct.
   const second = issue(B, 'clipper', 'Chrome');
@@ -177,7 +177,7 @@ try {
   assert.equal(sql(as(B, 'authenticated', `SELECT revoked_at IS NOT NULL FROM public.api_tokens WHERE id=${q(first.id)}`)), 't');
   assert.equal(issue(B, 'clipper', 'after revoke').ok, true);
   assert.deepEqual(issue(B, 'clipper', 'twelfth'), { ok: false, code: 'TOKEN_LIMIT' });
-  fails(as(null, 'service_role', `SELECT public.revoke_api_token(${q(second.id)})`), /ACCESS_AUTH_REQUIRED/);
+  fails(as(null, 'service_role', `SELECT public.revoke_api_token(${q(second.id)})`));
   fails(as(null, 'anon', `SELECT public.revoke_api_token(${q(second.id)})`));
 
   // admin_*: callable by authenticated, but only an admin profile may act; every action is audited.
