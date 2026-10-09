@@ -1,11 +1,13 @@
 import 'fake-indexeddb/auto';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import Dexie from 'dexie';
-import { DB_NAME, getDb, _resetDbSingletonForTests } from '../lib/local/db.js';
+import { getDb, _resetDbSingletonForTests } from '../lib/local/db.js';
+import { dbName, setScope, _resetScopeForTests } from '../lib/local/scope.js';
 import { enqueueKnowledgeAction } from '../lib/local/knowledge-bridge.js';
 import outbox from '../lib/local/outbox.js';
 import { knowledgeReaderMutation } from '../lib/local/knowledge-reader-status.js';
-beforeEach(async () => { _resetDbSingletonForTests(); await Dexie.delete(DB_NAME); });
+const USER = '11111111-1111-4111-8111-111111111111', DB_NAME = dbName(USER); // the queue lives in the signed-in user's database (§3.7)
+beforeEach(async () => { _resetDbSingletonForTests(); _resetScopeForTests(); setScope({ userId: USER, verified: true }); await Dexie.delete(DB_NAME); });
 afterEach(async () => { getDb()?.close(); _resetDbSingletonForTests(); await Dexie.delete(DB_NAME); });
 describe('reliable reader queue', () => {
   it('retains read/unread/read as 3 distinct events, ordered CAS revisions', async () => {

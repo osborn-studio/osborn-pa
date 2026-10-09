@@ -5,8 +5,9 @@
 // 进餐时机. Values persist to life-horizon-store#signals under a nested
 // nutrition field so they share the same sensitive-signals lifecycle.
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadSlot, saveSlot } from '../../lib/life-horizon-store';
+import { useLocalScope } from '../useLocalScope';
 
 const DEFAULT_NUTRITION = {
   vegetableServings: 5,
@@ -128,15 +129,30 @@ export default function NutritionView() {
   const [values, setValues] = useState(DEFAULT_NUTRITION);
   const [savedAt, setSavedAt] = useState(null);
   const [hydrated, setHydrated] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
 
+  const { ready: scopeReady, userId: scopeUser, verified: scopeVerified } = useLocalScope();
+  // Per-user slots (design §3.7): hydrate for the current account; start over when the account
+  // changes (another tab may have switched). When the SAME account merely becomes verified
+  // (reconnect adopts the legacy slot), re-hydrate only a pristine form: unsaved edits are kept.
+  const latestValues = useRef(values);
+  latestValues.current = values;
+  const hydratedFor = useRef(undefined);
+  const hydratedSnapshot = useRef(null);
   useEffect(() => {
+    if (!scopeReady) { setHydrated(false); return; }
+    const userChanged = hydratedFor.current !== scopeUser;
+    const pristine = hydratedSnapshot.current === null || JSON.stringify(latestValues.current) === hydratedSnapshot.current;
+    if (!userChanged && !pristine) return;
     const stored = loadSlot('signals');
-    if (stored && typeof stored === 'object' && stored.nutrition && typeof stored.nutrition === 'object') {
-      setValues((current) => ({ ...current, ...stored.nutrition }));
-      if (stored.nutrition.updatedAt) setSavedAt(stored.nutrition.updatedAt);
-    }
+    const slice = stored && typeof stored === 'object' && stored.nutrition && typeof stored.nutrition === 'object' ? stored.nutrition : null;
+    const next = slice ? { ...DEFAULT_NUTRITION, ...slice } : DEFAULT_NUTRITION;
+    setValues(next);
+    setSavedAt(slice && slice.updatedAt ? slice.updatedAt : null);
     setHydrated(true);
-  }, []);
+    hydratedFor.current = scopeUser;
+    hydratedSnapshot.current = JSON.stringify(next);
+  }, [scopeReady, scopeUser, scopeVerified]); // verified: legacy device-only slots were adopted
 
   const set = useCallback((key, value) => {
     setValues((prev) => ({ ...prev, [key]: value }));
@@ -160,7 +176,10 @@ export default function NutritionView() {
         nutrition: { ...values, updatedAt: nextAt },
         updatedAt: nextAt,
       };
-      saveSlot('signals', merged);
+      // Slots are per signed-in user: without a known account nothing is stored, and that is reported.
+      const saved = saveSlot('signals', merged);
+      setSaveFailed(!saved);
+      if (!saved) return;
       setSavedAt(nextAt);
     },
     [values],
@@ -311,9 +330,10 @@ export default function NutritionView() {
       </section>
 
       <div style={SAVE_ROW}>
-        <button type="submit" style={SAVE_BUTTON} aria-label="将今日营养输入保存到本地设备">
+        <button type="submit" style={SAVE_BUTTON} aria-label="将今日营养输入保存到本地设备" disabled={!hydrated || !scopeUser}>
           保存到本地
         </button>
+        {saveFailed && <p role="alert" style={HINT}>未保存：尚未确认登录账号，请稍后重试。</p>}
         <p style={HINT}>
           {hydrated
             ? savedAt

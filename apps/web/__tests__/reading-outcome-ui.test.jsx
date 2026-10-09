@@ -7,6 +7,12 @@ import { it, expect, vi, beforeEach, afterEach } from 'vitest';
 import ReadingOutcome from '../components/knowledge/ReadingOutcome.jsx';
 import { VerdictBadge } from '../components/knowledge/VerdictBadge.jsx';
 import { LABELLING_KEY, SEEN_KEY, markVerdictSeen } from '../components/knowledge/useLabellingMode.js';
+import { setScope, storageKey, durableStorageKey, _resetScopeForTests } from '../lib/local/scope.js';
+import { _configureSessionScopeForTests } from '../lib/local/session-scope.js';
+
+// Labelling state is stored per signed-in user (design §3.7): `pa.reader.labelling:<uid>`.
+const USER = '11111111-1111-4111-8111-111111111111';
+const LKEY = storageKey(LABELLING_KEY, USER), SKEY = durableStorageKey(SEEN_KEY, USER); // exposure history is durable per user
 
 let host, root, calls;
 const reply = (body, status = 200) => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
@@ -15,14 +21,14 @@ function stubFetch(handler) {
   vi.stubGlobal('fetch', vi.fn(async (url, init) => { const body = JSON.parse(init.body); calls.push(body); return handler(body); }));
 }
 const counts = { before: 0, after: 0, paired_blind: 0 };
-beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); localStorage.clear(); host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
+beforeEach(() => { vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); localStorage.clear(); _resetScopeForTests(); _configureSessionScopeForTests({ auth: null }); setScope({ userId: USER, verified: true }); host = document.createElement('div'); document.body.append(host); root = createRoot(host); });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
 const flush = () => act(async () => { await new Promise(r => setTimeout(r, 0)); });
 const click = el => act(async () => { el.click(); await new Promise(r => setTimeout(r, 0)); });
 const button = text => [...host.querySelectorAll('button')].find(b => b.textContent.includes(text));
 
 it('asks for a before label first, records it blind in labelling mode, then shows the after choices', async () => {
-  localStorage.setItem(LABELLING_KEY, 'on');
+  localStorage.setItem(LKEY, 'on');
   let outcome = null;
   stubFetch(body => {
     if (body.action === 'before') outcome = { before_label: body.label, before_blind: body.blind, after_label: null, after_flags: [] };
@@ -46,6 +52,38 @@ it('asks for a before label first, records it blind in labelling mode, then show
   // Once an outcome exists, a flag change is saved immediately with that outcome.
   await click(button('改变了看法'));
   expect(calls.at(-1)).toEqual({ action: 'after', saved_id: 's1', label: 'useful', flags: ['action_taken', 'changed_view'] });
+});
+
+it('a cold article load snapshots the blind mode once the per-user preference resolves (design §3.7)', async () => {
+  _resetScopeForTests();
+  let answer;
+  const auth = { getUser: () => new Promise((resolve) => { answer = () => resolve({ data: { user: { id: USER } }, error: null }); }), getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) };
+  _configureSessionScopeForTests({ auth });
+  localStorage.setItem(LKEY, 'on');
+  stubFetch(body => reply({ ok: true, outcome: body.action === 'before' ? { before_label: body.label, before_blind: body.blind, after_label: null, after_flags: [] } : null, counts }));
+  await act(async () => root.render(<ReadingOutcome savedId="s30" />));
+  await flush();
+  answer(); await flush(); await flush();
+  await click(button('略读'));
+  expect(calls.at(-1)).toMatchObject({ action: 'before', label: 'skim', blind: true });
+});
+
+it('before labels and the mode toggle are disabled until the per-user labelling preference is readable', async () => {
+  _resetScopeForTests();
+  let answer;
+  const auth = { getUser: () => new Promise((resolve) => { answer = () => resolve({ data: { user: { id: USER } }, error: null }); }), getSession: async () => ({ data: { session: null } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) };
+  _configureSessionScopeForTests({ auth });
+  localStorage.setItem(LKEY, 'on');
+  stubFetch(() => reply({ ok: true, outcome: null, counts }));
+  await act(async () => root.render(<ReadingOutcome savedId="s31" />));
+  await flush(); // the outcome API already answered; the session lookup has not
+  expect(button('略读').disabled).toBe(true);
+  expect(host.querySelector('input[type="checkbox"]').disabled).toBe(true);
+  answer(); await flush(); await flush();
+  expect(button('略读').disabled).toBe(false);
+  expect(host.querySelector('input[type="checkbox"]').disabled).toBe(false);
+  await click(button('略读'));
+  expect(calls.at(-1)).toMatchObject({ action: 'before', label: 'skim', blind: true });
 });
 
 it('records blind=false outside labelling mode and links to the report', async () => {
@@ -72,7 +110,7 @@ it('hides list and plan verdict badges in labelling mode', async () => {
   const machine = { state: 'published', score: 75, verdict: 'read', label: '值得精读' };
   await act(async () => root.render(<VerdictBadge machine={machine} />));
   expect(host.querySelector('[data-verdict]')).not.toBeNull();
-  await act(async () => { localStorage.setItem(LABELLING_KEY, 'on'); window.dispatchEvent(new Event('pa-labelling-mode')); });
+  await act(async () => { localStorage.setItem(LKEY, 'on'); window.dispatchEvent(new Event('pa-labelling-mode')); });
   expect(host.querySelector('[data-verdict]')).toBeNull();
 });
 
@@ -100,9 +138,9 @@ it('renders the calibration report with progress and the insufficient-sample not
 
 
 it('does not record a label as blind when the verdict was already shown for that article', async () => {
-  localStorage.setItem(LABELLING_KEY, 'on');
+  localStorage.setItem(LKEY, 'on');
   markVerdictSeen('s4');
-  expect(JSON.parse(localStorage.getItem(SEEN_KEY))).toContain('s4');
+  expect(JSON.parse(localStorage.getItem(SKEY))).toContain('s4');
   stubFetch(body => reply({ ok: true, outcome: body.action === 'before' ? { before_label: body.label, before_blind: body.blind, after_label: null, after_flags: [] } : null, counts }));
   await act(async () => root.render(<ReadingOutcome savedId="s4" />));
   await flush();
@@ -122,15 +160,15 @@ it('does not record a label as blind when labelling mode was turned on after ope
 it('marks an article verdict as seen when a badge for it is shown', async () => {
   const machine = { state: 'published', score: 75, verdict: 'read', label: '值得精读' };
   await act(async () => root.render(<VerdictBadge machine={machine} savedId="s6" />));
-  expect(JSON.parse(localStorage.getItem(SEEN_KEY))).toContain('s6');
+  expect(JSON.parse(localStorage.getItem(SKEY))).toContain('s6');
 });
 
 it('never shows or marks a verdict as seen when a badge mounts with labelling mode already on', async () => {
-  localStorage.setItem(LABELLING_KEY, 'on');
+  localStorage.setItem(LKEY, 'on');
   const machine = { state: 'published', score: 75, verdict: 'read', label: '值得精读' };
   await act(async () => root.render(<VerdictBadge machine={machine} savedId="s7" />));
   expect(host.querySelector('[data-verdict]')).toBeNull();
-  expect(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')).not.toContain('s7');
+  expect(JSON.parse(localStorage.getItem(SKEY) || '[]')).not.toContain('s7');
 });
 
 it('ignores a label response that arrives after the article was closed', async () => {
@@ -170,13 +208,13 @@ it('hides an analysis-derived search snippet in labelling mode and marks it seen
   const article = { id: 's10', url: 'https://example.com/a', title: 'A', created_at: new Date().toISOString(), tags: [],
     search: { fields: ['analysis'], snippet: 'Brain 认为值得精读' } };
   const noop = () => {};
-  localStorage.setItem(LABELLING_KEY, 'on');
+  localStorage.setItem(LKEY, 'on');
   await act(async () => root.render(<ListItem article={article} onClick={noop} onToggleRead={noop} onToggleStar={noop} />));
   expect(host.textContent).not.toContain('Brain 认为值得精读');
-  expect(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')).not.toContain('s10');
-  await act(async () => { localStorage.setItem(LABELLING_KEY, 'off'); window.dispatchEvent(new Event('pa-labelling-mode')); });
+  expect(JSON.parse(localStorage.getItem(SKEY) || '[]')).not.toContain('s10');
+  await act(async () => { localStorage.setItem(LKEY, 'off'); window.dispatchEvent(new Event('pa-labelling-mode')); });
   expect(host.textContent).toContain('Brain 认为值得精读');
-  expect(JSON.parse(localStorage.getItem(SEEN_KEY))).toContain('s10');
+  expect(JSON.parse(localStorage.getItem(SKEY))).toContain('s10');
 });
 
 it('restores the saved flags when a flag change fails to save', async () => {
@@ -212,8 +250,8 @@ it('a /knowledge?labelling=on link turns labelling mode on before any verdict is
     const machine = { state: 'published', score: 75, verdict: 'read', label: '值得精读' };
     await act(async () => root.render(<VerdictBadge machine={machine} savedId="s20" />));
     expect(host.querySelector('[data-verdict]')).toBeNull();
-    expect(localStorage.getItem(LABELLING_KEY)).toBe('on');
-    expect(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')).not.toContain('s20');
+    expect(localStorage.getItem(LKEY)).toBe('on');
+    expect(JSON.parse(localStorage.getItem(SKEY) || '[]')).not.toContain('s20');
   } finally { window.history.pushState({}, '', '/'); }
 });
 
@@ -231,12 +269,12 @@ it('consumes the labelling link once, so switching the mode off later sticks', a
   try {
     const machine = { state: 'published', score: 75, verdict: 'read', label: '值得精读' };
     await act(async () => root.render(<VerdictBadge machine={machine} savedId="s21" />));
-    expect(localStorage.getItem(LABELLING_KEY)).toBe('on');
+    expect(localStorage.getItem(LKEY)).toBe('on');
     expect(window.location.search).toBe('?open=x');
     // The owner switches labelling off; a newly mounted consumer must not switch it back on.
-    await act(async () => { localStorage.setItem(LABELLING_KEY, 'off'); window.dispatchEvent(new Event('pa-labelling-mode')); });
+    await act(async () => { localStorage.setItem(LKEY, 'off'); window.dispatchEvent(new Event('pa-labelling-mode')); });
     await act(async () => root.render(<><VerdictBadge machine={machine} savedId="s21" /><VerdictBadge machine={machine} savedId="s22" /></>));
-    expect(localStorage.getItem(LABELLING_KEY)).toBe('off');
+    expect(localStorage.getItem(LKEY)).toBe('off');
     expect(host.querySelectorAll('[data-verdict]').length).toBe(2);
   } finally { window.history.pushState({}, '', '/'); }
 });

@@ -23,8 +23,10 @@ export async function getCachedGoals() {
  *
  * @param {Array<object>} goals
  */
-export async function replaceGoals(goals) {
+export async function replaceGoals(goals, { userId } = {}) {
   if (!Array.isArray(goals)) return;
+  // `userId` (optional): the account the snapshot was fetched for; the write is
+  // bound to that account's database even if the scope changed meanwhile.
   await safeWrite(async (db) => {
     await db.table('goals').clear();
     if (goals.length > 0) {
@@ -32,8 +34,8 @@ export async function replaceGoals(goals) {
         goals.map((g) => ({ ...g, _cachedAt: new Date().toISOString() })),
       );
     }
-  });
-  await stampSync(ENTITY, { count: goals.length });
+  }, { userId });
+  await stampSync(ENTITY, { count: goals.length }, { userId });
 }
 
 /**

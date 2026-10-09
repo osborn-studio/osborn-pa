@@ -3,7 +3,7 @@ import { IDBFactory, IDBObjectStore, IDBDatabase, IDBKeyRange } from 'fake-index
 import Dexie from 'dexie';
 import { webcrypto } from 'node:crypto';
 import { createLegacyMigrationJournal, LegacyMigrationJournalError } from '../lib/local/legacy-migration-journal.js';
-import { DB_NAME, DB_VERSION, STORES, getDb, _resetDbSingletonForTests } from '../lib/local/db.js';
+import { DB_NAME, DB_VERSION, STORES, openLegacyDb } from '../lib/local/db.js';
 
 const SOURCE = 'osborn_pa_local_v1';
 const JOURNAL = 'osborn_pa_legacy_migration_journal_v1';
@@ -74,14 +74,15 @@ const uncertain = {
   writerFence: false, backupAgainstOriginEviction: false,
 };
 
-it('captures the actual production getDb schema and refuses subsequent schema drift', async () => {
+it('captures the actual production legacy schema and refuses subsequent schema drift', async () => {
   const dependencies = { ...Dexie.dependencies };
   vi.stubGlobal('indexedDB', idb);
   Object.assign(Dexie.dependencies, { indexedDB: idb, IDBKeyRange });
-  _resetDbSingletonForTests();
   let db;
   try {
-    db = getDb(); // Real production builder; no copied fixture establishes correspondence.
+    // Real production builder of the unsuffixed single-owner database (the
+    // migration source since P0-f); no copied fixture establishes correspondence.
+    db = openLegacyDb();
     await db.open();
     expect(db.name).toBe(DB_NAME);
     expect(db.verno).toBe(DB_VERSION);
@@ -108,7 +109,6 @@ it('captures the actual production getDb schema and refuses subsequent schema dr
     expect(await journalCount()).toBe(1);
   } finally {
     db?.close();
-    _resetDbSingletonForTests();
     Object.assign(Dexie.dependencies, dependencies);
   }
 });

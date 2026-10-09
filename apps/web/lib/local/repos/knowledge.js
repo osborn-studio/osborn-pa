@@ -64,10 +64,12 @@ export async function getCachedArticles(filters = {}) {
  *
  * @param {Array<object>} articles
  */
-export async function replaceArticles(articles) {
+export async function replaceArticles(articles, { userId } = {}) {
   if (!Array.isArray(articles) || articles.length === 0) return;
-  await bulkUpsert('knowledge', articles);
-  await stampSync(ENTITY);
+  // `userId` (optional): the account the snapshot was fetched for; the write is
+  // bound to that account's database even if the scope changed meanwhile (I10).
+  await bulkUpsert('knowledge', articles, { userId });
+  await stampSync(ENTITY, {}, { userId });
 }
 
 /**
@@ -88,12 +90,12 @@ export async function patchArticle(id, patch) {
  * /api/knowledge-content responses so re-opening the same article offline
  * shows the body.
  */
-export async function setArticleContent(id, content) {
+export async function setArticleContent(id, content, { userId } = {}) {
   if (!id) return;
   await safeWrite(async (db) => {
     const cur = (await db.table('knowledge').get(id)) || { id };
     await db.table('knowledge').put({ ...cur, _content: content });
-  });
+  }, { userId });
 }
 
 /**

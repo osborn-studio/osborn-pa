@@ -3,7 +3,7 @@
 // blind to Brain's verdict); the after outcome can be changed. Positive outcome for calibration:
 // "useful", or a changed view / an action taken. Nothing here changes recommendations.
 import { useEffect, useRef, useState } from 'react';
-import { readLabellingMode, useLabellingMode, wasVerdictSeen } from './useLabellingMode.js';
+import { useLabellingMode, wasVerdictSeen } from './useLabellingMode.js';
 import { tooQuick } from '../../app/api/lib/knowledge/outcome-rules.js';
 
 const BEFORE = [['worth_reading', '值得读'], ['skim', '略读'], ['skip', '不读']];
@@ -21,7 +21,7 @@ async function call(body) {
 }
 
 export default function ReadingOutcome({ savedId, onChange }) {
-  const [labelling, setLabelling] = useLabellingMode();
+  const [labelling, setLabelling, labellingReady] = useLabellingMode();
   const [state, setState] = useState({ outcome: null, counts: null, loaded: false });
   const [flags, setFlags] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -30,6 +30,14 @@ export default function ReadingOutcome({ savedId, onChange }) {
   // Blind only if labelling mode was already on when this article opened and its verdict has
   // never been shown on this device (list badge, plan, verdict strip or cloud analysis).
   const openedInLabelling = useRef(false);
+  // The preference is per signed-in user and only readable once the scope resolved (§3.7): take the
+  // snapshot for this article the first time it is known, never again for a later manual toggle.
+  const snapshotFor = useRef(null);
+  useEffect(() => {
+    if (!labellingReady || snapshotFor.current === savedId) return;
+    snapshotFor.current = savedId;
+    openedInLabelling.current = labelling;
+  }, [labellingReady, labelling, savedId]);
   // A response for an article that is no longer open must not reach the panel (it would reveal
   // the next article's verdict early).
   const openId = useRef(savedId);
@@ -42,7 +50,7 @@ export default function ReadingOutcome({ savedId, onChange }) {
   };
   useEffect(() => {
     let live = true;
-    openedInLabelling.current = readLabellingMode();
+    if (snapshotFor.current !== savedId) openedInLabelling.current = false; // until the preference is known
     setState({ outcome: null, counts: null, loaded: false, failed: false }); setError(null);
     // An unreadable record is not an unlabelled article: offer a retry, never fresh labels.
     call({ action: 'get', saved_id: savedId }).then((d) => live && apply(d)).catch(() => live && setState((s) => ({ ...s, failed: true })));
@@ -83,12 +91,14 @@ export default function ReadingOutcome({ savedId, onChange }) {
           {state.counts && <span>盲标成对 {state.counts.paired_blind} / 20</span>}
           <a href="/knowledge/outcomes" style={{ color: 'var(--primary, #4ecdc4)' }}>校准报告</a>
           <label style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <input type="checkbox" checked={labelling} onChange={(e) => setLabelling(e.target.checked)} /> 标注模式
+            <input type="checkbox" checked={labelling} disabled={!labellingReady} onChange={(e) => setLabelling(e.target.checked)} /> 标注模式
           </label>
         </span>
       </div>
       {state.loaded && !o?.before_label && !o?.after_label && <div role="group" aria-label="读前判断" style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-        {BEFORE.map(([k, text]) => <button key={k} type="button" disabled={busy} style={chip(false)} onClick={() => submit({ action: 'before', label: k, blind: blindNow() })}>{text}</button>)}
+        {/* The before label is immutable and its `blind` flag depends on the per-user labelling mode:
+            no submission until that preference is readable (design §3.7). */}
+        {BEFORE.map(([k, text]) => <button key={k} type="button" disabled={busy || !labellingReady} style={chip(false)} onClick={() => submit({ action: 'before', label: k, blind: blindNow() })}>{text}</button>)}
         <span style={{ alignSelf: 'center', fontSize: 12, color: 'var(--text-muted, #8a97a8)' }}>{labelling ? '先判断，再看 Brain 结论' : '开启标注模式可在判断前隐藏 Brain 结论'}</span>
       </div>}
       {state.loaded && (o?.before_label || o?.after_label) && <div role="group" aria-label="读后结果" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
