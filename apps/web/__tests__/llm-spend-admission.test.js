@@ -34,7 +34,12 @@ describe('bounds', () => {
     expect(inputTokenUpperBound([{ role: 'user', content: 'abcd' }])).toBe(8 + 4 + 8);
     expect(inputTokenUpperBound([{ role: 'system', content: '事实' }, { role: 'user', content: 'x' }])).toBe(8 + 6 + 8 + 1 + 8);
     expect(inputTokenUpperBound([{ role: 'user', content: [{ type: 'text', text: 'ab' }] }])).toBe(8 + 2 + 8);
+    // Anything that cannot be priced by bytes (images, audio, unknown parts) has no bound at all.
+    expect(inputTokenUpperBound([{ role: 'user', content: [{ type: 'text', text: 'ab' }, { type: 'image_url', image_url: { url: 'data:...' } }] }])).toBeNull();
+    expect(inputTokenUpperBound([{ role: 'user', content: [{ type: 'input_audio', input_audio: {} }] }])).toBeNull();
+    expect(inputTokenUpperBound([{ role: 'user', content: [{ text: 'no type' }] }])).toBeNull();
     expect(inputTokenUpperBound([{ role: 'user', content: 42 }])).toBeNull();
+    expect(inputTokenUpperBound([{ role: 'user' }])).toBeNull();
     expect(inputTokenUpperBound(null)).toBeNull();
   });
   it('attempt bound = input × price_in + max_tokens × price_out, null without a price or cap', async () => {

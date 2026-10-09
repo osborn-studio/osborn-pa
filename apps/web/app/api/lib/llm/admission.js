@@ -28,12 +28,24 @@ export function spendRefusal(code, extra = {}) {
 
 // Upper bound on prompt tokens without a tokenizer: every byte-level BPE / byte-fallback token
 // covers at least one UTF-8 byte, so bytes bound tokens from above; a small per-message allowance
-// covers chat framing. Over-reservation is returned at settlement, under-reservation never happens.
+// covers chat framing. Over-reservation is returned at settlement, under-reservation never happens:
+// any content this cannot price (images, audio, unknown parts) yields null, and the call is refused.
+function partText(part) {
+  if (typeof part === 'string') return part;
+  if (part && typeof part === 'object' && part.type === 'text' && typeof part.text === 'string') return part.text;
+  return null;
+}
 export function inputTokenUpperBound(messages) {
   if (!Array.isArray(messages)) return null;
   let bytes = 8;
   for (const m of messages) {
-    const content = typeof m?.content === 'string' ? m.content : Array.isArray(m?.content) ? m.content.map(part => (typeof part === 'string' ? part : typeof part?.text === 'string' ? part.text : '')).join('') : null;
+    let content = null;
+    if (typeof m?.content === 'string') content = m.content;
+    else if (Array.isArray(m?.content)) {
+      const texts = m.content.map(partText);
+      if (texts.some(t => t === null)) return null;
+      content = texts.join('');
+    }
     if (content === null) return null;
     bytes += Buffer.byteLength(content, 'utf8') + 8;
   }
