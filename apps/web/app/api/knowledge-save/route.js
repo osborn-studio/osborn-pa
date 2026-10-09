@@ -103,7 +103,7 @@ export async function POST(request) {
     }
     // Standing owner authorization: a newly imported IMA article is analyzed without a Reader
     // click. The import has committed; the enqueue outcome is additive and never changes it.
-    if (imaConnector && result?.status === "queued" && autoAnalysisEnabled()) {
+    if (imaConnector && result?.status === "queued" && (await autoAnalysisEnabled(userId))) {
       result.analysis = await autoAnalyzeSaved({ db, userId, savedId: result.id });
     }
     return withCors(NextResponse.json(result));

@@ -1,6 +1,7 @@
 import { parseStrict } from '../bridge/json.js';
 import { UUID, exact, fail, validatePins, validateAnalysis, analysisDigest, authorizeWorker } from './contract.js';
 import { BRAIN_MODELS, currentBrainModel } from './model.js';
+import { featureEnabled, flagMode } from '../auth/feature-flag.js';
 const fields = {
  shadow_authorize:['grant_id','job_id','pins','authorize_typesafe'], shadow_revoke:['grant_id','job_id'], shadow_check:['grant_id','job_id'],
  source:['saved_id'], enqueue:['saved_id','pins','model','authorize_external_processing','authorization_id'],
@@ -21,11 +22,12 @@ async function input(request) {
 export function createHandler({worker=false,env,authenticate,supabase}) {
  return async request=>{
   try {
-   const config=env();if(config.BRAIN_MACHINE_ENABLED!=='owner')fail('machine_disabled');
+   const config=env();if(!flagMode('BRAIN_MACHINE_ENABLED',config))fail('machine_disabled');
    if(request.headers.get('sec-fetch-site')==='cross-site'||(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin))fail('origin_rejected');
    let owner,identity;
    if(worker) owner=authorizeWorker(request,{token:config.BRAIN_MACHINE_WORKER_TOKEN,owner:config.OWNER_USER_ID,inbox:config.INBOX_TOKEN,integration:config.INTEGRATION_TOKEN});
    else {identity=await authenticate(request);owner=identity.userId;if(!UUID.test(owner||'')||owner!==config.OWNER_USER_ID||!['session','integration_token'].includes(identity.source))fail('scope_denied');}
+   if(!(await featureEnabled('BRAIN_MACHINE_ENABLED',owner,config)))fail('machine_disabled');
    const body=await input(request),action=body?.action;
    if(!Object.hasOwn(fields,action)||worker!==workerActions.has(action))fail('invalid_request');
    // A worker reports its configured model on claim (item 10); older workers send none.
@@ -34,7 +36,7 @@ export function createHandler({worker=false,env,authenticate,supabase}) {
    const {model:reportedModel,...claimBody}=claimModel?body:{model:undefined};
    exact(claimModel?claimBody:body,['action',...fields[action]],'invalid_request');
    for(const key of ['saved_id','job_id','event_id','request_id','receipt_id','authorization_id','execution_id','grant_id'])if(Object.hasOwn(body,key)&&!UUID.test(body[key]))fail('invalid_request');
-   if(action.startsWith('shadow_')&&action!=='shadow_revoke'&&config.BRAIN_JEV_GRANTS_ENABLED!=='owner')fail('machine_disabled');
+   if(action.startsWith('shadow_')&&action!=='shadow_revoke'&&!(await featureEnabled('BRAIN_JEV_GRANTS_ENABLED',owner,config)))fail('machine_disabled');
    if(['shadow_authorize','shadow_revoke'].includes(action)&&identity.source!=='session')fail('session_required');
    if(action==='shadow_authorize'){validatePins(body.pins);if(body.authorize_typesafe!==true)fail('invalid_request');}
    if(action==='feedback_replay'&&body.after_event_id!==null&&(typeof body.after_event_id!=='string'||!UUID.test(body.after_event_id)))fail('invalid_request');
