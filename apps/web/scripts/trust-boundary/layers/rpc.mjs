@@ -4,7 +4,7 @@
 //   rpc:grant:<sig>   as authenticated B: a service-audience function must not be executable (exposed when it is)
 //   rpc:<sig>:probe   as service_role with the user parameter = B and every other id = A's object:
 //                     refused (error / ok:false) | empty (no A marker) | leak (A marker) | mutated (A's rows changed)
-//   rpc:<sig>:control as service_role with B's own ids, only where the registry defines `control`
+//   rpc:<sig>:control as service_role with B's own ids, only where the registry defines `control` (must succeed without any A marker)
 //   rpc:cross-user-grain  the §3.1 scenario: a B-owned grain pointing at A's article must be refused
 // Functions without a user parameter are only grant-checked; their registry entry carries the review note.
 import { readFile } from 'node:fs/promises';
@@ -96,11 +96,14 @@ function buildCall(fn, registryEntry, who, users, overrides = {}) {
   return returnsSet ? `SELECT coalesce(jsonb_agg(to_jsonb(r)), '[]') FROM ${call} r` : `SELECT to_jsonb(${call})`;
 }
 
-/** 'refused' for ownership/privilege refusals, 'error' for validation failures that prove nothing. */
+/**
+ * 'refused' only for recognized ownership/privilege refusals (SQLSTATE 42501, scope_denied, NOT_FOUND,
+ * ACCESS_ADMIN_REQUIRED, no_data_found ...). Everything else — validation failures, constraint
+ * violations, timeouts, unknown raises — is 'error': it proves nothing about isolation.
+ */
 export function refusalKind(text) {
-  if (/ERROR:\s+42501|ACCESS_ADMIN_REQUIRED|scope_denied|denied|forbidden|unauthori|NOT_FOUND|_MISSING|permission denied|no_data_found|UNAVAILABLE|P0002/i.test(text)) return 'refused';
-  if (/ERROR:\s+(42|22|08|0A)[0-9A-Z]{3}|INVALID|REQUIRED|MALFORMED|UNSUPPORTED|UNKNOWN|DISABLED|invalid_schema/i.test(text)) return 'error';
-  return 'refused';
+  if (/ACCESS_ADMIN_REQUIRED|scope_denied|_denied\b|forbidden|unauthori[sz]ed|NOT_FOUND|_MISSING\b|permission denied|no_data_found|ERROR:\s+(42501|P0002):/i.test(text)) return 'refused';
+  return 'error';
 }
 
 export async function runRpcLayer({ db, tables, A, B, log = () => {}, only = null }) {
@@ -151,7 +154,9 @@ export async function runRpcLayer({ db, tables, A, B, log = () => {}, only = nul
       const attempt = asService(control);
       const after = snapshotOwner(db, tables, A.id); const changed = snapshotDiff(before, after); before = after;
       let parsed = null; try { parsed = JSON.parse(attempt.text || 'null'); } catch { /* scalar */ }
+      const leaked = attempt.ok ? containsMarker(attempt.text, markers) : null;
       if (changed.length) push(`rpc:${fn.signature}:control`, 'mutated', `control changed A's rows: ${changed.join(', ')}`);
+      else if (leaked) push(`rpc:${fn.signature}:control`, 'leak', `B's own call returned A marker "${leaked.slice(0, 40)}"`);
       else if (!attempt.ok || (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.ok === false)) push(`rpc:${fn.signature}:control`, 'control_failed', attempt.ok ? attempt.text.slice(0, 160) : attempt.error);
       else if (entry.control_expect && !String(attempt.text).toLowerCase().includes(materialize(entry.control_expect, users).toLowerCase())) push(`rpc:${fn.signature}:control`, 'control_failed', `no B data in ${attempt.text.slice(0, 120)}`);
       else push(`rpc:${fn.signature}:control`, 'control_ok', attempt.text.slice(0, 120));
