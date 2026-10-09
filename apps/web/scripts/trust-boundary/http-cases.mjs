@@ -39,7 +39,9 @@ export function defaultRequest(who) {
     // No narrowing filters (tag, folder, workspace, status, type): a list route must be given the chance to
     // return A's rows, otherwise an unfiltered query that merely matched nothing would look isolated.
     query: { ...idsWithoutScopes, q: search, query: search, search, mode: 'all', date: '$today', from: '$today', to: '$today', limit: '50', key: 'project-priority-v2', path: 'Knowledge/x.md', period: 'week', page: '1', corpus_id: `$${who}.saved`, agentId: 'x', hub: 'x' },
-    body: { ...ids, q: search, query: search, search, text: search, title: `$${who}.title`, url: `$${who}.url`, content: `$${who}.url`, type: 'url', channel: 'manual',
+    // Free text is neutral (never a marker): a route that legitimately creates B's own row from the request
+    // must not read as a leak when it echoes the text back. Ownership is probed through the identifiers.
+    body: { ...ids, q: search, query: search, search, text: search, title: 'probe title', url: 'https://probe.synthetic.test/$uuid', content: 'https://probe.synthetic.test/$uuid', type: 'url', channel: 'manual',
       ids: [`$${who}.saved`], saved_ids: [`$${who}.saved`], items: [`$${who}.saved`], key: 'project-priority-v2', value: { probe: true }, action: 'get', command: { action: 'get' },
       date: '$today', from: '$today', to: '$today', status: 'open', done: true, path: 'Knowledge/x.md', payload: {}, input: {}, filters: {}, target: 'zh', recipe: 'default',
       column: 'today', priority: 1, note: 'probe', judgment: 'keep', event_uuid: '$uuid', event_id: `$${who}.event`, client_event_uuid: '$uuid', expected_version: 0, expected_revision: '$uuid',
@@ -90,7 +92,8 @@ export const OVERRIDES = {
   '/api/knowledge/search': { GET: { control: { query: { q: '$B.secret' }, expect: '$B.title' } }, POST: { control: { body: { q: '$B.secret', query: '$B.secret' }, expect: '$B.title' } } },
   '/api/knowledge/activity': { GET: { control: { query: { from: '$today', to: '$today' }, expect: 'status' } } },
   '/api/knowledge-save': { POST: {
-    body: { type: 'url', content: '$A.url', channel: 'manual', title: '$A.title' },
+    // A's URL only: a title in the response can then only have come from A's stored record.
+    body: { type: 'url', content: '$A.url', channel: 'manual' },
     control: { body: { type: 'url', content: 'https://bravo-own.synthetic.test/$B.nonce', channel: 'manual', title: 'bravo own save' }, expect: 'status' },
   } },
   // Reader commands (reader-api.js commandPayload): complete|reopen|progress with event_uuid + expected_version.
