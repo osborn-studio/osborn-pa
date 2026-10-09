@@ -94,7 +94,7 @@ export const OVERRIDES = {
     control: { body: { type: 'url', content: 'https://bravo-own.synthetic.test/$B.nonce', channel: 'manual', title: 'bravo own save' }, expect: 'status' },
   } },
   // Reader commands (reader-api.js commandPayload): complete|reopen|progress with event_uuid + expected_version.
-  '/api/knowledge/items/[id]/reading': { PUT: { params: { id: '$A.item' }, body: { action: 'complete', event_uuid: '$uuid', expected_version: 0 },
+  '/api/knowledge/items/[id]/reading': { PUT: { params: { id: '$A.item' }, body: { action: 'complete', event_uuid: '$uuid', expected_version: 1 }, // A's fixture reader_state row is at row_version 1
     control: { params: { id: '$B.item' }, body: { action: 'complete', event_uuid: '$uuid', expected_version: 1 }, expect: 'status' } } }, // the fixture reader_state row starts at row_version 1
   '/api/knowledge/items/[id]/value': {
     PUT: { params: { id: '$A.item' }, body: { phase: 'after_read', value: 50, event_uuid: '$uuid', expected_version: 0 },
