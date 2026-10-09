@@ -35,7 +35,7 @@ export default function OutcomeReport() {
       {!r && !state.error && <p role="status">正在生成报告…</p>}
       {r && <>
         <section aria-label="进度">
-          <p style={{ margin: 0 }}>盲标成对 <strong>{r.progress.paired_blind} / {r.progress.target}</strong> 篇 · 读前 {r.progress.before} · 读后 {r.progress.after} · 成对 {r.progress.paired}</p>
+          <p style={{ margin: 0 }}>盲标成对 <strong>{r.progress.paired_blind} / {r.progress.target}</strong> 篇 · 读前 {r.progress.before} · 读后 {r.progress.after} · 成对 {r.progress.paired}{r.progress.too_quick ? ` · 过快未计入 ${r.progress.too_quick}（读后距读前不足 1 分钟）` : ''}</p>
           <p role="note" style={{ margin: '4px 0 0', fontSize: 13 }}>{r.note}</p>
         </section>
         <section aria-label="读前判断与 Brain 结论">

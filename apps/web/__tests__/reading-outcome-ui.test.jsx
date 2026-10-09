@@ -93,6 +93,7 @@ it('renders the calibration report with progress and the insufficient-sample not
   await flush();
   expect(calls[0]).toEqual({ action: 'report' });
   expect(host.textContent).toContain('盲标成对 1 / 20');
+  expect(host.textContent).not.toContain('过快未计入');
   expect(host.querySelector('[role="note"]').textContent).toMatch(/样本不足/);
   expect(host.textContent).toContain('相关性');
 });
@@ -238,4 +239,30 @@ it('consumes the labelling link once, so switching the mode off later sticks', a
     expect(localStorage.getItem(LABELLING_KEY)).toBe('off');
     expect(host.querySelectorAll('[data-verdict]').length).toBe(2);
   } finally { window.history.pushState({}, '', '/'); }
+});
+
+it('says when an after label came too soon to count, and not once it counts', async () => {
+  const before_at = '2026-10-09T06:00:00Z';
+  let afterAt = '2026-10-09T06:00:03Z';
+  stubFetch(body => reply({ ok: true, counts, outcome: body.action === 'get'
+    ? { before_label: 'skim', before_blind: true, before_at, after_label: null, after_flags: [] }
+    : { before_label: 'skim', before_blind: true, before_at, after_label: body.label, after_flags: body.flags, after_at: afterAt } }));
+  await act(async () => root.render(<ReadingOutcome savedId="s30" />));
+  await flush();
+  await click(button('有用'));
+  expect(host.querySelector('[data-too-quick]')?.textContent).toMatch(/不足 1 分钟/);
+  afterAt = '2026-10-09T06:05:00Z';
+  await click(button('一般'));
+  expect(host.querySelector('[data-too-quick]')).toBeNull();
+});
+
+it('the calibration page shows how many pairs were too quick to count', async () => {
+  const { default: OutcomeReport } = await import('../components/knowledge/OutcomeReport.jsx');
+  const { buildOutcomeReport } = await import('../app/api/lib/knowledge/outcome-report.js');
+  const report = buildOutcomeReport([{ before_label: 'skim', before_blind: true, before_at: '2026-10-09T06:00:00Z', before_verdict: null, after_label: 'useful', after_flags: [], after_at: '2026-10-09T06:00:02Z' }]);
+  stubFetch(() => reply({ report }));
+  await act(async () => root.render(<OutcomeReport />));
+  await flush();
+  expect(host.textContent).toContain('盲标成对 0 / 20');
+  expect(host.textContent).toContain('过快未计入 1');
 });
