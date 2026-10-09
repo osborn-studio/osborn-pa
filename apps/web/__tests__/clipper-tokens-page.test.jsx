@@ -54,7 +54,8 @@ describe('ClipperTokens two states', () => {
     expect(link.getAttribute('href')).toBe(buildBookmarklet('https://osbornpa.com', plaintext));
     expect(host.querySelector('textarea[aria-label="书签 URL"]').value).toContain(plaintext);
     expect(host.querySelector('input[aria-label="剪藏凭据"]').value).toBe(plaintext);
-    expect(host.querySelector('input[aria-label="API URL"]').value).toBe('https://osbornpa.com/api/knowledge-save');
+    // The Chrome/Safari extensions append /api/knowledge-save themselves (popup.js normalizeDestination).
+    expect(host.querySelector('input[aria-label="API URL"]').value).toBe('https://osbornpa.com');
     expect(request.mock.calls[2][0]).toBe('/api/settings/clipper-tokens'); // refreshed list
     expect(host.textContent).toContain('Chrome');
   });

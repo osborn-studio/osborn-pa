@@ -125,8 +125,8 @@ export default function ClipperTokens({ principal, appUrl: initialAppUrl = '', r
           </details>
           <details style={{ marginTop: 8 }}>
             <summary>Chrome / Safari 扩展设置</summary>
-            <p style={S.muted}>API URL</p>
-            <input readOnly value={`${appUrl}/api/knowledge-save`} style={{ ...S.code, marginTop: 0 }} aria-label="API URL" />
+            <p style={S.muted}>API URL（扩展自己会补上 /api/knowledge-save，只填站点地址）</p>
+            <input readOnly value={appUrl} style={{ ...S.code, marginTop: 0 }} aria-label="API URL" />
             <p style={S.muted}>凭据（填入扩展“API Token”）</p>
             <input readOnly value={issued.token} style={{ ...S.code, marginTop: 0 }} aria-label="剪藏凭据" />
           </details>
