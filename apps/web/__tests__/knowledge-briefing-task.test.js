@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const chatCompletion = vi.fn(async () => JSON.stringify({ items: [{ idx: 0, brief: '播报' }] }));
 vi.mock('../app/api/lib/knowledge/llm.js', () => ({ chatCompletion }));
 vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ privilegedAuth: async () => true }));
-vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveUserIdOrOwner: async () => ({ userId: 'u' }), buildScope: () => ({}) }));
+const USER = '00000000-0000-4000-8000-00000000000a';
+vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveUserIdOrOwner: async () => ({ userId: USER }), buildScope: () => ({}) }));
 vi.mock('../app/api/lib/user-settings.js', () => ({ getUserTimezone: async () => 'Asia/Shanghai' }));
 const rows = [
   { id: 'a', title: '中文标题', summary: '旧摘要', tags: [], created_at: new Date().toISOString() },
@@ -26,6 +27,7 @@ beforeEach(() => {
   signals.length = 0;
   service.rpc.mockImplementation(() => ({ abortSignal: (signal) => { signals.push(signal); return Promise.resolve({ data: sources, error: null }); } }));
   delete process.env.BRAIN_MACHINE_ENABLED;
+  process.env.OWNER_USER_ID = USER; // the machine flag is per user: value owner admits only OWNER_USER_ID
   delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN;
   store.clear();
 });
@@ -45,7 +47,7 @@ describe('briefing sources from the new store (knowledge loop item 7)', () => {
     await GET(new Request('https://pa.example/api/knowledge-briefing?mode=morning'));
     const [name, args] = service.rpc.mock.calls[0];
     expect(name).toBe('knowledge_briefing_sources');
-    expect({ ...args, p_saved: [...args.p_saved].sort() }).toEqual({ p_user: 'u', p_saved: ['a', 'b'], p_machine: true });
+    expect({ ...args, p_saved: [...args.p_saved].sort() }).toEqual({ p_user: USER, p_saved: ['a', 'b'], p_machine: true });
     const prompt = chatCompletion.mock.calls[0][0].messages[1].content;
     expect(prompt).toMatch(/\] 标题: 中文标题\nBrain 摘要: Brain 的分析摘要/);
     expect(prompt).toMatch(/\] 标题: 第二篇\n正文: 第二篇的正文开头/);
@@ -56,7 +58,7 @@ describe('briefing sources from the new store (knowledge loop item 7)', () => {
   it('falls back to the Brain summary or body when the LLM brief is missing', async () => {
     chatCompletion.mockResolvedValueOnce(JSON.stringify({ items: [] }));
     const body = await (await GET(new Request('https://pa.example/api/knowledge-briefing?mode=evening'))).json();
-    expect(service.rpc).toHaveBeenCalledWith('knowledge_briefing_sources', { p_user: 'u', p_saved: ['a', 'b'], p_machine: false });
+    expect(service.rpc).toHaveBeenCalledWith('knowledge_briefing_sources', { p_user: USER, p_saved: ['a', 'b'], p_machine: false });
     expect(body.articles.map(a => [a.id, a.brief])).toEqual([['a', 'Brain 的分析摘要'], ['b', '第二篇的正文开头']]);
   });
 

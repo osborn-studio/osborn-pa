@@ -14,11 +14,15 @@ function db(replies) {
 }
 
 describe("autoAnalysisEnabled", () => {
-  it("needs both the machine and the explicit IMA standing authorization", () => {
-    expect(autoAnalysisEnabled({ BRAIN_MACHINE_ENABLED: "owner", BRAIN_AUTO_ANALYSIS: "ima" })).toBe(true);
-    expect(autoAnalysisEnabled({ BRAIN_MACHINE_ENABLED: "owner" })).toBe(false);
-    expect(autoAnalysisEnabled({ BRAIN_MACHINE_ENABLED: "owner", BRAIN_AUTO_ANALYSIS: "all" })).toBe(false);
-    expect(autoAnalysisEnabled({ BRAIN_AUTO_ANALYSIS: "ima" })).toBe(false);
+  it("needs both the machine and the explicit IMA standing authorization, for the owner", async () => {
+    const on = { BRAIN_MACHINE_ENABLED: "owner", BRAIN_AUTO_ANALYSIS: "ima", OWNER_USER_ID: OWNER };
+    expect(await autoAnalysisEnabled(OWNER, on)).toBe(true);
+    expect(await autoAnalysisEnabled(OWNER, { ...on, BRAIN_AUTO_ANALYSIS: undefined })).toBe(false);
+    expect(await autoAnalysisEnabled(OWNER, { ...on, BRAIN_AUTO_ANALYSIS: "all" })).toBe(false);
+    expect(await autoAnalysisEnabled(OWNER, { ...on, BRAIN_MACHINE_ENABLED: undefined })).toBe(false);
+    // Per-user flags (feature-flag.js): another user is not covered by the owner's standing authorization.
+    expect(await autoAnalysisEnabled("00000000-0000-4000-8000-00000000000b", on)).toBe(false);
+    expect(await autoAnalysisEnabled(null, on)).toBe(false);
   });
 });
 

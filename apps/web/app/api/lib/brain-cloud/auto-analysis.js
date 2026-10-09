@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto';
 import { currentBrainModel } from './model.js';
+import { featureEnabled } from '../auth/feature-flag.js';
 
 // Standing owner authorization (owner decision 2026-09-28): every article newly imported by the
 // IMA connector is enqueued for cloud analysis without a Reader click. It is explicit and
 // revocable configuration — BRAIN_AUTO_ANALYSIS=ima — and covers only the connector import path;
 // historical articles and other channels still need the per-article Reader authorization.
 // The budget ledger and max_jobs on the cloud worker remain the spending limits.
+// Both switches are per-user feature flags (feature-flag.js): brain_machine and brain_auto_analysis.
 
-export function autoAnalysisEnabled(env = process.env) {
-  return env.BRAIN_MACHINE_ENABLED === 'owner' && env.BRAIN_AUTO_ANALYSIS === 'ima';
+export async function autoAnalysisEnabled(userId, env = process.env) {
+  return (await featureEnabled('BRAIN_MACHINE_ENABLED', userId, env)) && (await featureEnabled('BRAIN_AUTO_ANALYSIS', userId, env));
 }
 
 /** A stable RFC 9562 v8 UUID per content revision: a retried delivery replays one authorization. */

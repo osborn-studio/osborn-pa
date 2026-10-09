@@ -1,4 +1,5 @@
 import {createHash,timingSafeEqual} from 'node:crypto';
+import {featureEnabled} from '../auth/feature-flag.js';
 import {BASELINE,CANDIDATE,REGISTRY,MANIFEST_HASH,runPolicy} from './policy.js';
 import {buildPolicyInput} from './service.js';
 import {exact,fail,uuid} from './state.js';
@@ -68,7 +69,7 @@ export function validateControlInput(v){
 }
 export function createControlHandler({env,service,pause}){return async request=>{
  try{
-  const c=env();if(c.BRAIN_POLICY_CONTROL_ENABLED!=='owner'||!uuid(c.OWNER_USER_ID))fail('CONTROL_DISABLED',503);
+  const c=env();if(!uuid(c.OWNER_USER_ID)||!(await featureEnabled('BRAIN_POLICY_CONTROL_ENABLED',c.OWNER_USER_ID,c)))fail('CONTROL_DISABLED',503);
   // Only a dedicated bearer. Browser sessions and worker credentials are not fallbacks.
   if(request.headers.has('cookie')||request.headers.has('origin'))fail('CONTROL_TOKEN_REQUIRED',403);
   const auth=request.headers.get('authorization')??'',expected=c.BRAIN_POLICY_CONTROL_TOKEN_SHA256??'';

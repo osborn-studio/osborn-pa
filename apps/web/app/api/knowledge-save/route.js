@@ -16,6 +16,7 @@ import {
 import { createCaptureEntryHandler, captureError } from "../lib/knowledge/capture-entry.js";
 import { importImaArticle } from "../lib/knowledge/ima-import.js";
 import { autoAnalysisEnabled, autoAnalyzeSaved } from "../lib/brain-cloud/auto-analysis.js";
+import { observePrincipal } from "../lib/auth/principal-observation.js";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 
 const captureEntry = createCaptureEntryHandler();
@@ -53,6 +54,8 @@ export async function POST(request) {
   }
   // Auth: the IMA connector's scoped token, or the capture tokens.
   const imaConnector = imaConnectorBearer(request);
+  // The scoped IMA credential never enters the resolver, so its retirement statistics are emitted here.
+  if (imaConnector) observePrincipal(request, "legacy_ima");
   if (!imaConnector && !auth(request)) {
     return withCors(NextResponse.json({ error: "Unauthorized" }, { status: 401 }));
   }
@@ -103,7 +106,7 @@ export async function POST(request) {
     }
     // Standing owner authorization: a newly imported IMA article is analyzed without a Reader
     // click. The import has committed; the enqueue outcome is additive and never changes it.
-    if (imaConnector && result?.status === "queued" && autoAnalysisEnabled()) {
+    if (imaConnector && result?.status === "queued" && (await autoAnalysisEnabled(userId))) {
       result.analysis = await autoAnalyzeSaved({ db, userId, savedId: result.id });
     }
     return withCors(NextResponse.json(result));
