@@ -26,9 +26,12 @@ function user(tag) {
     goalTitle: `${secret} goal`, taskTitle: `${secret} task`, eventTitle: `${secret} event`, journal: `${secret} journal narrative`, workspaceName: `${secret} workspace`,
     stateMarker: `${secret} state`, settingMarker: `${secret} setting`, token: `${tag}${nonce}`.padEnd(43, 'x').slice(0, 43), channelId: `${secret}-telegram`,
     goal: randomUUID(), task: randomUUID(), event: randomUUID(), job: randomUUID(), device: randomUUID(), grant: randomUUID(), request: randomUUID(), workspace: randomUUID(),
+    energy: randomUUID(), review: randomUUID(),
     apiToken: randomUUID(), saved: null, item: null, revision: null, canonical: null,
   };
 }
+
+const secretOf = u => `${u.tag}-secret-${u.nonce}`;
 
 /** Strings that identify A's data and must never be visible to B (case-insensitive). `needle` is excluded on purpose. */
 export function markersOf(u) {
@@ -42,7 +45,7 @@ export function markersOf(u) {
  * payloads such as job status); refusal payloads are excluded because they may legitimately echo the input.
  */
 export function identifiersOf(u) {
-  return [u.saved, u.item, u.revision, u.job, u.grant, u.device, u.goal, u.task, u.event, u.workspace, u.request, u.canonical, u.apiToken].filter(Boolean).map(m => m.toLowerCase());
+  return [u.saved, u.item, u.revision, u.job, u.grant, u.device, u.goal, u.task, u.event, u.workspace, u.request, u.canonical, u.apiToken, u.energy, u.review].filter(Boolean).map(m => m.toLowerCase());
 }
 
 export function containsMarker(text, markers) {
@@ -70,9 +73,11 @@ export function seedUsers(db) {
       INSERT INTO public.api_tokens(id,user_id,name,token_hash,kind,label) VALUES (${q(u.apiToken)},${q(u.id)},'clipper',${q(sha256(u.token))},'clipper','synthetic');
       INSERT INTO public.channel_identities(user_id,channel,external_id) VALUES (${q(u.id)},'telegram',${q(u.channelId)});
       INSERT INTO public.workspace(id,owner_id,name) VALUES (${q(u.workspace)},${q(u.id)},${q(u.workspaceName)});
+      INSERT INTO public.energy_entries(id,user_id,date,kind,value,note) VALUES (${q(u.energy)},${q(u.id)},current_date,'energy',5,${q(`${secretOf(u)} energy note`)});
       INSERT INTO public.workspace_member(workspace_id,user_id,role) VALUES (${q(u.workspace)},${q(u.id)},'admin');
       INSERT INTO pa_materializer_private.device_grant(token_hash,user_id,device_id,capture_epoch,not_before,expires_at)
         VALUES (${q(sha256(`device-${u.tag}`))},${q(u.id)},${q(u.device)},1,now()-interval '1 hour',now()+interval '30 days');`);
+    // A review item that points at the user's article (seeded below once the saved id exists) is added after the import.
     // One article per user through the real legacy import (saved_urls → content_item → revision).
     const saved = randomUUID();
     db.sql(`INSERT INTO public.saved_urls(id,user_id,url,title,content) VALUES (${q(saved)},${q(u.id)},${q(u.url)},${q(u.title)},${q(u.body)})`);
@@ -88,7 +93,8 @@ export function seedUsers(db) {
       INSERT INTO public.knowledge_reader_state(user_id,item_id,opened_at) VALUES (${q(u.id)},${q(u.item)},now());
       INSERT INTO brain_machine_private.job(id,user_id,saved_id,pins,model,recipe,authorized_at,expires_at,state)
         VALUES (${q(u.job)},${q(u.id)},${q(saved)},${qj({ saved_id: saved, item_id: u.item, revision_id: u.revision, capture_epoch: 1, workspace_id: null })},'deepseek-flash','pa-brain-machine/1',now(),now()+interval '1 day','pending');
-      INSERT INTO public.pa_bridge_grant(user_id,grant_id,source_id,policy,processing_grant) VALUES (${q(u.id)},${q(u.grant)},${q(saved)},'{}','{}');`);
+      INSERT INTO public.pa_bridge_grant(user_id,grant_id,source_id,policy,processing_grant) VALUES (${q(u.id)},${q(u.grant)},${q(saved)},'{}','{}');
+      INSERT INTO public.review_items(id,user_id,lane,source_type,source_id,reason) VALUES (${q(u.review)},${q(u.id)},'knowledge','saved_url',${q(saved)},${q(`${secretOf(u)} review reason`)});`);
   }
   const skipped = seedGeneric(db, [A, B]);
   return { A, B, skipped };
