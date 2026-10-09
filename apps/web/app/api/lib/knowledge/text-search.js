@@ -52,7 +52,7 @@ export async function semanticHits(db, userId, query, { exclude = new Set(), fil
   const q = typeof query === "string" ? query.trim() : "";
   if (!q || q.length > 200) return [];
   const signal = AbortSignal.timeout(SEMANTIC_DEADLINE_MS);
-  const vector = await embed(q, { signal });
+  const vector = await embed(q, { signal, userId });
   if (!Array.isArray(vector) || vector.length === 0) return [];
   const p_filters = Object.fromEntries(FILTER_KEYS.filter((k) => typeof filters[k] === "string" && filters[k] !== "").map((k) => [k, filters[k]]));
   const request = db.rpc("knowledge_semantic_search", {

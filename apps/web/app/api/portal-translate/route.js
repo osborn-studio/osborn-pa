@@ -4,6 +4,7 @@
 
 import { NextResponse } from "next/server";
 import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
 import { complete } from "../lib/llm/client.js";
 
 const GLOSSARY = {
@@ -18,6 +19,8 @@ export async function POST(request) {
   if (!(await privilegedAuth(request))) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  // Billed tenant (spend admission): the principal the gate accepted; the gate is unchanged.
+  const { userId } = await resolveAuthorizedUser(request);
   try {
     const { text, from, to } = await request.json();
 
@@ -46,9 +49,9 @@ export async function POST(request) {
 
     let translated;
     try {
-      translated = (await complete({ task: "portal_translate", signal: request.signal, messages: [{ role: "system", content: systemPrompt }, { role: "user", content: text }] })).text;
+      translated = (await complete({ task: "portal_translate", signal: request.signal, userId, messages: [{ role: "system", content: systemPrompt }, { role: "user", content: text }] })).text;
     } catch (error) {
-      return NextResponse.json({ error: error.code || "LLM_FAILED" }, { status: error.code === "LLM_NOT_CONFIGURED" ? 503 : 502 });
+      return NextResponse.json({ error: error.code || "LLM_FAILED" }, { status: error.spend ? error.status : error.code === "LLM_NOT_CONFIGURED" ? 503 : 502 });
     }
 
     return NextResponse.json({ translated });

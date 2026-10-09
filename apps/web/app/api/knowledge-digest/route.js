@@ -5,6 +5,7 @@
 import { NextResponse } from "next/server";
 import { getWeeklyStats } from "../lib/knowledge/supabase.js";
 import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
+import { telegramDestination } from "../lib/channel-binding.js";
 
 export async function GET(request) {
   // Auth (fail-closed): Vercel cron sends CRON_SECRET (query or bearer);
@@ -55,15 +56,30 @@ export async function GET(request) {
 
     const message = lines.join("\n");
 
+    // Deliver only to the user's verified Telegram binding (second-user design §3.4, I6). The
+    // TELEGRAM_CHAT_ID env fallback applies to the owner only, and only while the owner has no
+    // binding row; a non-owner without a verified binding is skipped and counted, never sent to
+    // the owner's chat.
+    let destination = null;
+    try {
+      destination = await telegramDestination(userId, process.env);
+    } catch {
+      console.warn("[knowledge-digest] skipped=1 reason=binding_unavailable");
+      return NextResponse.json({ ok: true, articles: articles.length, skipped: "binding_unavailable" });
+    }
+    if (!destination) {
+      console.warn("[knowledge-digest] skipped=1 reason=no_channel_binding");
+      return NextResponse.json({ ok: true, articles: articles.length, skipped: "no_channel_binding" });
+    }
+
     // Send via Telegram
     const botToken = process.env.TELEGRAM_BOT_TOKEN;
-    const chatId = process.env.TELEGRAM_CHAT_ID;
-    if (botToken && chatId) {
+    if (botToken) {
       await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          chat_id: chatId,
+          chat_id: destination.chatId,
           text: message,
           parse_mode: "Markdown",
         }),

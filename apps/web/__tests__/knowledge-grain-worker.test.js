@@ -35,15 +35,16 @@ describe("runGrainWorker", () => {
     const db = fakeDb([jobOf(1), jobOf(2)]);
     const d = deps();
     const out = await runGrainWorker(db, d);
-    expect(out).toEqual({ claimed: 2, done: 2, skipped: 0, retried: 0, lost: 0 });
+    expect(out).toEqual({ claimed: 2, done: 2, skipped: 0, retried: 0, deferred: 0, lost: 0 });
     const claim = db.calls.find(([n]) => n === "knowledge_grain_jobs_claim")[1];
     expect(claim).toMatchObject({ p_limit: 3, p_daily_cap: 500 });
     expect(claim.p_lease_seconds).toBeGreaterThanOrEqual(60);
     const done = db.calls.filter(([n]) => n === "knowledge_grain_job_complete").map(([, a]) => a);
     expect(done[0]).toEqual({ p_user: "u", p_item: "i1", p_token: "t1", p_outcome: "done",
       p_grains: [{ kind: "claim", text: "事实一", quote: null, embedding: vec() }, { kind: "data", text: "事实二", quote: "原文", embedding: vec() }] });
-    expect(d.extract).toHaveBeenCalledWith({ title: "T1", content: body }, expect.objectContaining({ usage: expect.any(Object), signal: expect.any(AbortSignal) }));
-    expect(d.embed).toHaveBeenCalledWith(["事实一", "事实二"], expect.objectContaining({ usage: expect.any(Object), signal: expect.any(AbortSignal) }));
+    // The job's owner is the billed tenant for extraction and embedding (second-user design §3.5).
+    expect(d.extract).toHaveBeenCalledWith({ title: "T1", content: body }, expect.objectContaining({ usage: expect.any(Object), signal: expect.any(AbortSignal), userId: "u" }));
+    expect(d.embed).toHaveBeenCalledWith(["事实一", "事实二"], expect.objectContaining({ usage: expect.any(Object), signal: expect.any(AbortSignal), userId: "u" }));
   });
 
   it("records a short body as skipped without calling the model", async () => {

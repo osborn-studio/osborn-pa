@@ -21,6 +21,7 @@ function recordLLMCall(event) {
 
 // ── 统一客户端适配（PA 可配置大语言模型，设计 §6）────────────────────────────────
 // 调用方只传任务名；模型、温度、输出上限、超时由 /settings/llm 的任务配置决定。
+// userId 是计费租户（second-user design §3.5）：没有租户的调用被统一客户端拒绝（SPEND_LIMIT_MISSING）。
 
 export const extractJSON = extract;
 export const isRefusal = refusal;
@@ -29,11 +30,11 @@ export const isRefusal = refusal;
  * Adapter over the unified client (design §6). Return shape unchanged:
  * { ok, data, raw, provider } on success, { ok:false, error } otherwise.
  */
-export async function callLLM({ task, system, user, context = [], signal, usage } = {}) {
+export async function callLLM({ task, system, user, context = [], signal, usage, userId } = {}) {
   if (!task) return { ok: false, error: "LLM_TASK_REQUIRED" };
   const messages = [{ role: "system", content: system }, ...context, { role: "user", content: user }];
   try {
-    const r = await complete({ task, messages, signal, usage });
+    const r = await complete({ task, messages, signal, usage, userId });
     recordLLMCall({ fn: "callLLM", task, provider: r.provider, model: r.model, ok: true });
     return { ok: true, data: r.json ?? null, raw: r.text, provider: r.provider };
   } catch (error) {
@@ -43,9 +44,9 @@ export async function callLLM({ task, system, user, context = [], signal, usage 
 }
 
 /** Adapter: returns the raw string, throws on failure (knowledge pipeline semantics). */
-export async function chatCompletion({ task, messages, signal, usage } = {}) {
+export async function chatCompletion({ task, messages, signal, usage, userId } = {}) {
   if (!task) throw new Error("LLM_TASK_REQUIRED");
-  const r = await complete({ task, messages, signal, usage });
+  const r = await complete({ task, messages, signal, usage, userId });
   recordLLMCall({ fn: "chatCompletion", task, provider: r.provider, model: r.model, ok: true });
   return r.text;
 }

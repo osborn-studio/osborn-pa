@@ -52,6 +52,9 @@ export default function KnowledgePage() {
   const [activeCorpusState, setActiveCorpusState] = useState('');
   const [activeActionState, setActiveActionState] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  // Spend admission (second-user design §3.5): when the embedding quota is used up the list keeps
+  // its keyword hits and the server says why the semantic half is missing.
+  const [semanticQuota, setSemanticQuota] = useState(null);
   const [searchInput, setSearchInput] = useState('');
   // Active workspace (from the switcher). Only ORG workspaces filter the list;
   // personal keeps the full library. Compare by id so the fetch memo is stable.
@@ -108,6 +111,7 @@ export default function KnowledgePage() {
       if (!res.ok) throw new Error('fail');
       const data = await res.json();
       setArticles(data.articles || []);
+      setSemanticQuota(data.search?.semantic_quota || null);
       setTotal(data.total || 0);
       setPages(data.pages || 1);
       setFilters(data.filters || { tags: [], folders: [] });
@@ -293,6 +297,11 @@ export default function KnowledgePage() {
 
         {/* Article list */}
         <div style={S.listScroll}>
+          {searchQuery && semanticQuota && !loading ? (
+            <div data-testid="semantic-quota" role="status" style={{ margin: '8px 12px 0', padding: '6px 10px', borderRadius: 6, background: '#fff7e6', color: '#8a5a00', fontSize: 12 }}>
+              {semanticQuota.message || '今日额度已用完'}：只显示关键词匹配，语义相关文章明天恢复。
+            </div>
+          ) : null}
           {loading ? (
             <div style={S.empty}>加载中...</div>
           ) : articles.length === 0 ? (

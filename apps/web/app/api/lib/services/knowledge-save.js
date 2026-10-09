@@ -349,7 +349,7 @@ export async function saveKnowledge(payload, deps = {}) {
       extracted = deps.preExtracted ?? await extract(content);
     }
 
-    const classification = await classify({ title: extracted.title, content: extracted.content }, { signal });
+    const classification = await classify({ title: extracted.title, content: extracted.content }, { signal, userId });
     const proposedFolder = extracted.source_type === "bookmark" && classification.folder !== "00-inbox"
       ? "00-inbox"
       : classification.folder;
@@ -443,8 +443,8 @@ export async function saveKnowledge(payload, deps = {}) {
     };
   }
 
-  const title = await titleFor(content, { signal });
-  const classification = await classify({ title, content }, { signal });
+  const title = await titleFor(content, { signal, userId });
+  const classification = await classify({ title, content }, { signal, userId });
   const proposedFolder = classification.folder;
   const tags = classification.tags;
   const summary = classification.one_line_summary;

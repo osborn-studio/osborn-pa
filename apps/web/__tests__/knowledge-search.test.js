@@ -108,11 +108,20 @@ describe("knowledge-list route wiring", () => {
   });
   it("appends semantically related articles after the keyword hits, falling back to keyword-only on failure", () => {
     expect(SRC).toMatch(/semanticHits\(serviceDb, userId, q, \{ filters: searchFilters, machine, exclude:/);
-    expect(SRC).toMatch(/catch \{ semantic = \[\]; \}/);
+    // Any failure keeps keyword-only results; a spend refusal is additionally reported (§3.5).
+    expect(SRC).toMatch(/catch \(error\) \{ semantic = \[\]; if \(error\?\.spend\) semanticQuota = /);
+    expect(SRC).toMatch(/semantic_quota: semanticQuota/);
     expect(SRC).toMatch(/searchHits = \[\.\.\.lexicalHits, \.\.\.semantic\]/);
   });
   it("labels semantic matches in the Reader list", () => {
     const item = readFileSync(new URL("../components/knowledge/ListItem.jsx", import.meta.url), "utf8");
     expect(item).toMatch(/semantic: '语义相关'/);
+  });
+  it("shows why the semantic half is missing when the embedding quota is used up (design §3.5)", () => {
+    const page = readFileSync(new URL("../app/knowledge/page.js", import.meta.url), "utf8");
+    expect(page).toMatch(/setSemanticQuota\(data\.search\?\.semantic_quota \|\| null\)/);
+    expect(page).toMatch(/searchQuery && semanticQuota && !loading/);
+    expect(page).toMatch(/data-testid="semantic-quota" role="status"/);
+    expect(page).toMatch(/semanticQuota\.message \|\| '今日额度已用完'/);
   });
 });

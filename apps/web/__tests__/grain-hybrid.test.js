@@ -46,7 +46,7 @@ describe("searchGrainsVector", () => {
     const embed = vi.fn().mockResolvedValue([0.1, 0.2, 0.3]);
     const out = await searchGrainsVector("query text", { userId: "u9" }, { limit: 5, embed });
 
-    expect(embed).toHaveBeenCalledWith("query text");
+    expect(embed).toHaveBeenCalledWith("query text", { userId: "u9" });   // the searcher pays for the query embedding
     const call = state.calls.find((c) => c.name === "search_grains_vector");
     expect(call.params.p_user_id).toBe("u9");
     expect(call.params.p_embedding).toBe("[0.1,0.2,0.3]"); // pgvector text literal
