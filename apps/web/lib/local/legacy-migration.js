@@ -240,7 +240,7 @@ async function legacyGeneration(legacy, { create = true } = {}) {
 }
 const bodyOf = (row) => { const b = row?.request?.body; return b == null ? null : typeof b === 'string' ? b : JSON.stringify(b); };
 
-async function copyLegacyOutbox(db, userId) {
+async function copyLegacyOutbox(db, userId, { _afterCopy } = {}) {
   if (!(await legacyDbExists())) return 0;
   const legacy = openLegacyDb();
   if (!legacy) return 0;
@@ -248,6 +248,7 @@ async function copyLegacyOutbox(db, userId) {
     await legacy.open();
     const generation = await legacyGeneration(legacy);
     const rows = (await legacy.table('outbox').filter((r) => r.status !== 'synced').toArray()).sort((a, b) => a.seq - b.seq);
+    const snapshot = rows.map((r) => ({ seq: r.seq, body: bodyOf(r), status: r.status }));
     await db.transaction('rw', db.table('outbox'), db.table('meta'), async () => {
       // Another tab may have copied first; transactions on this database serialize, so this check is decisive.
       if (await db.table('meta').get(META_KEY)) return;
@@ -272,16 +273,35 @@ async function copyLegacyOutbox(db, userId) {
       await db.table('outbox').bulkAdd(rows);
       await db.table('meta').put({ key: META_KEY, stage: STAGES.copied, copied: rows.length, legacy_generation: generation, copied_at: new Date().toISOString() });
     });
-    // Durably copied: remove exactly these rows from the source. Anything an old tab writes later has
-    // a new seq and is picked up by the next reconcile; nothing is ever removed before being copied.
-    await drainCopiedLegacyRows(legacy, rows.map((r) => r.legacy_seq));
+    if (typeof _afterCopy === 'function') await _afterCopy(); // test seam: an old tab acting between copy and drain
+    // Durably copied: remove exactly these rows from the source, each only if it is still the row we
+    // copied. Anything an old tab writes later has a new seq, and a row it changed meanwhile stays for
+    // the next reconcile; nothing is ever removed before being copied.
+    await drainCopiedLegacyRows(legacy, snapshot);
     return rows.length;
   } finally { legacy.close(); }
 }
 
-async function drainCopiedLegacyRows(legacy, seqs) {
-  if (!seqs.length) return;
-  try { await legacy.table('outbox').bulkDelete(seqs); } catch { /* re-reconciled by identity on the next run */ }
+/**
+ * Delete the copied rows from the legacy outbox — inside one legacy write
+ * transaction, re-reading each row and deleting it only when payload and status
+ * still equal the snapshot we copied. An old tab's dedupe merge can update a row
+ * in place (same seq, newer payload); such a row is left for reconciliation,
+ * which updates or re-imports our copy before draining it.
+ */
+async function drainCopiedLegacyRows(legacy, snapshot) {
+  if (!snapshot.length) return 0;
+  try {
+    return await legacy.transaction('rw', legacy.table('outbox'), async () => {
+      let deleted = 0;
+      for (const snap of snapshot) {
+        const current = await legacy.table('outbox').get(snap.seq);
+        if (!current) continue;
+        if (bodyOf(current) === snap.body && current.status === snap.status) { await legacy.table('outbox').delete(snap.seq); deleted += 1; }
+      }
+      return deleted;
+    });
+  } catch { return 0; } // re-reconciled by identity on the next run
 }
 
 /**
@@ -306,7 +326,7 @@ export async function runLegacyMigration(options = {}) {
 const TRANSPORT_FAILURE = /failed to fetch|load failed|networkerror|network request failed|fetch failed|timed out|timeout|ECONN|ENOTFOUND/i;
 export function isTransportFailure(message) { return TRANSPORT_FAILURE.test(String(message || '')); }
 
-async function migrate({ userId, replay, storage }) {
+async function migrate({ userId, replay, storage, _afterCopy }) {
   storage = storeOf(storage);
   const db = getDbForUser(userId);
   if (!db) return { status: 'unavailable', quarantined: 0, copied: 0 };
@@ -326,7 +346,7 @@ async function migrate({ userId, replay, storage }) {
       await db.table('meta').put({ key: META_KEY, stage: STAGES.done, copied: 0, quarantined: 0, done_at: new Date().toISOString() });
       return { status: 'none', quarantined: 0, copied: 0 };
     }
-    const copied = await copyLegacyOutbox(db, userId);
+    const copied = await copyLegacyOutbox(db, userId, { _afterCopy });
     meta = await db.table('meta').get(META_KEY);
     if (!meta) { // no legacy database: only unsuffixed keys to handle
       meta = { key: META_KEY, stage: STAGES.copied, copied, copied_at: new Date().toISOString() };
@@ -527,7 +547,7 @@ async function reconcileLateLegacyWrites(db, userId) {
       if (late || !sameGeneration) {
         await db.table('meta').put({ ...meta, key: META_KEY, stage: late ? STAGES.copied : meta.stage, legacy_generation: generation, copied: (meta.copied || 0) + late, late: (meta.late || 0) + late, late_at: late ? stamp : meta.late_at });
       }
-      drained = legacyRows.filter((r) => additions.includes(r) || ours.has(r.seq)).map((r) => r.seq);
+      drained = legacyRows.filter((r) => additions.includes(r) || ours.has(r.seq)).map((r) => ({ seq: r.seq, body: bodyOf(r), status: r.status }));
     });
     await drainCopiedLegacyRows(legacy, drained);
   } finally { legacy.close(); }
