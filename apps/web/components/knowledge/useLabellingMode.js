@@ -24,6 +24,11 @@ export function markVerdictSeen(savedId) {
 export function useLabellingMode() {
   const [on, setOn] = useState(null);
   useEffect(() => {
+    // `?labelling=on` (the calibration page's "开始盲标" link) switches the mode on before the
+    // first render resolves, so no verdict badge is ever shown on the way into the Reader.
+    try {
+      if (new URLSearchParams(window.location.search).get('labelling') === 'on') window.localStorage.setItem(LABELLING_KEY, 'on');
+    } catch { /* convenience only */ }
     const sync = () => setOn(read());
     sync();
     window.addEventListener(EVENT, sync);
