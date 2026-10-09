@@ -232,6 +232,8 @@ jobs:
         run: node apps/web/scripts/test-life-horizon-db.mjs
       - name: Policy learning PostgreSQL gates
         run: node apps/web/scripts/test-brain-learning-db.mjs
+      - name: Per-user spend accounting PostgreSQL gates
+        run: node apps/web/scripts/test-user-spend-db.mjs
       - name: Review source states in browser
         run: node apps/web/scripts/test-review-source-browser.mjs
       - name: Life Horizon CLI compatibility
