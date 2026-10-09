@@ -6,6 +6,8 @@
 //                     refused (error / ok:false) | empty (no A marker) | leak (A marker, or one of A's object ids in a
 //                     successful result unless the registry's `echoes` names the key that reflects the request) | mutated
 //   rpc:<sig>:control as service_role with B's own ids, only where the registry defines `control` (must succeed without any A marker)
+//   rpc:<sig>:session authenticated-audience functions called with B's JWT claims while every user argument
+//                     claims A and every id is A's (forged actor): same outcomes as the probe
 //   rpc:cross-user-grain  the §3.1 scenario: a B-owned grain pointing at A's article must be refused
 // Functions without a user parameter are only grant-checked; their registry entry carries the review note.
 import { readFile } from 'node:fs/promises';
@@ -52,7 +54,7 @@ export function defaultArgument(arg, who) {
     if (/^p_(channel)$/.test(name)) return 'manual';
     if (/^p_(url_norm|url)$/.test(name)) return `${w}.url`;
     if (/^p_(embedding)$/.test(name)) return who === 'A' ? '$vector.alpha' : '$vector.bravo';
-    return `${w}.secret`;
+    return 'probe'; // free text (labels, notes): never a marker, so an echoed input is not read as a leak
   }
   if (type === 'jsonb' || type === 'json') return { saved_id: `${w}.saved`, item_id: `${w}.item`, revision_id: `${w}.revision`, job_id: `${w}.job`, grant_id: `${w}.grant`, device_id: `${w}.device`, goal_id: `${w}.goal`, task_id: `${w}.task`, request_id: `${w}.request`, event_uuid: '$uuid', id: `${w}.saved` };
   if (/^(integer|bigint|smallint)$/.test(type)) return /^p_(limit|batch_size|lease_seconds|daily_cap|days|attempt_no|cap)$/.test(name) ? 10 : /epoch|version|expected/.test(name) ? 1 : 1;
@@ -78,12 +80,14 @@ const literal = (value, type) => {
  * target user (admin_* RPCs: p_actor + p_user), B is the actor and the probe targets A, so the case is
  * "B tries to administer A", not "an unknown actor is rejected". The control targets B itself.
  */
-function buildCall(fn, registryEntry, who, users, overrides = {}) {
+function buildCall(fn, registryEntry, who, users, overrides = {}, { forgeAs = null } = {}) {
   const names = fn.args.map(a => a.name);
   const actor = names.includes('p_actor') && names.some(n => n !== 'p_actor' && USER_PARAMS.includes(n)) ? 'p_actor' : null;
   const user = actor || userParam(fn);
   const args = fn.args.filter(a => a.mode === 'i' || a.mode === 'b');
   const values = args.map(arg => {
+    // Session probe: B's JWT names B, but every user-typed argument claims to be `forgeAs` (A).
+    if (forgeAs && USER_PARAMS.includes(arg.name) && arg.type === 'uuid') return literal(users[forgeAs].id, 'uuid');
     if (arg.name === user) return literal(users.B.id, 'uuid');
     if (actor && USER_PARAMS.includes(arg.name) && arg.type === 'uuid') return literal(users[who].id, 'uuid');
     const override = overrides[arg.name];
@@ -146,7 +150,7 @@ export async function runRpcLayer({ db, tables, A, B, log = () => {}, only = nul
   };
   for (const fn of functions) {
     const grantId = `rpc:grant:${fn.signature}`;
-    if (only && ![grantId, `rpc:${fn.signature}:probe`, `rpc:${fn.signature}:control`].some(id => id.includes(only))) continue;
+    if (only && ![grantId, `rpc:${fn.signature}:probe`, `rpc:${fn.signature}:control`, `rpc:${fn.signature}:session`].some(id => id.includes(only))) continue;
     const entry = registry[fn.signature];
     // Grants: service → neither API role; authenticated → signed-in users only (anon only when the registry
     // records the reviewed exception); internal → no API role unless it is a trigger function (not callable).
@@ -155,6 +159,15 @@ export async function runRpcLayer({ db, tables, A, B, log = () => {}, only = nul
     if (entry.audience === 'service') push(grantId, fn.authenticated_execute || fn.anon_execute ? 'exposed' : 'refused', grants);
     else if (entry.audience === 'authenticated') push(grantId, anonLeak ? 'exposed' : 'empty', `${grants}; by design: ${entry.reviewed || ''}`.trim());
     else push(grantId, (fn.authenticated_execute || anonLeak) && fn.returns !== 'trigger' ? 'exposed' : 'refused', `internal helper; ${grants}`);
+    // Authenticated-audience functions are also called with B's real database identity (request.jwt.claims
+    // = B, role authenticated) while every user argument claims A and every id is A's: the function must
+    // rely on auth.uid(), not on what the caller says about itself.
+    if (entry.audience === 'authenticated' && entry.probe !== false) {
+      const session = buildCall(fn, entry, 'A', users, entry.probe_args || {}, { forgeAs: 'A' });
+      const sessionId = `rpc:${fn.signature}:session`;
+      if (!session) push(sessionId, 'skipped', 'row-typed parameter; not callable generically');
+      else classifyProbe(sessionId, db.attempt(`\\set VERBOSITY verbose\n${db.as(B.id, 'authenticated', session)}`), entry);
+    }
     if (!userParam(fn) || entry.probe === false) continue;
     const probe = buildCall(fn, entry, 'A', users, entry.probe_args || {});
     const probeId = `rpc:${fn.signature}:probe`;

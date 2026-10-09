@@ -2322,16 +2322,31 @@
   "rpc:public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid):probe": {
     "status": "pass"
   },
+  "rpc:public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid):session": {
+    "status": "pass"
+  },
   "rpc:public.admin_register_service_principal(p_kind text, p_token_hash text, p_tenant_scope jsonb, p_label text, p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_register_service_principal(p_kind text, p_token_hash text, p_tenant_scope jsonb, p_label text, p_actor uuid):session": {
     "status": "pass"
   },
   "rpc:public.admin_revoke_feature(p_user uuid, p_feature text, p_actor uuid):probe": {
     "status": "pass"
   },
+  "rpc:public.admin_revoke_feature(p_user uuid, p_feature text, p_actor uuid):session": {
+    "status": "pass"
+  },
   "rpc:public.admin_revoke_service_principal(p_id uuid, p_actor uuid):probe": {
     "status": "pass"
   },
+  "rpc:public.admin_revoke_service_principal(p_id uuid, p_actor uuid):session": {
+    "status": "pass"
+  },
   "rpc:public.admin_set_spend_limit(p_user uuid, p_meter text, p_window text, p_limit_micro_cny bigint, p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_set_spend_limit(p_user uuid, p_meter text, p_window text, p_limit_micro_cny bigint, p_actor uuid):session": {
     "status": "pass"
   },
   "rpc:public.app_state_apply_operation(p_user_id uuid, p_key text, p_operation_id uuid, p_expected_revision uuid, p_create_only boolean, p_value jsonb):probe": {
@@ -2385,6 +2400,9 @@
     "status": "pass"
   },
   "rpc:public.has_feature(p_user uuid, p_feature text):probe": {
+    "status": "pass"
+  },
+  "rpc:public.issue_api_token(p_kind text, p_label text):session": {
     "status": "pass"
   },
   "rpc:public.knowledge_activity(p_user uuid, p_from date, p_to date):control": {
@@ -2560,6 +2578,24 @@
   "rpc:public.llm_test_reserve(p_actor uuid):probe": {
     "status": "pass"
   },
+  "rpc:public.my_workspace_ids():session": {
+    "status": "pass"
+  },
+  "rpc:public.my_writable_workspace_ids():session": {
+    "status": "pass"
+  },
+  "rpc:public.owner_default_app_state():session": {
+    "status": "pass"
+  },
+  "rpc:public.owner_default_calendar_events():session": {
+    "status": "pass"
+  },
+  "rpc:public.owner_default_goals():session": {
+    "status": "pass"
+  },
+  "rpc:public.owner_default_saved_urls():session": {
+    "status": "pass"
+  },
   "rpc:public.pa_bridge_canonical_body(p_user uuid, p_item uuid):control": {
     "status": "pass"
   },
@@ -2614,13 +2650,22 @@
   "rpc:public.pa_reader_pending(p_user uuid, p_workspace uuid, p_retry boolean):probe": {
     "status": "pass"
   },
+  "rpc:public.revoke_api_token(p_id uuid):session": {
+    "status": "pass"
+  },
   "rpc:public.search_grains(p_user_id uuid, p_query text, p_limit integer):probe": {
+    "status": "pass"
+  },
+  "rpc:public.search_grains(p_user_id uuid, p_query text, p_limit integer):session": {
     "status": "pass"
   },
   "rpc:public.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer):control": {
     "status": "pass"
   },
   "rpc:public.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer):probe": {
+    "status": "pass"
+  },
+  "rpc:public.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer):session": {
     "status": "pass"
   },
   "rpc:public.spend_admin_actor(p_actor uuid):probe": {
@@ -2634,6 +2679,10 @@
   },
   "rpc:public.spend_status(p_user uuid, p_meter text):probe": {
     "status": "pass"
+  },
+  "rpc:public.update_own_profile(p_display_name text, p_locale text, p_timezone text):session": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: unsupported locale | CONTEXT:  PL/pgSQL function public.update_own_profile(text,text,text) line 15 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
   },
   "table:app_state_fence_private.write_context:delete": {
     "status": "skip",
