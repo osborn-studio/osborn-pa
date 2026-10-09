@@ -134,6 +134,8 @@ describe("Task 10 — sensitive data persists only through life-horizon-store", 
     it(`${name} hydrates its slot per scoped user and resets when the user changes (design §3.7)`, () => {
       expect(src).toMatch(/useLocalScope\(\)/);
       expect(src).toMatch(/\[scopeReady, scopeUser, scopeVerified\]/);
+      // Same-account verification (reconnect) must not discard unsaved edits: only a pristine form re-hydrates.
+      expect(src).toMatch(/if \(!userChanged && !pristine\) return;/);
     });
 
     it(`${name} never touches window.localStorage / document.cookie directly`, () => {
