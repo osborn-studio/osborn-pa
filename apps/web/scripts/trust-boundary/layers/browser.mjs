@@ -16,7 +16,16 @@ import { markersOf, containsMarker } from '../lib/fixtures.mjs';
 
 const listen = server => new Promise((resolveListen, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', () => resolveListen(server.address().port)); });
 
-export async function runBrowserLayer({ webRoot, repoRoot, supabase, A, B, log = () => {} }) {
+const CASE_IDS = ['browser:storage:namespaced-by-user', 'browser:logout:caches-cleared', 'browser:switch-offline:no-A-rendered', 'browser:switch-online:no-A-rendered'];
+
+export async function runBrowserLayer({ webRoot, repoRoot, supabase, A, B, log = () => {}, only = null }) {
+  // The four cases are one scenario; `only` selects which results are reported (none → nothing runs).
+  if (only && !CASE_IDS.some(id => id.includes(only))) return [];
+  const results = await runScenario({ repoRoot, supabase, A, B, log });
+  return only ? results.filter(r => r.id.includes(only)) : results;
+}
+
+async function runScenario({ repoRoot, supabase, A, B, log }) {
   const built = await build({
     stdin: { contents: `
       import React from 'react';
