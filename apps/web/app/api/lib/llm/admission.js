@@ -9,9 +9,12 @@
 // Refusals are LLMErrors of class 'config' (never fallback-eligible, never recorded as a provider
 // attempt). Accounting never outlives the request: a reservation is bounded by the caller's signal
 // and a short timeout (fail closed, SPEND_UNAVAILABLE), and settlement waits are bounded too — a
-// slow settle finishes in the background and its failure is logged, the call already happened.
+// slow settle is handed to the request lifecycle (Next `after`, like the usage recorder) so the
+// serverless runtime keeps it alive after the response; its failure is logged, the call already happened.
 // Tests replace the gate (__setSpendGateForTests) with a permissive double; production always
 // uses the RPC-backed gate.
+// 'next/server.js' (explicit extension) so plain-Node scripts can import this module; Next resolves it identically.
+import { after } from 'next/server.js';
 import { LLMError } from './errors.js';
 import { reserveSpend, settleSpend, releaseSpend, upperBoundMicroCny, SpendError } from './spend.js';
 
@@ -102,6 +105,11 @@ function untilAbort(promise, signal) {
   });
 }
 const settleWait = ms => new Promise(resolve => { const t = setTimeout(resolve, ms); t.unref?.(); });
+// Keep a still-running settlement alive past the response: Next `after()` inside a request, plain
+// background promise elsewhere (workers, scripts, tests).
+function defaultKeepAlive(promise) { try { after(() => promise); } catch { /* not in a request: the promise already runs */ } }
+let keepAlive = defaultKeepAlive;
+export function __setSpendKeepAliveForTests(fn) { keepAlive = fn || defaultKeepAlive; }
 
 /**
  * Reserve for one provider attempt. Resolves to a handle:
@@ -112,7 +120,7 @@ const settleWait = ms => new Promise(resolve => { const t = setTimeout(resolve, 
  * not contact the provider. `timeoutMs` bounds the reservation (default ADMISSION_TIMEOUT_MS); a
  * reservation that lands after the bound simply stays reserved until reconciliation.
  */
-export async function admitAttempt({ userId, meter, bound, requestId, attemptNo, signal, timeoutMs = ADMISSION_TIMEOUT_MS }) {
+export async function admitAttempt({ userId, meter, bound, requestId, attemptNo, signal, timeoutMs = ADMISSION_TIMEOUT_MS, settlementWaitMs = SETTLEMENT_WAIT_MS }) {
   // Cancelled before anything was reserved: no reservation is started at all.
   if (signal?.aborted) throw new LLMError('LLM_ABORTED', 'aborted', 499);
   const timeout = AbortSignal.timeout(Math.max(1, Math.min(timeoutMs, ADMISSION_TIMEOUT_MS)));
@@ -131,8 +139,9 @@ export async function admitAttempt({ userId, meter, bound, requestId, attemptNo,
   const once = (fn, what) => {
     if (closed) return Promise.resolve(); closed = true;
     if (!id) return Promise.resolve();
-    const run = (async () => { try { await fn(); } catch { console.error(`[llm.spend] ${what} failed`); } })();
-    return Promise.race([run, settleWait(SETTLEMENT_WAIT_MS)]);
+    let done = false;
+    const run = (async () => { try { await fn(); } catch { console.error(`[llm.spend] ${what} failed`); } finally { done = true; } })();
+    return Promise.race([run, settleWait(settlementWaitMs)]).then(() => { if (!done) keepAlive(run); });
   };
   return {
     reservationId: id, remaining: r?.remaining ?? null,

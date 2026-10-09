@@ -208,6 +208,24 @@ describe('complete — accounting is bounded by the request', () => {
     expect(gate.calls.map(c => c[0])).toEqual(['reserve', 'release']);
     expect(fetch).not.toHaveBeenCalled();
   });
+  it('a settle that outlives the wait is handed to the request lifecycle (keep-alive), never dropped', async () => {
+    const { admitAttempt, __setSpendKeepAliveForTests } = await import('../app/api/lib/llm/admission.js');
+    const kept = []; __setSpendKeepAliveForTests(p => kept.push(p));
+    try {
+      let finish; const settle = vi.fn(() => new Promise(r => { finish = r; }));
+      __setSpendGateForTests({ reserve: async () => ({ reservationId: 'r1', db: 'db' }), settle, release: async () => {} });
+      const h = await admitAttempt({ userId: USER, meter: 'llm_text', bound: 1, requestId: USER, attemptNo: 1, settlementWaitMs: 20 });
+      await h.settle(5);                        // returns after the wait, work still running
+      expect(settle).toHaveBeenCalledWith('db', 'r1', 5);
+      expect(kept).toHaveLength(1);
+      finish(); await kept[0];
+      // A settle that finishes within the wait is not handed over.
+      __setSpendGateForTests({ reserve: async () => ({ reservationId: 'r2', db: 'db' }), settle: async () => {}, release: async () => {} });
+      const h2 = await admitAttempt({ userId: USER, meter: 'llm_text', bound: 1, requestId: USER, attemptNo: 2, settlementWaitMs: 20 });
+      await h2.settle(5);
+      expect(kept).toHaveLength(1);
+    } finally { __setSpendKeepAliveForTests(null); }
+  });
   it('a slow settle does not hold the result hostage', async () => {
     gate = recordingSpendGate(); const slow = gate.settle; gate.settle = (...a) => new Promise(r => setTimeout(() => r(slow(...a)), 60)); __setSpendGateForTests(gate);
     vi.stubGlobal('fetch', vi.fn(async () => ok('{"a":1}')()));
