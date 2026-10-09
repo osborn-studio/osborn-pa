@@ -6,6 +6,7 @@ BEGIN;
 DROP FUNCTION IF EXISTS public.knowledge_grain_job_defer(uuid, uuid, uuid, timestamptz, boolean);
 DROP FUNCTION IF EXISTS public.knowledge_grain_job_defer(uuid, uuid, uuid, timestamptz);
 DROP FUNCTION IF EXISTS public.knowledge_grain_jobs_claim(integer, integer, integer, integer);
+DROP INDEX IF EXISTS public.knowledge_grain_attempt_user_claimed;
 -- Claim due jobs within a deployment-wide daily attempt cap (UTC day). Serialized so concurrent
 -- workers cannot both pass the cap. Returns the title and the first 8000 characters of the body.
 CREATE OR REPLACE FUNCTION public.knowledge_grain_jobs_claim(p_limit integer, p_lease_seconds integer, p_daily_cap integer)

@@ -3,8 +3,9 @@
 --   * llm_private.usage.user_id      — nullable tenant on every usage row; llm_usage_record accepts
 --                                      an optional user_id per row (old callers keep working).
 --   * knowledge_grain_jobs_claim     — gains p_user_daily_cap (DEFAULT NULL = no per-user cap),
---                                      claims round-robin across users, and skips users whose
---                                      llm_text or embedding quota is exhausted or missing
+--                                      claims round-robin across users (within a batch by turn,
+--                                      across calls by least recently claimed user), and skips users
+--                                      whose llm_text or embedding quota is exhausted or missing
 --                                      (spend_status). The 3-argument call still works through the
 --                                      default; the old 3-argument overload is dropped so PostgREST
 --                                      resolution stays unambiguous.
@@ -72,6 +73,7 @@ REVOKE ALL ON FUNCTION public.llm_usage_record(jsonb) FROM PUBLIC, anon, authent
 GRANT EXECUTE ON FUNCTION public.llm_usage_record(jsonb) TO service_role;
 
 -- ── Grain claims: per-user daily cap, round-robin, quota-aware ─────────────────────────────────
+CREATE INDEX IF NOT EXISTS knowledge_grain_attempt_user_claimed ON public.knowledge_grain_attempt(user_id, claimed_at DESC);
 DROP FUNCTION IF EXISTS public.knowledge_grain_jobs_claim(integer, integer, integer);
 CREATE OR REPLACE FUNCTION public.knowledge_grain_jobs_claim(p_limit integer, p_lease_seconds integer, p_daily_cap integer, p_user_daily_cap integer DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' SET timezone = 'UTC' AS $$
@@ -124,17 +126,20 @@ BEGIN
     v_users := v_users || v_cand.user_id;
   END LOOP;
   -- Round-robin among eligible users: each user's earliest due job first, then everyone's second, and
-  -- so on. Rows are locked one at a time below (a locking clause cannot sit on the window query).
+  -- so on; users are ordered by their most recent claim (least recently served first) so fairness
+  -- also holds across a worker's incremental one-slot claims. Rows are locked one at a time below
+  -- (a locking clause cannot sit on the window query).
   FOR v_cand IN
     SELECT j.user_id, j.item_id FROM (
-      SELECT user_id, item_id, next_run_at,
-             row_number() OVER (PARTITION BY user_id ORDER BY next_run_at, item_id) AS turn
-      FROM public.knowledge_grain_job
-      WHERE user_id = ANY (v_users)
-        AND ((state = 'queued' AND next_run_at <= clock_timestamp()) OR (state = 'leased' AND lease_until <= clock_timestamp()))
+      SELECT g.user_id, g.item_id, g.next_run_at,
+             row_number() OVER (PARTITION BY g.user_id ORDER BY g.next_run_at, g.item_id) AS turn,
+             (SELECT max(a.claimed_at) FROM public.knowledge_grain_attempt a WHERE a.user_id = g.user_id) AS last_claim
+      FROM public.knowledge_grain_job g
+      WHERE g.user_id = ANY (v_users)
+        AND ((g.state = 'queued' AND g.next_run_at <= clock_timestamp()) OR (g.state = 'leased' AND g.lease_until <= clock_timestamp()))
     ) j
     -- Scan past discarded candidates (bounded) so they cannot hide valid due jobs.
-    ORDER BY j.turn, j.next_run_at, j.item_id LIMIT v_limit + 100
+    ORDER BY j.turn, j.last_claim NULLS FIRST, j.next_run_at, j.item_id LIMIT v_limit + 100
   LOOP
     EXIT WHEN v_used >= v_cap OR v_claimed >= v_limit;
     v_key := v_cand.user_id::text;
