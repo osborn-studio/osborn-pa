@@ -78,6 +78,7 @@ describe("telegram webhook chat allowlist", () => {
     });
     vi.stubEnv("TELEGRAM_WEBHOOK_SECRET", "test-webhook-secret");
     vi.stubEnv("INBOX_TOKEN", "test-token");
+    vi.stubEnv("INTEGRATION_TOKEN", "test-private-integration"); // P0-c: internal calls need the owner bearer
   });
 
   afterEach(() => {
