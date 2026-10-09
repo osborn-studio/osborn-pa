@@ -541,17 +541,17 @@ async function reconcileLateLegacyWrites(db, userId) {
       }
       if (additions.length) {
         // A late row (written by an old tab after our copy) is NOT necessarily older than what the new
-        // bundle queued meanwhile. Both queues stamp created_at: each late row goes right after the last
-        // row created before it and before the next one, so the actual edit order is preserved across
-        // both queues. Rows without a timestamp are treated as older than everything scoped.
+        // bundle queued meanwhile, and a coalesced edit (enqueue merging into a pending row) moves the
+        // intent without moving created_at. Each late row goes right after the last scoped row whose
+        // last INTENT precedes its own and before the next one, so the actual edit order is preserved
+        // across both queues. Rows without a usable timestamp are treated as older than everything scoped.
         const existing = (await db.table('outbox').toArray()).sort((a, b) => a.seq - b.seq);
         const seqs = existing.map((r) => r.seq);
         const negativeTail = seqs.filter((q) => q < 0).length ? Math.max(...seqs.filter((q) => q < 0)) : -1;
-        const stampOf = (r) => (typeof r.created_at === 'string' && !Number.isNaN(Date.parse(r.created_at)) ? Date.parse(r.created_at) : null);
         const gapOf = (row) => {
-          const at = stampOf(row);
+          const at = intentStampOf(row);
           let lo = negativeTail;
-          if (at !== null) for (const r of existing) { const rs = stampOf(r); if (!r.legacy_migrated && rs !== null && rs <= at) lo = Math.max(lo, r.seq); }
+          if (at !== null) for (const r of existing) { const rs = intentStampOf(r); if (!r.legacy_migrated && rs !== null && rs <= at) lo = Math.max(lo, r.seq); }
           const above = seqs.filter((q) => q > lo);
           const hi = above.length ? Math.min(...above) : (lo < 0 ? 0 : lo + 1);
           return { lo, hi };
@@ -603,6 +603,24 @@ export async function importLateLegacyRows(db, userId, storage) {
     if (!rows) return 0;
     return await reconcileLateLegacyWrites(db, userId);
   } catch { return 0; } // never wedge the queue on a broken shell
+}
+
+/**
+ * The time of the last user intent on a queue row. The new bundle stamps
+ * `intent_at` on every insert and merge. A row from the pre-upgrade bundle has
+ * no such stamp: its enqueue merge sets updated_at and clears last_attempt_at,
+ * while every retry refreshes updated_at and sets last_attempt_at — so with no
+ * attempt since the last merge, updated_at IS the last intent; after an attempt
+ * the last intent is somewhere in [created_at, last_attempt_at] and created_at
+ * is taken (conservative: a scoped edit made since then wins).
+ */
+export function intentStampOf(row) {
+  const parse = (v) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? Date.parse(v) : null);
+  if (!row) return null;
+  const explicit = parse(row.intent_at);
+  if (explicit !== null) return explicit;
+  if (row.last_attempt_at == null) return parse(row.updated_at) ?? parse(row.created_at);
+  return parse(row.created_at);
 }
 
 /** Rows in the user's quarantine store (never deleted automatically). */

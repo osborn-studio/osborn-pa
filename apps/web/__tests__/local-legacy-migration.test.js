@@ -617,6 +617,32 @@ describe('runLegacyMigration', () => {
     expect(sent).toEqual(['old-first', 'new-middle', 'old-last']); // the latest intent reaches the server last
   });
 
+  it('coalesced edits are ordered by their last intent, not their creation time, in both queues', async () => {
+    const { intentStampOf } = await import('../lib/local/legacy-migration.js');
+    setScope({ userId: A, verified: true });
+    expect(await runLegacyMigration({ userId: A, verified: true, replay })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
+    const { enqueue } = await import('../lib/local/outbox.js');
+    const t = (ms) => new Date(Date.UTC(2026, 9, 9, 12, 0, 0, ms)).toISOString();
+    // New tab: g1 created at t1, then edited (coalesced into the same row) at t3.
+    vi.useFakeTimers({ now: Date.parse(t(1000)), toFake: ['Date'] });
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', headers: {}, body: { origin: 'new-t1' } } });
+    vi.setSystemTime(Date.parse(t(3000)));
+    await enqueue({ entity: 'goals', op: 'patch', ref_id: 'g1', request: { url: '/api/life/goals?id=g1', method: 'PATCH', headers: {}, body: { origin: 'new-t3' } } });
+    vi.useRealTimers();
+    const scoped = (await getDbForUser(A).table('outbox').toArray())[0];
+    expect(scoped.created_at).toBe(t(1000)); expect(scoped.intent_at).toBe(t(3000)); expect(intentStampOf(scoped)).toBe(Date.parse(t(3000)));
+    // Old tab: g1 edited at t2 — created at t0 but coalesced at t2 (no attempt since: last_attempt_at null).
+    const legacy = openLegacyDb(); await legacy.open();
+    await legacy.table('outbox').add({ entity: 'goals', op: 'patch', ref_id: 'g1', status: 'pending', attempts: 0, last_attempt_at: null, dedupe_key: 'goals:patch:g1:', created_at: t(0), updated_at: t(2000), request: { ...request('g1'), body: JSON.stringify({ origin: 'old-t2' }) } });
+    legacy.close();
+    const sent = [];
+    const fetcher = vi.fn(async (url, init) => { sent.push(JSON.parse(init.body).origin); return { ok: true, status: 200 }; });
+    await replay({ fetcher });
+    expect(sent).toEqual(['old-t2', 'new-t3']); // the t3 intent is sent last although its row was created at t1
+    // A legacy row retried since its last merge falls back to created_at (conservative).
+    expect(intentStampOf({ created_at: t(0), updated_at: t(5000), last_attempt_at: t(5000) })).toBe(Date.parse(t(0)));
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });
