@@ -2,6 +2,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { hdrs } from './helpers';
 import { S } from './styles';
+import { ensureScope } from '../../lib/local/session-scope';
 import {
   loadWorkspaces,
   createOrgWorkspace,
@@ -35,6 +36,7 @@ export default function WorkspaceSwitcher({ onChange }) {
     try {
       const list = await loadWorkspaces(hdrs);
       setWorkspaces(list);
+      await ensureScope(); // the saved selection is per user (design §3.7)
       const resolved = resolveActiveWorkspace(list, getActiveWorkspaceId());
       applyActive(resolved);
       setError(null);

@@ -110,6 +110,28 @@ describe('runLegacyMigration', () => {
     expect(await Dexie.exists(DB_NAME)).toBe(false);
   });
 
+  it('two tabs migrating at once copy each legacy entry exactly once', async () => {
+    await seedLegacy({ outbox: [{ ref_id: 'g1', request: request('g1') }, { ref_id: 'g2', request: request('g2') }] });
+    setScope({ userId: A, verified: true });
+    const fetcher = vi.fn(async () => ({ ok: true, status: 200 }));
+    const run = () => runLegacyMigration({ userId: A, verified: true, replay: (opts) => replay({ ...opts, fetcher }) });
+    const [first, second] = await Promise.all([run(), run()]);
+    expect([first.status, second.status].sort()).toEqual(['done', 'done']);
+    const rows = await getDbForUser(A).table('outbox').toArray();
+    expect(rows.map((r) => r.legacy_seq).sort()).toEqual([1, 2]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it('moves device-only keys even when the copy checkpoint was already recorded', async () => {
+    // A tab closed right after the `copied` journal row and before the durable move.
+    setScope({ userId: A, verified: true });
+    await getDbForUser(A).table('meta').put({ key: META_KEY, stage: 'copied', copied: 0 });
+    storage.setItem(LEGACY_DURABLE_KEYS[1], '{"version":1,"value":{"steps":1}}');
+    expect(await runLegacyMigration({ userId: A, verified: true, replay })).toMatchObject({ status: 'done' });
+    expect(storage.getItem(LEGACY_DURABLE_KEYS[1])).toBeNull();
+    expect(storage.getItem(durableStorageKey(LEGACY_DURABLE_KEYS[1], A))).toBe('{"version":1,"value":{"steps":1}}');
+  });
+
   it('with nothing legacy present marks itself done without replaying', async () => {
     setScope({ userId: A, verified: true });
     expect(await runLegacyMigration({ userId: A, verified: true, replay: () => { throw new Error('no'); } })).toEqual({ status: 'none', quarantined: 0, copied: 0 });

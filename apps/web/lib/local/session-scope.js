@@ -20,6 +20,7 @@
 import { getBrowserSupabase } from '../supabase/client.js';
 import { clearScope, clearUserCaches, getScope, getScopeUserId, isUserId, setScope } from './scope.js';
 import { clearUserCacheTables } from './db.js';
+import { moveLegacyDurableKeys } from './legacy-migration.js';
 
 export const PURGE_MARKER_KEY = 'pa.local.purgePending'; // JSON array of user ids with an unfinished IDB cache purge
 
@@ -27,6 +28,9 @@ let authFactory = () => getBrowserSupabase().auth;
 let resolving = null;
 let boundAuth = null;
 let subscription = null;
+// Bumped on every auth change: a resolution started under an older generation
+// may not publish its (possibly stale) answer or purge anything.
+let generation = 0;
 
 function localStore() {
   try { return globalThis.localStorage || null; } catch { return null; }
@@ -83,6 +87,7 @@ async function locallyStoredUser(auth) {
 
 function handleSignedOut() {
   const previous = getScopeUserId();
+  generation += 1;
   resolving = null;
   clearScope();
   if (previous) void purgeUserCaches(previous).catch(() => {});
@@ -102,6 +107,7 @@ function bindAuth(auth) {
         // Account switch without an observed sign-out: treat exactly like a sign-out of the old user.
         handleSignedOut();
       } else if (isUserId(next) && !current) {
+        generation += 1;
         resolving = null; // a new session appeared; re-resolve on the next read
       }
     }));
@@ -112,6 +118,8 @@ async function resolve() {
   let auth;
   try { auth = authFactory(); } catch { return getScope(); } // auth not configured (tests): keep an explicitly set scope
   bindAuth(auth);
+  const started = generation;
+  const stale = () => generation !== started;
   await completePendingPurges();
   let userId = null;
   let verified = false;
@@ -122,6 +130,9 @@ async function resolve() {
   } catch (error) {
     if (isNetworkFailure(error)) userId = await locallyStoredUser(auth);
   }
+  // An auth event arrived while we waited: this answer may describe a session
+  // that has since ended. Publish nothing; the next read resolves afresh.
+  if (stale()) return getScope();
   const previous = getScopeUserId();
   if (!userId) {
     // The server no longer knows this session (or there is none): a sign-out we did not observe.
@@ -129,8 +140,16 @@ async function resolve() {
     if (previous) await purgeUserCaches(previous);
     return getScope();
   }
-  if (previous && previous !== userId) await purgeUserCaches(previous);
+  if (previous && previous !== userId) {
+    await purgeUserCaches(previous);
+    if (stale()) return getScope();
+  }
   setScope({ userId, verified });
+  // Device-only (durable) legacy keys are adopted the moment the owner is
+  // verified, synchronously, so consumers that read right after the scope is
+  // ready (health slots) never see an empty namespace while the asynchronous
+  // outbox migration is still running.
+  if (verified) moveLegacyDurableKeys(userId);
   return getScope();
 }
 
@@ -142,9 +161,10 @@ async function resolve() {
 export function ensureScope() {
   if (typeof window === 'undefined') return Promise.resolve(getScope());
   if (resolving) return resolving;
-  const run = resolve().catch(() => { clearScope(); return getScope(); });
+  const started = generation;
+  const run = resolve().catch(() => { if (generation === started) clearScope(); return getScope(); });
   resolving = run;
-  run.then((scope) => { if (resolving === run && !scope.userId) resolving = null; });
+  run.then((scope) => { if (resolving === run && (!scope.userId || generation !== started)) resolving = null; });
   return run;
 }
 
@@ -155,6 +175,7 @@ export function ensureScope() {
  */
 export async function signOutAndClear({ auth } = {}) {
   const previous = getScopeUserId();
+  generation += 1;
   resolving = null;
   clearScope();
   if (previous) await purgeUserCaches(previous).catch(() => false);
@@ -168,6 +189,7 @@ export function _configureSessionScopeForTests({ auth } = {}) {
   subscription = null;
   boundAuth = null;
   resolving = null;
+  generation += 1;
   authFactory = auth === undefined
     ? () => getBrowserSupabase().auth
     : () => { if (!auth) throw new Error('auth unavailable'); return auth; };

@@ -34,6 +34,32 @@ export async function safeRead(fn, fallback) {
 }
 
 /**
+ * Same as safeRead/safeWrite but against an explicitly captured database:
+ * a long-running operation (outbox replay) must keep writing to the database
+ * it started with even if the session user changes underneath it.
+ */
+export async function readIn(db, fn, fallback) {
+  if (!db) return fallback;
+  try {
+    return await fn(db);
+  } catch (err) {
+    if (typeof console !== 'undefined') console.warn('[local/repo] read failed:', err?.message || err);
+    return fallback;
+  }
+}
+
+export async function writeIn(db, fn) {
+  if (!db) return false;
+  try {
+    await fn(db);
+    return true;
+  } catch (err) {
+    if (typeof console !== 'undefined') console.warn('[local/repo] write failed:', err?.message || err);
+    return false;
+  }
+}
+
+/**
  * Run an IDB write inside a try/catch. Resolves regardless of failure.
  */
 export async function safeWrite(fn) {
