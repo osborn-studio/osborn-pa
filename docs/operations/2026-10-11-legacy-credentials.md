@@ -68,7 +68,9 @@
 ## 3. 登记 `owner_integration` 服务主体（owner 操作，一次）
 
 目标：把 `INTEGRATION_TOKEN` 的"身份"搬进数据库，之后内部调用的 bearer 可以独立轮换，resolver 把它识别为
-`service_principal:owner_integration`（P0-b1 分支），`privilegedAuth` 与 `knowledge-save` 旧入口都接受它。
+`service_principal:owner_integration`（P0-b1 分支）。`privilegedAuth`、`resolveAuthorizedUser`、`resolveUserIdOrOwner`
+在接受私有 bearer 的地方默认也接受它（`integrationToken: null` 同时关闭两者；显式 `principals` 优先），所以
+`/api/understand` 这类"门 + 二次解析"的路由对两种凭据的答案相同；`knowledge-save` 旧入口同样接受。
 
 1. 生成一个 43 字符 base64url 的新值（32 字节随机）：`openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`。**不要重用 `INTEGRATION_TOKEN`**（它不是这个形状，resolver 不会去查表）。
 2. 算哈希：`printf '%s' "<明文>" | shasum -a 256 | cut -d' ' -f1`。
