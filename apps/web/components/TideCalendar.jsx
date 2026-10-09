@@ -28,7 +28,7 @@ import { applyGoalPatch } from "./goal-patch-state";
 import { buildGoalCreatePayload } from "./goal-create";
 import goalRepo from "../lib/local/repos/goal";
 import outbox from "../lib/local/outbox";
-import { getScopeUserId, scopedGetItem, scopedSetItem, storageKey } from "../lib/local/scope";
+import { getScopeUserId, onScopeChange, scopedGetItem, scopedSetItem, storageKey } from "../lib/local/scope";
 import { ensureScope } from "../lib/local/session-scope";
 
 // --- 演示数据 ---
@@ -444,41 +444,68 @@ export default function TideCalendar({ surface = "shell", queryView }) {
   }, [inboxToken, notionHeaders]);
 
   // ── 初始加载：stale-while-revalidate ─────────────────────────────────────
+  // 目标状态属于当前会话用户（§3.7 / I10）：先确定会话用户再读缓存；账号在别的标签页切换或退出时，
+  // 立即清空内存中的目标，再只为新账号重新加载。每次加载带 generation，过期结果一律丢弃。
+  const goalLoadGeneration = useRef(0);
+  const loadGoalsForScope = useCallback(async () => {
+    const generation = ++goalLoadGeneration.current;
+    const current = () => generation === goalLoadGeneration.current;
+    const uid = getScopeUserId();
+    if (!uid) { setLoaded(true); setTimeout(() => { if (current()) setAnimIn(true); }, 30); return; }
+    // localStorage 同步快路径
+    const cached = readCache();
+    if (cached) {
+      if (!current()) return;
+      const { active, archived: arch } = splitGoals(cached);
+      goalCollectionsRef.current = { active, archived: arch };
+      setGoals(active);
+      setArchived(arch);
+      setLoaded(true);
+      setTimeout(() => { if (current()) setAnimIn(true); }, 30);
+    } else {
+      // localStorage 没缓存（新浏览器/清过缓存）→ 试 IDB；都没有再用 DEMO
+      const idb = await goalRepo.getCachedGoals();
+      if (!current()) return;
+      if (idb && idb.length > 0) {
+        const { active, archived: arch } = splitGoals(idb);
+        goalCollectionsRef.current = { active, archived: arch };
+        setGoals(active);
+        setArchived(arch);
+      } else {
+        setGoals(DEMO_G);
+      }
+      setLoaded(true);
+      setTimeout(() => { if (current()) setAnimIn(true); }, 30);
+    }
+
+    // 后台拉取云端，静默更新（响应已绑定发起请求的账号）
+    const result = await fetchNotionGoals(!!cached);
+    if (result && current()) { setGoals(result.active); setArchived(result.archived); }
+  }, [fetchNotionGoals]);
+
   useEffect(() => {
+    let disposed = false;
     (async () => {
       const savedTz = await ld(SK.TZ, DEFAULT_TIMEZONE);
       setTZ(savedTz);
       setTzState(savedTz);
       setTimeMode(getTimeMode(savedTz));
 
-      // 先确定会话用户（无会话则不读任何本地缓存），再走 localStorage 同步快路径
+      // 先确定会话用户（无会话则不读任何本地缓存）
       await ensureScope();
-      const cached = readCache();
-      if (cached) {
-        const { active, archived: arch } = splitGoals(cached);
-        setGoals(active);
-        setArchived(arch);
-        setLoaded(true);
-        setTimeout(() => setAnimIn(true), 30);
-      } else {
-        // localStorage 没缓存（新浏览器/清过缓存）→ 试 IDB；都没有再用 DEMO
-        const idb = await goalRepo.getCachedGoals();
-        if (idb && idb.length > 0) {
-          const { active, archived: arch } = splitGoals(idb);
-          setGoals(active);
-          setArchived(arch);
-        } else {
-          setGoals(DEMO_G);
-        }
-        setLoaded(true);
-        setTimeout(() => setAnimIn(true), 30);
-      }
-
-      // 后台拉取 Notion，静默更新
-      const result = await fetchNotionGoals(!!cached);
-      if (result) { setGoals(result.active); setArchived(result.archived); }
+      if (!disposed) await loadGoalsForScope();
     })();
-  }, []);
+    // 账号切换 / 退出（本标签页或别的标签页）：先清空，再为新账号加载
+    const unsubscribe = onScopeChange(() => {
+      if (disposed) return;
+      goalLoadGeneration.current += 1;
+      goalCollectionsRef.current = { active: [], archived: [] };
+      setGoals([]);
+      setArchived([]);
+      loadGoalsForScope();
+    });
+    return () => { disposed = true; unsubscribe(); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!inboxToken || typeof window === "undefined") return undefined;
