@@ -10,6 +10,7 @@ DROP FUNCTION IF EXISTS public.channel_binding_for(uuid, text);
 DROP FUNCTION IF EXISTS public.channel_link_complete(text, text, text);
 DROP FUNCTION IF EXISTS public.channel_link_begin(text);
 DROP FUNCTION IF EXISTS public.channel_binding_write(uuid, text, text, text);
+DROP FUNCTION IF EXISTS public.channel_binding_lock(uuid, text);
 DROP TRIGGER IF EXISTS trg_channel_identities_unverify ON public.channel_identities;
 DROP FUNCTION IF EXISTS public.channel_identities_unverify();
 DROP TABLE IF EXISTS public.channel_link_nonce;
