@@ -24,6 +24,10 @@ export default function OutcomeReport() {
     <main style={page}>
       <a href="/knowledge" style={{ color: 'var(--primary, #4ecdc4)' }}>← 返回资料库</a>
       <h1 style={{ margin: 0, fontSize: 24 }}>读前读后校准报告</h1>
+      <p style={{ margin: 0, fontSize: 13 }}>
+        <a href="/knowledge?labelling=on" style={{ color: 'var(--primary, #4ecdc4)', fontWeight: 600 }}>开始盲标 →</a>
+        <span style={{ color: 'var(--text-muted, #8a97a8)' }}>　从这里进入资料库会先开启标注模式，列表和文章里都不会先看到 Brain 结论。</span>
+      </p>
       <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted, #8a97a8)' }}>
         正向结果 = 读后「有用」，或「改变了看法」/「采取了行动」；只读过不算。一致矩阵只用盲标的读前判断。报告只做描述，不会自动调整推荐。
       </p>

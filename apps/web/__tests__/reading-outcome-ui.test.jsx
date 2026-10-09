@@ -204,3 +204,23 @@ it('reports a failed load with a retry instead of offering fresh labels', async 
   expect(host.textContent).toContain('读前：不读');
   expect(host.querySelector('[role="alert"]')).toBeNull();
 });
+
+it('a /knowledge?labelling=on link turns labelling mode on before any verdict is shown', async () => {
+  window.history.pushState({}, '', '/knowledge?labelling=on');
+  try {
+    const machine = { state: 'published', score: 75, verdict: 'read', label: '值得精读' };
+    await act(async () => root.render(<VerdictBadge machine={machine} savedId="s20" />));
+    expect(host.querySelector('[data-verdict]')).toBeNull();
+    expect(localStorage.getItem(LABELLING_KEY)).toBe('on');
+    expect(JSON.parse(localStorage.getItem(SEEN_KEY) || '[]')).not.toContain('s20');
+  } finally { window.history.pushState({}, '', '/'); }
+});
+
+it('the calibration page offers a start-labelling entry that opens the Reader in labelling mode', async () => {
+  const { default: OutcomeReport } = await import('../components/knowledge/OutcomeReport.jsx');
+  stubFetch(() => reply({ error: { code: 'OUTCOME_UNAVAILABLE' } }, 503));
+  await act(async () => root.render(<OutcomeReport />));
+  await flush();
+  const start = [...host.querySelectorAll('a')].find(a => a.textContent.includes('开始盲标'));
+  expect(start?.getAttribute('href')).toBe('/knowledge?labelling=on');
+});
