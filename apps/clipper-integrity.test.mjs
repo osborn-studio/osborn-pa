@@ -19,6 +19,17 @@ const chromeManifest = read(`${chromeBase}/manifest.json`);
 const safariManifest = read(`${safariBase}/manifest.json`);
 assert.equal(chromeManifest, safariManifest);
 
+// Store-review posture: the extension never runs on pages the user did not open it on. Content is
+// injected on demand by the popup (activeTab + scripting), so no content_scripts or host access.
+const manifest = JSON.parse(chromeManifest);
+assert.equal(manifest.content_scripts, undefined);
+assert.equal(manifest.host_permissions, undefined);
+assert.deepEqual([...manifest.permissions].sort(), ["activeTab", "scripting", "storage"]);
+assert.ok(manifest.description.length <= 132, "Chrome Web Store limits the manifest description to 132 characters");
+for (const size of ["16", "48", "128"]) readFileSync(`${chromeBase}/${manifest.icons[size]}`);
+// Re-injection into the same page must not register a second extract listener.
+assert.match(chromeContent, /if \(window\.__osbornClipperReady\) return;\s*window\.__osbornClipperReady = true;\s*chrome\.runtime\.onMessage\.addListener/);
+
 const chromeHtml = read(`${chromeBase}/popup.html`);
 const safariHtml = read(`${safariBase}/popup.html`);
 assert.equal(
