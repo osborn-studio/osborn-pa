@@ -2,7 +2,7 @@
 // proxy that adds the /rest/v1 prefix supabase-js uses and a synthetic GoTrue (/auth/v1) that
 // signs and verifies HS256 JWTs exactly like the platform: {role, sub, email, aud, exp}.
 // Nothing here reaches a remote host; the JWT secret is generated per run.
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { createServer, request as httpRequest } from 'node:http';
@@ -64,6 +64,8 @@ export async function startLocalSupabase({ database, users = new Map(), log = ()
     `db-uri = "postgres://${pgUser()}@${PG_HOST}:${PG_PORT}/${database}"`,
     'db-schemas = "public"', 'db-anon-role = "anon"', `jwt-secret = "${secret}"`,
     'server-host = "127.0.0.1"', `server-port = ${pgrstPort}`, 'log-level = "error"', 'db-pool = 4', 'db-extra-search-path = "public"',
+    // Production sets this on the authenticator role (P6-a migration): the account being erased gets HTTP 410.
+    'db-pre-request = "public.account_deletion_request_guard"',
   ].join('\n') + '\n');
   // PostgREST reads PGRST_* (and libpq PG*) from its environment and would prefer them over the config file:
   // the child gets only what it needs, so no inherited variable can point it anywhere but the disposable database.
@@ -71,6 +73,14 @@ export async function startLocalSupabase({ database, users = new Map(), log = ()
   const child = spawn(process.env.POSTGREST_BIN || 'postgrest', [config], { stdio: ['ignore', 'pipe', 'pipe'], env: childEnv });
   child.stdout.on('data', chunk => log(String(chunk))); child.stderr.on('data', chunk => log(String(chunk)));
   const sessions = new Map(); // refresh_token → user id
+  // Like GoTrue: a deleted or banned account cannot use its access token (P6-a bans and deletes on erase).
+  const authState = id => {
+    if (!/^[0-9a-f-]{36}$/.test(String(id))) return 'missing';
+    const out = execFileSync('psql', ['-X', '-w', '-qAt', '-h', PG_HOST, '-p', PG_PORT, ...(process.env.PGUSER ? ['-U', process.env.PGUSER] : []), '-d', database,
+      '-c', `select case when banned_until is not null and banned_until > now() then 'banned' else 'ok' end from auth.users where id = '${id}'`],
+      { encoding: 'utf8', env: childEnv }).trim();
+    return out || 'missing';
+  };
   const gotrueUser = (id, email) => ({ id, aud: 'authenticated', role: 'authenticated', email, email_confirmed_at: '2026-01-01T00:00:00Z',
     app_metadata: { provider: 'email', providers: ['email'] }, user_metadata: {}, created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:00:00Z', identities: [] });
   const session = (id, email) => {
@@ -98,7 +108,11 @@ export async function startLocalSupabase({ database, users = new Map(), log = ()
       }
       if (url.pathname === '/auth/v1/user' && req.method === 'GET') {
         const claims = jwt.verify((req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
-        return claims?.sub ? send(200, gotrueUser(claims.sub, claims.email)) : send(401, { code: 401, msg: 'invalid JWT' });
+        if (!claims?.sub) return send(401, { code: 401, msg: 'invalid JWT' });
+        const state = authState(claims.sub);
+        if (state === 'banned') return send(403, { code: 403, error_code: 'user_banned', msg: 'User is banned' });
+        if (state === 'missing') return send(403, { code: 403, error_code: 'user_not_found', msg: 'User from sub claim in JWT does not exist' });
+        return send(200, gotrueUser(claims.sub, claims.email));
       }
       if (url.pathname === '/auth/v1/token' && req.method === 'POST') {
         let input = {}; try { input = JSON.parse(body.toString('utf8') || '{}'); } catch { /* empty */ }
