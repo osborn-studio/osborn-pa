@@ -152,6 +152,14 @@
   "public.activate_knowledge_legacy_write_fence(p_user uuid, p_expected_epoch bigint)": {
     "audience": "service"
   },
+  "public.admin_bind_channel(p_user uuid, p_channel text, p_external_id text, p_actor uuid)": {
+    "audience": "authenticated",
+    "reviewed": "ownerAdmin RPC; p_actor is verified against profiles.role=admin inside the function (design §3.1 admin bootstrap); P0-e operator bootstrap of the owner's Telegram binding",
+    "args": {
+      "p_channel": "telegram",
+      "p_external_id": "123456789"
+    }
+  },
   "public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid)": {
     "audience": "authenticated",
     "reviewed": "ownerAdmin RPC; p_actor is verified against profiles.role=admin inside the function (design §3.1 admin bootstrap)"
@@ -235,6 +243,57 @@
   },
   "public.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "service"
+  },
+  "public.channel_binding_for(p_user uuid, p_channel text)": {
+    "audience": "service",
+    "reviewed": "P0-e delivery lookup: the verified external id for p_user, used by the webhook/digest server side",
+    "args": {
+      "p_channel": "telegram"
+    }
+  },
+  "public.channel_binding_lock(p_user uuid, p_channel text)": {
+    "audience": "internal",
+    "reviewed": "P0-e advisory-lock helper; EXECUTE revoked from every role, called only inside the binding definer functions"
+  },
+  "public.channel_binding_status(p_channel text)": {
+    "audience": "authenticated",
+    "reviewed": "session RPC: reports only auth.uid()'s own binding (design §3.4)",
+    "args": {
+      "p_channel": "telegram"
+    }
+  },
+  "public.channel_binding_write(p_user uuid, p_channel text, p_external_id text, p_nonce_hash text)": {
+    "audience": "internal",
+    "reviewed": "P0-e write helper; EXECUTE revoked from every role, called only inside channel_link_complete/admin_bind_channel"
+  },
+  "public.channel_identities_unverify()": {
+    "audience": "internal",
+    "reviewed": "trigger function; clears verified_at when channel_identities.external_id changes"
+  },
+  "public.channel_link_begin(p_channel text)": {
+    "audience": "authenticated",
+    "reviewed": "session RPC: issues a one-time link code for auth.uid() only (design §3.4)",
+    "args": {
+      "p_channel": "telegram"
+    }
+  },
+  "public.channel_link_complete(p_channel text, p_nonce text, p_external_id text)": {
+    "audience": "service",
+    "reviewed": "P0-e webhook /link completion: consumes a one-time code and binds the sender to the code's user",
+    "args": {
+      "p_channel": "telegram"
+    }
+  },
+  "public.channel_unbind(p_channel text)": {
+    "audience": "authenticated",
+    "reviewed": "session RPC: removes only auth.uid()'s own binding (design §3.4)",
+    "args": {
+      "p_channel": "telegram"
+    }
+  },
+  "public.feature_grant_users(p_feature text)": {
+    "audience": "service",
+    "reviewed": "P0-e scheduler fan-out: user ids holding a feature grant, service_role only"
   },
   "public.handle_new_profile()": {
     "audience": "internal",
@@ -350,12 +409,16 @@
   "public.knowledge_grain_job_complete(p_user uuid, p_item uuid, p_token uuid, p_outcome text, p_grains jsonb)": {
     "audience": "service"
   },
+  "public.knowledge_grain_job_defer(p_user uuid, p_item uuid, p_token uuid, p_until timestamp with time zone, p_paid boolean)": {
+    "audience": "service",
+    "reviewed": "P0-d quota refusal returns the caller's leased job to queued; service_role only"
+  },
   "public.knowledge_grain_job_fail(p_user uuid, p_item uuid, p_token uuid, p_code text)": {
     "audience": "service"
   },
-  "public.knowledge_grain_jobs_claim(p_limit integer, p_lease_seconds integer, p_daily_cap integer)": {
+  "public.knowledge_grain_jobs_claim(p_limit integer, p_lease_seconds integer, p_daily_cap integer, p_user_daily_cap integer)": {
     "audience": "service",
-    "reviewed": "worker claim across users; P0-d adds per-user caps and rotation"
+    "reviewed": "worker claim across users with per-user caps and rotation (P0-d)"
   },
   "public.knowledge_ima_import(p_user uuid, p_article jsonb)": {
     "audience": "service"
