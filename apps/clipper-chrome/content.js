@@ -105,6 +105,11 @@
     return walk(div).replace(/\n{3,}/g, "\n\n").trim();
   }
 
+  // Injected on demand by the popup; a second injection into the same page must not add a
+  // second listener (two responses to one extract request).
+  if (window.__osbornClipperReady) return;
+  window.__osbornClipperReady = true;
+
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.action !== "extract") return;
 
