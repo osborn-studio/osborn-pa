@@ -34,8 +34,9 @@ export async function runAccountErase({ rpc, ledger, user, sleep = ms => new Pro
   let status = await rpc('account_erase_status', { p_user: user });
   if (!status?.ok) throw new AccountEraseStop(status?.code || 'NOT_FOUND', status);
   const drainStarted = Date.now();
-  for (let guard = 0; status.step !== 'completed'; guard += 1) {
-    if (guard > 200) throw new AccountEraseStop('ERASE_LOOP_LIMIT', status);
+  // `transitions` bounds real step attempts only; DRAIN_WAIT polling is bounded by drainTimeoutMs instead.
+  for (let transitions = 0; status.step !== 'completed';) {
+    if (transitions > 50) throw new AccountEraseStop('ERASE_LOOP_LIMIT', status);
     const next = ERASE_STEPS[ERASE_STEPS.indexOf(status.step) + 1];
     if (!next) throw new AccountEraseStop('UNKNOWN_STEP', status);
     if (next === 'ledger_tombstoned') {
@@ -48,10 +49,11 @@ export async function runAccountErase({ rpc, ledger, user, sleep = ms => new Pro
       status = await rpc('account_erase_record_ledger', { p_user: user, p_epoch: epoch });
       if (!status?.ok) throw new AccountEraseStop(status?.code || 'LEDGER_RECORD_FAILED', status);
       log({ step: 'ledger_tombstoned', epoch });
+      transitions += 1;
       continue;
     }
     const result = await rpc('account_erase_step', { p_user: user, p_step: next });
-    if (result?.ok) { status = result; log({ step: next, ...counts(result) }); continue; }
+    if (result?.ok) { status = result; transitions += 1; log({ step: next, ...counts(result) }); continue; }
     if (result?.code === 'DRAIN_WAIT') {
       if (Date.now() - drainStarted > drainTimeoutMs) throw new AccountEraseStop('DRAIN_TIMEOUT', result);
       const wait = Math.min(60, Math.max(1, Number(result.retry_after) || 5)) * 1000;

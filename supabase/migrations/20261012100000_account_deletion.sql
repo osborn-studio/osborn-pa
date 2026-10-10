@@ -1307,10 +1307,13 @@ BEGIN
   IF to_regclass('auth.refresh_tokens') IS NOT NULL THEN EXECUTE 'DELETE FROM auth.refresh_tokens WHERE user_id = $1::text' USING p_user; END IF;
   IF to_regclass('auth.sessions') IS NOT NULL THEN EXECUTE 'DELETE FROM auth.sessions WHERE user_id = $1' USING p_user; END IF;
   -- Leases: every leased/runnable job of this user stops; completions then lose their lease.
-  UPDATE public.knowledge_grain_job SET state = 'queued', lease_token = NULL, lease_until = NULL,
+  -- Queued rows are retired too, not only leased ones: a claim whose eligibility pass ran before this
+  -- commit then either finds the row already retired (its FOR UPDATE re-check fails) or holds the row
+  -- lock first, in which case this UPDATE waits and re-checks the now-leased row and retires it.
+  UPDATE public.knowledge_grain_job SET state = 'failed', lease_token = NULL, lease_until = NULL,
          error_code = 'ACCOUNT_DELETION', updated_at = now()
-   WHERE user_id = p_user AND state = 'leased';
-  GET DIAGNOSTICS n = ROW_COUNT; v_counts := v_counts || jsonb_build_object('grain_leases_cleared', n);
+   WHERE user_id = p_user AND state IN ('queued', 'leased');
+  GET DIAGNOSTICS n = ROW_COUNT; v_counts := v_counts || jsonb_build_object('grain_jobs_retired', n);
   UPDATE public.knowledge_job SET state = 'cancelled', lease_token = NULL, lease_until = NULL, error_code = 'ACCOUNT_DELETION'
    WHERE user_id = p_user AND state IN ('ready', 'leased', 'retry_wait');
   GET DIAGNOSTICS n = ROW_COUNT; v_counts := v_counts || jsonb_build_object('jobs_cancelled', n);
@@ -1413,8 +1416,8 @@ BEGIN
   IF p_step = 'drained' THEN
     SELECT drain_floor INTO v_floor FROM account_erase_private.settings WHERE id;
     IF now() < v_row.requested_at + v_floor
-       OR EXISTS (SELECT 1 FROM public.knowledge_grain_job WHERE user_id = p_user AND state = 'leased')
-       OR EXISTS (SELECT 1 FROM public.knowledge_job WHERE user_id = p_user AND state = 'leased') THEN
+       OR EXISTS (SELECT 1 FROM public.knowledge_grain_job WHERE user_id = p_user AND state = 'leased' AND lease_until > now())
+       OR EXISTS (SELECT 1 FROM public.knowledge_job WHERE user_id = p_user AND state = 'leased' AND lease_until > now()) THEN
       RETURN public.account_erase_status_row(v_row) || jsonb_build_object('ok', false, 'code', 'DRAIN_WAIT',
         'retry_after', greatest(1, ceil(extract(epoch FROM (v_row.requested_at + v_floor - now())))::integer));
     END IF;

@@ -115,6 +115,20 @@ describe('account erase orchestrator', () => {
     } finally { Date.now = realNow; }
   });
 
+  it('keeps polling a long drain until the drain timeout, not a loop limit', async () => {
+    const db = fakeDb({ drainWaits: 500 });
+    db.rpc = (inner => async (fn, args) => {
+      const r = await inner(fn, args);
+      return r?.code === 'DRAIN_WAIT' ? { ...r, retry_after: 1 } : r;
+    })(db.rpc);
+    let now = 0; const realNow = Date.now; Date.now = () => now;
+    try {
+      const status = await runAccountErase({ rpc: db.rpc, ledger: fakeLedger(), user: USER, drainTimeoutMs: 30 * 60 * 1000, sleep: async ms => { now += ms; } });
+      expect(status.step).toBe('completed');
+      expect(now).toBe(500 * 1000);
+    } finally { Date.now = realNow; }
+  });
+
   it('refuses a malformed user and an unknown deletion', async () => {
     await expect(runAccountErase({ rpc: async () => ({}), ledger: fakeLedger(), user: 'nope' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
     const db = fakeDb();

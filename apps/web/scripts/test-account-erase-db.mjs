@@ -268,7 +268,7 @@ try {
   eq(count(`SELECT count(*) FROM auth.sessions WHERE user_id=${q(C.id)}`) + count(`SELECT count(*) FROM auth.refresh_tokens WHERE user_id=${q(C.id)}`), 0, 'sessions and refresh tokens are deleted');
   ok(db.sql(`SELECT banned_until > now() + interval '50 years' AND banned_until < 'infinity' FROM auth.users WHERE id=${q(C.id)}`) === 't', 'C is banned with a finite timestamp');
   eq(db.sql(`SELECT state || '/' || (lease_token IS NULL) FROM public.knowledge_job WHERE id=${q(C.job)}`), 'cancelled/true', 'C\'s leased extraction job is cancelled without a lease');
-  eq(db.sql(`SELECT state || '/' || (lease_token IS NULL) FROM public.knowledge_grain_job WHERE user_id=${q(C.id)} AND item_id=${q(C.item)}`), 'queued/true', 'C\'s grain lease is cleared');
+  eq(db.sql(`SELECT state || '/' || (lease_token IS NULL) || '/' || error_code FROM public.knowledge_grain_job WHERE user_id=${q(C.id)} AND item_id=${q(C.item)}`), 'failed/true/ACCOUNT_DELETION', 'C\'s grain job is retired without a lease');
   fails(() => service(`SELECT public.knowledge_extract_job_complete(${q(C.job)}, ${q(C.request)}, '{}')`), /ACCOUNT_DELETION_PENDING/, 'a late extraction completion is refused');
   db.sql(`INSERT INTO public.knowledge_job(user_id,item_id,kind,dedupe_key,payload) VALUES (${q(C.id)},${q(C.item)},'extract','extract2:${C.nonce}',${qj({ capture_epoch: 1 })})`);
   ok(!JSON.stringify(service(`SELECT public.knowledge_extract_jobs_claim(5, 60)`)).includes(C.id), 'claims skip C');
@@ -370,6 +370,20 @@ try {
     new Promise(r => setTimeout(r, 300)).then(() => session(`${claims(A)} SET ROLE authenticated; SELECT public.account_erase_begin(${q(G.id)}) ->> 'ok';`)),
   ]);
   ok(lockOrder.every(s => s.code === 0) && lockOrder[1].out.endsWith('true'), `completion-style holder and begin finish without deadlock: ${lockOrder.map(s => s.err).join(' | ')}`);
+  // A grain claim that locked and leased a still-queued job while begin runs: begin waits for the row,
+  // re-checks it and retires it, so no lease survives the fence (the drain can never hang on it).
+  const H = newUser('hotel'); importArticle(H);
+  db.sql(`INSERT INTO public.knowledge_grain_job(user_id,item_id,revision_id,state) VALUES (${q(H.id)},${q(H.item)},${q(H.revision)},'queued')
+    ON CONFLICT (user_id,item_id) DO UPDATE SET state='queued', lease_token=NULL, lease_until=NULL`);
+  const claimRace = await Promise.all([
+    session(`BEGIN; SELECT 1 FROM public.knowledge_grain_job WHERE user_id=${q(H.id)} AND state='queued' FOR UPDATE;
+      UPDATE public.knowledge_grain_job SET state='leased', lease_token=gen_random_uuid(), lease_until=now()+interval '5 minutes' WHERE user_id=${q(H.id)};
+      SELECT pg_sleep(1.5); COMMIT;`),
+    new Promise(r => setTimeout(r, 300)).then(() => session(`${claims(A)} SET ROLE authenticated; SELECT public.account_erase_begin(${q(H.id)}) ->> 'ok';`)),
+  ]);
+  ok(claimRace.every(s => s.code === 0) && claimRace[1].out.endsWith('true'), `claim and begin finish: ${claimRace.map(s => s.err).join(' | ')}`);
+  eq(db.sql(`SELECT string_agg(state || '/' || (lease_token IS NULL), ',') FROM public.knowledge_grain_job WHERE user_id=${q(H.id)}`), 'failed/true', 'the job leased during begin is retired');
+  eq(step(H, 'drained').ok, true, 'and the drain completes');
   const writers = await Promise.all([0, 1].map(i => session(`${claims(F)} SET ROLE authenticated; SELECT public.issue_api_token('clipper', 'w${i}') ->> 'ok';`)));
   ok(writers.every(s => s.code === 0 && s.out.endsWith('true')), 'two concurrent issuances for one user both succeed (shared holds)');
 
