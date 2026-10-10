@@ -504,7 +504,9 @@ export default function TideCalendar({ surface = "shell", queryView }) {
       setArchived([]);
       loadGoalsForScope();
     });
-    return () => { disposed = true; unsubscribe(); };
+    // Unmount invalidates any in-flight load, including its deferred animation timer, so nothing
+    // sets state after the component (or a test's window) is gone.
+    return () => { disposed = true; goalLoadGeneration.current += 1; unsubscribe(); };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
