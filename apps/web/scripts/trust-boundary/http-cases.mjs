@@ -109,6 +109,11 @@ export const OVERRIDES = {
 };
 
 /** Routes whose entry point is not a user session at all (webhooks, cron, integration tokens). Still probed; the note explains the expected refusal. */
+// Routes whose cases legitimately leave B-owned rows that contain A's marker text: B saving A's URL
+// through /api/knowledge-save creates B's own record of that URL (P0-c). They run after every other
+// route so no later case reads B's copy as an "A marker" leak.
+export const RUN_LAST = new Set(['/api/knowledge-save']);
+
 export const NOTES = {
   '/api/webhook': 'Telegram webhook (secret header); P0-e binds senders',
   '/api/discord/interactions': 'Discord signature verified',

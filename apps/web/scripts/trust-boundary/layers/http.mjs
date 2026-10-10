@@ -17,7 +17,7 @@ import { currentStore, installOutboundGuard, withPrincipal } from '../lib/contex
 import { enumerateRoutes } from '../lib/enumerate.mjs';
 import { snapshotOwner, snapshotDiff } from '../lib/pg.mjs';
 import { containsMarker, identifiersOf, markersOf } from '../lib/fixtures.mjs';
-import { defaultRequest, OVERRIDES, NOTES } from '../http-cases.mjs';
+import { defaultRequest, OVERRIDES, NOTES, RUN_LAST } from '../http-cases.mjs';
 import { materialize } from '../lib/template.mjs';
 
 const CASE_TIMEOUT_MS = 20_000;
@@ -142,7 +142,8 @@ async function driveRoutes({ webRoot, db, tables, supabase, A, B, log, only }) {
   const { NextRequest } = await import('next/server.js');
   // `only` is a case-id substring; a route is skipped only when none of its case ids could match.
   const caseIds = route => route.methods.flatMap(m => [':B', ':B+inbox', ':inbox', ':anon', ':control', ':owner'].map(v => `http:${route.path}:${m}${v}`));
-  const routes = (await enumerateRoutes(resolve(webRoot, 'app'))).filter(r => !only || caseIds(r).some(id => id.includes(only)));
+  const routes = (await enumerateRoutes(resolve(webRoot, 'app'))).filter(r => !only || caseIds(r).some(id => id.includes(only)))
+    .sort((a, b) => Number(RUN_LAST.has(a.path)) - Number(RUN_LAST.has(b.path))); // stable: original order otherwise
   const markers = markersOf(A);
   const principalB = { id: B.id, email: B.email, token: supabase.userToken(B.id, B.email) };
   const principalA = { id: A.id, email: A.email, token: supabase.userToken(A.id, A.email) };
