@@ -21,3 +21,12 @@ Rule: revise and re-run until a round reports no P1 and no P2. Every cited file:
 | 14 | 2 P2 | single hold that never leaks deletion state to unauthorized callers; wrapper metadata table |
 | 15 | 1 P2, 1 P3 | begin rejects workspace relationships; audit event name |
 | 16 | **no P1, no P2** | — |
+
+## Code review (`codex review --base origin/main`, gpt-6-astra, medium)
+
+| Round | Result | Fix |
+|---|---|---|
+| 1 | 2 P2 | begin retires queued as well as leased grain jobs (a claim racing begin can no longer leave a stuck lease) and the drain ignores expired leases; orchestrator drain polling is bounded by time, not by the transition counter |
+| 2 | **no findings** | — |
+
+Found by the trust-boundary gate during implementation (not by review): wrappers inherited Supabase's default EXECUTE grants to anon/authenticated; fixed by revoking all three API roles and re-granting exactly the original set, now part of the wrapper pair validation.
