@@ -49,7 +49,12 @@ try {
   if (options.layers.includes('http') || options.layers.includes('browser')) {
     supabase = await startLocalSupabase({ database: db.name, users: new Map([[A.email, { id: A.id, password: A.password }], [B.email, { id: B.id, password: B.password }]]), log: verbose });
   }
-  for (const layer of options.layers) {
+  // Layers share one database. The HTTP layer drives real routes that can write B-owned rows (e.g. B
+  // saving A's URL through /api/knowledge-save), which a later layer would read as an "A marker" in B's
+  // data. So the database-only layers always run first, on the pristine fixtures, whatever order
+  // --layer lists them in.
+  const RUN_ORDER = ['table', 'rpc', 'http', 'browser'];
+  for (const layer of [...options.layers].sort((a, b) => RUN_ORDER.indexOf(a) - RUN_ORDER.indexOf(b))) {
     const t = Date.now();
     const mod = await import(`./trust-boundary/layers/${layer}.mjs`);
     const run = mod[`run${layer[0].toUpperCase()}${layer.slice(1)}Layer`];

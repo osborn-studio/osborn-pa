@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "OSBORN Clipper",
-  "version": "1.0.0",
-  "description": "一键剪藏网页到 OSBORN 知识库（Obsidian + osbornpa.com）",
+  "version": "1.1.0",
+  "description": "Clip the current page into your OSBORN PA knowledge base. 一键剪藏网页到 OSBORN 知识库。",
   "permissions": [
     "activeTab",
     "scripting",
@@ -20,17 +20,5 @@
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
-  },
-  "content_scripts": [
-    {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": [
-        "readability.js",
-        "content.js"
-      ],
-      "run_at": "document_idle"
-    }
-  ]
+  }
 }

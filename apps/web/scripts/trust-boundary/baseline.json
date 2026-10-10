@@ -1,22 +1,18 @@
 {
   "browser:logout:caches-cleared": {
-    "status": "expected_fail",
-    "package": "P0-f",
+    "status": "pass",
     "note": "browser caches (localStorage goals cache, Dexie osborn_pa_local_v1) are unkeyed and survive sign-out (design §3.7)"
   },
   "browser:storage:namespaced-by-user": {
-    "status": "expected_fail",
-    "package": "P0-f",
+    "status": "pass",
     "note": "browser caches (localStorage goals cache, Dexie osborn_pa_local_v1) are unkeyed and survive sign-out (design §3.7)"
   },
   "browser:switch-offline:no-A-rendered": {
-    "status": "expected_fail",
-    "package": "P0-f",
+    "status": "pass",
     "note": "browser caches (localStorage goals cache, Dexie osborn_pa_local_v1) are unkeyed and survive sign-out (design §3.7)"
   },
   "browser:switch-online:no-A-rendered": {
-    "status": "expected_fail",
-    "package": "P0-f",
+    "status": "pass",
     "note": "browser caches (localStorage goals cache, Dexie osborn_pa_local_v1) are unkeyed and survive sign-out (design §3.7)"
   },
   "http:/api/app-state:GET:B": {
@@ -655,8 +651,7 @@
     "status": "pass"
   },
   "http:/api/knowledge-save:POST:control": {
-    "status": "expected_fail",
-    "package": "P0-b2",
+    "status": "pass",
     "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
   },
   "http:/api/knowledge-save:POST:inbox": {
@@ -1546,6 +1541,42 @@
   "http:/api/review-queue:PATCH:inbox": {
     "status": "pass"
   },
+  "http:/api/settings/clipper-tokens:DELETE:B": {
+    "status": "pass"
+  },
+  "http:/api/settings/clipper-tokens:DELETE:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/settings/clipper-tokens:DELETE:anon": {
+    "status": "pass"
+  },
+  "http:/api/settings/clipper-tokens:DELETE:inbox": {
+    "status": "pass"
+  },
+  "http:/api/settings/clipper-tokens:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/settings/clipper-tokens:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/settings/clipper-tokens:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/settings/clipper-tokens:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/settings/clipper-tokens:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/settings/clipper-tokens:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/settings/clipper-tokens:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/settings/clipper-tokens:POST:inbox": {
+    "status": "pass"
+  },
   "http:/api/strategic-radar/corpus:GET:B": {
     "status": "pass"
   },
@@ -1868,6 +1899,9 @@
   "rpc:grant:public.activate_knowledge_legacy_write_fence(p_user uuid, p_expected_epoch bigint)": {
     "status": "pass"
   },
+  "rpc:grant:public.admin_bind_channel(p_user uuid, p_channel text, p_external_id text, p_actor uuid)": {
+    "status": "pass"
+  },
   "rpc:grant:public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid)": {
     "status": "pass"
   },
@@ -1935,6 +1969,33 @@
     "status": "pass"
   },
   "rpc:grant:public.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.channel_binding_for(p_user uuid, p_channel text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.channel_binding_lock(p_user uuid, p_channel text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.channel_binding_status(p_channel text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.channel_binding_write(p_user uuid, p_channel text, p_external_id text, p_nonce_hash text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.channel_identities_unverify()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.channel_link_begin(p_channel text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.channel_link_complete(p_channel text, p_nonce text, p_external_id text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.channel_unbind(p_channel text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.feature_grant_users(p_feature text)": {
     "status": "pass"
   },
   "rpc:grant:public.handle_new_profile()": {
@@ -2024,10 +2085,13 @@
   "rpc:grant:public.knowledge_grain_job_complete(p_user uuid, p_item uuid, p_token uuid, p_outcome text, p_grains jsonb)": {
     "status": "pass"
   },
+  "rpc:grant:public.knowledge_grain_job_defer(p_user uuid, p_item uuid, p_token uuid, p_until timestamp with time zone, p_paid boolean)": {
+    "status": "pass"
+  },
   "rpc:grant:public.knowledge_grain_job_fail(p_user uuid, p_item uuid, p_token uuid, p_code text)": {
     "status": "pass"
   },
-  "rpc:grant:public.knowledge_grain_jobs_claim(p_limit integer, p_lease_seconds integer, p_daily_cap integer)": {
+  "rpc:grant:public.knowledge_grain_jobs_claim(p_limit integer, p_lease_seconds integer, p_daily_cap integer, p_user_daily_cap integer)": {
     "status": "pass"
   },
   "rpc:grant:public.knowledge_ima_import(p_user uuid, p_article jsonb)": {
@@ -2327,6 +2391,12 @@
   "rpc:public.activate_knowledge_legacy_write_fence(p_user uuid, p_expected_epoch bigint):probe": {
     "status": "pass"
   },
+  "rpc:public.admin_bind_channel(p_user uuid, p_channel text, p_external_id text, p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_bind_channel(p_user uuid, p_channel text, p_external_id text, p_actor uuid):session": {
+    "status": "pass"
+  },
   "rpc:public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid):probe": {
     "status": "pass"
   },
@@ -2404,6 +2474,24 @@
     "status": "skip",
     "reason": "error: ok:false INVALID_INPUT"
   },
+  "rpc:public.channel_binding_for(p_user uuid, p_channel text):probe": {
+    "status": "pass"
+  },
+  "rpc:public.channel_binding_lock(p_user uuid, p_channel text):probe": {
+    "status": "pass"
+  },
+  "rpc:public.channel_binding_status(p_channel text):session": {
+    "status": "pass"
+  },
+  "rpc:public.channel_binding_write(p_user uuid, p_channel text, p_external_id text, p_nonce_hash text):probe": {
+    "status": "pass"
+  },
+  "rpc:public.channel_link_begin(p_channel text):session": {
+    "status": "pass"
+  },
+  "rpc:public.channel_unbind(p_channel text):session": {
+    "status": "pass"
+  },
   "rpc:public.has_feature(p_user uuid, p_feature text):control": {
     "status": "pass"
   },
@@ -2464,6 +2552,10 @@
   "rpc:public.knowledge_grain_job_complete(p_user uuid, p_item uuid, p_token uuid, p_outcome text, p_grains jsonb):probe": {
     "status": "skip",
     "reason": "error: ERROR:  22023: GRAIN_INVALID_INPUT | CONTEXT:  PL/pgSQL function public.knowledge_grain_job_complete(uuid,uuid,uuid,text,jsonb) line 5 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.knowledge_grain_job_defer(p_user uuid, p_item uuid, p_token uuid, p_until timestamp with time zone, p_paid boolean):probe": {
+    "status": "skip",
+    "reason": "error: ok:false GRAIN_LEASE_LOST"
   },
   "rpc:public.knowledge_grain_job_fail(p_user uuid, p_item uuid, p_token uuid, p_code text):probe": {
     "status": "skip",
@@ -2932,6 +3024,22 @@
     "status": "skip",
     "reason": "skipped: no fixture row for A: ERROR:  null value in column \"transaction_id\" of relation \"write_context\" violates not-null constraint | DETAIL:  Failing row contains (null, bcfb20d6-c5e8-4908-b3ea-391c88349e0d, cb77eca4-675b-44b9-be76-f8caeaad8bde, saved_urls, INSERT, null, {\"marker\": \"bravosecrete0"
   },
+  "table:llm_private.usage:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"usage\" violates check constraint \"usage_check\" | DETAIL:  Failing row contains (2, 2026-10-10 02:37:55.739708-07, 7511775c-f502-4498-b8ad-8e004323f53a, 1, bravosecret6bd6e925 task, 1, bravosecret6bd6e925 provider_id, bravosecret6bd6e925 mo"
+  },
+  "table:llm_private.usage:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"usage\" violates check constraint \"usage_check\" | DETAIL:  Failing row contains (2, 2026-10-10 02:37:55.739708-07, 7511775c-f502-4498-b8ad-8e004323f53a, 1, bravosecret6bd6e925 task, 1, bravosecret6bd6e925 provider_id, bravosecret6bd6e925 mo"
+  },
+  "table:llm_private.usage:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"usage\" violates check constraint \"usage_check\" | DETAIL:  Failing row contains (2, 2026-10-10 02:37:55.739708-07, 7511775c-f502-4498-b8ad-8e004323f53a, 1, bravosecret6bd6e925 task, 1, bravosecret6bd6e925 provider_id, bravosecret6bd6e925 mo"
+  },
+  "table:llm_private.usage:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"usage\" violates check constraint \"usage_check\" | DETAIL:  Failing row contains (2, 2026-10-10 02:37:55.739708-07, 7511775c-f502-4498-b8ad-8e004323f53a, 1, bravosecret6bd6e925 task, 1, bravosecret6bd6e925 provider_id, bravosecret6bd6e925 mo"
+  },
   "table:pa_lh_private.account:delete": {
     "status": "pass"
   },
@@ -3115,6 +3223,22 @@
   "table:public.calendar_events:update": {
     "status": "pass"
   },
+  "table:public.channel_binding:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"channel_binding\" violates check constraint \"channel_binding_channel_check\" | DETAIL:  Failing row contains (a50f3e0d-543d-4238-a9b9-685b2aea9a62, bravosecret6bd6e925 channel, bravo-external_id-6bd6e925, null, null, null, 2026-10-10 02:37:5"
+  },
+  "table:public.channel_binding:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"channel_binding\" violates check constraint \"channel_binding_channel_check\" | DETAIL:  Failing row contains (a50f3e0d-543d-4238-a9b9-685b2aea9a62, bravosecret6bd6e925 channel, bravo-external_id-6bd6e925, null, null, null, 2026-10-10 02:37:5"
+  },
+  "table:public.channel_binding:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"channel_binding\" violates check constraint \"channel_binding_channel_check\" | DETAIL:  Failing row contains (a50f3e0d-543d-4238-a9b9-685b2aea9a62, bravosecret6bd6e925 channel, bravo-external_id-6bd6e925, null, null, null, 2026-10-10 02:37:5"
+  },
+  "table:public.channel_binding:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"channel_binding\" violates check constraint \"channel_binding_channel_check\" | DETAIL:  Failing row contains (a50f3e0d-543d-4238-a9b9-685b2aea9a62, bravosecret6bd6e925 channel, bravo-external_id-6bd6e925, null, null, null, 2026-10-10 02:37:5"
+  },
   "table:public.channel_identities:delete": {
     "status": "pass"
   },
@@ -3122,8 +3246,7 @@
     "status": "pass"
   },
   "table:public.channel_identities:insert_own": {
-    "status": "expected_fail",
-    "package": "P0-e",
+    "status": "pass",
     "note": "authenticated client can insert its own channel identity; design §3.4/§3.6 requires verified channel bindings written only by the /link flow"
   },
   "table:public.channel_identities:select": {
@@ -3131,6 +3254,22 @@
   },
   "table:public.channel_identities:update": {
     "status": "pass"
+  },
+  "table:public.channel_link_nonce:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"channel_link_nonce\" violates check constraint \"channel_link_nonce_channel_check\" | DETAIL:  Failing row contains (667793ac6b9512bd7d9f06ca68bbfc298719af7a3d503136c6c4ccefc26db5ba, a50f3e0d-543d-4238-a9b9-685b2aea9a62, bravosecret6bd6e925 c"
+  },
+  "table:public.channel_link_nonce:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"channel_link_nonce\" violates check constraint \"channel_link_nonce_channel_check\" | DETAIL:  Failing row contains (667793ac6b9512bd7d9f06ca68bbfc298719af7a3d503136c6c4ccefc26db5ba, a50f3e0d-543d-4238-a9b9-685b2aea9a62, bravosecret6bd6e925 c"
+  },
+  "table:public.channel_link_nonce:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"channel_link_nonce\" violates check constraint \"channel_link_nonce_channel_check\" | DETAIL:  Failing row contains (667793ac6b9512bd7d9f06ca68bbfc298719af7a3d503136c6c4ccefc26db5ba, a50f3e0d-543d-4238-a9b9-685b2aea9a62, bravosecret6bd6e925 c"
+  },
+  "table:public.channel_link_nonce:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: ERROR:  new row for relation \"channel_link_nonce\" violates check constraint \"channel_link_nonce_channel_check\" | DETAIL:  Failing row contains (667793ac6b9512bd7d9f06ca68bbfc298719af7a3d503136c6c4ccefc26db5ba, a50f3e0d-543d-4238-a9b9-685b2aea9a62, bravosecret6bd6e925 c"
   },
   "table:public.content_item:delete": {
     "status": "pass"
