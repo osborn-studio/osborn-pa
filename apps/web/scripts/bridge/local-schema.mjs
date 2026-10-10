@@ -26,6 +26,10 @@ end $$;
 create extension if not exists pgcrypto;
 create schema if not exists auth;
 create table if not exists auth.users(id uuid primary key,email text,raw_user_meta_data jsonb default '{}'::jsonb,created_at timestamptz default now());
+-- Same column types as Supabase Auth (refresh_tokens.user_id is varchar there): P6-a fences these.
+alter table auth.users add column if not exists banned_until timestamptz;
+create table if not exists auth.sessions(id uuid primary key default gen_random_uuid(),user_id uuid not null references auth.users(id) on delete cascade,created_at timestamptz default now());
+create table if not exists auth.refresh_tokens(id bigserial primary key,token varchar(255),user_id varchar(255),revoked boolean,session_id uuid references auth.sessions(id) on delete cascade,created_at timestamptz default now());
 create or replace function auth.uid() returns uuid language sql stable as $$ select (nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'sub')::uuid $$;
 create or replace function auth.role() returns text language sql stable as $$ select nullif(current_setting('request.jwt.claims',true),'')::jsonb->>'role' $$;
 create or replace function auth.jwt() returns jsonb language sql stable as $$ select coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb $$;

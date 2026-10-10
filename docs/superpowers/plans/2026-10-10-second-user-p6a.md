@@ -94,7 +94,7 @@ CI 断言（从目录枚举，不靠名单）：满足规则的函数要么在 `
 
 **审计记录里的主体数据（脱敏）**：`audit_log` 中**归属于该用户**的行随清单删除；**归属于其他用户（admin）但内容指向该用户**的行不删除（审计属于操作者），而在 `pa_erased` 同一事务里脱敏：`payload->>'user_id' = p_user` 的行把 `user_id`、`external_id` 等标识字段替换为 `"erased"`（保留 `feature`、`channel`、`event` 等不识别个人的字段）；`payload->'tenant_scope'->'users'` 含该用户的行从数组中移除该用户。涉及事件：`access.feature_granted/revoked`、`access.spend_limit_set`、`access.principal_registered`、`channel.admin_bound` 等（实现时以 `grep "INSERT INTO public.audit_log"` 逐个核对 payload 结构并列入迁移注释）。唯一保留该用户 UUID 的是删除记录本身：`user_deletion` 行与 begin 写入的 `account.erase_begun` 审计（payload 只有 `user_id`），二者明确排除在脱敏之外。CI 断言：脱敏后 `audit_log` 中除 `account.erase_begun` 外没有任何行的 payload 文本包含该用户 UUID 或其曾绑定的 external_id。
 
-**清单完整性 CI 测试**：枚举"归属表"的**传递闭包**——有归属列或指向 `auth.users` 的表，加上（递归地）有外键指向任何归属表的表（这样 `result/execution/feedback_receipt/jev_revocation` 这类只经父行归属的表也会被发现）。每张必须在 `plan` 或迁移里的显式排除表 `account_erase_private.excluded(relation, reason)` 中；否则失败（新表必须被归类）。
+**清单完整性 CI 测试**：枚举"归属表"的**传递闭包**——有归属列或指向 `auth.users` 的表，加上（递归地）有外键指向任何归属表的表（这样 `result/execution/feedback_receipt/jev_revocation` 这类只经父行归属的表也会被发现）。每张必须在 `plan` 或迁移里的显式排除表 `account_erase_private.exclusion(relation, reason)` 中；否则失败（新表必须被归类）。
 
 ## 5. 编排脚本
 
@@ -128,6 +128,15 @@ CI 断言（从目录枚举，不靠名单）：满足规则的函数要么在 `
 - Brain `hold`/`erase`、tombstone 日志、恢复新鲜度（P6-b + P3-c/P3-d）。本包对曾进入 Brain 的用户停在 `BRAIN_ERASE_REQUIRED`。
 - `policy_operation.user_id` 目标租户列（第 7 节，第 4 阶段）。在那之前该表按 `actor` 删除 B 自己发出的回执，并在清单 note 里标明。
 - 管理 UI（P1）。
+
+## 实现说明（与上文的差异，均在实现与测试中发现）
+
+- 排除表名为 `account_erase_private.exclusion`（`excluded` 与 `ON CONFLICT` 的伪表名冲突）。
+- 包装函数**复制 inner 的 search_path 设置**，inner 没有设置时外层也不设置：部分函数（如 `search_grains`）依赖调用者的 search_path，外层的函数级 `SET` 会被 inner 继承而导致找不到表。
+- 包装函数创建后先 `REVOKE ALL … FROM PUBLIC, anon, authenticated, service_role` 再按原授权逐个授予：Supabase 的默认权限会把每个新建函数直接授予三个 API 角色（不经 PUBLIC），只撤销 PUBLIC 会让 service 专用函数暴露给匿名与登录用户（信任边界门禁发现）。`account_erase_private.wrapped.grants` 记录原授权，配对校验同时核对授权。
+- 信任边界夹具（`fixtures.mjs`）不再为 `public.user_deletion` 生成通用行：一行就意味着"该账号正在删除"，会把 A、B 整体围栏。
+- 本地 harness：`bridge/local-schema.mjs` 补 `auth.users.banned_until`、`auth.sessions`、`auth.refresh_tokens`（与 Supabase 同列类型）；`supabase-local.mjs` 的 PostgREST 配置 `db-pre-request`，`/auth/v1/user` 对已封禁或不存在的账号返回 403。
+- 删除 `brain_machine_private.job` 本身不经过不可变触发器（只有其子表有），通道的负面测试因此针对 `authorization_request` 等不可变子表。
 
 ## 修订记录
 

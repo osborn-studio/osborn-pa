@@ -33,6 +33,9 @@ function user(tag) {
 
 const secretOf = u => `${u.tag}-secret-${u.nonce}`;
 
+/** A synthetic user record (same shape seedUsers uses for A and B). */
+export const makeUser = tag => user(tag);
+
 /** Strings that identify A's data and must never be visible to B (case-insensitive). `needle` is excluded on purpose. */
 export function markersOf(u) {
   // secretOf(u) is the prefix of every seeded text (titles, notes, reasons, names), so any seeded row is detectable.
@@ -134,13 +137,14 @@ export function genericInsertStatement(db, t, owner, { forgedBy = null } = {}) {
 }
 
 /** Tables whose rows must come from their RPCs: a synthetic row would put the user in an invalid state. */
-const NO_GENERIC_ROW = new Set(['public.profiles', 'public.knowledge_read_policy', 'public.knowledge_read_policy_event']);
+// public.user_deletion: a row means "this account is being erased" (P6-a) and fences the user everywhere.
+const NO_GENERIC_ROW = new Set(['public.profiles', 'public.knowledge_read_policy', 'public.knowledge_read_policy_event', 'public.user_deletion']);
 
 /** For every owned table without a row for the user, insert a minimal synthetic row by column type. */
-function seedGeneric(db, users) {
+function seedGeneric(db, users, { skip = () => false } = {}) {
   const skipped = {};
-  const tables = ownedTables(db).filter(t => !NO_GENERIC_ROW.has(`${t.schema}.${t.table}`));
-  for (const name of NO_GENERIC_ROW) if (name !== 'public.profiles') skipped[name] = 'state table written only through its RPC';
+  const tables = ownedTables(db).filter(t => !NO_GENERIC_ROW.has(`${t.schema}.${t.table}`) && !skip(`${t.schema}.${t.table}`));
+  for (const name of NO_GENERIC_ROW) if (name !== 'public.profiles') skipped[name] = name === 'public.user_deletion' ? 'deletion record, written only by account_erase_begin' : 'state table written only through its RPC';
   for (const t of tables) {
     for (const u of users) {
       const has = db.sql(`select count(*) from "${t.schema}"."${t.table}" where "${t.owner_column}" = ${q(u.id)}::uuid`);
@@ -153,6 +157,9 @@ function seedGeneric(db, users) {
   }
   return skipped;
 }
+
+/** Generic rows for extra users; `skip(name)` leaves a table out (e.g. Brain tables for a PA-only user). */
+export const seedGenericFor = (db, users, options) => seedGeneric(db, users, options);
 
 function syntheticValue(column, u) {
   const name = column.name, type = column.type;

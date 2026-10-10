@@ -1761,6 +1761,255 @@
   "http:/api/webhook:POST:inbox": {
     "status": "pass"
   },
+  "rpc:account_erase_inner.admin_bind_channel(p_user uuid, p_channel text, p_external_id text, p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.admin_revoke_feature(p_user uuid, p_feature text, p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.admin_revoke_service_principal(p_id uuid, p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.admin_set_spend_limit(p_user uuid, p_meter text, p_window text, p_limit_micro_cny bigint, p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.app_state_apply_operation(p_user_id uuid, p_key text, p_operation_id uuid, p_expected_revision uuid, p_create_only boolean, p_value jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.article_personal_access(p_user uuid, p_saved uuid, p_command jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.brain_daily_access(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.brain_jev_access(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.brain_learning_access(p_actor uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.brain_machine_access(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.brain_machine_article_status(p_user uuid, p_saved_ids uuid[]):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.brain_machine_feedback_pending(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.brain_machine_health(p_user uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.brain_machine_model(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.brain_policy_access(p_actor uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.brain_reading_access(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.channel_binding_for(p_user uuid, p_channel text):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.hold(p_user uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.hold(p_user uuid):session": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_activity(p_user uuid, p_from date, p_to date):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_briefing_sources(p_user uuid, p_saved uuid[], p_machine boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_capture(p_user uuid, p_capture jsonb, p_origin_kind text):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_capture_legacy(p_user uuid, p_capture jsonb, p_options jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_channel_import(p_user uuid, p_channel text, p_article jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_collected_on(p_user uuid, p_date date, p_limit integer, p_after uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_coverage_reconcile(p_user uuid, p_after uuid, p_limit integer):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_digest_access(p_user uuid, p_saved uuid, p_action text, p_recipe jsonb, p_pins jsonb, p_token uuid, p_digest jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_goal_confirm(p_user uuid, p_saved uuid, p_review uuid, p_intent uuid, p_payload jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_goal_preflight(p_user uuid, p_saved uuid, p_review uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_grain_job_complete(p_user uuid, p_item uuid, p_token uuid, p_outcome text, p_grains jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_grain_job_defer(p_user uuid, p_item uuid, p_token uuid, p_until timestamp with time zone, p_paid boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_grain_job_fail(p_user uuid, p_item uuid, p_token uuid, p_code text):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_ima_import(p_user uuid, p_article jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_legacy_import_apply(p_user uuid, p_saved_id uuid, p_source_hash text, p_url_norm text, p_capture_epoch bigint):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_legacy_import_plan(p_user uuid, p_after uuid, p_limit integer):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_legacy_reader_status(p_user uuid, p_saved uuid, p_event uuid, p_status text):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_lifecycle_convert(p_user uuid, p_saved uuid, p_corpus_ready boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_materialization_ack(p_user uuid, p_epoch bigint, p_device uuid, p_item uuid, p_snapshot_token text, p_document_hash text):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_materialization_list(p_user uuid, p_epoch bigint, p_after uuid, p_limit integer):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_materialization_list_pending(p_user uuid, p_epoch bigint, p_device uuid, p_after uuid, p_limit integer):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_materialization_snapshot(p_user uuid, p_epoch bigint, p_item uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_read_candidates(p_user uuid, p_identity jsonb, p_limit integer, p_after_time timestamp with time zone, p_after_id uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_read_policy_activate(p_user uuid, p_event uuid, p_expected_version bigint, p_payload jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_read_policy_current(p_user uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_reader_command(p_user uuid, p_item uuid, p_event uuid, p_action text, p_payload jsonb, p_expected_version bigint):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_reading_outcome(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_search(p_user uuid, p_query text, p_limit integer, p_filters jsonb, p_machine boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_semantic_search(p_user uuid, p_embedding text, p_limit integer, p_max_distance real, p_filters jsonb, p_exclude uuid[], p_machine boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_source_budget_release(p_user uuid, p_id uuid, p_evidence text):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_source_budget_reserve(p_user uuid, p_id uuid, p_source text, p_provider text, p_operation text, p_amount integer):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_source_budget_settle(p_user uuid, p_id uuid, p_actual bigint, p_outcome text, p_evidence text):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_source_budget_start(p_user uuid, p_id uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_source_policies_current(p_user uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_source_policy_update(p_user uuid, p_source text, p_expected_version integer, p_enabled boolean, p_ocr boolean, p_asr boolean, p_provider text, p_cap integer):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_translation_preflight(p_user uuid, p_saved_id uuid, p_recipe text):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.knowledge_translation_publish(p_user uuid, p_saved_id uuid, p_item_id uuid, p_revision_id uuid, p_body_hash text, p_capture_epoch bigint, p_target text, p_recipe text, p_provider text, p_model text, p_prompt_hash text, p_body text):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.life_complete_command(p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_apply_links boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.life_complete_command_v2(p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_predecessor_uuid uuid, p_apply_links boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.llm_test_reserve(p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.pa_bridge_canonical_body(p_user uuid, p_item uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.pa_bridge_capture(p_user uuid, p_saved uuid, p_candidate uuid, p_title text, p_url text, p_channel text, p_signal text, p_workspace uuid, p_available boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.pa_bridge_current_body_sha256(p_user uuid, p_saved uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.pa_bridge_event(p_user uuid, p_saved uuid, p_event uuid, p_type text, p_expected bigint, p_config jsonb, p_occurred_at timestamp with time zone):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.pa_bridge_export_snapshot(p_user uuid, p_saved uuid, p_version uuid, p_grant uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.pa_bridge_link(p_user uuid, p_saved uuid, p_item uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.pa_bridge_snapshot(p_user uuid, p_item uuid, p_saved uuid, p_raw text, p_available boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.pa_lh_access(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.pa_reader_context(p_user uuid, p_saved uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.pa_reader_delivery(p_user uuid, p_event uuid, p_hash text, p_status text, p_receipt jsonb, p_error text):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.pa_reader_delivery_state(p_user uuid, p_workspace uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.pa_reader_event_context(p_user uuid, p_event uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.pa_reader_pending(p_user uuid, p_workspace uuid, p_retry boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.search_grains(p_user_id uuid, p_query text, p_limit integer):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.search_grains(p_user_id uuid, p_query text, p_limit integer):session": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer):control": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer):session": {
+    "status": "pass"
+  },
+  "rpc:account_erase_private.permits(p_owner uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_private.redact_audit(p_user uuid, p_external_ids text[]):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_private.remaining(p_user uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_private.sweep(p_user uuid):probe": {
+    "status": "pass"
+  },
   "rpc:brain_machine_private.reader_source(p_user uuid, p_saved uuid):probe": {
     "status": "pass"
   },
@@ -1780,6 +2029,261 @@
     "status": "pass"
   },
   "rpc:cross-user-grain:control": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.admin_bind_channel(p_user uuid, p_channel text, p_external_id text, p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.admin_revoke_feature(p_user uuid, p_feature text, p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.admin_revoke_service_principal(p_id uuid, p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.admin_set_spend_limit(p_user uuid, p_meter text, p_window text, p_limit_micro_cny bigint, p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.app_state_apply_operation(p_user_id uuid, p_key text, p_operation_id uuid, p_expected_revision uuid, p_create_only boolean, p_value jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.article_personal_access(p_user uuid, p_saved uuid, p_command jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.brain_daily_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.brain_jev_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.brain_learning_access(p_actor uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.brain_machine_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.brain_machine_article_status(p_user uuid, p_saved_ids uuid[])": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.brain_machine_feedback_pending(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.brain_machine_health(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.brain_machine_model(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.brain_policy_access(p_actor uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.channel_binding_for(p_user uuid, p_channel text)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.hold(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_activity(p_user uuid, p_from date, p_to date)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_briefing_sources(p_user uuid, p_saved uuid[], p_machine boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_capture(p_user uuid, p_capture jsonb, p_origin_kind text)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_capture_legacy(p_user uuid, p_capture jsonb, p_options jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_channel_import(p_user uuid, p_channel text, p_article jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_collected_on(p_user uuid, p_date date, p_limit integer, p_after uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_coverage_job_complete(p_job_id uuid, p_lease_token uuid, p_result jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_coverage_reconcile(p_user uuid, p_after uuid, p_limit integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_digest_access(p_user uuid, p_saved uuid, p_action text, p_recipe jsonb, p_pins jsonb, p_token uuid, p_digest jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_extract_job_complete(p_job_id uuid, p_lease_token uuid, p_result jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_goal_confirm(p_user uuid, p_saved uuid, p_review uuid, p_intent uuid, p_payload jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_goal_preflight(p_user uuid, p_saved uuid, p_review uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_grain_job_complete(p_user uuid, p_item uuid, p_token uuid, p_outcome text, p_grains jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_grain_job_defer(p_user uuid, p_item uuid, p_token uuid, p_until timestamp with time zone, p_paid boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_grain_job_fail(p_user uuid, p_item uuid, p_token uuid, p_code text)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_ima_import(p_user uuid, p_article jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_legacy_import_apply(p_user uuid, p_saved_id uuid, p_source_hash text, p_url_norm text, p_capture_epoch bigint)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_legacy_import_plan(p_user uuid, p_after uuid, p_limit integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_legacy_reader_status(p_user uuid, p_saved uuid, p_event uuid, p_status text)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_lifecycle_convert(p_user uuid, p_saved uuid, p_corpus_ready boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_materialization_ack(p_user uuid, p_epoch bigint, p_device uuid, p_item uuid, p_snapshot_token text, p_document_hash text)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_materialization_list(p_user uuid, p_epoch bigint, p_after uuid, p_limit integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_materialization_list_pending(p_user uuid, p_epoch bigint, p_device uuid, p_after uuid, p_limit integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_materialization_snapshot(p_user uuid, p_epoch bigint, p_item uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_read_candidates(p_user uuid, p_identity jsonb, p_limit integer, p_after_time timestamp with time zone, p_after_id uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_read_policy_activate(p_user uuid, p_event uuid, p_expected_version bigint, p_payload jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_read_policy_current(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_reader_command(p_user uuid, p_item uuid, p_event uuid, p_action text, p_payload jsonb, p_expected_version bigint)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_reading_outcome(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_score_job_complete(p_job_id uuid, p_lease_token uuid, p_result jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_search(p_user uuid, p_query text, p_limit integer, p_filters jsonb, p_machine boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_semantic_search(p_user uuid, p_embedding text, p_limit integer, p_max_distance real, p_filters jsonb, p_exclude uuid[], p_machine boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_source_budget_release(p_user uuid, p_id uuid, p_evidence text)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_source_budget_reserve(p_user uuid, p_id uuid, p_source text, p_provider text, p_operation text, p_amount integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_source_budget_settle(p_user uuid, p_id uuid, p_actual bigint, p_outcome text, p_evidence text)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_source_budget_start(p_user uuid, p_id uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_source_policies_current(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_source_policy_update(p_user uuid, p_source text, p_expected_version integer, p_enabled boolean, p_ocr boolean, p_asr boolean, p_provider text, p_cap integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_translation_preflight(p_user uuid, p_saved_id uuid, p_recipe text)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.knowledge_translation_publish(p_user uuid, p_saved_id uuid, p_item_id uuid, p_revision_id uuid, p_body_hash text, p_capture_epoch bigint, p_target text, p_recipe text, p_provider text, p_model text, p_prompt_hash text, p_body text)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.life_complete_command(p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_apply_links boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.life_complete_command_v2(p_user uuid, p_source text, p_source_id uuid, p_done boolean, p_event_uuid uuid, p_expected_updated_at timestamp with time zone, p_predecessor_uuid uuid, p_apply_links boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.llm_test_reserve(p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.pa_bridge_canonical_body(p_user uuid, p_item uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.pa_bridge_capture(p_user uuid, p_saved uuid, p_candidate uuid, p_title text, p_url text, p_channel text, p_signal text, p_workspace uuid, p_available boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.pa_bridge_current_body_sha256(p_user uuid, p_saved uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.pa_bridge_event(p_user uuid, p_saved uuid, p_event uuid, p_type text, p_expected bigint, p_config jsonb, p_occurred_at timestamp with time zone)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.pa_bridge_export_snapshot(p_user uuid, p_saved uuid, p_version uuid, p_grant uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.pa_bridge_link(p_user uuid, p_saved uuid, p_item uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.pa_bridge_snapshot(p_user uuid, p_item uuid, p_saved uuid, p_raw text, p_available boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.pa_lh_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.pa_reader_context(p_user uuid, p_saved uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.pa_reader_delivery(p_user uuid, p_event uuid, p_hash text, p_status text, p_receipt jsonb, p_error text)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.pa_reader_delivery_state(p_user uuid, p_workspace uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.pa_reader_event_context(p_user uuid, p_event uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.pa_reader_pending(p_user uuid, p_workspace uuid, p_retry boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.search_grains(p_user_id uuid, p_query text, p_limit integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_private.brain_row_owner(p_table text, p_row jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_private.permits(p_owner uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_private.redact_audit(p_user uuid, p_external_ids text[])": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_private.remaining(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_private.sweep(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_private.wrap(p_fn regprocedure, p_hold_kind text, p_job_table regclass)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_private.wrapped_pair_ok(p_public regprocedure)": {
     "status": "pass"
   },
   "rpc:grant:app_state_fence_private.guard_policy()": {
@@ -1891,6 +2395,30 @@
     "status": "pass"
   },
   "rpc:grant:public.access_admin_actor(p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.account_deletion_request_guard()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.account_deletion_self_pending()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.account_erase_begin(p_user uuid, p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.account_erase_ledger_intent(p_user uuid, p_target_epoch bigint)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.account_erase_record_ledger(p_user uuid, p_epoch bigint)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.account_erase_status(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.account_erase_status_row(p_row user_deletion)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.account_erase_step(p_user uuid, p_step text)": {
     "status": "pass"
   },
   "rpc:grant:public.activate_app_state_write_fence(p_user_id uuid, p_key text)": {
@@ -2384,6 +2912,31 @@
   },
   "rpc:public.access_admin_actor(p_actor uuid):probe": {
     "status": "pass"
+  },
+  "rpc:public.account_deletion_request_guard():session": {
+    "status": "pass"
+  },
+  "rpc:public.account_deletion_self_pending():session": {
+    "status": "pass"
+  },
+  "rpc:public.account_erase_begin(p_user uuid, p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.account_erase_begin(p_user uuid, p_actor uuid):session": {
+    "status": "pass"
+  },
+  "rpc:public.account_erase_ledger_intent(p_user uuid, p_target_epoch bigint):probe": {
+    "status": "pass"
+  },
+  "rpc:public.account_erase_record_ledger(p_user uuid, p_epoch bigint):probe": {
+    "status": "pass"
+  },
+  "rpc:public.account_erase_status(p_user uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.account_erase_step(p_user uuid, p_step text):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_INPUT | CONTEXT:  PL/pgSQL function public.account_erase_step(uuid,text) line 9 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
   },
   "rpc:public.activate_app_state_write_fence(p_user_id uuid, p_key text):probe": {
     "status": "pass"
@@ -4046,6 +4599,22 @@
   },
   "table:public.tasks:update": {
     "status": "pass"
+  },
+  "table:public.user_deletion:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: deletion record, written only by account_erase_begin"
+  },
+  "table:public.user_deletion:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: deletion record, written only by account_erase_begin"
+  },
+  "table:public.user_deletion:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: deletion record, written only by account_erase_begin"
+  },
+  "table:public.user_deletion:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: deletion record, written only by account_erase_begin"
   },
   "table:public.user_settings:delete": {
     "status": "pass"
