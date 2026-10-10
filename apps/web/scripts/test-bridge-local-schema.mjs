@@ -101,9 +101,9 @@ test('the canonical-body rollback restores the legacy snapshot rules and leaves 
  const sql=s=>execFileSync(join(pg,'psql'),['-h',socket,'-p',port3,'-U',owner,'-d','postgres','-X','-qAt','-v','ON_ERROR_STOP=1',...PSQL_VARIABLES],{input:s,encoding:'utf8',env}).trim();
  try{
   for(const step of await realMigrationSteps(repo)){sql(step.sql);if(step.version)sql(recordVersion(step.version));}
-  assert.equal(sql("select count(*) from pg_proc where proname in ('pa_bridge_canonical_body','pa_bridge_current_body_sha256')"),'2');
+  assert.equal(sql("select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in ('pa_bridge_canonical_body','pa_bridge_current_body_sha256')"),'2');
   sql(await fs.readFile(join(repo,'supabase/rollbacks/20260926090000_pa_bridge_canonical_body.sql'),'utf8'));
-  assert.equal(sql("select count(*) from pg_proc where proname in ('pa_bridge_canonical_body','pa_bridge_current_body_sha256')"),'0');
+  assert.equal(sql("select count(*) from pg_proc where pronamespace='public'::regnamespace and proname in ('pa_bridge_canonical_body','pa_bridge_current_body_sha256')"),'0');
   assert.deepEqual(JSON.parse(sql('select public.pa_bridge_ready()')),{ready:true,version:'1.0',canonical_reader:true});
   assert.equal(sql('select public.pa_reader_ready()'),'t');
  }finally{execFileSync(join(pg,'pg_ctl'),['-D',join(root,'pg'),'-m','immediate','stop'],{stdio:'ignore',env});await fs.rm(root,{recursive:true,force:true});}
