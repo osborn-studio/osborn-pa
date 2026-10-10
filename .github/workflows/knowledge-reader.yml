@@ -166,6 +166,8 @@ jobs:
         run: node apps/web/scripts/test-brain-machine-model-db.mjs
       - name: Principal observation PostgreSQL gates
         run: node apps/web/scripts/test-principal-observation-db.mjs
+      - name: Account deletion PostgreSQL gates (P6-a channel, fence, erase rehearsal, PostgREST 410)
+        run: node apps/web/scripts/test-account-erase-db.mjs
       - name: Machine analysis Reader and feedback in Chromium
         run: node apps/web/scripts/test-brain-machine-browser.mjs
       - name: Focused bounded canonical digest contracts
