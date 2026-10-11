@@ -10,6 +10,13 @@ describe('extractMessageUrl', () => {
     expect(extractMessageUrl({ text: '(see https://x.com/a/status/1?s=46)' })).toBe('https://x.com/a/status/1?s=46');
     expect(extractMessageUrl({ text: '“https://example.com/p”' })).toBe('https://example.com/p');
   });
+  it('keeps balanced brackets and never trims entity links', () => {
+    expect(extractMessageUrl({ text: 'see https://en.wikipedia.org/wiki/Function_(mathematics)。' })).toBe('https://en.wikipedia.org/wiki/Function_(mathematics)');
+    const body = 'q https://a.example/search?';
+    expect(extractMessageUrl({ text: body, entities: [{ type: 'url', offset: 2, length: body.length - 2 }] })).toBe('https://a.example/search?');
+    expect(extractMessageUrl({ text: 'x', entities: [{ type: 'text_link', offset: 0, length: 1, url: 'https://en.wikipedia.org/wiki/Function_(mathematics)' }] }))
+      .toBe('https://en.wikipedia.org/wiki/Function_(mathematics)');
+  });
   it('prefers entities over raw text and ignores non-http entities', () => {
     const message = { text: 'mail me@x.com or read https://a.example/x', entities: [{ type: 'email', offset: 8, length: 8 }, { type: 'text_link', offset: 0, length: 4, url: 'https://b.example/y' }] };
     expect(extractMessageUrl(message)).toBe('https://b.example/y');

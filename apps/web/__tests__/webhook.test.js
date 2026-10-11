@@ -365,6 +365,13 @@ describe("POST /api/webhook", () => {
       expect(mockFetch.mock.calls[0][0]).toContain("/api/understand");
     });
 
+    it("没有 APP_URL 时链接保存发往当前部署（VERCEL_URL），不发往生产", async () => {
+      vi.stubEnv("APP_URL", ""); vi.stubEnv("VERCEL_URL", "pa-preview-abc.vercel.app");
+      saveOk({ ok: true, status: "saved", title: "t" }); sendOk();
+      await POST(makeWebhookRequest(text(privateChat(OWNER_TG), OWNER_TG, "https://x.com/i/status/15")));
+      expect(String(saveCall()[0])).toBe("https://pa-preview-abc.vercel.app/api/knowledge-save");
+    });
+
     it("非 owner 发来的链接：零下游调用", async () => {
       await POST(makeWebhookRequest(text(privateChat(B_TG), B_TG, "https://x.com/h/status/14")));
       noDownstream();
