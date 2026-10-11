@@ -94,6 +94,13 @@ describe("auto-analysis of the owner's deliberate captures", () => {
     expect(await res.json()).toMatchObject({ ok: true, status: "saved", analysis: { state: "skipped", code: "BRAIN_SOURCE_UNAVAILABLE" } });
   });
 
+  it("leaves canonical-ingest captures to the extraction worker (body arrives later)", async () => {
+    vi.stubEnv("KNOWLEDGE_LEGACY_INGEST_V2", "owner");
+    saved("queued");
+    expect(await (await POST(request("telegram"))).json()).not.toHaveProperty("analysis");
+    expect(brainCalls()).toEqual([]);
+  });
+
   it("skips quietly when the save carries no saved id", async () => {
     save.mockResolvedValue({ result: { ok: true, status: "saved", canonical: { id: null } } });
     expect(await (await POST(request("telegram"))).json()).not.toHaveProperty("analysis");

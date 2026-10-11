@@ -67,11 +67,12 @@ describe("captureAutoAnalysisEnabled", () => {
 
 describe("analyzeCaptureAfterExtraction", () => {
   const JOB = "44444444-4444-4444-8444-444444444444";
-  function fakeDb({ channel = "telegram", enqueue = { ok: true, job: { id: "job-9" } } } = {}) {
-    const rows = { knowledge_job: { user_id: OWNER, item_id: PINS.item_id }, content_item: { saved_url_id: SAVED }, saved_urls: { channel } };
+  function fakeDb({ channel = "telegram", enqueue = { ok: true, job: { id: "job-9" } }, prior = [], savedAt = "2026-10-11T01:00:00Z", jobAt = "2026-10-11T01:00:02Z" } = {}) {
+    const rows = { knowledge_job: { user_id: OWNER, item_id: PINS.item_id, created_at: jobAt }, content_item: { saved_url_id: SAVED }, saved_urls: { channel, created_at: savedAt } };
     const from = table => { const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: rows[table], error: null }) }; return q; };
     const rpc = vi.fn(async (name, { p_action } = {}) => {
       if (name === "has_feature") return { data: true, error: null };
+      if (name === "brain_machine_article_status") return { data: prior, error: null };
       if (p_action === "source") return { data: { ok: true, pins: PINS }, error: null };
       if (p_action === "enqueue") return { data: enqueue, error: null };
       return { data: null, error: null };
@@ -84,6 +85,14 @@ describe("analyzeCaptureAfterExtraction", () => {
     expect(await analyzeCaptureAfterExtraction({ db, jobId: JOB, env: on })).toMatchObject({ state: "queued", job_id: "job-9" });
     const enqueue = db.rpc.mock.calls.find(([, p]) => p?.p_action === "enqueue")[1];
     expect(enqueue).toMatchObject({ p_user: OWNER, p_input: { saved_id: SAVED, authorize_external_processing: true, authorization_id: autoAnalysisAuthorizationId(PINS.revision_id) } });
+  });
+  it("never adds a second analysis, and never analyzes a later duplicate capture", async () => {
+    const analyzed = fakeDb({ prior: [{ saved_id: SAVED, state: "published" }] });
+    expect(await analyzeCaptureAfterExtraction({ db: analyzed, jobId: JOB, env: on })).toEqual({ state: "skipped", code: "already_analyzed" });
+    expect(analyzed.rpc.mock.calls.some(([, p]) => p?.p_action === "enqueue")).toBe(false);
+    const late = fakeDb({ savedAt: "2026-09-01T00:00:00Z", jobAt: "2026-10-11T01:00:00Z" });
+    expect(await analyzeCaptureAfterExtraction({ db: late, jobId: JOB, env: on })).toEqual({ state: "skipped", code: "not_a_new_capture" });
+    expect(late.rpc.mock.calls.some(([, p]) => p?.p_action === "enqueue")).toBe(false);
   });
   it("does nothing for other channels, without the switch, or when the lookup fails", async () => {
     expect(await analyzeCaptureAfterExtraction({ db: fakeDb({ channel: "ima" }), jobId: JOB, env: on })).toEqual({ state: "off" });
