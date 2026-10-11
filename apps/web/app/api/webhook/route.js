@@ -17,6 +17,7 @@ import { transcribeVoice, recognizeImage } from "../lib/stt";
 import { isSupportedDocument, parseDocument } from "../lib/knowledge/docparse.js";
 import { ownerIntegrationBearer } from "../lib/auth/owner-integration.js";
 import { completeTelegramLink, ownerTelegramSenderAuthorized } from "../lib/channel-binding.js";
+import { extractMessageUrl, linkSaveReply } from "../lib/telegram-links.js";
 
 export const maxDuration = 60; // Document download + parse + LLM classify needs time
 
@@ -90,14 +91,19 @@ async function handleLink(message, nonce) {
 
 // ── 调用 /api/understand ────────────────────────────────────────────────────
 
+// Internal calls go to this deployment (preview/local stay off production): APP_URL, then VERCEL_URL, then localhost.
+function appBaseUrl() {
+  return process.env.APP_URL
+    || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null)
+    || "http://localhost:3000";
+}
+
 async function callUnderstand(text, chatId) {
   const token = OWNER_BEARER();
   if (!token) throw new Error("OWNER_INTEGRATION_TOKEN (or INTEGRATION_TOKEN) 未配置");
 
   // 优先用固定域名，避免 VERCEL_URL 每次部署变化导致调用失败
-  const baseUrl = process.env.APP_URL
-    || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null)
-    || "http://localhost:3000";
+  const baseUrl = appBaseUrl();
 
   const res = await fetch(`${baseUrl}/api/understand`, {
     method: "POST",
@@ -116,6 +122,31 @@ async function callUnderstand(text, chatId) {
 }
 
 // ── 通用处理：文字 → understand → 回复 ──────────────────────────────────────
+
+// 链接 → 知识库（与旧的 Cloud Functions bot 行为一致：消息里有 http(s) 链接就保存，不经过 understand）。
+// 以 owner 集成凭据调用 /api/knowledge-save；结果（已保存 / 已保存过 / 失败原因）直接回复。
+async function saveLink(url, chatId) {
+  const ownerBearer = OWNER_BEARER();
+  let outcome;
+  if (!ownerBearer) {
+    outcome = { ok: false, code: "OWNER_INTEGRATION_TOKEN_MISSING" };
+  } else {
+    try {
+      const res = await fetch(`${appBaseUrl()}/api/knowledge-save`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${ownerBearer}` },
+        body: JSON.stringify({ type: "url", content: url, channel: "telegram" }),
+        signal: AbortSignal.timeout(50_000),
+      });
+      const data = await res.json().catch(() => ({}));
+      outcome = res.ok ? data : { ...data, ok: false, code: data?.code || `HTTP_${res.status}` };
+    } catch (error) {
+      outcome = { ok: false, code: error?.name === "TimeoutError" ? "SAVE_TIMEOUT" : "SAVE_UNAVAILABLE" };
+    }
+  }
+  if (!outcome?.ok) console.error("[webhook] link save failed:", outcome?.code || "unknown");
+  await sendTelegram(linkSaveReply(outcome), { chatId: String(chatId), parseMode: null });
+}
 
 async function processText(text, chatId) {
   const result = await callUnderstand(text, chatId);
@@ -198,6 +229,13 @@ export async function POST(request) {
   if (!ownerSender) return NextResponse.json({ ok: true });
 
   try {
+    // 0. 带链接的文字、转发或图片说明 → 存入知识库（文档仍走下面的文档解析）
+    const url = message.document ? null : extractMessageUrl(message);
+    if (url) {
+      await saveLink(url, chatId);
+      return NextResponse.json({ ok: true, link_saved: true });
+    }
+
     // 1. 文字消息
     if (message.text) {
       await processText(message.text, chatId);
@@ -282,8 +320,7 @@ export async function POST(request) {
         // Save to knowledge pipeline
         const ownerBearer = OWNER_BEARER();
         if (!ownerBearer) throw new Error("OWNER_INTEGRATION_TOKEN (or INTEGRATION_TOKEN) 未配置");
-        const appUrl = process.env.APP_URL || "https://osbornpa.com";
-        const saveRes = await fetch(`${appUrl}/api/knowledge-save`, {
+        const saveRes = await fetch(`${appBaseUrl()}/api/knowledge-save`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${ownerBearer}` },
           body: JSON.stringify({

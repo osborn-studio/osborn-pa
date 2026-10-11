@@ -280,6 +280,104 @@ describe("POST /api/webhook", () => {
     });
   });
 
+  describe("owner 发来的链接 → 存入知识库（不经过 understand）", () => {
+    const saveOk = (body) => mockFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => body });
+    const saveCall = () => mockFetch.mock.calls.find(([u]) => String(u).includes("/api/knowledge-save"));
+    const replies = () => mockFetch.mock.calls.filter(([u]) => String(u).includes("api.telegram.org")).map(([, o]) => JSON.parse(o.body).text);
+    const withEntities = (update, entities, key = "entities") => ({ ...update, message: { ...update.message, [key]: entities } });
+
+    it("x.com 链接直接保存为 url，带 owner 集成凭据，回复标题", async () => {
+      saveOk({ ok: true, status: "saved", title: "A thread about memory", tags: ["learning"] }); sendOk();
+      const res = await POST(makeWebhookRequest(text(privateChat(OWNER_TG), OWNER_TG, "https://x.com/someone/status/1844?s=46&t=abc")));
+      expect((await res.json()).ok).toBe(true);
+      const [, init] = saveCall();
+      expect(init.headers.Authorization).toBe("Bearer test-private-integration");
+      expect(JSON.parse(init.body)).toEqual({ type: "url", content: "https://x.com/someone/status/1844?s=46&t=abc", channel: "telegram" });
+      expect(mockFetch.mock.calls.some(([u]) => String(u).includes("/api/understand"))).toBe(false);
+      expect(replies()[0]).toContain("A thread about memory");
+      expect(replies()[0]).toContain("已保存");
+    });
+
+    it("链接夹在文字里时去掉结尾的中文标点", async () => {
+      saveOk({ ok: true, status: "queued", title: "t" }); sendOk();
+      await POST(makeWebhookRequest(text(privateChat(OWNER_TG), OWNER_TG, "这篇值得看 https://example.com/post/9。")));
+      expect(JSON.parse(saveCall()[1].body).content).toBe("https://example.com/post/9");
+    });
+
+    it("超链接（text_link）用实体里的真实地址", async () => {
+      saveOk({ ok: true, status: "saved", title: "t" }); sendOk();
+      const update = withEntities(text(privateChat(OWNER_TG), OWNER_TG, "点这里看原文"), [{ type: "text_link", offset: 0, length: 6, url: "https://x.com/a/status/7" }]);
+      await POST(makeWebhookRequest(update));
+      expect(JSON.parse(saveCall()[1].body).content).toBe("https://x.com/a/status/7");
+    });
+
+    it("url 实体按 UTF-16 偏移截取（前面有 emoji 也不偏）", async () => {
+      saveOk({ ok: true, status: "saved", title: "t" }); sendOk();
+      const body = "🔥🔥 https://x.com/b/status/8 好文";
+      const offset = body.indexOf("https");
+      const update = withEntities(text(privateChat(OWNER_TG), OWNER_TG, body), [{ type: "url", offset, length: "https://x.com/b/status/8".length }]);
+      await POST(makeWebhookRequest(update));
+      expect(JSON.parse(saveCall()[1].body).content).toBe("https://x.com/b/status/8");
+    });
+
+    it("转发的消息同样保存", async () => {
+      saveOk({ ok: true, status: "saved", title: "t" }); sendOk();
+      const update = text(privateChat(OWNER_TG), OWNER_TG, "https://x.com/c/status/9");
+      update.message.forward_origin = { type: "user", sender_user_name: "someone", date: 1 };
+      await POST(makeWebhookRequest(update));
+      expect(saveCall()).toBeTruthy();
+    });
+
+    it("图片说明里的链接保存链接，不做 OCR", async () => {
+      saveOk({ ok: true, status: "saved", title: "t" }); sendOk();
+      const update = { update_id: 5, message: { message_id: 5, date: 1, chat: privateChat(OWNER_TG), from: from(OWNER_TG), photo: [{ file_id: "p1" }], caption: "https://x.com/d/status/10" } };
+      await POST(makeWebhookRequest(update));
+      expect(JSON.parse(saveCall()[1].body).content).toBe("https://x.com/d/status/10");
+      expect(recognizeImage).not.toHaveBeenCalled();
+    });
+
+    it("已保存过 → 提示重复", async () => {
+      saveOk({ ok: true, status: "duplicate", title: "Old one" }); sendOk();
+      await POST(makeWebhookRequest(text(privateChat(OWNER_TG), OWNER_TG, "https://x.com/e/status/11")));
+      expect(replies()[0]).toContain("已经保存过");
+      expect(replies()[0]).toContain("Old one");
+    });
+
+    it("保存失败 → 回复失败原因，不改走 understand", async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({ error: "boom", code: "EXTRACT_FAILED" }) }); sendOk();
+      await POST(makeWebhookRequest(text(privateChat(OWNER_TG), OWNER_TG, "https://x.com/f/status/12")));
+      expect(replies()[0]).toContain("链接保存失败");
+      expect(replies()[0]).toContain("EXTRACT_FAILED");
+      expect(mockFetch.mock.calls.some(([u]) => String(u).includes("/api/understand"))).toBe(false);
+    });
+
+    it("没有 owner 集成凭据时不保存、直接说明", async () => {
+      vi.stubEnv("INTEGRATION_TOKEN", ""); vi.stubEnv("OWNER_INTEGRATION_TOKEN", ""); sendOk();
+      await POST(makeWebhookRequest(text(privateChat(OWNER_TG), OWNER_TG, "https://x.com/g/status/13")));
+      expect(saveCall()).toBeUndefined();
+      expect(replies()[0]).toContain("链接保存失败");
+    });
+
+    it("非 http(s) 链接不算链接，照常走 understand", async () => {
+      understandOk(); sendOk();
+      await POST(makeWebhookRequest(text(privateChat(OWNER_TG), OWNER_TG, "明天下午三点开会 ftp://example.com/x")));
+      expect(saveCall()).toBeUndefined();
+      expect(mockFetch.mock.calls[0][0]).toContain("/api/understand");
+    });
+
+    it("没有 APP_URL 时链接保存发往当前部署（VERCEL_URL），不发往生产", async () => {
+      vi.stubEnv("APP_URL", ""); vi.stubEnv("VERCEL_URL", "pa-preview-abc.vercel.app");
+      saveOk({ ok: true, status: "saved", title: "t" }); sendOk();
+      await POST(makeWebhookRequest(text(privateChat(OWNER_TG), OWNER_TG, "https://x.com/i/status/15")));
+      expect(String(saveCall()[0])).toBe("https://pa-preview-abc.vercel.app/api/knowledge-save");
+    });
+
+    it("非 owner 发来的链接：零下游调用", async () => {
+      await POST(makeWebhookRequest(text(privateChat(B_TG), B_TG, "https://x.com/h/status/14")));
+      noDownstream();
+    });
+  });
+
   describe("/link <code>（私聊，owner 门之前）", () => {
     const linkRpc = (result) => db.rpc.mockImplementation(async (name, args) => {
       if (name === "channel_link_complete") return result instanceof Error ? { data: null, error: { message: "down" } } : { data: result(args), error: null };
