@@ -35,6 +35,28 @@ export async function autoAnalysisEnabled(userId, env = process.env, deps = {}) 
   }
 }
 
+// Owner decision 2026-10-11: the owner's deliberate captures — Telegram, the bookmarklet and the
+// Chrome/Safari clippers — are analyzed like IMA imports, without a Reader click. Separate explicit and
+// revocable switch (BRAIN_AUTO_ANALYSIS_CAPTURES=on) plus the same per-user brain_auto_analysis grant;
+// other channels keep the per-article Reader authorization. Budget ledger and max_jobs still bound spend.
+export const CAPTURE_AUTO_ANALYSIS_CHANNELS = Object.freeze(['telegram', 'mobile_clip', 'chrome_clipper', 'safari_clipper']);
+
+/**
+ * @param {string} userId the user who saved the capture
+ * @param {string} channel the knowledge channel of the save
+ */
+export async function captureAutoAnalysisEnabled(userId, channel, env = process.env, deps = {}) {
+  if (env?.BRAIN_AUTO_ANALYSIS_CAPTURES !== 'on') return false;
+  if (!CAPTURE_AUTO_ANALYSIS_CHANNELS.includes(channel)) return false;
+  if (typeof userId !== 'string' || !UUID.test(userId.trim())) return false;
+  try {
+    const granted = await (deps.hasFeature ?? defaultHasFeature)(userId.trim().toLowerCase(), 'brain_auto_analysis');
+    return granted === true;
+  } catch {
+    return false;
+  }
+}
+
 /** A stable RFC 9562 v8 UUID per content revision: a retried delivery replays one authorization. */
 export function autoAnalysisAuthorizationId(revisionId) {
   const hex = createHash('sha256').update(`pa-ima-auto-analysis:${revisionId}`).digest('hex').slice(0, 32).split('');
