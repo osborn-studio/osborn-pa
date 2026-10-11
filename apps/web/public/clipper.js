@@ -213,7 +213,7 @@
       body: JSON.stringify({
         type: "url",
         content: location.href,
-        channel: "ios_bookmarklet",
+        channel: "mobile_clip",
         extracted: { title: data.title, content: data.content },
       }),
     });
