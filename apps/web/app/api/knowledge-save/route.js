@@ -166,13 +166,15 @@ export async function POST(request) {
     }
     // The owner's deliberate captures (Telegram, bookmarklet, clippers): same standing analysis for a
     // new save, never for a duplicate. The save has committed; the outcome is additive. Captures taking
-    // the canonical ingest (knowledge_capture_legacy) get their verified body from background
-    // extraction, so they are analyzed once, by the extraction worker, after that body is published.
+    // the canonical ingest (knowledge_capture_legacy) only get their verified body from background
+    // extraction later, so they are reported as skipped (BODY_PENDING) and left to the Reader authorization.
     const capturedId = result?.canonical?.id;
-    const bodyPending = isNonOwnerUser(userId) || legacyCanonicalIngestEnabled(userId);
-    if (!imaConnector && !bodyPending && result?.ok && (result.status === "saved" || result.status === "queued") && capturedId
+    if (!imaConnector && result?.ok && (result.status === "saved" || result.status === "queued") && capturedId
         && (await captureAutoAnalysisEnabled(userId, payload.channel))) {
-      result.analysis = await autoAnalyzeSaved({ db: getServiceSupabase(), userId, savedId: capturedId });
+      const bodyPending = isNonOwnerUser(userId) || legacyCanonicalIngestEnabled(userId);
+      result.analysis = bodyPending
+        ? { state: "skipped", code: "BODY_PENDING" }
+        : await autoAnalyzeSaved({ db: getServiceSupabase(), userId, savedId: capturedId });
     }
     return withCors(NextResponse.json(result));
   } catch (err) {

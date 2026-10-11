@@ -39,17 +39,6 @@ describe('extraction worker control flow', () => {
     }
     expect(fake.calls[0].args).toEqual({ p_batch_size: 1, p_lease_seconds: 120 });
   });
-  it('calls afterPublish only after a published body, counts queued analyses, and never lets it fail the job', async () => {
-    const fake = fakeRpc({ count: 1 }); const seen = [];
-    const summary = await runExtractBatch({ rpc: fake.rpc, extract: async () => complete(), afterPublish: async job => { seen.push(job.job_id); return { state: 'queued' }; } });
-    expect(seen).toEqual([jobId(0)]);
-    expect(summary).toMatchObject({ complete: 1, analysis_queued: 1 });
-    const boom = await runExtractBatch({ rpc: fakeRpc().rpc, extract: async () => complete(), afterPublish: async () => { throw new Error('brain down'); } });
-    expect(boom).toEqual({ claimed: 1, complete: 1, partial: 0, blocked: 0, failed: 0, retried: 0 });
-    const blocked = vi.fn();
-    await runExtractBatch({ rpc: fakeRpc().rpc, extract: async () => complete({ outcome: 'failed', reason_code: 'HTTP_ERROR', body_text: null, body_hash: null, article_format: null }), afterPublish: blocked }).catch(() => {});
-    expect(blocked).not.toHaveBeenCalled();
-  });
   it('leaves domain not_applicable (null) and page language untouched unless the operator sets them', async () => {
     const fake = fakeRpc();
     await runExtractBatch({ rpc: fake.rpc, extract: async () => complete({ language: 'en' }) });
