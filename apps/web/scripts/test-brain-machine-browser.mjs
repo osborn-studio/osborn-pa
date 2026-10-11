@@ -12,10 +12,10 @@ const articles={A:randomUUID(),B:randomUUID()},job=randomUUID(),owner=randomUUID
 const pins=id=>({saved_id:id,item_id:job,revision_id:job,body_hash:createHash('sha256').update('Original body stays here').digest('hex'),capture_epoch:1,workspace_id:null});
 let feedback=null,failFeedback=false,held=null,holdNext=false,denied=false,revoked=false;
 const calls=[];
-const artifact={summary:'Synthetic analysis A',model:'deepseek-flash',source_completeness:'unknown',dimensions:['relevance','verifiability','novelty','freshness','explanatory_depth','actionability','corroboration','attention_return'].map(id=>({id,value:1,reason:'Synthetic reason',evidence:{kind:'source',quote:'Original body stays here'}})),claims:[{text:'Synthetic claim',quote:'Original body stays here'}]};
+const artifact={summary:'Synthetic analysis A\n\n### 内容摘要\n合成正文讨论证据与判断的边界，只有逐字定位的引文能够进入分析。\n\n### 核心观点\n- 保留原文与结论的区别。\n- 证据可定位仍需外部核验。\n- 来源变化应隐藏旧分析。\n\n### 文章脉络\n提出问题 → 定位证据 → 保留边界\n\n### 阅读收获\n可追溯的引用不代表观点已经验证。',model:'deepseek-flash',source_completeness:'unknown',dimensions:['relevance','verifiability','novelty','freshness','explanatory_depth','actionability','corroboration','attention_return'].map(id=>({id,value:1,reason:'Synthetic reason',evidence:{kind:'source',quote:'Original body stays here'}})),claims:[{text:'Synthetic claim',quote:'Original body stays here'}]};
 await build({stdin:{contents:`import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import ReadingPanel from ${JSON.stringify(resolve('apps/web/components/knowledge/ReadingPanel.jsx'))};function App(){const [id,setId]=useState(${JSON.stringify(articles.A)}),[body,setBody]=useState('Original body stays here');return <><nav><button onClick={()=>setBody('Changed displayed original')}>Change displayed source</button><button onClick={()=>setId(${JSON.stringify(articles.A)})}>Article A</button><button onClick={()=>setId(${JSON.stringify(articles.B)})}>Article B</button></nav><ReadingPanel article={{id,title:'Synthetic article',created_at:'2026-09-23T00:00:00Z',read_at:'read'}} content="Original body stays here" machineOriginal={body} machineAccount={${JSON.stringify(owner)}} isMobile={innerWidth<700} ttsState="idle" onToggleRead={()=>{}} /></>};createRoot(document.getElementById('root')).render(<App/>);`,resolveDir:resolve('apps/web'),loader:'jsx'},bundle:true,loader:{'.js':'jsx'},jsx:'automatic',define:{'process.env.NEXT_PUBLIC_INBOX_TOKEN':'"synthetic"','process.env.NODE_ENV':'"production"','process.env.NEXT_PUBLIC_BRAIN_MACHINE_ENABLED':'"on"','process.env.NEXT_PUBLIC_PA_READER_BRIDGE_ENABLED':'"off"','process.env.NEXT_PUBLIC_PA_BRIDGE_ENABLED':'"off"'},outfile:join(temp,'app.js')});
 const server=createServer(async(req,res)=>{
- if(req.url==='/app.js'){res.setHeader('Content-Type','application/javascript');res.end(await readFile(join(temp,'app.js')));return;}
+ if(req.url==='/app.js'){res.setHeader('Content-Type','application/javascript; charset=utf-8');res.end(await readFile(join(temp,'app.js')));return;}
  if(req.url==='/api/brain-machine'){
   let text='';for await(const chunk of req)text+=chunk;const input=JSON.parse(text);calls.push(input);
   let result;
@@ -30,7 +30,7 @@ const server=createServer(async(req,res)=>{
   const finish=()=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(result));};
   if(holdNext&&input.action==='load'){holdNext=false;held=finish;}else finish();return;
  }
- res.setHeader('Content-Type','text/html');res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{--bg-0:#151719;--text:#eee;--primary:#4ecdc4}body{background:#151719;color:#eee;font-family:system-ui;margin:0}button{cursor:pointer}nav{position:relative;z-index:500;background:#222}button:focus-visible,summary:focus-visible{outline:2px solid #4ecdc4}</style></head><body><div id="root"></div><script src="/app.js"></script></body></html>');
+ res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>:root{--bg-0:#151719;--text:#eee;--primary:#4ecdc4}body{background:#151719;color:#eee;font-family:system-ui;margin:0}button{cursor:pointer}nav{position:relative;z-index:500;background:#222}button:focus-visible,summary:focus-visible{outline:2px solid #4ecdc4}</style></head><body><div id="root"></div><script src="/app.js"></script></body></html>');
 });
 let browser;
 const waitHeld=async()=>{for(let i=0;i<200&&!held;i++)await new Promise(r=>setTimeout(r,10));assert.ok(held);};
@@ -43,6 +43,8 @@ try{
   await page.route('**/*',r=>new URL(r.request().url()).hostname==='127.0.0.1'?r.continue():r.abort());
   await page.goto(`http://127.0.0.1:${server.address().port}`);
   await page.getByText('Synthetic analysis A',{exact:true}).waitFor().catch(async e=>{console.error({errors,text:await page.locator('body').innerText(),calls});throw e;});
+  const digest=page.getByLabel('AI 阅读梗概');assert.equal(await digest.locator('h3').count(),4);assert.equal(await digest.locator('li').count(),3);assert.equal(await digest.locator('img').count(),0);
+  await page.getByText('阅读梗概',{exact:true}).click();await page.getByText('阅读梗概',{exact:true}).click();
   // Reader redesign: on phones "我的记录" is a bottom sheet, collapsed when an article opens.
   const openRecord=async()=>{if(width<700)await page.getByRole('button',{name:/^我的记录/}).dispatchEvent('click');};
   await openRecord();
