@@ -91,3 +91,31 @@ export async function autoAnalyzeSaved({ db, userId, savedId }) {
     return { state: 'error', code: 'machine_unavailable' };
   }
 }
+
+/**
+ * The asynchronous half of capture auto-analysis: when a capture's body only arrives after background
+ * extraction (KNOWLEDGE_LEGACY_INGEST_V2), the save-time attempt found no body. The extraction worker
+ * calls this after it publishes the body, so the analysis promised at save time is enqueued now. The
+ * authorization id is stable per revision, so a repeated call replays the same authorization.
+ * Never throws.
+ * @param {{ from: Function, rpc: Function }} db service-role Supabase client
+ */
+export async function analyzeCaptureAfterExtraction({ db, jobId, env = process.env, hasFeature } = {}) {
+  if (env?.BRAIN_AUTO_ANALYSIS_CAPTURES !== 'on') return { state: 'off' };
+  try {
+    const job = (await db.from('knowledge_job').select('user_id,item_id').eq('id', jobId).maybeSingle())?.data;
+    if (!job?.user_id || !job?.item_id) return { state: 'skipped', code: 'job_missing' };
+    const item = (await db.from('content_item').select('saved_url_id').eq('user_id', job.user_id).eq('id', job.item_id).maybeSingle())?.data;
+    if (!item?.saved_url_id) return { state: 'skipped', code: 'saved_missing' };
+    const saved = (await db.from('saved_urls').select('channel').eq('user_id', job.user_id).eq('id', item.saved_url_id).maybeSingle())?.data;
+    const lookup = hasFeature ?? (async (user, feature) => {
+      const { data, error } = await db.rpc('has_feature', { p_user: user, p_feature: feature });
+      if (error) throw new Error('has_feature failed');
+      return data === true;
+    });
+    if (!(await captureAutoAnalysisEnabled(job.user_id, saved?.channel, env, { hasFeature: lookup }))) return { state: 'off' };
+    return await autoAnalyzeSaved({ db, userId: job.user_id, savedId: item.saved_url_id });
+  } catch {
+    return { state: 'error', code: 'lookup_failed' };
+  }
+}
