@@ -140,3 +140,20 @@ describe('ReadingPanel on phones',()=>{
  });
 });
 
+
+it('presents a structured DeepSeek digest with all reading layers and preserves historical summaries',async()=>{
+ const summary='技术质量不能单独决定商业回报。\n\n### 内容摘要\n\n早期规则系统转向概率学习，后续生成模型降低成本，但授权仍有约束。\n\n### 核心观点\n\n- 规则系统依赖预设知识。\n- 扩散模型改变了生成方式。\n- 授权成本影响商业回报。\n\n### 文章脉络\n\n规则系统 → 概率学习 → 扩散模型 → 商业约束\n\n### 阅读收获\n\n评价生成产品需要同时考虑质量、成本与授权。';
+ await render(<VerdictStrip analysis={analysis({artifact:artifact(undefined,{summary})})}/>);
+ for(const label of ['内容摘要','核心观点','文章脉络','阅读收获'])expect(Array.from(host.querySelectorAll('h3')).some(h=>h.textContent===label)).toBe(true);
+ expect(host.querySelectorAll('[aria-label="AI 阅读梗概"] li')).toHaveLength(3);
+ expect(host.textContent).toContain('技术质量不能单独决定商业回报。');
+ expect(host.textContent).not.toContain('###');
+ await render(<VerdictStrip analysis={analysis({artifact:artifact(undefined,{summary:'历史摘要原样保留。'})})}/>);
+ expect(host.textContent).toContain('历史摘要原样保留。');
+});
+it('keeps malformed digest text readable and never executes generated HTML',async()=>{
+ const summary='<img src=x onerror=alert(1)>\n\n### 内容摘要\n\n只有一个章节';
+ await render(<VerdictStrip analysis={analysis({artifact:artifact(undefined,{summary})})}/>);
+ expect(host.querySelector('img')).toBeNull();
+ expect(host.textContent).toContain(summary);
+});
