@@ -91,14 +91,19 @@ async function handleLink(message, nonce) {
 
 // ── 调用 /api/understand ────────────────────────────────────────────────────
 
+// Internal calls go to this deployment (preview/local stay off production): APP_URL, then VERCEL_URL, then localhost.
+function appBaseUrl() {
+  return process.env.APP_URL
+    || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null)
+    || "http://localhost:3000";
+}
+
 async function callUnderstand(text, chatId) {
   const token = OWNER_BEARER();
   if (!token) throw new Error("OWNER_INTEGRATION_TOKEN (or INTEGRATION_TOKEN) 未配置");
 
   // 优先用固定域名，避免 VERCEL_URL 每次部署变化导致调用失败
-  const baseUrl = process.env.APP_URL
-    || (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : null)
-    || "http://localhost:3000";
+  const baseUrl = appBaseUrl();
 
   const res = await fetch(`${baseUrl}/api/understand`, {
     method: "POST",
@@ -127,8 +132,7 @@ async function saveLink(url, chatId) {
     outcome = { ok: false, code: "OWNER_INTEGRATION_TOKEN_MISSING" };
   } else {
     try {
-      const appUrl = process.env.APP_URL || "https://osbornpa.com";
-      const res = await fetch(`${appUrl}/api/knowledge-save`, {
+      const res = await fetch(`${appBaseUrl()}/api/knowledge-save`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${ownerBearer}` },
         body: JSON.stringify({ type: "url", content: url, channel: "telegram" }),
@@ -316,8 +320,7 @@ export async function POST(request) {
         // Save to knowledge pipeline
         const ownerBearer = OWNER_BEARER();
         if (!ownerBearer) throw new Error("OWNER_INTEGRATION_TOKEN (or INTEGRATION_TOKEN) 未配置");
-        const appUrl = process.env.APP_URL || "https://osbornpa.com";
-        const saveRes = await fetch(`${appUrl}/api/knowledge-save`, {
+        const saveRes = await fetch(`${appBaseUrl()}/api/knowledge-save`, {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${ownerBearer}` },
           body: JSON.stringify({

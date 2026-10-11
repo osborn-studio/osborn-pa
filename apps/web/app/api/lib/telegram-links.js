@@ -1,14 +1,28 @@
 // Finds the link to save in a Telegram message. Entities first (Telegram's own parsing, including
 // text_link whose visible text differs from the address), then the raw text. Entity offsets and lengths
 // are UTF-16 code units, which is exactly how JavaScript indexes strings. Only http(s) links count.
-const TRAILING = /[)\]}>"'”’。，、；：！？,.;:!?]+$/u;
+// Raw-text links only: prose punctuation glued to the end is dropped, a closing bracket only when the
+// link has no matching opener (so https://en.wikipedia.org/wiki/Function_(mathematics) stays whole).
+// Telegram's own entities already mark the exact link and are never trimmed (faithful capture).
+const TRAILING_PUNCTUATION = /["'”’。，、；：！？,.;:!?]$/u;
+const PAIRS = { ')': '(', ']': '[', '}': '{', '>': '<', '）': '（', '】': '【', '」': '「' };
 
-function clean(candidate) {
-  if (typeof candidate !== 'string') return null;
-  const trimmed = candidate.trim().replace(TRAILING, '');
+function trimProse(candidate) {
+  let s = candidate.trim();
+  for (;;) {
+    const last = s.slice(-1);
+    if (TRAILING_PUNCTUATION.test(last)) { s = s.slice(0, -1); continue; }
+    const opener = PAIRS[last];
+    if (opener && s.split(opener).length - 1 < s.split(last).length - 1) { s = s.slice(0, -1); continue; }
+    return s;
+  }
+}
+
+function httpUrl(candidate) {
+  if (typeof candidate !== 'string' || !candidate) return null;
   try {
-    const url = new URL(trimmed);
-    return url.protocol === 'http:' || url.protocol === 'https:' ? trimmed : null;
+    const url = new URL(candidate);
+    return url.protocol === 'http:' || url.protocol === 'https:' ? candidate : null;
   } catch {
     return null;
   }
@@ -17,10 +31,10 @@ function clean(candidate) {
 function fromEntities(text, entities) {
   for (const entity of Array.isArray(entities) ? entities : []) {
     if (entity?.type === 'text_link') {
-      const url = clean(entity.url);
+      const url = httpUrl(entity.url);
       if (url) return url;
     } else if (entity?.type === 'url' && typeof text === 'string') {
-      const url = clean(text.slice(entity.offset, entity.offset + entity.length));
+      const url = httpUrl(text.slice(entity.offset, entity.offset + entity.length));
       if (url) return url;
     }
   }
@@ -30,7 +44,7 @@ function fromEntities(text, entities) {
 function fromText(text) {
   if (typeof text !== 'string') return null;
   for (const match of text.matchAll(/https?:\/\/[^\s<>]+/giu)) {
-    const url = clean(match[0]);
+    const url = httpUrl(trimProse(match[0]));
     if (url) return url;
   }
   return null;
