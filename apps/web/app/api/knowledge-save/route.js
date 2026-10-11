@@ -20,7 +20,7 @@ import {
 
 import { createCaptureEntryHandler, captureError } from "../lib/knowledge/capture-entry.js";
 import { importImaArticle } from "../lib/knowledge/ima-import.js";
-import { autoAnalysisEnabled, autoAnalyzeSaved } from "../lib/brain-cloud/auto-analysis.js";
+import { autoAnalysisEnabled, autoAnalyzeSaved, captureAutoAnalysisEnabled } from "../lib/brain-cloud/auto-analysis.js";
 import { observePrincipal } from "../lib/auth/principal-observation.js";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 
@@ -161,6 +161,13 @@ export async function POST(request) {
     // click. The import has committed; the enqueue outcome is additive and never changes it.
     if (imaConnector && result?.status === "queued" && (await autoAnalysisEnabled(userId))) {
       result.analysis = await autoAnalyzeSaved({ db, userId, savedId: result.id });
+    }
+    // The owner's deliberate captures (Telegram, bookmarklet, clippers): same standing analysis for a
+    // new save, never for a duplicate. The save has committed; the outcome is additive.
+    const capturedId = result?.canonical?.id;
+    if (!imaConnector && result?.ok && (result.status === "saved" || result.status === "queued") && capturedId
+        && (await captureAutoAnalysisEnabled(userId, payload.channel))) {
+      result.analysis = await autoAnalyzeSaved({ db: getServiceSupabase(), userId, savedId: capturedId });
     }
     return withCors(NextResponse.json(result));
   } catch (err) {
