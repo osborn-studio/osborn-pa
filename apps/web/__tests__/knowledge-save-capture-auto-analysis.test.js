@@ -94,10 +94,10 @@ describe("auto-analysis of the owner's deliberate captures", () => {
     expect(await res.json()).toMatchObject({ ok: true, status: "saved", analysis: { state: "skipped", code: "BRAIN_SOURCE_UNAVAILABLE" } });
   });
 
-  it("leaves canonical-ingest captures to the extraction worker (body arrives later)", async () => {
+  it("reports canonical-ingest captures as skipped (body arrives later), never enqueueing", async () => {
     vi.stubEnv("KNOWLEDGE_LEGACY_INGEST_V2", "owner");
     saved("queued");
-    expect(await (await POST(request("telegram"))).json()).not.toHaveProperty("analysis");
+    expect(await (await POST(request("telegram"))).json()).toMatchObject({ analysis: { state: "skipped", code: "BODY_PENDING" } });
     expect(brainCalls()).toEqual([]);
   });
 

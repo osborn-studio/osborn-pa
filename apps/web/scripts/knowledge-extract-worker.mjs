@@ -97,7 +97,7 @@ async function processJob(rpc, job, { extract, provenance }) {
   }
 }
 
-export async function runExtractBatch({ rpc, extract = extractPublicArticle, concurrency = 1, batchSize = 5, domain = null, language = null, log = () => {}, afterPublish = null } = {}) {
+export async function runExtractBatch({ rpc, extract = extractPublicArticle, concurrency = 1, batchSize = 5, domain = null, language = null, log = () => {} } = {}) {
   const width = bounded(concurrency, 2, 3);
   const size = Math.min(width, bounded(batchSize, 5, 5));
   const provenance = { domain, language };
@@ -111,12 +111,6 @@ export async function runExtractBatch({ rpc, extract = extractPublicArticle, con
       const job = jobs[cursor++];
       const outcome = await processJob(rpc, job, { extract, provenance });
       if (outcome) summary[outcome] += 1; else summary.retried += 1;
-      // A published body may complete a capture whose Brain analysis waited for it. Additive only:
-      // the extraction outcome is final and this hook can never fail or retry the job.
-      if (afterPublish && (outcome === 'complete' || outcome === 'partial')) {
-        try { if ((await afterPublish(job))?.state === 'queued') summary.analysis_queued = (summary.analysis_queued || 0) + 1; }
-        catch { /* never affects extraction */ }
-      }
     }
   }));
   log(summary); // Aggregate counts only: no URLs, job IDs, tokens, bodies or RPC errors.
@@ -184,9 +178,7 @@ async function main() {
   const stop = () => controller.abort();
   process.once('SIGINT', stop); process.once('SIGTERM', stop);
   try {
-    const { analyzeCaptureAfterExtraction } = await import('../app/api/lib/brain-cloud/auto-analysis.js');
     await runExtractWorker({ ...options, rpc: (name, args) => client.rpc(name, args), signal: controller.signal,
-      afterPublish: job => analyzeCaptureAfterExtraction({ db: client, jobId: job.job_id, env: process.env }),
       log: summary => console.log(JSON.stringify(summary)) });
   } finally {
     process.removeListener('SIGINT', stop); process.removeListener('SIGTERM', stop);
