@@ -2,7 +2,7 @@
 // (owner decision 2026-09-28): each article newly imported by the IMA connector is enqueued for
 // cloud analysis without a Reader click. Off unless BRAIN_AUTO_ANALYSIS=ima.
 import { describe, expect, it, vi } from "vitest";
-import { autoAnalysisAuthorizationId, autoAnalysisEnabled, autoAnalyzeSaved, captureAutoAnalysisEnabled, CAPTURE_AUTO_ANALYSIS_CHANNELS } from "../app/api/lib/brain-cloud/auto-analysis.js";
+import { autoAnalysisAuthorizationId, autoAnalysisEnabled, autoAnalyzeSaved, captureAutoAnalysisEnabled, CAPTURE_AUTO_ANALYSIS_CHANNELS, analyzeCaptureAfterExtraction } from "../app/api/lib/brain-cloud/auto-analysis.js";
 
 const OWNER = "00000000-0000-4000-8000-00000000000a";
 const SAVED = "11111111-1111-4111-8111-111111111111";
@@ -62,6 +62,33 @@ describe("captureAutoAnalysisEnabled", () => {
     await captureAutoAnalysisEnabled(OWNER, "wechat", on, { hasFeature: probe });
     expect(probe).not.toHaveBeenCalled();
     expect(await captureAutoAnalysisEnabled(OWNER, "telegram", on, { hasFeature: async () => { throw new Error("db"); } })).toBe(false);
+  });
+});
+
+describe("analyzeCaptureAfterExtraction", () => {
+  const JOB = "44444444-4444-4444-8444-444444444444";
+  function fakeDb({ channel = "telegram", enqueue = { ok: true, job: { id: "job-9" } } } = {}) {
+    const rows = { knowledge_job: { user_id: OWNER, item_id: PINS.item_id }, content_item: { saved_url_id: SAVED }, saved_urls: { channel } };
+    const from = table => { const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: rows[table], error: null }) }; return q; };
+    const rpc = vi.fn(async (name, { p_action } = {}) => {
+      if (name === "has_feature") return { data: true, error: null };
+      if (p_action === "source") return { data: { ok: true, pins: PINS }, error: null };
+      if (p_action === "enqueue") return { data: enqueue, error: null };
+      return { data: null, error: null };
+    });
+    return { from, rpc };
+  }
+  const on = { BRAIN_AUTO_ANALYSIS_CAPTURES: "on" };
+  it("enqueues once the extracted body exists for a qualifying capture", async () => {
+    const db = fakeDb();
+    expect(await analyzeCaptureAfterExtraction({ db, jobId: JOB, env: on })).toMatchObject({ state: "queued", job_id: "job-9" });
+    const enqueue = db.rpc.mock.calls.find(([, p]) => p?.p_action === "enqueue")[1];
+    expect(enqueue).toMatchObject({ p_user: OWNER, p_input: { saved_id: SAVED, authorize_external_processing: true, authorization_id: autoAnalysisAuthorizationId(PINS.revision_id) } });
+  });
+  it("does nothing for other channels, without the switch, or when the lookup fails", async () => {
+    expect(await analyzeCaptureAfterExtraction({ db: fakeDb({ channel: "ima" }), jobId: JOB, env: on })).toEqual({ state: "off" });
+    expect(await analyzeCaptureAfterExtraction({ db: fakeDb(), jobId: JOB, env: {} })).toEqual({ state: "off" });
+    expect(await analyzeCaptureAfterExtraction({ db: { from: () => { throw new Error("db"); }, rpc: vi.fn() }, jobId: JOB, env: on })).toEqual({ state: "error", code: "lookup_failed" });
   });
 });
 
