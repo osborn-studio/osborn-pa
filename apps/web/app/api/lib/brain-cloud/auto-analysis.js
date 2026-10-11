@@ -39,6 +39,9 @@ export async function autoAnalysisEnabled(userId, env = process.env, deps = {}) 
 // Chrome/Safari clippers — are analyzed like IMA imports, without a Reader click. Separate explicit and
 // revocable switch (BRAIN_AUTO_ANALYSIS_CAPTURES=on) plus the same per-user brain_auto_analysis grant;
 // other channels keep the per-article Reader authorization. Budget ledger and max_jobs still bound spend.
+/** An extraction job created later than this after the article's first save belongs to a duplicate capture. */
+export const NEW_CAPTURE_WINDOW_MS = 60 * 60 * 1000;
+
 export const CAPTURE_AUTO_ANALYSIS_CHANNELS = Object.freeze(['telegram', 'mobile_clip', 'chrome_clipper', 'safari_clipper']);
 
 /**
@@ -103,11 +106,24 @@ export async function autoAnalyzeSaved({ db, userId, savedId }) {
 export async function analyzeCaptureAfterExtraction({ db, jobId, env = process.env, hasFeature } = {}) {
   if (env?.BRAIN_AUTO_ANALYSIS_CAPTURES !== 'on') return { state: 'off' };
   try {
-    const job = (await db.from('knowledge_job').select('user_id,item_id').eq('id', jobId).maybeSingle())?.data;
+    const job = (await db.from('knowledge_job').select('user_id,item_id,created_at').eq('id', jobId).maybeSingle())?.data;
     if (!job?.user_id || !job?.item_id) return { state: 'skipped', code: 'job_missing' };
     const item = (await db.from('content_item').select('saved_url_id').eq('user_id', job.user_id).eq('id', job.item_id).maybeSingle())?.data;
     if (!item?.saved_url_id) return { state: 'skipped', code: 'saved_missing' };
-    const saved = (await db.from('saved_urls').select('channel').eq('user_id', job.user_id).eq('id', item.saved_url_id).maybeSingle())?.data;
+    const saved = (await db.from('saved_urls').select('channel,created_at').eq('user_id', job.user_id).eq('id', item.saved_url_id).maybeSingle())?.data;
+    // At most one standing analysis per article, and only for a new capture: an article that already has
+    // any Brain job (a save-time analysis, a Reader-authorized one, or an earlier hook) is left alone, and
+    // an extraction job created well after the article was first saved belongs to a later duplicate
+    // capture, which the save-time rule excludes too.
+    const firstSaved = Date.parse(saved?.created_at), jobCreated = Date.parse(job.created_at);
+    if (!Number.isFinite(firstSaved) || !Number.isFinite(jobCreated) || jobCreated - firstSaved > NEW_CAPTURE_WINDOW_MS) {
+      return { state: 'skipped', code: 'not_a_new_capture' };
+    }
+    const status = await db.rpc('brain_machine_article_status', { p_user: job.user_id, p_saved_ids: [item.saved_url_id] });
+    if (status?.error) return { state: 'error', code: 'machine_unavailable' };
+    const rows = Array.isArray(status?.data?.articles) ? status.data.articles : Array.isArray(status?.data) ? status.data : null;
+    if (!rows) return { state: 'error', code: 'machine_unavailable' };
+    if (rows.length > 0) return { state: 'skipped', code: 'already_analyzed' };
     const lookup = hasFeature ?? (async (user, feature) => {
       const { data, error } = await db.rpc('has_feature', { p_user: user, p_feature: feature });
       if (error) throw new Error('has_feature failed');

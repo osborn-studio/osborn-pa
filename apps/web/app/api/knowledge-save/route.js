@@ -21,6 +21,8 @@ import {
 import { createCaptureEntryHandler, captureError } from "../lib/knowledge/capture-entry.js";
 import { importImaArticle } from "../lib/knowledge/ima-import.js";
 import { autoAnalysisEnabled, autoAnalyzeSaved, captureAutoAnalysisEnabled } from "../lib/brain-cloud/auto-analysis.js";
+import { legacyCanonicalIngestEnabled } from "../lib/knowledge/legacy-capture-adapter.js";
+import { isNonOwnerUser } from "../lib/auth/owner-integration.js";
 import { observePrincipal } from "../lib/auth/principal-observation.js";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 
@@ -163,9 +165,12 @@ export async function POST(request) {
       result.analysis = await autoAnalyzeSaved({ db, userId, savedId: result.id });
     }
     // The owner's deliberate captures (Telegram, bookmarklet, clippers): same standing analysis for a
-    // new save, never for a duplicate. The save has committed; the outcome is additive.
+    // new save, never for a duplicate. The save has committed; the outcome is additive. Captures taking
+    // the canonical ingest (knowledge_capture_legacy) get their verified body from background
+    // extraction, so they are analyzed once, by the extraction worker, after that body is published.
     const capturedId = result?.canonical?.id;
-    if (!imaConnector && result?.ok && (result.status === "saved" || result.status === "queued") && capturedId
+    const bodyPending = isNonOwnerUser(userId) || legacyCanonicalIngestEnabled(userId);
+    if (!imaConnector && !bodyPending && result?.ok && (result.status === "saved" || result.status === "queued") && capturedId
         && (await captureAutoAnalysisEnabled(userId, payload.channel))) {
       result.analysis = await autoAnalyzeSaved({ db: getServiceSupabase(), userId, savedId: capturedId });
     }
