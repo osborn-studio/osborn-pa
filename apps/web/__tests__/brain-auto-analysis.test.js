@@ -2,7 +2,7 @@
 // (owner decision 2026-09-28): each article newly imported by the IMA connector is enqueued for
 // cloud analysis without a Reader click. Off unless BRAIN_AUTO_ANALYSIS=ima.
 import { describe, expect, it, vi } from "vitest";
-import { autoAnalysisAuthorizationId, autoAnalysisEnabled, autoAnalyzeSaved } from "../app/api/lib/brain-cloud/auto-analysis.js";
+import { autoAnalysisAuthorizationId, autoAnalysisEnabled, autoAnalyzeSaved, captureAutoAnalysisEnabled, CAPTURE_AUTO_ANALYSIS_CHANNELS } from "../app/api/lib/brain-cloud/auto-analysis.js";
 
 const OWNER = "00000000-0000-4000-8000-00000000000a";
 const SAVED = "11111111-1111-4111-8111-111111111111";
@@ -40,6 +40,28 @@ describe("autoAnalysisEnabled", () => {
     const probe = vi.fn(async () => true);
     expect(await autoAnalysisEnabled(OWNER, { BRAIN_AUTO_ANALYSIS: "owner" }, { hasFeature: probe })).toBe(false);
     expect(probe).not.toHaveBeenCalled();
+  });
+});
+
+describe("captureAutoAnalysisEnabled", () => {
+  const hasFeature = vi.fn(async (user, feature) => user === OWNER && feature === "brain_auto_analysis");
+  const on = { BRAIN_AUTO_ANALYSIS_CAPTURES: "on" };
+  it("covers exactly the deliberate capture channels", () => {
+    expect([...CAPTURE_AUTO_ANALYSIS_CHANNELS].sort()).toEqual(["chrome_clipper", "mobile_clip", "safari_clipper", "telegram"]);
+  });
+  it("needs the switch, a capture channel and the grant", async () => {
+    expect(await captureAutoAnalysisEnabled(OWNER, "telegram", on, { hasFeature })).toBe(true);
+    expect(await captureAutoAnalysisEnabled(OWNER, "ima", on, { hasFeature })).toBe(false);
+    expect(await captureAutoAnalysisEnabled(OWNER, "manual", on, { hasFeature })).toBe(false);
+    expect(await captureAutoAnalysisEnabled(OWNER, "telegram", { BRAIN_AUTO_ANALYSIS_CAPTURES: "true" }, { hasFeature })).toBe(false);
+    expect(await captureAutoAnalysisEnabled("00000000-0000-4000-8000-00000000000b", "telegram", on, { hasFeature })).toBe(false);
+  });
+  it("checks the switch and channel before any grant lookup, and fails closed", async () => {
+    const probe = vi.fn(async () => true);
+    await captureAutoAnalysisEnabled(OWNER, "telegram", {}, { hasFeature: probe });
+    await captureAutoAnalysisEnabled(OWNER, "wechat", on, { hasFeature: probe });
+    expect(probe).not.toHaveBeenCalled();
+    expect(await captureAutoAnalysisEnabled(OWNER, "telegram", on, { hasFeature: async () => { throw new Error("db"); } })).toBe(false);
   });
 });
 
