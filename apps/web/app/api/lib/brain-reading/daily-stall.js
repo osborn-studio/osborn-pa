@@ -6,11 +6,14 @@ export const DAILY_STALL_MS = 30 * 3600e3;
 const hours = ms => Math.floor(ms / 3600e3);
 
 export function assessDailyStall(health, now) {
+  // The scheduler itself skips a paused policy or a clearing account: silence there is intended.
+  const paused = health?.policy_enabled === false || health?.clearing === true;
   const last = Date.parse(health?.last_run_at ?? '');
-  if (!Number.isFinite(last)) return { stalled: false, neverRan: true };
+  if (!Number.isFinite(last)) return { stalled: false, paused, neverRan: true };
   const sinceMs = now - last;
   return {
-    stalled: sinceMs >= DAILY_STALL_MS,
+    stalled: !paused && sinceMs >= DAILY_STALL_MS,
+    paused,
     neverRan: false,
     hoursSince: hours(sinceMs),
     lastRunAt: health.last_run_at,

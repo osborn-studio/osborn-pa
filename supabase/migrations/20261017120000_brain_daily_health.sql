@@ -1,5 +1,6 @@
 -- Daily reading-loop health for the PA-side stall alert (same cron as brain_machine_health).
--- Service-only; a day, timestamps, a status word and a count — never plan contents or article data.
+-- Service-only; a day, timestamps, a status word, a count and two booleans (policy paused, account
+-- clearing) that the scheduler itself skips on — never plan contents or article data.
 -- The daily cron fails closed on dependency outages (the deletion ledger above all) and leaves no
 -- trace but a missing brain_reading_private.daily_run row, which is what this exposes.
 -- Idempotent: once the P6-a deletion-hold wrapper pair exists the whole block is a no-op (a plain
@@ -25,7 +26,7 @@ BEGIN
     CREATE FUNCTION public.brain_daily_health(p_user uuid)
     RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path='' AS $b$
     DECLARE
-      last_day date; last_at timestamptz; last_status text; recent bigint;
+      last_day date; last_at timestamptz; last_status text; recent bigint; policy_on boolean; is_clearing boolean;
     BEGIN
       IF p_user IS NULL THEN RAISE EXCEPTION 'INVALID_INPUT' USING errcode='22023'; END IF;
       -- Latest attempt across epochs and runtime generations: the newest row wins, whatever its status.
@@ -36,8 +37,12 @@ BEGIN
        LIMIT 1;
       SELECT count(*) INTO recent FROM brain_reading_private.daily_run r
        WHERE r.user_id = p_user AND r.updated_at >= clock_timestamp() - interval '7 days';
+      -- The scheduler skips a paused policy or a clearing account; neither is an outage.
+      SELECT p.enabled INTO policy_on FROM brain_reading_private.policy p LIMIT 1;
+      SELECT (a.clearing IS NOT NULL) INTO is_clearing FROM brain_reading_private.account a WHERE a.user_id = p_user;
       RETURN jsonb_build_object('last_run_day', last_day, 'last_run_at', last_at, 'last_status', last_status,
-        'runs_7d', recent, 'checked_at', clock_timestamp());
+        'runs_7d', recent, 'policy_enabled', coalesce(policy_on, false), 'clearing', coalesce(is_clearing, false),
+        'checked_at', clock_timestamp());
     END $b$
   $f$;
   EXECUTE 'REVOKE ALL ON FUNCTION public.brain_daily_health(uuid) FROM PUBLIC, anon, authenticated';

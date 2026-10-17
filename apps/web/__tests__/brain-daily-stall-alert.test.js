@@ -10,7 +10,7 @@ import { GET } from '../app/api/brain-machine-health/route.js';
 const NOW = Date.parse('2026-10-15T07:20:00Z');
 const OWNER = '9f250d89-20be-47bc-9e69-2d8e64ee88e9';
 const B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
-const d = (o = {}) => ({ last_run_day: '2026-10-14', last_run_at: '2026-10-14T00:38:05Z', last_status: 'ready', runs_7d: 7, checked_at: '2026-10-15T07:20:00Z', ...o });
+const d = (o = {}) => ({ last_run_day: '2026-10-14', last_run_at: '2026-10-14T00:38:05Z', last_status: 'ready', runs_7d: 7, policy_enabled: true, clearing: false, checked_at: '2026-10-15T07:20:00Z', ...o });
 const req = (auth = 'Bearer cron-secret') => new Request('https://pa.example/api/brain-machine-health?slot=2', { headers: { authorization: auth } });
 
 describe('assessDailyStall', () => {
@@ -25,6 +25,11 @@ describe('assessDailyStall', () => {
   });
   it('does not flag a user who never had a run (no baseline to be stale against)', () => {
     expect(assessDailyStall(d({ last_run_day: null, last_run_at: null, last_status: null, runs_7d: 0 }), NOW)).toMatchObject({ stalled: false, neverRan: true });
+  });
+  it('a paused reading policy or a clearing account is what the scheduler skips on, not an outage (Codex P2 r2, 2026-10-17)', () => {
+    expect(assessDailyStall(d({ policy_enabled: false }), NOW)).toMatchObject({ stalled: false, paused: true });
+    expect(assessDailyStall(d({ clearing: true }), NOW)).toMatchObject({ stalled: false, paused: true });
+    expect(assessDailyStall(d(), NOW).paused).toBe(false);
   });
   it('treats malformed health as not stalled rather than alerting on garbage', () => {
     expect(assessDailyStall(null, NOW).stalled).toBe(false);
@@ -108,6 +113,24 @@ describe('GET /api/brain-machine-health — daily loop pass', () => {
     const body = await (await GET(req())).json();
     expect(body.daily).toMatchObject({ users: 2, not_eligible: 0, checked: 2, stalled: 2, notified: 1, skipped_no_binding: 1 });
     expect(sendTelegramMessage.mock.calls.map((c) => c[1].chatId)).toEqual(['99999']);
+  });
+  it('a paused policy is counted as paused and never alerted', async () => {
+    setup({ daily: () => d({ policy_enabled: false }) });
+    expect(await (await GET(req())).json()).toMatchObject({ daily: { checked: 1, paused: 1, stalled: 0, notified: 0 } });
+    expect(sendTelegramMessage).not.toHaveBeenCalled();
+  });
+  it('still runs and reports when every cloud-health read fails (the 503 keeps its meaning) (Codex P2 r2, 2026-10-17)', async () => {
+    rpc.mockImplementation(async (name, args) => {
+      if (name === 'feature_grant_users') return { data: [{ user_id: OWNER }], error: null };
+      if (name === 'brain_machine_health') return { data: null, error: { code: 'x' } };
+      if (name === 'brain_daily_health') return { data: d(), error: null };
+      if (name === 'channel_binding_for') return { data: null, error: null };
+      return { data: null, error: { code: 'unexpected' } };
+    });
+    const res = await GET(req());
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ ok: false, error: 'health_unavailable', daily: { checked: 1, stalled: 1, notified: 1 } });
+    expect(sendTelegramMessage.mock.calls[0][0]).toContain('每日阅读循环');
   });
   it('grant list unavailable for the daily pass is reported, not fatal', async () => {
     rpc.mockImplementation(async (name, args) => {
