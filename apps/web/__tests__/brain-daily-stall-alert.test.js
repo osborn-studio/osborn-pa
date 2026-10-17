@@ -83,6 +83,19 @@ describe('GET /api/brain-machine-health — daily loop pass', () => {
     expect(rpc).not.toHaveBeenCalledWith('feature_grant_users', { p_feature: 'brain_daily_automation' });
     expect(rpc).not.toHaveBeenCalledWith('brain_daily_health', expect.anything());
   });
+  it.each(['BRAIN_DAILY_LOOP_ENABLED', 'BRAIN_READING_ENABLED'])('mirrors the scheduler: %s off disables the pass too (Codex P2, 2026-10-17)', async (flag) => {
+    vi.stubEnv(flag, '');
+    const body = await (await GET(req())).json();
+    expect(body.daily).toEqual({ status: 'disabled' });
+    expect(rpc).not.toHaveBeenCalledWith('brain_daily_health', expect.anything());
+  });
+  it('in owner mode a non-owner grant holder is not eligible for the scheduler, so it is not assessed or alerted (Codex P2, 2026-10-17)', async () => {
+    setup({ dailyUsers: [OWNER, B], bindings: { [B]: { external_id: '4242', verified_at: '2026-10-11T00:00:00Z' } } });
+    const body = await (await GET(req())).json();
+    expect(body.daily).toMatchObject({ users: 2, not_eligible: 1, checked: 1, stalled: 1, notified: 1 });
+    expect(rpc).not.toHaveBeenCalledWith('brain_daily_health', { p_user: B });
+    expect(sendTelegramMessage.mock.calls.map((c) => c[1].chatId)).toEqual(['99999']);
+  });
   it('a failing daily health read is counted and never turns the whole check into a 503', async () => {
     setup({ daily: () => new Error('x') });
     const res = await GET(req());
@@ -90,9 +103,10 @@ describe('GET /api/brain-machine-health — daily loop pass', () => {
     expect(await res.json()).toMatchObject({ ok: true, daily: { checked: 0, failed: 1, notified: 0 } });
   });
   it('a non-owner without a verified binding is skipped and never gets the env chat', async () => {
+    for (const flag of ['BRAIN_DAILY_AUTOMATION', 'BRAIN_DAILY_LOOP_ENABLED', 'BRAIN_READING_ENABLED']) { vi.stubEnv(flag, 'allowlist'); vi.stubEnv(`${flag}_ALLOWLIST`, `${OWNER},${B}`); }
     setup({ dailyUsers: [OWNER, B] });
     const body = await (await GET(req())).json();
-    expect(body.daily).toMatchObject({ users: 2, checked: 2, stalled: 2, notified: 1, skipped_no_binding: 1 });
+    expect(body.daily).toMatchObject({ users: 2, not_eligible: 0, checked: 2, stalled: 2, notified: 1, skipped_no_binding: 1 });
     expect(sendTelegramMessage.mock.calls.map((c) => c[1].chatId)).toEqual(['99999']);
   });
   it('grant list unavailable for the daily pass is reported, not fatal', async () => {
