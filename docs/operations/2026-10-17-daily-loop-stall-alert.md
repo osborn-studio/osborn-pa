@@ -10,11 +10,11 @@
 
 | 项 | 说明 |
 |---|---|
-| 对象 | `feature_grant_users('brain_daily_automation')`，且 `BRAIN_DAILY_AUTOMATION` 处于开启模式；否则 `daily: {status:'disabled'}`，不查库 |
-| 数据 | 新 RPC `public.brain_daily_health(p_user)`（service 专用，P6-a 删除围栏包装）：最后一次 `daily_run` 的日期、更新时间、状态，近 7 天次数。只有时间和状态词，不含计划内容 |
-| 判定 | 最后一次运行距今 ≥ 30 小时 → 停摆。00:10 UTC 的 cron 漏掉一次，次日 07:20 槽位（30.7 小时）就会告警；从未运行过的用户不告警（没有基线） |
+| 对象 | 与调度器完全相同的资格：`BRAIN_DAILY_AUTOMATION` / `BRAIN_DAILY_LOOP_ENABLED` / `BRAIN_READING_ENABLED` 三个开关全局开启（否则 `daily: {status:'disabled'}`，不查库），`feature_grant_users('brain_daily_automation')` 里每个用户再逐一通过三个开关（owner 模式下只有 owner）；不合格的计入 `not_eligible` |
+| 数据 | 新 RPC `public.brain_daily_health(p_user)`（service 专用，P6-a 删除围栏包装）：最后一次 `daily_run` 的日期、更新时间、状态，近 7 天次数，以及 `policy_enabled`（阅读策略是否暂停）和 `clearing`（账号是否在清理）。只有时间、状态词和两个布尔值，不含计划内容；不经过外部账本 |
+| 判定 | 最后一次运行距今 ≥ 30 小时 → 停摆。00:10 UTC 的 cron 漏掉一次，次日 07:20 槽位（30.7 小时）就会告警；从未运行过的用户不告警（没有基线）；策略已暂停或账号在清理时调度器本来就跳过，计入 `paused`，不告警 |
 | 投递 | 与云端告警相同：每个用户发到自己已验证的 Telegram 绑定；未绑定的非 owner 计数跳过 |
-| 失败语义 | 这一遍是尽力而为：授权名单或健康读取失败只计数，不会把云端检查变成 503 |
+| 失败语义 | 这一遍是尽力而为且独立：在云端判定之前执行，云端健康 RPC 全部失败时仍然运行并随 503 响应一起返回；自身的授权名单或健康读取失败只计数 |
 | 关闭 | `BRAIN_STALL_ALERT=off` 同时关闭两遍 |
 
 告警文案：先查 `curl -sI https://ledger.osbornpa.com/` 应返回 404（连接失败即账本不可达），再看 Vercel cron `/api/brain-reading-daily` 的日志。

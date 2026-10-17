@@ -57,8 +57,10 @@ export async function GET(request) {
     if ((await sendTelegramMessage(stallMessage(assessment), { chatId: destination.chatId })).ok === true) counts.notified++;
   }
   console.log(`[brain-machine-health] users=${counts.users} checked=${counts.checked} stalled=${counts.stalled} notified=${counts.notified} skipped_no_binding=${counts.skipped_no_binding} failed=${counts.failed}`);
-  if (counts.users > 0 && counts.checked === 0) return reply({ ok: false, error: 'health_unavailable', ...counts }, 503);
+  // The daily pass is independent of the cloud health RPC: run it before the cloud verdict so a
+  // cloud-health outage cannot hide a stalled daily loop (the 503 keeps its meaning).
   const daily = await dailyLoopPass();
+  if (counts.users > 0 && counts.checked === 0) return reply({ ok: false, error: 'health_unavailable', ...counts, daily }, 503);
   return reply({ ok: true, waiting, ...counts, daily });
 }
 
@@ -74,7 +76,7 @@ async function dailyLoopPass() {
   } catch {
     return { error: 'daily_unavailable' };
   }
-  const counts = { users: users.length, not_eligible: 0, checked: 0, stalled: 0, notified: 0, skipped_no_binding: 0, failed: 0 };
+  const counts = { users: users.length, not_eligible: 0, checked: 0, paused: 0, stalled: 0, notified: 0, skipped_no_binding: 0, failed: 0 };
   for (const user of users) {
     let eligible = true;
     for (const flag of DAILY_FLAGS) if (!(await featureEnabled(flag, user, env))) { eligible = false; break; }
@@ -90,11 +92,12 @@ async function dailyLoopPass() {
     }
     counts.checked++;
     const assessment = assessDailyStall(health, Date.now());
+    if (assessment.paused) counts.paused++;
     if (!assessment.stalled) continue;
     counts.stalled++;
     let destination = null;
     try {
-      destination = await telegramDestination(user, process.env);
+      destination = await telegramDestination(user, env);
     } catch {
       counts.failed++;
       continue;
@@ -105,6 +108,6 @@ async function dailyLoopPass() {
     }
     if ((await sendTelegramMessage(dailyStallMessage(assessment), { chatId: destination.chatId })).ok === true) counts.notified++;
   }
-  console.log(`[brain-machine-health] daily users=${counts.users} not_eligible=${counts.not_eligible} checked=${counts.checked} stalled=${counts.stalled} notified=${counts.notified} skipped_no_binding=${counts.skipped_no_binding} failed=${counts.failed}`);
+  console.log(`[brain-machine-health] daily users=${counts.users} not_eligible=${counts.not_eligible} checked=${counts.checked} paused=${counts.paused} stalled=${counts.stalled} notified=${counts.notified} skipped_no_binding=${counts.skipped_no_binding} failed=${counts.failed}`);
   return counts;
 }
