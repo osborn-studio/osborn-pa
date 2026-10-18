@@ -262,6 +262,14 @@ describe('LlmSettings — test calls against saved configuration', () => {
     expect($('[data-test-result]')).toBeNull();
     expect(host.textContent).not.toContain('1 ms');
   });
+  it('an unpriced model already selected by a task warns about admission, not about a rejected save (validate.js accepts it)', async () => {
+    loadBody = baseBody(); loadBody.config.models['dashscope_cn:qwen-flash'].price = { version: 1, input: null, output: null };
+    await render();
+    const warning = [...host.querySelectorAll('[data-task-problem]')].find(p => p.textContent.includes('dashscope_cn:qwen-flash'));
+    expect(warning.textContent).toContain('缺价格');
+    expect(warning.textContent).toContain('预算准入');
+    expect(warning.textContent).not.toContain('保存会被拒绝');
+  });
   it('a successful test on a model without an expected name also offers to adopt the echoed name (Codex code r1)', async () => {
     await render();
     mockFetch(b => (b.action === 'test' ? Response.json({ ok: true, config_version: 7, model: 'gpt-4o-mini', response_model: 'gpt-4o-mini-2024-07-18', latency_ms: 9, usage: { input: 1, output: 1 }, cost_micro_cny: 1 }) : null));
