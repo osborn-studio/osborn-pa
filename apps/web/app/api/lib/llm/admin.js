@@ -39,7 +39,7 @@ export function createLlmAdminHandler({ env, authenticate, supabase, testModel, 
       switch (input?.action) {
         case 'load': {
           const current = await rpcData(sb, 'llm_config_current');
-          const providers = Object.entries(PROVIDERS).map(([id, p]) => { const k = providerKey(id, config); return { id, base: p.base, key_names: [...p.keys], key_in_use: k?.name ?? null, configured: !!k }; });
+          const providers = Object.entries(PROVIDERS).map(([id, p]) => { const k = providerKey(id, config); return { id, label: p.label, region: p.region, protocol: p.protocol, base: p.base, key_names: [...p.keys], key_in_use: k?.name ?? null, configured: !!k }; });
           // Read-only: the model the cloud Brain worker reported (switched on the Brain host, item 10).
           let brain = null;
           try {
