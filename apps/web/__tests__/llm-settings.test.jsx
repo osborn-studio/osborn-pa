@@ -270,6 +270,19 @@ describe('LlmSettings — test calls against saved configuration', () => {
     expect(warning.textContent).toContain('预算准入');
     expect(warning.textContent).not.toContain('保存会被拒绝');
   });
+  it('locks editing while a manual reload is pending and discards a superseded reload response (Codex code r3)', async () => {
+    await render();
+    const pending = [];
+    mockFetch(b => (b.action === 'load' ? new Promise(r => pending.push(r)) : null));
+    await click(button('重新加载'));
+    expect(host.querySelector('fieldset').disabled).toBe(true);
+    expect(button('重新加载').disabled).toBe(true);   // the lock also prevents a second, superseding reload
+    await setValue(byLabel('polish 温度'), '1.5').catch(() => {});
+    pending[0](Response.json({ ...baseBody(), version: 9 })); await flush();
+    expect(host.textContent).toContain('当前版本 9');
+    expect(host.querySelector('fieldset').disabled).toBe(false);
+    expect(byLabel('polish 温度').value).not.toBe('1.5');   // nothing typed during the lock survives into the fresh draft
+  });
   it('a successful test on a model without an expected name also offers to adopt the echoed name (Codex code r1)', async () => {
     await render();
     mockFetch(b => (b.action === 'test' ? Response.json({ ok: true, config_version: 7, model: 'gpt-4o-mini', response_model: 'gpt-4o-mini-2024-07-18', latency_ms: 9, usage: { input: 1, output: 1 }, cost_micro_cny: 1 }) : null));

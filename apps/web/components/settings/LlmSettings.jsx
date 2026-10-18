@@ -22,13 +22,20 @@ export default function LlmSettings() {
   // Latest values for in-flight test responses to compare against (design §3② r4): a response is shown only
   // when its seq is still the newest for that key, the config version/load epoch is unchanged and the model
   // has not been edited since the request went out.
-  const seqRef = useRef({}), versionRef = useRef(null), loadRef = useRef(0), genRef = useRef({});
+  const seqRef = useRef({}), versionRef = useRef(null), loadRef = useRef(0), genRef = useRef({}), loadSeqRef = useRef(0);
   versionRef.current = state?.version ?? null; genRef.current = editGen;
+  // A load locks editing until it settles (so edits cannot race the incoming draft) and a superseded
+  // load response is discarded (Codex code r3). Save keeps its own lock around its trailing load.
   const load = async () => {
-    const r = await api({ action: 'load' });
-    if (!r.body.ok) { setMessage(explain(r.body.code)); return; }
-    loadRef.current += 1;
-    setState(r.body); setDraft(structuredClone(r.body.config)); setPriceText({}); setMeta({}); setEditGen({}); setTests({}); setConnections({});
+    const mine = ++loadSeqRef.current;
+    setBusy(true);
+    try {
+      const r = await api({ action: 'load' });
+      if (mine !== loadSeqRef.current) return;
+      if (!r.body.ok) { setMessage(explain(r.body.code)); return; }
+      loadRef.current += 1;
+      setState(r.body); setDraft(structuredClone(r.body.config)); setPriceText({}); setMeta({}); setEditGen({}); setTests({}); setConnections({});
+    } finally { if (mine === loadSeqRef.current) setBusy(false); }
   };
   useEffect(() => { load(); }, []);
   if (!state || !draft) return <main style={{ padding: 24 }}>{message ? <>{message} <button type="button" onClick={() => { setMessage(''); load(); }}>重试</button></> : '加载中…'}</main>;
