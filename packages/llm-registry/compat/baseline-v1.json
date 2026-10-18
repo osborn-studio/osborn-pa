@@ -177,7 +177,8 @@
         "ARK_API_KEY"
       ],
       "endpoints": {
-        "openai-chat-completions": "https://ark.cn-beijing.volces.com/api/v3"
+        "openai-chat-completions": "https://ark.cn-beijing.volces.com/api/v3",
+        "anthropic-messages": "https://ark.cn-beijing.volces.com/api/coding"
       }
     },
     "claude": {

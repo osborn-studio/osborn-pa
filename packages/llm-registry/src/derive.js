@@ -21,20 +21,28 @@ export function resolveUrl(endpoint, which, { model } = {}) {
 // Which endpoint types each app's L1 adapters implement, and the protocol name that app uses for them.
 const APP_PROTOCOLS = Object.freeze({
   pa: Object.freeze({ 'openai-chat-completions': 'openai_compatible', 'gemini-generate-content': 'gemini' }),
+  // OsbornAlpha: src/lib/llm/{openai-compat,anthropic-compat}.ts; BYOK per user, env fallback.
+  alpha: Object.freeze({ 'openai-chat-completions': 'openai', 'anthropic-messages': 'anthropic' }),
 });
 function appRules(appId) { const r = APP_PROTOCOLS[appId]; if (!r) throw new Error(`unknown app: ${appId}`); return r; }
 
-/** Providers the app can call today, in the app's legacy catalog shape. PA: { protocol, base, keys, label, region, stream_usage }. */
+/** The endpoint an app should use for a provider: its default when the app speaks it, else the first endpoint the app does speak. */
+export function endpointFor(appId, p) {
+  const protocols = appRules(appId);
+  if (protocols[p.default_endpoint]) return p.default_endpoint;
+  return Object.keys(p.endpoints).find(t => protocols[t]) || null;
+}
+/** Providers the app can call today, in the app's legacy catalog shape: { protocol, endpoint, base, chat_path, keys, label, region, stream_usage, alias }. */
 export function deriveProviders(appId) {
   const protocols = appRules(appId);
   const out = {};
   for (const p of providers) {
     if (p.status !== 'active' || p.region === 'local') continue;
-    const protocol = protocols[p.default_endpoint];
-    if (!protocol) continue;
-    const e = p.endpoints[p.default_endpoint];
-    out[p.id] = Object.freeze({ protocol, base: e.base_url, keys: Object.freeze([...p.secret.env]), label: p.label.zh, region: p.region,
-      stream_usage: e.dialect?.stream_options !== false });
+    const type = endpointFor(appId, p);
+    if (!type) continue;
+    const e = p.endpoints[type];
+    out[p.id] = Object.freeze({ protocol: protocols[type], endpoint: type, base: e.base_url, chat_path: e.chat_path, keys: Object.freeze([...p.secret.env]), label: p.label.zh, region: p.region,
+      stream_usage: e.dialect?.stream_options !== false, alias: p.aliases?.[appId] ?? null });
   }
   return out;
 }
@@ -45,7 +53,7 @@ export function unsupportedProviders(appId) {
   for (const p of providers) {
     if (p.status !== 'active') continue;
     if (p.region === 'local') out.push({ id: p.id, reason: 'local_only' });
-    else if (!protocols[p.default_endpoint]) out.push({ id: p.id, reason: 'unsupported_endpoint_type' });
+    else if (!endpointFor(appId, p)) out.push({ id: p.id, reason: 'unsupported_endpoint_type' });
   }
   return out;
 }

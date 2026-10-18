@@ -1,0 +1,465 @@
+{
+ "schema": "osborn-llm-registry/pa-baseline@1",
+ "frozen_at": "2026-10-18",
+ "note": "Effective defaults of the hand-written known-models.js before switching PA to the registry. Fields json_mode/json_needs_keyword/stream/expect_response_model/known must match exactly; context_tokens/max_output_tokens/price may differ only where accepted_drift lists them.",
+ "providers": {
+  "dashscope_cn": {
+   "protocol": "openai_compatible",
+   "base": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+   "keys": [
+    "DASHSCOPE_TEXT_API_KEY",
+    "DASHSCOPE_API_KEY"
+   ]
+  },
+  "dashscope_us": {
+   "protocol": "openai_compatible",
+   "base": "https://dashscope-us.aliyuncs.com/compatible-mode/v1",
+   "keys": [
+    "DASHSCOPE_API_KEY"
+   ]
+  },
+  "dashscope_intl": {
+   "protocol": "openai_compatible",
+   "base": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+   "keys": [
+    "DASHSCOPE_TEXT_API_KEY",
+    "DASHSCOPE_API_KEY"
+   ]
+  },
+  "openai": {
+   "protocol": "openai_compatible",
+   "base": "https://api.openai.com/v1",
+   "keys": [
+    "OPENAI_API_KEY"
+   ]
+  },
+  "deepseek": {
+   "protocol": "openai_compatible",
+   "base": "https://api.deepseek.com",
+   "keys": [
+    "DEEPSEEK_API_KEY"
+   ]
+  },
+  "gemini": {
+   "protocol": "gemini",
+   "base": "https://generativelanguage.googleapis.com/v1beta",
+   "keys": [
+    "GEMINI_API_KEY"
+   ]
+  },
+  "kimi_cn": {
+   "protocol": "openai_compatible",
+   "base": "https://api.moonshot.cn/v1",
+   "keys": [
+    "MOONSHOT_API_KEY"
+   ]
+  },
+  "kimi_intl": {
+   "protocol": "openai_compatible",
+   "base": "https://api.moonshot.ai/v1",
+   "keys": [
+    "MOONSHOT_INTL_API_KEY",
+    "MOONSHOT_API_KEY"
+   ]
+  },
+  "zhipu": {
+   "protocol": "openai_compatible",
+   "base": "https://open.bigmodel.cn/api/paas/v4",
+   "keys": [
+    "ZHIPU_API_KEY"
+   ]
+  },
+  "minimax_cn": {
+   "protocol": "openai_compatible",
+   "base": "https://api.minimaxi.com/v1",
+   "keys": [
+    "MINIMAX_API_KEY"
+   ]
+  },
+  "minimax_intl": {
+   "protocol": "openai_compatible",
+   "base": "https://api.minimax.io/v1",
+   "keys": [
+    "MINIMAX_INTL_API_KEY",
+    "MINIMAX_API_KEY"
+   ]
+  },
+  "openrouter": {
+   "protocol": "openai_compatible",
+   "base": "https://openrouter.ai/api/v1",
+   "keys": [
+    "OPENROUTER_API_KEY"
+   ]
+  }
+ },
+ "models": {
+  "dashscope_cn:qwen-flash": {
+   "context_tokens": 128000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": true,
+   "stream": true,
+   "expect_response_model": null,
+   "price": {
+    "input": 150000,
+    "output": 1500000,
+    "as_of": "2026-10-01"
+   },
+   "known": true,
+   "hint": "最便宜，润色/分类够用"
+  },
+  "dashscope_cn:qwen-turbo": {
+   "context_tokens": 128000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": true,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": "旧版低价档"
+  },
+  "dashscope_cn:qwen-plus": {
+   "context_tokens": 128000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": true,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": "质量与价格折中"
+  },
+  "dashscope_cn:qwen-max": {
+   "context_tokens": 128000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": true,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": "最强，最贵"
+  },
+  "dashscope_intl:qwen-flash": {
+   "context_tokens": 128000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": true,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "dashscope_intl:qwen-turbo": {
+   "context_tokens": 128000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": true,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "dashscope_intl:qwen-plus": {
+   "context_tokens": 128000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": true,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "dashscope_intl:qwen-max": {
+   "context_tokens": 128000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": true,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "dashscope_us:qwen-flash": {
+   "context_tokens": 128000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": true,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "dashscope_us:qwen-turbo": {
+   "context_tokens": 128000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": true,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "dashscope_us:qwen-plus": {
+   "context_tokens": 128000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": true,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "deepseek:deepseek-chat": {
+   "context_tokens": 128000,
+   "max_output_tokens": 8192,
+   "json_mode": true,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": "deepseek-chat",
+   "price": null,
+   "known": true,
+   "hint": "通用对话，支持 JSON"
+  },
+  "deepseek:deepseek-reasoner": {
+   "context_tokens": 128000,
+   "max_output_tokens": 32768,
+   "json_mode": false,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": "推理模型，输出慢、不建议 JSON 模式"
+  },
+  "openai:gpt-4o-mini": {
+   "context_tokens": 128000,
+   "max_output_tokens": 16384,
+   "json_mode": true,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": "别名：返回名是带日期的快照名，先测试再采用"
+  },
+  "openai:gpt-4o-mini-2024-07-18": {
+   "context_tokens": 128000,
+   "max_output_tokens": 16384,
+   "json_mode": true,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": "gpt-4o-mini-2024-07-18",
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "openai:gpt-4.1-mini": {
+   "context_tokens": 1000000,
+   "max_output_tokens": 32768,
+   "json_mode": true,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "openai:gpt-4.1": {
+   "context_tokens": 1000000,
+   "max_output_tokens": 32768,
+   "json_mode": true,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "gemini:gemini-2.0-flash": {
+   "context_tokens": 1000000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": false,
+   "stream": false,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": "Gemini 适配器不支持流式与 JSON 模式"
+  },
+  "gemini:gemini-2.5-flash": {
+   "context_tokens": 1000000,
+   "max_output_tokens": 65536,
+   "json_mode": false,
+   "json_needs_keyword": false,
+   "stream": false,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": "Gemini 适配器不支持流式与 JSON 模式"
+  },
+  "kimi_cn:kimi-k2-0905-preview": {
+   "context_tokens": 256000,
+   "max_output_tokens": 16384,
+   "json_mode": true,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "kimi_cn:kimi-k2-turbo-preview": {
+   "context_tokens": 256000,
+   "max_output_tokens": 16384,
+   "json_mode": true,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": "高速档"
+  },
+  "kimi_cn:moonshot-v1-128k": {
+   "context_tokens": 128000,
+   "max_output_tokens": 8192,
+   "json_mode": true,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "kimi_intl:kimi-k2-0905-preview": {
+   "context_tokens": 256000,
+   "max_output_tokens": 16384,
+   "json_mode": true,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "kimi_intl:kimi-k2-turbo-preview": {
+   "context_tokens": 256000,
+   "max_output_tokens": 16384,
+   "json_mode": true,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "zhipu:glm-4.6": {
+   "context_tokens": 200000,
+   "max_output_tokens": 128000,
+   "json_mode": true,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "zhipu:glm-4.5": {
+   "context_tokens": 128000,
+   "max_output_tokens": 96000,
+   "json_mode": true,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "zhipu:glm-4.5-air": {
+   "context_tokens": 128000,
+   "max_output_tokens": 96000,
+   "json_mode": true,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": "轻量低价档"
+  },
+  "minimax_cn:MiniMax-M2": {
+   "context_tokens": 200000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "minimax_cn:MiniMax-M1": {
+   "context_tokens": 1000000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "minimax_intl:MiniMax-M2": {
+   "context_tokens": 200000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "openrouter:deepseek/deepseek-chat-v3.1": {
+   "context_tokens": 128000,
+   "max_output_tokens": 8192,
+   "json_mode": false,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": "返回名由上游决定，先测试再采用"
+  },
+  "openrouter:anthropic/claude-sonnet-4.5": {
+   "context_tokens": 200000,
+   "max_output_tokens": 64000,
+   "json_mode": false,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  },
+  "openrouter:google/gemini-2.5-flash": {
+   "context_tokens": 1000000,
+   "max_output_tokens": 65536,
+   "json_mode": false,
+   "json_needs_keyword": false,
+   "stream": true,
+   "expect_response_model": null,
+   "price": null,
+   "known": true,
+   "hint": null
+  }
+ },
+ "accepted_drift": []
+}
