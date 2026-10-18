@@ -35,7 +35,7 @@ export default function LlmSettings() {
       if (mine !== loadSeqRef.current) return;
       if (!r.body.ok) { setMessage(explain(r.body.code)); return; }
       loadRef.current += 1;
-      setState(r.body); setDraft(structuredClone(r.body.config)); setPriceText({}); setMeta({}); setEditGen({}); setTests({}); setConnections({});
+      setState(r.body); setDraft(structuredClone(r.body.config)); setPriceText({}); setMeta({}); setEditGen({}); setTests({});
     } finally { if (mine === loadSeqRef.current) setBusy(false); }
   };
   useEffect(() => { load(); }, []);
@@ -46,7 +46,6 @@ export default function LlmSettings() {
     setDraft(d => ({ ...d, models: { ...d.models, [id]: { ...d.models[id], ...patch } } }));
     setEditGen(g => ({ ...g, [id]: (g[id] || 0) + 1 }));
     setTests(t => { const { [id]: _, ...rest } = t; return rest; });
-    setConnections(c => Object.fromEntries(Object.entries(c).filter(([, v]) => v.model !== id)));
   };
   const addModel = (provider, name) => {
     const id = `${provider}:${name}`; if (draft.models[id]) return;
