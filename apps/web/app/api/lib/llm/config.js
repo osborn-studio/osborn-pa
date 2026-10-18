@@ -1,3 +1,4 @@
+import { after } from 'next/server.js';
 import { LLMError } from './errors.js';
 import { SEED } from './seed.js';
 import { validateConfig } from './validate.js';
@@ -10,7 +11,16 @@ async function defaultLoader({ signal }) {
   return data;
 }
 let loader = defaultLoader;
-export function __setConfigLoaderForTests(fn) { loader = fn || defaultLoader; cache = null; inflight = null; generation++; }
+export function __setConfigLoaderForTests(fn, keepCache = false) { loader = fn || defaultLoader; if (!keepCache) { cache = null; inflight = null; generation++; } }
+/** Non-blocking view of the in-memory cache (registry design §6): never starts a read. */
+export function peekConfig() { return cache; }
+// Keep a background refresh alive past the response: Next `after()` inside a request, plain promise elsewhere
+// (workers, scripts, tests) — the same arrangement as admission.js (Codex code review r2 on the registry endpoint).
+function defaultKeepAlive(promise) { try { after(() => promise); } catch { /* not in a request: the promise already runs */ } }
+let keepAlive = defaultKeepAlive;
+export function __setConfigKeepAliveForTests(fn) { keepAlive = fn || defaultKeepAlive; }
+/** Start (or join) one background refresh and register it with the request lifecycle; errors are swallowed, the cache is left as it was. */
+export function refreshConfigInBackground(now = Date.now()) { const run = refresh(now).catch(() => {}); keepAlive(run); return run; }
 // A read started before invalidation can never overwrite what a later read stored.
 export function invalidateConfigCache() { cache = null; inflight = null; generation++; }
 // One bounded, deduplicated read at a time.
