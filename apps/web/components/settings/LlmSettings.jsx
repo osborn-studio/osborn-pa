@@ -89,8 +89,10 @@ export default function LlmSettings() {
     const r = await api({ action: 'test', model_id: id, expected_version: stamp.version });
     if (seqRef.current[key] !== seq || versionRef.current !== stamp.version || loadRef.current !== stamp.epoch || (genRef.current[id] || 0) !== stamp.gen) return;
     if (!r.body.ok && r.body.code === 'LLM_CONFIG_CONFLICT') { setMessage(explain(r.body.code)); write(null); return; }
-    write(r.body.ok ? { kind: 'ok', model: id, text: okText(r.body) }
-      : { kind: 'fail', model: id, text: `失败：${testFailure(r.body)}`, response_model: r.body.last_code === 'LLM_MODEL_MISMATCH' && typeof r.body.response_model === 'string' ? r.body.response_model : null });
+    // The echoed name is kept on success too, so an alias/new model can adopt it without first failing (Codex code r1).
+    const echoed = typeof r.body.response_model === 'string' && /^[A-Za-z0-9._:/-]{1,100}$/.test(r.body.response_model) ? r.body.response_model : null;
+    write(r.body.ok ? { kind: 'ok', model: id, text: okText(r.body), response_model: echoed }
+      : { kind: 'fail', model: id, text: `失败：${testFailure(r.body)}`, response_model: r.body.last_code === 'LLM_MODEL_MISMATCH' ? echoed : null });
   };
   const writeTest = id => v => setTests(t => { if (v === null) { const { [id]: _, ...rest } = t; return rest; } return { ...t, [id]: v }; });
   const writeConnection = pid => v => setConnections(c => { if (v === null) { const { [pid]: _, ...rest } = c; return rest; } return { ...c, [pid]: v }; });

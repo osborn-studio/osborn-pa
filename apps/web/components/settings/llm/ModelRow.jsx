@@ -27,7 +27,7 @@ export default function ModelRow({ id, model: m, saved, meta, test, testHint, ex
             {meta?.unknown && !saved && <span style={muted}> · 默认值，未核对</span>}
           </div>
           {test && <div data-test-result style={test.kind === 'fail' ? danger : muted}>最近测试：{test.kind === 'running' ? '测试中…' : test.text}
-            {test.kind === 'fail' && test.response_model && <> <button type="button" onClick={() => onAdopt(test.response_model)}>采用返回名 `{test.response_model}`</button></>}</div>}
+            {test.kind !== 'running' && test.response_model && test.response_model !== m.expect_response_model && <> <button type="button" onClick={() => onAdopt(test.response_model)}>采用返回名 `{test.response_model}`</button></>}</div>}
         </div>
         <div style={row}>
           <button type="button" onClick={onTest} disabled={!!testHint || test?.kind === 'running'} title={testHint || undefined}>测试调用</button>
