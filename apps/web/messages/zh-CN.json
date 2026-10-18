@@ -205,7 +205,11 @@
     "linkExpires": "{time} 前有效",
     "linkOnceHint": "这段命令只显示一次；离开本页后需要重新生成。",
     "channelLoadFailed": "无法读取渠道绑定，请刷新重试",
-    "channelActionFailed": "操作失败，请稍后重试"
+    "channelActionFailed": "操作失败，请稍后重试",
+    "moreSettings": "更多设置",
+    "clipperSettings": "剪藏令牌（浏览器扩展 / 书签）",
+    "sourceSettings": "知识来源与预算",
+    "llmSettings": "大语言模型配置（供应商 · 模型 · 任务）"
   },
   "strategicRadar": {
     "title": "战略盲区雷达",
