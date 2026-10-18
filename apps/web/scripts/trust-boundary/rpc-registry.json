@@ -31,6 +31,10 @@
     "audience": "internal",
     "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.brain_daily_access; no API role may execute it"
   },
+  "account_erase_inner.brain_daily_health(p_user uuid)": {
+    "audience": "internal",
+    "reviewed": "P6-a: implementation behind the deletion-hold wrapper public.brain_daily_health; no API role may execute it"
+  },
   "account_erase_inner.brain_jev_access(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "internal",
     "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.brain_jev_access; no API role may execute it"
@@ -591,6 +595,9 @@
     "reviewed": "trigger function; fires only inside row changes"
   },
   "public.brain_daily_access(p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "service"
+  },
+  "public.brain_daily_health(p_user uuid)": {
     "audience": "service"
   },
   "public.brain_jev_access(p_user uuid, p_action text, p_input jsonb)": {

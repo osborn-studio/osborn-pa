@@ -148,6 +148,8 @@ jobs:
         run: node apps/web/scripts/test-cross-user-references-db.mjs
       - name: Brain machine health (stall alert) PostgreSQL contract
         run: node apps/web/scripts/test-brain-machine-health-db.mjs
+      - name: Brain daily loop health (stall alert) PostgreSQL contract
+        run: node apps/web/scripts/test-brain-daily-health-db.mjs
       - name: Install PostgREST for the trust-boundary gate
         run: |
           curl -fsSL -o /tmp/postgrest.tar.xz https://github.com/PostgREST/postgrest/releases/download/v13.0.4/postgrest-v13.0.4-linux-static-x86-64.tar.xz
