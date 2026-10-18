@@ -205,7 +205,11 @@
     "linkExpires": "Valid until {time}",
     "linkOnceHint": "This command is shown once; leaving the page means generating a new one.",
     "channelLoadFailed": "Could not load channel bindings, please refresh",
-    "channelActionFailed": "The action failed, please try again later"
+    "channelActionFailed": "The action failed, please try again later",
+    "moreSettings": "More settings",
+    "clipperSettings": "Clipper tokens (extension / bookmarklet)",
+    "sourceSettings": "Knowledge sources and budget",
+    "llmSettings": "LLM configuration (providers · models · tasks)"
   },
   "strategicRadar": {
     "title": "Strategic Blindspot Radar",
