@@ -41,3 +41,33 @@ describe('known model defaults (design §6)', () => {
     expect(suggest('nope')).toEqual([]);
   });
 });
+
+describe('known models derived from the registry (design 2026-10-18-llm-registry-l0 §5)', () => {
+  it('override-only entries (not in models.dev) are complete records and keep their capabilities', async () => {
+    const models = (await import('@osborn-pa/llm-registry/data/models.json', { with: { type: 'json' } })).default;
+    for (const [pid, ms] of Object.entries(models.providers)) for (const [id, m] of Object.entries(ms)) if (m.source === 'override') {
+      for (const k of ['context', 'output', 'structured_output', 'reasoning']) expect(m, `${pid}:${id}.${k}`).toHaveProperty(k);
+    }
+    expect(defaultsFor('deepseek', 'deepseek-chat')).toMatchObject({ stream: true, json_mode: true, expect_response_model: 'deepseek-chat', known: true });
+  });
+  it('a models.dev-backed model takes limits from the registry and the verified CNY price from the override', async () => {
+    const models = (await import('@osborn-pa/llm-registry/data/models.json', { with: { type: 'json' } })).default;
+    const flash = defaultsFor('dashscope_cn', 'qwen-flash');
+    expect(flash.context_tokens).toBe(models.providers.dashscope_cn['qwen-flash'].context);
+    expect(flash.price).toEqual({ input: 150000, output: 1500000, as_of: '2026-10-01' });
+    expect(flash.json_needs_keyword).toBe(true);
+    const [id, d] = Object.entries(models.providers.openai).find(([, v]) => v.cost_usd && !v.price_cny_micro);
+    const g = defaultsFor('openai', id);
+    expect(g.price).toEqual({ input: Math.round(d.cost_usd.input * models.meta.usd_cny * 1e6), output: Math.round(d.cost_usd.output * models.meta.usd_cny * 1e6), as_of: models.meta.fetched_at });
+    expect(g.hint).toContain('models.dev');
+    expect(g.stream).toBe(true);
+  });
+  it('registry meta names its source, date, rate and generator; every data provider is in the catalog', async () => {
+    const models = (await import('@osborn-pa/llm-registry/data/models.json', { with: { type: 'json' } })).default;
+    expect(models.meta).toMatchObject({ source: 'https://models.dev/api.json', generator: 'packages/llm-registry/scripts/sync-models.mjs' });
+    expect(models.meta.fetched_at).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(models.meta.usd_cny).toBeGreaterThan(0);
+    for (const p of Object.keys(KNOWN_MODELS)) expect(Object.hasOwn(PROVIDERS, p)).toBe(true);
+    expect(Object.isFrozen(KNOWN_MODELS)).toBe(true);
+  });
+});

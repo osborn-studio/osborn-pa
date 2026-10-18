@@ -165,7 +165,7 @@ describe('LlmSettings — models (②)', () => {
     expect(row.textContent).toContain('保存后可测试');
     await saveClick();
     const m = calls.find(c => c.action === 'save').config.models['dashscope_cn:qwen-flash'];
-    expect(m).toEqual({ provider: 'dashscope_cn', name: 'qwen-flash', enabled: true, context_tokens: 128000, max_output_tokens: 8192, json_mode: false, json_needs_keyword: true, stream: true, expect_response_model: null, price: { version: 1, input: 150000, output: 1500000 } });
+    expect(m).toEqual({ provider: 'dashscope_cn', name: 'qwen-flash', enabled: true, context_tokens: 1000000, max_output_tokens: 32768, json_mode: false, json_needs_keyword: true, stream: true, expect_response_model: null, price: { version: 1, input: 150000, output: 1500000 } });
   });
   it('falls back to built-in suggestions when the list cannot be fetched and still accepts a custom name', async () => {
     await render();

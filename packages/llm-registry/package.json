@@ -1,0 +1,38 @@
+{
+  "name": "@osborn-pa/llm-registry",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.js",
+  "exports": {
+    ".": "./src/index.js",
+    "./derive": "./src/derive.js",
+    "./data/providers.json": "./data/providers.json",
+    "./data/models.json": "./data/models.json",
+    "./schema/providers.schema.json": "./schema/providers.schema.json",
+    "./schema/models.schema.json": "./schema/models.schema.json",
+    "./compat/baseline-v1.json": "./compat/baseline-v1.json",
+    "./fixtures/urls.json": "./fixtures/urls.json",
+    "./fixtures/pa-baseline-v1.json": "./fixtures/pa-baseline-v1.json",
+    "./model-filter": "./src/model-filter.js",
+    "./data/models.overrides.json": "./data/models.overrides.json",
+    "./scripts/sync-models.mjs": "./scripts/sync-models.mjs"
+  },
+  "files": [
+    "data",
+    "schema",
+    "src",
+    "fixtures",
+    "compat",
+    "scripts",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "ajv": ">=8"
+  },
+  "peerDependenciesMeta": {
+    "ajv": {
+      "optional": true
+    }
+  }
+}

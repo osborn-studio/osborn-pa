@@ -4,7 +4,8 @@ import { PROVIDERS, providerKey, buildRequest, parseResponse } from '../app/api/
 const env = { OPENAI_API_KEY: 'sk-o', DASHSCOPE_API_KEY: 'ds-a', JINA_API_KEY: 'j' };
 describe('provider catalog', () => {
   it('binds each key variable to one fixed https endpoint', () => {
-    expect(Object.keys(PROVIDERS).sort()).toEqual(['dashscope_cn', 'dashscope_intl', 'dashscope_us', 'deepseek', 'gemini', 'kimi_cn', 'kimi_intl', 'minimax_cn', 'minimax_intl', 'openai', 'openrouter', 'zhipu']);
+    // Registry-derived: the original 12 plus doubao (ARK); claude/ollama are reported by unsupportedProviders('pa').
+    expect(Object.keys(PROVIDERS).sort()).toEqual(['dashscope_cn', 'dashscope_intl', 'dashscope_us', 'deepseek', 'doubao', 'gemini', 'kimi_cn', 'kimi_intl', 'minimax_cn', 'minimax_intl', 'openai', 'openrouter', 'zhipu']);
     expect(PROVIDERS.dashscope_intl.base).toBe('https://dashscope-intl.aliyuncs.com/compatible-mode/v1');
     for (const p of Object.values(PROVIDERS)) {
       expect(p.base).toMatch(/^https:\/\/[a-z0-9.-]+(\/[a-z0-9./-]*)?$/);
@@ -66,5 +67,25 @@ describe('provider catalog', () => {
     for (const reason of ['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'])
       expect(parseResponse('gemini', { candidates: [{ finishReason: reason, content: { parts: [] } }] }).refusal).toBe(true);
     expect(parseResponse('gemini', { candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: 'x' }] } }] }).refusal).toBe(false);
+  });
+});
+
+describe('model discovery policy (TokenHub learnings design §3)', () => {
+  it('declares one policy per protocol and every catalog protocol is covered', async () => {
+    const { DISCOVERY } = await import('../app/api/lib/llm/providers.js');
+    expect(Object.keys(DISCOVERY).sort()).toEqual(Object.keys(PROVIDERS).sort());
+    expect(DISCOVERY.deepseek).toEqual({ path: '/models', auth: 'bearer', header: 'Authorization', prefix: 'Bearer ', extract: 'openai' });
+    expect(DISCOVERY.gemini).toEqual({ path: '/models?pageSize=200', auth: 'header', header: 'x-goog-api-key', prefix: '', extract: 'gemini' });
+    expect(Object.isFrozen(DISCOVERY)).toBe(true);
+  });
+  it('discoveryRequest builds the URL and auth header from the policy, never putting the key in the URL', async () => {
+    const { discoveryRequest } = await import('../app/api/lib/llm/providers.js');
+    expect(discoveryRequest('deepseek', { name: 'DEEPSEEK_API_KEY', value: 'sk-d' })).toEqual({ url: 'https://api.deepseek.com/models', headers: { Authorization: 'Bearer sk-d' }, extract: 'openai' });
+    const g = discoveryRequest('gemini', { name: 'GEMINI_API_KEY', value: 'g-1' });
+    expect(g).toEqual({ url: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', headers: { 'x-goog-api-key': 'g-1' }, extract: 'gemini' });
+    expect(g.url).not.toContain('g-1');
+    expect(discoveryRequest('nope', { name: 'X_API_KEY', value: 'x' })).toBeNull();
+    // A key bound to another provider never travels to this endpoint.
+    expect(() => discoveryRequest('openai', { name: 'MOONSHOT_API_KEY', value: 'k' })).toThrow(/LLM_PROVIDER_KEY_MISMATCH/);
   });
 });

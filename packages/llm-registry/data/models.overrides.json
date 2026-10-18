@@ -1,0 +1,144 @@
+{
+ "schema": "osborn-llm-registry/models-overrides@1",
+ "note": "Hand-maintained. Partial entries (only price_cny_micro / response_model(+_verified_at) / hint_zh / context / output / structured_output / reasoning / capabilities) override a models.dev record; a partial entry whose upstream record disappears FAILS generation. Complete entries (context+output+structured_output+reasoning present) are kept with source=override when the upstream lacks the model.",
+ "overrides": {
+  "dashscope_cn": {
+   "qwen-flash": {
+    "price_cny_micro": {
+     "input": 150000,
+     "output": 1500000,
+     "as_of": "2026-10-01"
+    },
+    "hint_zh": "最便宜，润色/分类够用"
+   },
+   "qwen-turbo": {
+    "hint_zh": "旧版低价档"
+   },
+   "qwen-plus": {
+    "hint_zh": "质量与价格折中"
+   },
+   "qwen-max": {
+    "hint_zh": "最强，最贵"
+   }
+  },
+  "deepseek": {
+   "deepseek-chat": {
+    "context": 128000,
+    "output": 8192,
+    "structured_output": true,
+    "reasoning": false,
+    "response_model": "deepseek-chat",
+    "response_model_verified_at": "2026-09-29",
+    "hint_zh": "通用对话，支持 JSON"
+   },
+   "deepseek-reasoner": {
+    "context": 128000,
+    "output": 32768,
+    "structured_output": false,
+    "reasoning": true,
+    "hint_zh": "推理模型，输出慢、不建议 JSON 模式"
+   }
+  },
+  "openai": {
+   "gpt-4o-mini": {
+    "hint_zh": "别名：返回名是带日期的快照名，先测试再采用"
+   },
+   "gpt-4o-mini-2024-07-18": {
+    "context": 128000,
+    "output": 16384,
+    "structured_output": true,
+    "reasoning": false,
+    "response_model": "gpt-4o-mini-2024-07-18",
+    "response_model_verified_at": "2026-09-29"
+   }
+  },
+  "gemini": {
+   "gemini-2.0-flash": {
+    "context": 1000000,
+    "output": 8192,
+    "structured_output": false,
+    "reasoning": false,
+    "hint_zh": "Gemini 适配器不支持流式与 JSON 模式"
+   },
+   "gemini-2.5-flash": {
+    "hint_zh": "Gemini 适配器不支持流式与 JSON 模式"
+   }
+  },
+  "kimi_cn": {
+   "kimi-k2-0905-preview": {
+    "context": 256000,
+    "output": 16384,
+    "structured_output": true,
+    "reasoning": false
+   },
+   "kimi-k2-turbo-preview": {
+    "context": 256000,
+    "output": 16384,
+    "structured_output": true,
+    "reasoning": false,
+    "hint_zh": "高速档"
+   },
+   "moonshot-v1-128k": {
+    "context": 128000,
+    "output": 8192,
+    "structured_output": true,
+    "reasoning": false
+   }
+  },
+  "kimi_intl": {
+   "kimi-k2-0905-preview": {
+    "context": 256000,
+    "output": 16384,
+    "structured_output": true,
+    "reasoning": false
+   },
+   "kimi-k2-turbo-preview": {
+    "context": 256000,
+    "output": 16384,
+    "structured_output": true,
+    "reasoning": false
+   }
+  },
+  "zhipu": {
+   "glm-4.5-air": {
+    "hint_zh": "轻量低价档",
+    "structured_output": true
+   },
+   "glm-4.6": {
+    "structured_output": true
+   },
+   "glm-4.5": {
+    "structured_output": true
+   }
+  },
+  "minimax_cn": {
+   "MiniMax-M1": {
+    "context": 1000000,
+    "output": 8192,
+    "structured_output": false,
+    "reasoning": false
+   }
+  },
+  "openrouter": {
+   "deepseek/deepseek-chat-v3.1": {
+    "context": 128000,
+    "output": 8192,
+    "structured_output": false,
+    "reasoning": false,
+    "hint_zh": "返回名由上游决定，先测试再采用"
+   },
+   "anthropic/claude-sonnet-4.5": {
+    "context": 200000,
+    "output": 64000,
+    "structured_output": false,
+    "reasoning": false
+   },
+   "google/gemini-2.5-flash": {
+    "context": 1000000,
+    "output": 65536,
+    "structured_output": false,
+    "reasoning": false
+   }
+  }
+ }
+}
