@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { currentConfig, peekConfig, refreshConfigInBackground, invalidateConfigCache, __setConfigLoaderForTests } from '../app/api/lib/llm/config.js';
+import { currentConfig, peekConfig, refreshConfigInBackground, invalidateConfigCache, __setConfigLoaderForTests, __setConfigKeepAliveForTests } from '../app/api/lib/llm/config.js';
 import { SEED } from '../app/api/lib/llm/seed.js';
-afterEach(() => { __setConfigLoaderForTests(null); invalidateConfigCache(); });
+afterEach(() => { __setConfigLoaderForTests(null); __setConfigKeepAliveForTests(null); invalidateConfigCache(); });
 
 describe('non-blocking configuration access (registry design §6)', () => {
   it('peekConfig returns null on a cold cache without starting a read; refreshConfigInBackground starts exactly one', async () => {
@@ -22,5 +22,14 @@ describe('non-blocking configuration access (registry design §6)', () => {
     expect(() => refreshConfigInBackground(Date.now() + 60_000)).not.toThrow();
     await new Promise(r => setTimeout(r, 5));
     expect(peekConfig()?.version ?? null).toBe(5);
+  });
+  it('registers the refresh with the request lifecycle (after()) so a serverless response cannot suspend it (Codex r2)', async () => {
+    const kept = [];
+    __setConfigKeepAliveForTests(p => kept.push(p));
+    __setConfigLoaderForTests(async () => ({ version: 7, config: structuredClone(SEED) }));
+    const run = refreshConfigInBackground();
+    expect(kept).toHaveLength(1); expect(kept[0]).toBe(run);
+    await run;
+    expect(peekConfig().version).toBe(7);
   });
 });
