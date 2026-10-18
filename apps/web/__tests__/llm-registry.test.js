@@ -134,3 +134,29 @@ describe('PA frozen baseline (design §5): the switch to the registry changed no
     expect(KNOWN_MODELS.gemini && Object.values(KNOWN_MODELS.gemini).every(m => !m.stream && !m.json_mode && !m.json_needs_keyword)).toBe(true);
   });
 });
+
+describe('endpoint-level auth override and doubao entries (Alpha adoption feedback 2026-10-18)', () => {
+  it('an endpoint may override the provider auth; Gemini\'s OpenAI-compatible endpoint uses Bearer while its native one keeps x-goog-api-key', async () => {
+    const { authFor } = await import('@osborn-pa/llm-registry/derive');
+    const g = byId.gemini;
+    expect(authFor(g, 'gemini-generate-content')).toEqual({ type: 'api-key', header: 'x-goog-api-key', prefix: '' });
+    expect(authFor(g, 'openai-chat-completions')).toEqual({ type: 'api-key', header: 'Authorization', prefix: 'Bearer ' });
+    expect(authFor(byId.deepseek, 'openai-chat-completions')).toEqual(byId.deepseek.auth);   // no override → provider auth
+    const alpha = deriveProviders('alpha');
+    expect(alpha.gemini.auth).toEqual({ type: 'api-key', header: 'Authorization', prefix: 'Bearer ' });
+    expect(alpha.claude.auth).toEqual({ type: 'api-key', header: 'x-api-key', prefix: '' });
+    expect(deriveProviders('pa').gemini.auth.header).toBe('x-goog-api-key');
+  });
+  it('the schema accepts the endpoint auth override and the old reader ignores it', async () => {
+    expect(validateProviders(providers).ok).toBe(true);
+    expect(oldReaderCheck(providers, baseline).ok).toBe(true);
+    const bad = structuredClone(providers); bad.providers.find(p => p.id === 'gemini').endpoints['openai-chat-completions'].auth = { type: 'oauth' };
+    expect(validateProviders(bad).ok).toBe(false);
+  });
+  it('doubao has catalog entries (complete overrides, no models.dev source), including the ARK coding-plan model Alpha pins', async () => {
+    const models = (await import('@osborn-pa/llm-registry/data/models.json', { with: { type: 'json' } })).default;
+    expect(models.providers.doubao).toBeDefined();
+    for (const id of ['doubao-seed-code', 'doubao-seed-2-0-pro-260215', 'doubao-seed-2-0-lite-260215', 'doubao-seed-2-0-mini-260215']) expect(models.providers.doubao[id], id).toMatchObject({ source: 'override', structured_output: true });
+    expect(models.providers.doubao['doubao-seed-code'].hint_zh).toContain('核对');
+  });
+});
