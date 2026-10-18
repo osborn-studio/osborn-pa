@@ -1,0 +1,1 @@
+{ "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://osbornpa.com/schemas/llm-registry/models@1.json", "title": "osborn-llm-registry models@1", "type": "object" }
