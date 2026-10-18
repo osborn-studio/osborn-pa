@@ -4,6 +4,7 @@ import { TASKS } from './tasks.js';
 import { validateConfig } from './validate.js';
 import { invalidateConfigCache } from './config.js';
 import { usageRecorder, costMicroCny } from './usage.js';
+import { listModels as defaultListModels } from './models-list.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const reply = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store', Vary: 'Cookie, Authorization' } });
 const fail = (code, status) => Object.assign(new Error(code), { status });
@@ -25,7 +26,7 @@ export function changedPaths(a, b, base = '') {
 }
 const rpcData = async (sb, name, args) => { const { data, error } = await sb.rpc(name, args); if (error) throw fail('LLM_ADMIN_UNAVAILABLE', 503); return data; };
 // Design §11: verified owner browser session only; same-origin; bounded input.
-export function createLlmAdminHandler({ env, authenticate, supabase, testModel }) {
+export function createLlmAdminHandler({ env, authenticate, supabase, testModel, listModels = defaultListModels }) {
   return async request => {
     try {
       const config = env();
@@ -38,7 +39,7 @@ export function createLlmAdminHandler({ env, authenticate, supabase, testModel }
       switch (input?.action) {
         case 'load': {
           const current = await rpcData(sb, 'llm_config_current');
-          const providers = Object.entries(PROVIDERS).map(([id, p]) => { const k = providerKey(id, config); return { id, base: p.base, key_names: [...p.keys], key_in_use: k?.name ?? null, configured: !!k }; });
+          const providers = Object.entries(PROVIDERS).map(([id, p]) => { const k = providerKey(id, config); return { id, label: p.label, region: p.region, protocol: p.protocol, base: p.base, key_names: [...p.keys], key_in_use: k?.name ?? null, configured: !!k }; });
           // Read-only: the model the cloud Brain worker reported (switched on the Brain host, item 10).
           let brain = null;
           try {
@@ -71,18 +72,33 @@ export function createLlmAdminHandler({ env, authenticate, supabase, testModel }
           if (![1, 7, 30].includes(input.days)) throw fail('INVALID_INPUT', 422);
           return reply({ ok: true, ...(await rpcData(sb, 'llm_usage_summary', { p_days: input.days })) });
         }
+        case 'list_models': {
+          // Read-only, unbilled; the lister resolves the bound key itself and returns no secrets (design 2026-10-18 §5).
+          if (typeof input.provider_id !== 'string' || !Object.hasOwn(PROVIDERS, input.provider_id)) throw fail('INVALID_INPUT', 422);
+          return reply(await listModels(input.provider_id, { env: config, force: input.force === true }));
+        }
         case 'test': {
-          if (typeof input.model_id !== 'string' || input.model_id.length > 140) throw fail('INVALID_INPUT', 422);
+          if (typeof input.model_id !== 'string' || input.model_id.length > 140 || !Number.isSafeInteger(input.expected_version)) throw fail('INVALID_INPUT', 422);
+          // The test runs against the database snapshot the page is looking at — never a per-instance
+          // cache that may predate the save (design 2026-10-18 §3②).
+          const current = await rpcData(sb, 'llm_config_current');
+          if (current.version !== input.expected_version) return reply({ ok: false, code: 'LLM_CONFIG_CONFLICT', config_version: current.version }, 409);
+          const snapshot = { version: current.version, config: validateConfig(current.config) };
           const reserved = await rpcData(sb, 'llm_test_reserve', { p_actor: identity.userId });
           if (!reserved.ok) return reply(reserved, 429);
           const started = Date.now();
           try {
-            const r = await testModel(input.model_id, usageRecorder(), request.signal, identity.userId);
-            const current = await rpcData(sb, 'llm_config_current');
-            const price = current.config.models[input.model_id]?.price;
+            const r = await testModel(input.model_id, usageRecorder(), request.signal, identity.userId, snapshot);
+            const price = snapshot.config.models[input.model_id]?.price;
             const cost = price ? costMicroCny({ input: r.usage?.input ?? null, output: r.usage?.output ?? null }, price.input, price.output) : null;
-            return reply({ ok: true, provider: r.provider, model: r.model, response_model: r.response_model ?? null, latency_ms: Date.now() - started, usage: r.usage, cost_micro_cny: cost, text: r.text.slice(0, 40) });
-          } catch (e) { return reply({ ok: false, code: e.code || 'LLM_FAILED', class: e.cls || null, last_code: /^LLM_[A-Z0-9_]{1,40}$/.test(e.lastCode || '') ? e.lastCode : null, latency_ms: Date.now() - started }, 502); }
+            return reply({ ok: true, config_version: snapshot.version, provider: r.provider, model: r.model, response_model: r.response_model ?? null, latency_ms: Date.now() - started, usage: r.usage, cost_micro_cny: cost, text: r.text.slice(0, 40) });
+          } catch (e) {
+            const lastCode = /^LLM_[A-Z0-9_]{1,40}$/.test(e.lastCode || '') ? e.lastCode : null;
+            const body = { ok: false, code: e.code || 'LLM_FAILED', class: e.cls || null, last_code: lastCode, latency_ms: Date.now() - started, config_version: snapshot.version };
+            // Only a name mismatch discloses the (format-checked) echoed model name, so the page can offer to adopt it.
+            if (lastCode === 'LLM_MODEL_MISMATCH') body.response_model = typeof e.responseModel === 'string' && /^[A-Za-z0-9._:/-]{1,100}$/.test(e.responseModel) ? e.responseModel : null;
+            return reply(body, 502);
+          }
         }
         default: throw fail('INVALID_INPUT', 422);
       }

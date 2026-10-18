@@ -66,7 +66,9 @@ async function readBounded(response, limit, signal) {
 function interpret(snapshot, attempt, parsed, validate) {
   if (parsed.refusal || (snapshot.refusal === 'substring' && isRefusal(parsed.text))) throw new LLMError('LLM_REFUSED', 'refused', 422);
   if (parsed.finish !== 'stop') throw new LLMError('LLM_TRUNCATED', 'truncated', 502);
-  if (attempt.expect_response_model && parsed.responseModel !== attempt.expect_response_model) throw new LLMError('LLM_MODEL_MISMATCH', 'invalid_output', 502);
+  // Diagnostic only (admin test call adopts it); business callers ignore the field. Format-checked so no upstream text leaks.
+  if (attempt.expect_response_model && parsed.responseModel !== attempt.expect_response_model) throw new LLMError('LLM_MODEL_MISMATCH', 'invalid_output', 502,
+    { responseModel: typeof parsed.responseModel === 'string' && /^[A-Za-z0-9._:/-]{1,100}$/.test(parsed.responseModel) ? parsed.responseModel : null });
   const text = parsed.text.trim();
   if (!text) throw new LLMError('LLM_EMPTY_OUTPUT', 'invalid_output', 502);
   let json;
@@ -163,11 +165,12 @@ export async function complete({ snapshot, task, messages, signal, validate, usa
       last = e;
     }
   }
-  throw new LLMError('LLM_ALL_FAILED', last?.cls || 'timeout', 502, { lastCode: last?.code || 'LLM_DEADLINE' });
+  throw new LLMError('LLM_ALL_FAILED', last?.cls || 'timeout', 502, { lastCode: last?.code || 'LLM_DEADLINE', ...(last?.code === 'LLM_MODEL_MISMATCH' ? { responseModel: last.responseModel ?? null } : {}) });
 }
 /** One attempt against one enabled model, no fallback (admin test call, design §11). */
-export async function testModel(modelId, usage, signal, userId) {
-  const { version, config } = await currentConfig();
+export async function testModel(modelId, usage, signal, userId, snapshotConfig) {
+  // The admin page passes the database snapshot it just saved; business callers never do.
+  const { version, config } = snapshotConfig ?? await currentConfig();
   const m = config.models[modelId];
   if (!m || !m.enabled) throw new LLMError('LLM_UNKNOWN_MODEL', 'config', 422);
   // Room for reasoning models to finish a one-word answer; the prompt keeps real output tiny.

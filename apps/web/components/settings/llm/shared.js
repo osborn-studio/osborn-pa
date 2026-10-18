@@ -1,0 +1,33 @@
+// Helpers shared by the /settings/llm components. No server-only imports: this runs in the browser.
+// Transport failures and non-JSON responses (e.g. a gateway 504 page) become a retryable error.
+export const api = async body => {
+  try {
+    const r = await fetch('/api/llm-config', { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  } catch { return { status: 0, body: { ok: false, code: 'NETWORK_ERROR' } }; }
+};
+export const CLASS_TEXT = { auth: '密钥被拒绝或无权限', bad_request: '请求被拒绝（模型名或参数）', rate_limited: '限流', server_error: '供应商服务错误', timeout: '超时', network: '网络错误', truncated: '输出被截断', invalid_output: '输出无效', refused: '模型拒答', config: '配置问题', aborted: '已取消' };
+export const explain = code => (code === 'NETWORK_ERROR' ? '网络错误，请重试' : code === 'LLM_CONFIG_CONFLICT' ? '配置已被其他地方修改，请重新加载' : code === 'LLM_PROVIDER_NOT_CONFIGURED' ? '密钥未配置' : code);
+// Failure summary for a test call: class in words plus the sanitized HTTP status, never upstream text.
+export const testFailure = b => [CLASS_TEXT[b.class] || explain(b.code), /^LLM_HTTP_(\d{3})$/.test(b.last_code || '') ? `HTTP ${b.last_code.slice(9)}` : null].filter(Boolean).join(' · ');
+// A model-list fetch failure, in words (design §3①): auth / unsupported / timeout / ...
+export const listFailure = b => (b.code === 'LLM_PROVIDER_NOT_CONFIGURED' ? '密钥未配置' : b.class === 'bad_request' ? '该供应商不支持列表接口' : CLASS_TEXT[b.class] || explain(b.code));
+export const cny = v => (v == null ? '—' : `¥${(v / 1e6).toFixed(4)}`);
+export const tokensK = n => (n == null ? '?' : n >= 1_000_000 ? `${Math.round(n / 1_000_000)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+// Prices are edited in yuan per million tokens and stored as integer micro-yuan per million tokens.
+const PRICE_TEXT = /^(\d+(\.\d{0,6})?|\.\d{1,6})$/;
+export const toMicro = text => (text === '' ? null : PRICE_TEXT.test(text) ? Math.round(parseFloat(text) * 1e6) : undefined);
+export const fromMicro = v => (v == null ? '' : String(v / 1e6));
+export const priced = m => m?.price?.input != null && m?.price?.output != null;
+export const num = v => (v === '' ? null : Number(v));
+// Structural equality with key order ignored, so a saved model and its edited-then-reverted draft compare equal.
+const stable = v => (Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, stable(v[k])])) : v);
+export const same = (a, b) => JSON.stringify(stable(a)) === JSON.stringify(stable(b));
+export const diffPaths = (a, b, base = '') => (JSON.stringify(a) === JSON.stringify(b) ? [] : (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || Array.isArray(b)) ? [base]
+  : [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap(k => diffPaths(a[k], b[k], base ? `${base}.${k}` : k)));
+export const box = { padding: 16, border: '1px solid var(--border, rgba(100,210,255,0.12))', borderRadius: 12, background: 'var(--bg-2, #111a2b)', marginBottom: 16, minWidth: 0 };
+export const muted = { fontSize: 12, color: 'var(--text-muted, #8a97a8)' };
+export const danger = { fontSize: 12, color: 'var(--danger, #ff6b6b)' };
+export const row = { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', minWidth: 0 };
+export const field = { display: 'flex', flexDirection: 'column', gap: 2, fontSize: 11, color: 'var(--text-muted, #8a97a8)', minWidth: 0 };
+export const minutesAgo = iso => { const ms = Date.now() - new Date(iso).getTime(); return Number.isFinite(ms) ? (ms < 60000 ? '刚刚' : `${Math.round(ms / 60000)} 分钟前`) : ''; };
