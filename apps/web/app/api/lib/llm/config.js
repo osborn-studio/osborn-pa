@@ -1,4 +1,4 @@
-import { after } from 'next/server';
+import { after } from 'next/server.js';
 import { LLMError } from './errors.js';
 import { SEED } from './seed.js';
 import { validateConfig } from './validate.js';
