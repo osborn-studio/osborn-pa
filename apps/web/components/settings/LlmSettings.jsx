@@ -117,6 +117,11 @@ export default function LlmSettings() {
     setTimeout(() => document.getElementById(`model-${id}`)?.scrollIntoView?.({ behavior: 'smooth', block: 'center' }), 0);
   };
   // Every provider from the server catalogue, plus a placeholder card for any model whose provider is no longer listed.
+  // Models and tasks that differ from the saved configuration (drives the sticky save bar).
+  const unsaved = [...new Set([...Object.keys(draft.models), ...Object.keys(state.config.models)])].filter(id => !same(draft.models[id], state.config.models[id])).length
+    + Object.keys(draft.tasks).filter(name => !same(draft.tasks[name], state.config.tasks[name])).length
+    // An invalid price lives only in priceText (the draft is never updated with it) but is still a pending edit (Codex r1).
+    + Object.values(priceText).filter(text => toMicro(text) === undefined).length;
   const providers = sortProviders([...state.providers, ...[...new Set(Object.values(draft.models).map(m => m.provider))].filter(pid => !state.providers.some(p => p.id === pid)).map(pid => ({ id: pid, label: pid, region: null, key_names: [], configured: false }))]);
   return (
     <SettingsShell maxWidth={1080}>
@@ -155,10 +160,13 @@ export default function LlmSettings() {
             </ProviderCard>);
         })}
         <TaskChains tasks={state.tasks} draft={draft} providers={state.providers} setTask={setTask} onEditModel={editModel} />
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
-          <input aria-label="备注" placeholder="备注（可选）" value={note} onChange={e => setNote(e.target.value)} maxLength={500} style={{ flex: '1 1 200px', minWidth: 0 }} />
+        {/* Sticky save bar: the page is long, so the save button must never be off-screen; it also says how many
+            models/tasks differ from the saved version (owner feedback 2026-10-18). */}
+        <div data-save-bar style={{ position: 'sticky', bottom: 0, zIndex: 2, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', padding: '10px 12px', margin: '0 -4px 16px', borderTop: '1px solid var(--border-glow, rgba(100,210,255,0.2))', borderRadius: 12, background: 'var(--bg-1, #0d1420)', boxShadow: '0 -8px 24px rgba(0,0,0,0.35)' }}>
+          <span style={{ fontSize: 13, color: unsaved ? 'var(--accent, #e8a87c)' : 'var(--text-muted, #8a97a8)', flex: '1 1 160px', minWidth: 0 }}>{unsaved ? `${unsaved} 处未保存的改动` : `没有未保存的改动 · 版本 ${state.version}`}</span>
+          <input aria-label="备注" placeholder="备注（可选）" value={note} onChange={e => setNote(e.target.value)} maxLength={500} style={{ flex: '2 1 200px', minWidth: 0 }} />
           <button type="button" onClick={save}>保存</button>
-          <button type="button" onClick={() => { setDraft(structuredClone(state.config)); setPriceText({}); setMeta({}); }}>放弃修改</button>
+          <button type="button" onClick={() => { setDraft(structuredClone(state.config)); setPriceText({}); setMeta({}); }} disabled={!unsaved}>放弃修改</button>
         </div>
         <HistoryUsage version={state.version} onRestore={restore} reloadKey={loadRef.current} />
       </fieldset>

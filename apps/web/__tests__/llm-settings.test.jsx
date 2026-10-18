@@ -283,6 +283,31 @@ describe('LlmSettings — test calls against saved configuration', () => {
     expect(host.querySelector('fieldset').disabled).toBe(false);
     expect(byLabel('polish 温度').value).not.toBe('1.5');   // nothing typed during the lock survives into the fresh draft
   });
+  it('keeps a sticky save bar that counts unsaved changes, so the save button is never off-screen (owner feedback 2026-10-18)', async () => {
+    await render();
+    const bar = host.querySelector('[data-save-bar]');
+    expect(bar.style.position).toBe('sticky');
+    expect(bar.textContent).toContain('没有未保存的改动');
+    expect(button('放弃修改').disabled).toBe(true);
+    await expandProvider('dashscope_cn'); await expandModel('dashscope_cn:qwen-flash');
+    await act(async () => { const cb = byLabel('dashscope_cn:qwen-flash stream'); cb.click(); });
+    expect(host.querySelector('[data-save-bar]').textContent).toContain('1 处未保存的改动');
+    expect(button('放弃修改').disabled).toBe(false);
+    await setValue(byLabel('polish 温度'), '0.9');
+    expect(host.querySelector('[data-save-bar]').textContent).toContain('2 处未保存的改动');
+    await saveClick();
+    expect(host.querySelector('[data-save-bar]').textContent).toContain('没有未保存的改动');
+  });
+  it('an invalid price typed into a field counts as unsaved so it can be discarded (Codex r1)', async () => {
+    await render();
+    await expandProvider('dashscope_cn'); await expandModel('dashscope_cn:qwen-flash');
+    await setValue(byLabel('dashscope_cn:qwen-flash input 价格'), 'abc');
+    expect(host.querySelector('[data-save-bar]').textContent).toContain('1 处未保存的改动');
+    expect(button('放弃修改').disabled).toBe(false);
+    await click(button('放弃修改'));
+    expect(host.querySelector('[data-save-bar]').textContent).toContain('没有未保存的改动');
+    expect(byLabel('dashscope_cn:qwen-flash input 价格').getAttribute('aria-invalid')).not.toBe('true');
+  });
   it('a successful test on a model without an expected name also offers to adopt the echoed name (Codex code r1)', async () => {
     await render();
     mockFetch(b => (b.action === 'test' ? Response.json({ ok: true, config_version: 7, model: 'gpt-4o-mini', response_model: 'gpt-4o-mini-2024-07-18', latency_ms: 9, usage: { input: 1, output: 1 }, cost_micro_cny: 1 }) : null));
