@@ -70,7 +70,8 @@ export async function readTranslationStream(body, onProgress = () => {}, sink = 
       try { chunk = await reader.read(); }
       catch (error) {
         const e = new Error('TRANSLATION_STREAM_FAILED', { cause: error });
-        if (error?.name === 'TimeoutError' || error?.name === 'AbortError') e.name = error.name;
+        // The route classifies by name: TimeoutError → timeout, TypeError/AbortError → network (Codex code r1).
+        if (error?.name === 'TimeoutError' || error?.name === 'AbortError' || error?.name === 'TypeError') e.name = error.name;
         throw e;
       }
       if (chunk.done) {
