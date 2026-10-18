@@ -36,9 +36,20 @@ export async function listModels(providerId, { env = process.env, fetch: f = glo
   let text;
   try {
     if (!response.ok) { await response.body?.cancel().catch(() => {}); return failure(providerId, `LLM_HTTP_${response.status}`, httpClass(response.status)); }
-    const buf = Buffer.from(await response.arrayBuffer());
-    if (buf.length > MAX_BYTES) return failure(providerId, 'LLM_MODELS_TOO_LARGE', 'invalid_output');
-    text = buf.toString('utf8');
+    // Read incrementally so the 1 MB bound holds while the body streams in; an oversize body is cut off, never buffered whole.
+    const reader = response.body?.getReader();
+    if (!reader) return failure(providerId, 'LLM_INVALID_ENVELOPE', 'invalid_output');
+    const parts = []; let size = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > MAX_BYTES) { await reader.cancel().catch(() => {}); return failure(providerId, 'LLM_MODELS_TOO_LARGE', 'invalid_output'); }
+        parts.push(Buffer.from(value));
+      }
+    } finally { reader.releaseLock?.(); }
+    text = Buffer.concat(parts).toString('utf8');
   } catch { return failure(providerId, controller.signal.aborted ? 'LLM_TIMEOUT' : 'LLM_NETWORK', controller.signal.aborted ? 'timeout' : 'network'); }
   finally { clearTimeout(timer); }
   let ids;
