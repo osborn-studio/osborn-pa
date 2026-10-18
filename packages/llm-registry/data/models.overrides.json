@@ -101,7 +101,14 @@
   },
   "zhipu": {
    "glm-4.5-air": {
-    "hint_zh": "轻量低价档"
+    "hint_zh": "轻量低价档",
+    "structured_output": true
+   },
+   "glm-4.6": {
+    "structured_output": true
+   },
+   "glm-4.5": {
+    "structured_output": true
    }
   },
   "minimax_cn": {
