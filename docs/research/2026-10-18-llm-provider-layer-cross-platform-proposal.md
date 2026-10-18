@@ -107,3 +107,34 @@ A（models.dev 数据）就是 L0 的生成器；B（DISCOVERY 策略记录）�
 - SwiftLLMKit：https://github.com/drewster99/swift-llm-kit ；AnyLanguageModel：https://www.infoq.com/news/2025/11/anylanguagemodel
 - Vox Agent 决策：`docs/decisions/2026-07-19-provider-qualification-contract.md`、`docs/decisions/2026-07-19-windows-shared-llm-provider-routing.md`（osborn-studio/vox-agent）
 - TokenHub：https://github.com/astaxie/TokenHub
+
+## 7. Owner 决定（2026-10-18 晚）与代为决定的项
+
+| 问题 | 决定 |
+|---|---|
+| 归属 | **PA 先做**：`packages/llm-registry/` 在 PA 仓；Vox Agent 在自己的 session 跟进（已发指点）。 |
+| 真源与价格 | owner 的目标：**一个地方统一获取和配置价格，其他 app / 网页去那里拿**；更远期：各模型价格直接来自 provider；再远期：所有 app 和网页的推理都经由带审计的中转网关（TokenHub 一类）走，一键更新全部应用的 LLM 配置、价格与智能路由。因此 L0 不只是静态文件：**PA Cloud 提供只读 registry 端点**（见 §8 阶段 1），owner 在 PA `/settings/llm` 确认的价格即权威价；models.dev 只是参考价来源。 |
+| 多端点默认 | 注册表给 `defaultEndpoint`（默认 OpenAI 兼容端点，与 PA / Vox 现状一致），app 可按供应商覆盖。 |
+| secret 命名 | 注册表给 `secret.id`（= 供应商 id）与 `secret.env`（PA 用的环境变量名列表）；平台映射规则写进 schema 文档：Keychain service `osborn.llm.<secret.id>`，Windows 凭据库 target 同串，Android Keystore alias 同串，Linux Secret Service attribute `osborn.llm.secret=<id>`。 |
+| Swift 侧 | Vox 继续自研（`OpenAICompatibleLLMConfig<Tag>` + `ClaudeChatClient`），数据改为从 L0 读；不引入 SwiftLLMKit / AnyLanguageModel。 |
+| 用量结构 | L1 契约现在就按 AI SDK 形状定 `usage{input, output, reasoning?, cached_input?}`；PA 用量表的两列等有供应商真正上报时再 additive 加。 |
+| 下一步 | A（L0 schema v0 在 PA）+ 五项里的 C / D / E 继续。MiniMax 真实调用由 owner 在生产页点。 |
+
+## 8. 阶段路线（把"统一拿价格"和"中转网关"接起来）
+
+1. **阶段 1：PA Cloud 作为 registry 服务**。`packages/llm-registry/` 产出 `providers.json / models.json`（随 PA 部署打包）；新增只读端点 `GET /api/llm-registry/v1/{providers,models}.json`：静态目录 ⊕ owner 在 PA 配置里确认的价格与启用状态（不含任何密钥、不含用量），`ETag` + `Cache-Control`，公开可读、限速。Vox / 其他 app 打包一份快照，启动后按 ETag 刷新，拿不到就用快照。价格"配置"仍在 PA `/settings/llm`（已有页面），这就是 owner 要的"一个地方"。
+2. **阶段 2：价格来自 provider**。注册表每个端点加 `pricing.source`（`provider-api` / `models.dev` / `owner`）；有官方价格接口的供应商（OpenRouter `/models` 已带价、部分供应商有）由同步脚本直接拉，owner 价覆盖。
+3. **阶段 3：审计网关**。部署一个 TokenHub 类网关（或 TokenHub 本身）持有真实供应商密钥；registry 里每家供应商的 `endpoints` 多一个 `via-gateway` 端点（baseUrl 指向网关、协议仍是 OpenAI 兼容），`defaultEndpoint` 切到它即完成"一键切换"；智能路由、用量审计、熔断在网关侧；各 app 只需网关地址 + 一把 app key。L0 / L1 不用改形状，这是选 Cherry 式 `endpoints` 多端点结构的直接收益。
+
+## 9. Linux 与 Android
+
+L0 是纯 JSON，与平台无关；差别只在 L1 的语言实现和 L2 的密钥存储。
+
+| 平台 | L1 适配器 | 密钥存储 | 备注 |
+|---|---|---|---|
+| Web / Node / Electron / Tauri 前端（macOS、Windows、Linux） | JS 包（PA 现有代码抽出） | 服务端 env；桌面端由壳层代管 | Tauri 在 Linux 上同一套 |
+| macOS / iOS | Swift（Vox 现有） | Keychain | — |
+| Windows / Linux 引擎 | Python（Vox engine 现有 resolver） | Windows 凭据库 / Linux Secret Service（libsecret） | 同一 Python 包 |
+| Android | Kotlin 实现 L1，或先用 OpenAI 兼容 HTTP 直连 | Android Keystore + EncryptedSharedPreferences | 走阶段 3 网关后只需 OpenAI 兼容客户端 + 网关 key，不必写四族适配器 |
+
+结论：Linux 天然覆盖（JS / Python 都跑）；Android 要么多写一个 Kotlin L1，要么等网关阶段只做 OpenAI 兼容客户端。golden fixtures 对四种语言都是同一套。
