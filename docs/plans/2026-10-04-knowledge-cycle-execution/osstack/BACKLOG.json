@@ -1,0 +1,1924 @@
+{
+  "schema_version": 1,
+  "scope": "PA / Brain / Alpha / trade knowledge cycle",
+  "plan_version": "v1.2",
+  "plan_root": "..",
+  "dependency_semantics": "Development prerequisites only. Production gates and data prerequisites are in policy.md and plans; not native osstack DAG enforcement.",
+  "work_packages": [
+    {
+      "id": "D1",
+      "title": "D1：Alpha数据库历史可重建（P1，最先）",
+      "development_dependencies": [],
+      "state": "planned",
+      "subtasks": [
+        {
+          "id": "D1.1",
+          "label_note": "",
+          "work": "结合可信Git/发布hash追溯原文件，并限量核history statements/name（不能替代原文件字节证据）；记录来源commit，不猜写SQL",
+          "acceptance": "`migration-provenance.json`只含版本/文件hash/来源，无连接串",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D1.2",
+          "label_note": "",
+          "work": "比较原SQL与现有schema、后续迁移依赖；若无法证明字节来源，列冲突，不冒称精确恢复",
+          "acceptance": "分离“历史文件身份可证”与“最终schema等价”两个结论",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D1.3",
+          "label_note": "",
+          "work": "补入原文件；若发现生产漂移，另加前向修复migration，不修改旧迁移",
+          "acceptance": "全新PG17及上一可信版本→当前两条路径产生等价业务schema",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D1.4",
+          "label_note": "",
+          "work": "新增离线迁移清单校验、重复版本/缺文件/未知远端版本拒绝规则",
+          "acceptance": "删除该文件/重复版本的负例必须失败；线上已有版本不得重执行",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        }
+      ],
+      "phases": {
+        "development": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "local_tests": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "opus_audit": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "ci": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "staging": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "release_preflight": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "deployment": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "owner_acceptance": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        }
+      },
+      "repositories": [
+        "osbornalpha"
+      ],
+      "dependency_semantics": "Reference only; subtask batch refinement is mandatory, package prerequisites do not override independent subtasks"
+    },
+    {
+      "id": "D2",
+      "title": "D2：Alpha真库CI（P1）",
+      "development_dependencies": [
+        "D1"
+      ],
+      "state": "planned",
+      "subtasks": [
+        {
+          "id": "D2.1",
+          "label_note": "",
+          "work": "增加Linux PG17位置发现/显式`S4_POSTGRES_BIN`；非root执行initdb；随机loopback端口和数据库",
+          "acceptance": "与现有Mac本地harness同路径，不连接生产，不读取.env",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D2.2",
+          "label_note": "",
+          "work": "`[新增] scripts/ci/research-db-tests.ts`统筹启动→state路径→测试→finally停自己创建的实例；输出仅路径/统计",
+          "acceptance": "初始化、迁移、测试任一失败均清理；取消job有always清理，不能误停其他实例",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D2.3",
+          "label_note": "",
+          "work": "输出机器可读test manifest；维护“关键suite清单”，缺suite或关键用例skip即失败",
+          "acceptance": "以破坏S4_TEST_STATE的反例证明质量门能抓住假绿；总测试数增长不需硬编码64",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D2.4",
+          "label_note": "",
+          "work": "CI单次执行lint/typecheck/unit、真库、build、依赖审计；资源按测得时长调job预算",
+          "acceptance": "提交一次后观察一轮；全量test重复执行若无必要则拆无重叠集合",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        }
+      ],
+      "phases": {
+        "development": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "local_tests": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "opus_audit": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "ci": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "staging": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "release_preflight": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "deployment": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "owner_acceptance": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        }
+      },
+      "repositories": [
+        "osbornalpha"
+      ],
+      "dependency_semantics": "Reference only; subtask batch refinement is mandatory, package prerequisites do not override independent subtasks"
+    },
+    {
+      "id": "D6",
+      "title": "D6：现状与契约版本登记（P2，贯穿）",
+      "development_dependencies": [],
+      "state": "planned",
+      "subtasks": [
+        {
+          "id": "D6.1",
+          "label_note": "",
+          "work": "每仓`docs/STATUS.md`[新增]作为唯一当前入口，旧历史页加指针但保留原日期",
+          "acceptance": "新读者可明确源码、候选、线上、验收SHA差异",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain",
+            "osbornalpha",
+            "dsh-trade-strategy-evaluator"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D6.2",
+          "label_note": "（延期）",
+          "work": "先以STATUS表登记下列字段；第二个机器消费者出现后才新增`release-state.schema.json`：source_sha、runtime_release、schema_versions_digest、artifact_hashes、flag名称/非敏感值、evidence时间、unknown",
+          "acceptance": "secret只记录configured布尔；不导出环境全集",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain",
+            "osbornalpha",
+            "dsh-trade-strategy-evaluator"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D6.3",
+          "label_note": "",
+          "work": "跨仓契约manifest固定生产者SHA、schema、golden、tarball；CI离线比较复制的schema",
+          "acceptance": "人为改一个字段/包字节/fixture后消费者检查失败",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain",
+            "osbornalpha",
+            "dsh-trade-strategy-evaluator"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D6.4",
+          "label_note": "",
+          "work": "关闭本轮12包用同一状态表，不用“全部完成”覆盖observing",
+          "acceptance": "每个accepted必须有测试+部署+业务范围证据",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain",
+            "osbornalpha",
+            "dsh-trade-strategy-evaluator"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        }
+      ],
+      "phases": {
+        "development": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "local_tests": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "opus_audit": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "ci": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "staging": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "release_preflight": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "deployment": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "owner_acceptance": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        }
+      },
+      "repositories": [
+        "osborn-pa",
+        "osborn-brain",
+        "osbornalpha",
+        "dsh-trade-strategy-evaluator"
+      ],
+      "dependency_semantics": "Reference only; subtask batch refinement is mandatory, package prerequisites do not override independent subtasks"
+    },
+    {
+      "id": "F1",
+      "title": "F1：每日阅读到行动上线验收（P1）",
+      "development_dependencies": [],
+      "state": "planned",
+      "subtasks": [
+        {
+          "id": "F1.1",
+          "label_note": "",
+          "work": "从固定部署清单核实每日三开关、OWNER、namespace/generation、账本身份与最新验收；缺证据就写unknown",
+          "acceptance": "区分IMA自动分析与每日推荐；禁止因为UI不可用而直接设VERIFIED",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "F1.2",
+          "label_note": "",
+          "work": "核对UTC日界、计划预算、无候选/暂停/清除/超时的UI；只修真实缺口，不重写已有事务",
+          "acceptance": "午夜边界并发cron+手动重试只生成一个当日逻辑run，失败仍可见",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "F1.3",
+          "label_note": "",
+          "work": "同event_id反馈重试、draft→confirmed action、completion CAS；保留原文引用",
+          "acceptance": "HTTP响应丢失后重放不重复建任务，版本冲突展示真实最新状态",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "F1.4",
+          "label_note": "",
+          "work": "完成删除账本和备份恢复演练、默认关闭候选、匿名与错误scope拒绝",
+          "acceptance": "清除后旧页面/旧deployment不复活正文；备份恢复后须先重放删除账本再开放，披露备份保留期",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "F1.5",
+          "label_note": "",
+          "work": "owner canary：手动每日准备→反馈→明确确认一个真实行动→记录真实完成结果；随后自动cron观察",
+          "acceptance": "owner实际确认/完成才能记真人闭环；代理操作只能记synthetic/agent",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [
+            {
+              "id": "component_go_no_go",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "unique_executor_account",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "old_credentials_closed",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "backup_restore",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "owner_scope",
+              "state": "unknown",
+              "evidence": []
+            }
+          ],
+          "execution_class": "release_only"
+        }
+      ],
+      "phases": {
+        "development": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "local_tests": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "opus_audit": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "ci": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "staging": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "release_preflight": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "deployment": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "owner_acceptance": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        }
+      },
+      "repositories": [
+        "osborn-pa"
+      ],
+      "dependency_semantics": "Reference only; subtask batch refinement is mandatory, package prerequisites do not override independent subtasks"
+    },
+    {
+      "id": "I1",
+      "title": "I1：Alpha S4/S6云端运行与外部回执（P1，高风险）",
+      "development_dependencies": [
+        "D1",
+        "D2"
+      ],
+      "state": "planned",
+      "subtasks": [
+        {
+          "id": "I1.1",
+          "label_note": "",
+          "work": "ADR冻结local/production配置、DB endpoint白名单、运行角色、回执存储恢复域、容量预算",
+          "acceptance": "没有合适已批准runner/存储时不假装Vercel临时盘可用",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha",
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "I1.2",
+          "label_note": "",
+          "work": "实现production DB连接配置、TLS verify-full、secret注入、有限池/超时；保留local",
+          "acceptance": "自签/错host/错role/管理员角色拒绝；连接复用后owner不泄露",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha",
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "I1.3",
+          "label_note": "",
+          "work": "修S4/S6鉴权与origin策略：现有auth同样只允许loopback；production仅现有验证session，local cookie生产硬拒绝",
+          "acceptance": "Host/Origin/反向代理头伪造、CSRF、另owner、过期session、body伪造kind全部拒绝",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha",
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "I1.4",
+          "label_note": "",
+          "work": "抽出AnchorStore/runner[新增]，Vercel只提交事务outbox；本地驱动保留golden",
+          "acceptance": "先落外部耐久回执再SQL ACK；写失败仍anchor_pending，不能参与需要锚定的评价",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha",
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "I1.5",
+          "label_note": "",
+          "work": "runner幂等和恢复状态机：按owner sequence/hash核验，单写者，租约/代际围栏；独立检查点",
+          "acceptance": "详见故障矩阵，DB恢复比回执旧时禁止静默抹除外部行",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha",
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "I1.6",
+          "label_note": "",
+          "work": "开发部署preflight，校验运行账号非owner/非super/bypass、数据权限、目录/证书、generation、无本地cookie",
+          "acceptance": "可机器执行的脱敏go/no-go报告；错误配置不降级为service_role",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha",
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "I1.7",
+          "label_note": "",
+          "work": "staging端到端：授权候选导入→人工决定→Observation→anchor→合成评价→Replay",
+          "acceptance": "重复/撤权/竞态/来源失效/跨owner拒绝；旧Research OS无回归",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha",
+            "osborn-pa"
+          ],
+          "depends_on": [
+            "I1.1",
+            "I1.2",
+            "I1.3",
+            "I1.4",
+            "I1.5",
+            "I1.6"
+          ],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "I1.9",
+          "label_note": "",
+          "work": "PA负责新增撤权feed、连续序号、权威heartbeat水位、scoped认证及脱敏契约",
+          "acceptance": "先发布兼容producer；无正文，分页/重放/漏序列测试，见V25/V26",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "I1.10",
+          "label_note": "",
+          "work": "Alpha负责inbox/cursor和专用revocation角色；独立进程在受控runner宿主每30秒同步，非Vercel cron",
+          "acceptance": "与anchor进程/账号隔离，仅能撤销binding并推进cursor；60秒候选上限以staging证明",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha"
+          ],
+          "depends_on": [
+            "I1.9"
+          ],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "I1.8",
+          "label_note": "",
+          "work": "production按组件分步启用：runner→内部受限API→owner；真实行情仍关闭",
+          "acceptance": "一条明确授权候选全链路回执，不调用模型、不自动投资建议或下单",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha",
+            "osborn-pa"
+          ],
+          "depends_on": [
+            "I1.1",
+            "I1.2",
+            "I1.3",
+            "I1.4",
+            "I1.5",
+            "I1.6",
+            "I1.7",
+            "I1.9",
+            "I1.10",
+            "D4"
+          ],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [
+            {
+              "id": "component_go_no_go",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "unique_executor_account",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "old_credentials_closed",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "backup_restore",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "owner_scope",
+              "state": "unknown",
+              "evidence": []
+            }
+          ],
+          "execution_class": "release_only",
+          "execution_node": "I1b"
+        }
+      ],
+      "phases": {
+        "development": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "local_tests": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "opus_audit": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "ci": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "staging": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "release_preflight": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "deployment": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "owner_acceptance": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        }
+      },
+      "repositories": [
+        "osbornalpha",
+        "osborn-pa"
+      ],
+      "dependency_semantics": "Reference only; subtask batch refinement is mandatory, package prerequisites do not override independent subtasks"
+    },
+    {
+      "id": "I2",
+      "title": "I2：真实市场证据链与成熟观察（P1）",
+      "development_dependencies": [],
+      "state": "planned",
+      "subtasks": [
+        {
+          "id": "I2.1",
+          "label_note": "",
+          "work": "选一个支持范围内的XNYS/USD标的和SPY/ARCX；确认数据许可、具名身份原文快照、hash",
+          "acceptance": "synthetic标记不可复用真实授权；身份校验必须命中同一证据文件",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha",
+            "dsh-trade-strategy-evaluator"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only",
+          "data_gate": "Synthetic-only until separate provider/license/identity evidence; do not treat entire task as offline parser"
+        },
+        {
+          "id": "I2.2",
+          "label_note": "",
+          "work": "固定provider解析器：raw→bars、currency、split、missing-session、observed_at/available_at",
+          "acceptance": "未复权/前后复权禁止混用；未来可用时间、重复冲突、拆股因子错、空洞全部明确拒绝",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha",
+            "dsh-trade-strategy-evaluator"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only",
+          "data_gate": "Synthetic-only until separate provider/license/identity evidence; do not treat entire task as offline parser"
+        },
+        {
+          "id": "I2.3",
+          "label_note": "",
+          "work": "target与benchmark同一政策/日历/截止时间，freeze快照不可变",
+          "acceptance": "换provider不改变已冻结回放；不在本轮扩大A股/港股范围",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha",
+            "dsh-trade-strategy-evaluator"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only",
+          "data_gate": "Synthetic-only until separate provider/license/identity evidence; do not treat entire task as offline parser"
+        },
+        {
+          "id": "I2.4",
+          "label_note": "",
+          "work": "`ALPHA_S6_REAL_MARKET`在owner staging证明后才生产启用；精确数据来源及identity manifest配置",
+          "acceptance": "没identity、未授权source、来源撤销、跨证券必须fail-closed",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha",
+            "dsh-trade-strategy-evaluator"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [
+            {
+              "id": "component_go_no_go",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "unique_executor_account",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "old_credentials_closed",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "backup_restore",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "owner_scope",
+              "state": "unknown",
+              "evidence": []
+            }
+          ],
+          "execution_class": "release_only",
+          "data_gate": "Synthetic-only until separate provider/license/identity evidence; do not treat entire task as offline parser"
+        },
+        {
+          "id": "I2.5",
+          "label_note": "",
+          "work": "冻结真实观察，等待5/20/60会话窗口；生成每arm结果和Replay",
+          "acceptance": "当前时点未到即pending；历史回填标retrospective，不能冒称prospective真人baseline",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha",
+            "dsh-trade-strategy-evaluator"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only",
+          "data_gate": "Synthetic-only until separate provider/license/identity evidence; do not treat entire task as offline parser"
+        }
+      ],
+      "phases": {
+        "development": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "local_tests": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "opus_audit": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "ci": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "staging": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "release_preflight": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "deployment": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "owner_acceptance": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        }
+      },
+      "repositories": [
+        "osbornalpha",
+        "dsh-trade-strategy-evaluator"
+      ],
+      "dependency_semantics": "Reference only; subtask batch refinement is mandatory, package prerequisites do not override independent subtasks"
+    },
+    {
+      "id": "I3",
+      "title": "I3：Wiki/triage工具成为可重复工作流（P2）",
+      "development_dependencies": [],
+      "state": "planned",
+      "subtasks": [
+        {
+          "id": "I3.1",
+          "label_note": "",
+          "work": "固定source-pack/items/answers的生产者SHA、schema/hash，运行ID、policy证据引用、过期时间",
+          "acceptance": "未知政策不出机；restricted连标题也不导出",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-brain",
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only",
+          "real_run_gate": "D6 contracts plus relevant F1/I3 usage and real labels; synthetic development independent"
+        },
+        {
+          "id": "I3.2",
+          "label_note": "",
+          "work": "先提供一次显式运行的编排CLI[新增]：导出→validate→人工核scope→judge→import→对照报告",
+          "acceptance": "已存在输出仅在本工具归属且哈希相符时幂等；原始vault不覆盖",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-brain",
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only",
+          "real_run_gate": "D6 contracts plus relevant F1/I3 usage and real labels; synthetic development independent"
+        },
+        {
+          "id": "I3.3",
+          "label_note": "",
+          "work": "增加收件/执行/完成回执，失败恢复和结果未知处理；已有CLI输出包不冒充收件成功",
+          "acceptance": "收到字节、schema通过、加工完成三个状态分开；重复包不重复付费",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-brain",
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only",
+          "real_run_gate": "D6 contracts plus relevant F1/I3 usage and real labels; synthetic development independent"
+        },
+        {
+          "id": "I3.4",
+          "label_note": "",
+          "work": "公开授权样例Wiki引用验证、检索命中、lint建议及triage对照，人工接受后才发布生成页",
+          "acceptance": "断章/无定位、过期来源、改thesis后复用答案均拒绝；生成不能自授事实verified",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-brain",
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only",
+          "real_run_gate": "D6 contracts plus relevant F1/I3 usage and real labels; synthetic development independent"
+        },
+        {
+          "id": "I3.5",
+          "label_note": "",
+          "work": "连续3次显式运行无手工改数据库；确认需求后再考虑受认证自动调度",
+          "acceptance": "手动工作流达标即可结束，不强制开发跨仓HTTP网关",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-brain",
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only",
+          "real_run_gate": "D6 contracts plus relevant F1/I3 usage and real labels; synthetic development independent"
+        }
+      ],
+      "phases": {
+        "development": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "local_tests": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "opus_audit": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "ci": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "staging": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "release_preflight": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "deployment": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "owner_acceptance": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        }
+      },
+      "repositories": [
+        "osborn-brain",
+        "osbornalpha"
+      ],
+      "dependency_semantics": "Reference only; subtask batch refinement is mandatory, package prerequisites do not override independent subtasks"
+    },
+    {
+      "id": "F2",
+      "title": "F2：标签、比较与策略校准（P1但等待数据）",
+      "development_dependencies": [],
+      "state": "planned",
+      "subtasks": [
+        {
+          "id": "F2.1",
+          "label_note": "",
+          "work": "定义标签表单/导出：item/version、phase、actor、timestamp、展示过的模型建议、来源与授权",
+          "acceptance": "读前标签不能事后补记为未曝光baseline；不标记视为missing，不是negative",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain",
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only",
+          "real_run_gate": "D6 contracts plus relevant F1/I3 usage and real labels; synthetic development independent"
+        },
+        {
+          "id": "F2.2",
+          "label_note": "",
+          "work": "B4累积20篇真实读前/读后配对；采样同时包含推荐与未推荐且用户实际查看的条目",
+          "acceptance": "分母、缺失、弃权、被排除来源全部报告，防只看系统选中的幸存者偏差",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain",
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only",
+          "real_run_gate": "D6 contracts plus relevant F1/I3 usage and real labels; synthetic development independent"
+        },
+        {
+          "id": "F2.3",
+          "label_note": "",
+          "work": "C1每问题至少30个有效label运行拟合；按source/near-duplicate group切分与时间holdout评估",
+          "acceptance": "不把同源副本分进训练/验证两侧；样本不足仍insufficient_labels",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain",
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only",
+          "real_run_gate": "D6 contracts plus relevant F1/I3 usage and real labels; synthetic development independent"
+        },
+        {
+          "id": "F2.4",
+          "label_note": "",
+          "work": "版本化比较：policy/thesis/model/tariff/label snapshot/hash；输出建议不直接改线上阈值",
+          "acceptance": "撤回标签/来源后报告作废或重算，有固定old baseline可回退",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain",
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only",
+          "real_run_gate": "D6 contracts plus relevant F1/I3 usage and real labels; synthetic development independent"
+        },
+        {
+          "id": "F2.5",
+          "label_note": "",
+          "work": "owner审批后的有限策略canary，只改一个预声明因子",
+          "acceptance": "回退阈值与评价指标事先固定；小样本不宣称统计显著收益",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain",
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [
+            {
+              "id": "component_go_no_go",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "unique_executor_account",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "old_credentials_closed",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "backup_restore",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "owner_scope",
+              "state": "unknown",
+              "evidence": []
+            }
+          ],
+          "execution_class": "release_only",
+          "real_run_gate": "D6 contracts plus relevant F1/I3 usage and real labels; synthetic development independent"
+        }
+      ],
+      "phases": {
+        "development": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "local_tests": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "opus_audit": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "ci": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "staging": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "release_preflight": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "deployment": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "owner_acceptance": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        }
+      },
+      "repositories": [
+        "osborn-pa",
+        "osborn-brain",
+        "osbornalpha"
+      ],
+      "dependency_semantics": "Reference only; subtask batch refinement is mandatory, package prerequisites do not override independent subtasks"
+    },
+    {
+      "id": "F3",
+      "title": "F3：主动订阅及工程任务出口（P2，最后）",
+      "development_dependencies": [
+        "F1"
+      ],
+      "state": "planned",
+      "subtasks": [
+        {
+          "id": "F3.1",
+          "label_note": "",
+          "work": "增量订阅spec[新增]：明确源白名单、频率/日预算、游标、ETag、退避与停止",
+          "acceptance": "用户取消后不再新领取；已有IMA通道保持兼容，禁全库自动爬取",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain"
+          ],
+          "depends_on": [
+            "F1",
+            "D6"
+          ],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "F3.2",
+          "label_note": "",
+          "work": "一个公开源→canonical ingest→去重→现有分析链路，不重造内容身份",
+          "acceptance": "重启/断线重放不重复入库；失败可见、保留原始来源",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain"
+          ],
+          "depends_on": [
+            "F1",
+            "D6"
+          ],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "F3.3",
+          "label_note": "",
+          "work": "工程任务包[新增]：问题、验收步骤、来源hash、权限范围、预算、owner确认、request ID",
+          "acceptance": "文档建议不等于执行授权；未确认不得自动创建外部任务/消息",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain"
+          ],
+          "depends_on": [
+            "F1",
+            "D6"
+          ],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "F3.4",
+          "label_note": "",
+          "work": "第一版人工交接/导入结果：`draft→confirmed→delivered→accepted/rejected→running→completed/failed`",
+          "acceptance": "delivery ACK不算任务完成；结果带证据引用、来源、actor和版本",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain"
+          ],
+          "depends_on": [
+            "F1",
+            "D6"
+          ],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "F3.5",
+          "label_note": "",
+          "work": "完成一个真实小实验，由owner确认结果归档到PA/Brain",
+          "acceptance": "未产生结果的工作不得填completed；无需接自动代码执行或部署平台",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain"
+          ],
+          "depends_on": [
+            "F1",
+            "D6"
+          ],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [
+            {
+              "id": "component_go_no_go",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "unique_executor_account",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "old_credentials_closed",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "backup_restore",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "owner_scope",
+              "state": "unknown",
+              "evidence": []
+            }
+          ],
+          "execution_class": "release_only"
+        }
+      ],
+      "phases": {
+        "development": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "local_tests": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "opus_audit": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "ci": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "staging": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "release_preflight": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "deployment": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "owner_acceptance": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        }
+      },
+      "repositories": [
+        "osborn-pa",
+        "osborn-brain"
+      ],
+      "dependency_semantics": "Reference only; subtask batch refinement is mandatory, package prerequisites do not override independent subtasks"
+    },
+    {
+      "id": "D3",
+      "title": "D3：行情监控稳定性（P1）",
+      "development_dependencies": [],
+      "state": "planned",
+      "subtasks": [
+        {
+          "id": "D3.1",
+          "label_note": "",
+          "work": "先读最近20次现有Actions日志，按timeout/DNS/HTTP/source选择/stale分类",
+          "acceptance": "不重跑全部工作流，不把非Wind回退价伪装Wind成功",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D3.2",
+          "label_note": "",
+          "work": "用stub注入cold start、429、502、timeout、partial ticker及stale，定位重试层数乘积",
+          "acceptance": "总时长/尝试次数硬上限，尊重Retry-After，无无限重试",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D3.3",
+          "label_note": "",
+          "work": "修复根因/探测语义，分开availability与preferred-source degradation",
+          "acceptance": "任意有效行情≠指定来源通过；告警去重、恢复事件明确",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D3.4",
+          "label_note": "",
+          "work": "沿用现有频率观察24小时，给统计分母和失败分类，再决定是否调整cron",
+          "acceptance": "没有新的诊断理由不加探测频率；失败不阻塞隔离代码开发",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        }
+      ],
+      "phases": {
+        "development": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "local_tests": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "opus_audit": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "ci": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "staging": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "release_preflight": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "deployment": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "owner_acceptance": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        }
+      },
+      "repositories": [
+        "osbornalpha"
+      ],
+      "dependency_semantics": "Reference only; subtask batch refinement is mandatory, package prerequisites do not override independent subtasks"
+    },
+    {
+      "id": "D4",
+      "title": "D4：发布串行与灾备（P1）",
+      "development_dependencies": [],
+      "state": "planned",
+      "subtasks": [
+        {
+          "id": "D4.1",
+          "label_note": "",
+          "work": "指定每个环境单发布负责人；先盘点自动部署/迁移；收敛到每环境唯一持凭据的发布执行点，登记release ID和队列",
+          "acceptance": "单机flock限制清楚；跨主机不能依靠它；第三方CLI不支持业务围栏，不虚称全局fencing；旧发布通道失去凭据且并发请求被串行排队",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain",
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D4.2",
+          "label_note": "",
+          "work": "固定恢复资产清单：DB、外部回执、删除账本、keys/config引用、release包、预算台账",
+          "acceptance": "独立恢复域不得打包一起回滚；公有证据不含密钥/私人内容",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain",
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D4.3",
+          "label_note": "",
+          "work": "在隔离新主机/容器从已获准加密备份恢复，无原实例文件依赖",
+          "acceptance": "网络出站/调度默认停；验证数据hash、namespace、generation、权限、预算对账锁",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain",
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [
+            {
+              "id": "component_go_no_go",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "unique_executor_account",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "old_credentials_closed",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "backup_restore",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "owner_scope",
+              "state": "unknown",
+              "evidence": []
+            }
+          ],
+          "execution_class": "release_only"
+        },
+        {
+          "id": "D4.4",
+          "label_note": "",
+          "work": "故障后恢复写入次序与核账脚本；删除账本/外部回执领先时不得修剪来通过",
+          "acceptance": "恢复后未知调用仍占预算；旧writer被fence；源授权重新验证",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain",
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [
+            {
+              "id": "component_go_no_go",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "unique_executor_account",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "old_credentials_closed",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "backup_restore",
+              "state": "unknown",
+              "evidence": []
+            },
+            {
+              "id": "owner_scope",
+              "state": "unknown",
+              "evidence": []
+            }
+          ],
+          "execution_class": "release_only"
+        },
+        {
+          "id": "D4.5",
+          "label_note": "",
+          "work": "记录实测RPO/RTO和人工步骤，给操作手册及回退演练回执",
+          "acceptance": "建议目标RPO≤24h、隔离重建RTO≤2h为待测目标；未达记录差距，不伪造通过",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-pa",
+            "osborn-brain",
+            "osbornalpha"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        }
+      ],
+      "phases": {
+        "development": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "local_tests": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "opus_audit": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "ci": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "staging": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "release_preflight": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "deployment": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "owner_acceptance": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        }
+      },
+      "repositories": [
+        "osborn-pa",
+        "osborn-brain",
+        "osbornalpha"
+      ],
+      "dependency_semantics": "Reference only; subtask batch refinement is mandatory, package prerequisites do not override independent subtasks"
+    },
+    {
+      "id": "D5",
+      "title": "D5：分析失败、pending回执与成本（P1）",
+      "development_dependencies": [],
+      "state": "planned",
+      "subtasks": [
+        {
+          "id": "D5.1",
+          "label_note": "",
+          "work": "一次限量只读状态清单：running release SHA、待投递/结果未知/验证失败、调用receipt",
+          "acceptance": "9/28的6%/378行只是历史，不据此直接清理当前行",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-brain",
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D5.2",
+          "label_note": "",
+          "work": "合成复现undeclared model notes、错误filename hash、截断usage；核对PR56/57是否实际部署",
+          "acceptance": "不放松来源和输出schema核心保护；计费与真实usage/保守预留区分",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-brain",
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D5.3",
+          "label_note": "",
+          "work": "单任务人工恢复器：same request重对账；只有证明未调用且授权有效才允许新dispatch",
+          "acceptance": "响应未知不当作失败退款，不通过换request ID/预算ID重置额度",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-brain",
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D5.4",
+          "label_note": "",
+          "work": "存储维护dry-run列候选缓存和可删除条件；不删vault、ledger、receipt、恢复必需artifact",
+          "acceptance": "先核占用/引用再清理；清理可恢复、每次限量并记录",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-brain",
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        },
+        {
+          "id": "D5.5",
+          "label_note": "",
+          "work": "观察自然产生的后续一批或明确批准小样本，分类失败率与ACK延迟",
+          "acceptance": "至少给版本、时间、分母、费用、无法解释项；不自动重跑历史任务",
+          "state": "planned",
+          "evidence": [],
+          "repositories": [
+            "osborn-brain",
+            "osborn-pa"
+          ],
+          "depends_on": [],
+          "dependency_state": "requires_batch_refinement",
+          "release_gates": [],
+          "execution_class": "planning_only"
+        }
+      ],
+      "phases": {
+        "development": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "local_tests": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "opus_audit": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "ci": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "staging": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "release_preflight": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "deployment": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        },
+        "owner_acceptance": {
+          "state": "not_started",
+          "evidence": [],
+          "not_applicable_reason": null
+        }
+      },
+      "repositories": [
+        "osborn-brain",
+        "osborn-pa"
+      ],
+      "dependency_semantics": "Reference only; subtask batch refinement is mandatory, package prerequisites do not override independent subtasks"
+    }
+  ],
+  "production_status": "not_started",
+  "control_tasks": {
+    "baseline": "v2_completed; v3_pending",
+    "management_audit": "v1_isolation_rejected; v2_findings_disposition_pending; v3_pending"
+  },
+  "execution_nodes": [
+    {
+      "id": "I1a",
+      "scope": "config/auth/db/preflight/revocation; disabled deployment",
+      "production_writes": false,
+      "dependencies": [
+        "D1",
+        "D2",
+        "I1.9"
+      ]
+    },
+    {
+      "id": "I1b",
+      "scope": "anchor/runtime/checkpoint/production writes",
+      "dependencies": [
+        "I1a",
+        "D4"
+      ],
+      "resource_gate": "independent persistent store and checkpoint required"
+    },
+    {
+      "id": "I2-offline",
+      "scope": "synthetic parser",
+      "dependencies": []
+    },
+    {
+      "id": "I2-real",
+      "scope": "real market acceptance",
+      "dependencies": [
+        "I1b",
+        "D3"
+      ],
+      "data_gate": "provider/license/identity"
+    }
+  ]
+}
