@@ -97,12 +97,15 @@ describe('active group and leaf runtime behavior', () => {
     ['/knowledge/reader?open=abc#source', 'knowledge', 'reader'],
     ['/review?lane=knowledge', 'more', 'review'], ['/strategic-radar#history', 'more', 'radar'],
     ['/settings/account/', 'more', 'account'], ['/clip?url=https%3A%2F%2Fexample.com%2Fa%23b', 'more', 'clip'],
+    // Settings hub (design 2026-10-18 §2): hub href plus the account/channels aliases → more/account; llm keeps its own leaf.
+    ['/settings', 'more', 'account'], ['/settings/', 'more', 'account'], ['/settings/account#security', 'more', 'account'],
+    ['/settings/channels', 'more', 'account'], ['/settings/llm', 'more', 'llm'], ['/settings/clipper', 'more', 'clipper'],
   ])('resolves %s while preserving the original href byte for byte', (href, groupId, leafId) => {
     expect(resolveNavigation(href)).toEqual({ groupId, leafId, href });
   });
 
   it.each(['/todayish', '/today/healthcare', '/today/health/unknown', '/knowledgeable', '/knowledge/reader-extra',
-    '/goalpost', '/workspace/extra', '/settings/accounts', '/pa', '', null, undefined, {},
+    '/goalpost', '/workspace/extra', '/settings/accounts', '/settings/x', '/settingsx', '/pa', '', null, undefined, {},
     'https://evil.test/today', '//evil.test/today', '/\\evil.test/today', 'javascript:alert(1)',
     '/today\n', '/today/%zz', '/x/../today'])('rejects non-pages or malformed inputs: %s', href => {
     expect(resolveNavigation(href)).toBeNull();

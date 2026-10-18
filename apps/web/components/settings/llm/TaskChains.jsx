@@ -25,7 +25,7 @@ export default function TaskChains({ tasks, draft, providers, setTask, onEditMod
   const label = id => providers.find(p => p.id === id)?.label || id;
   const groups = Object.entries(draft.models).reduce((acc, [id, m]) => ((acc[m.provider] ||= []).push([id, m]), acc), {});
   return (
-    <section style={box}>
+    <section id="tasks" style={{ ...box, scrollMarginTop: 16 }}>
       <h2 style={{ fontSize: 16, margin: '0 0 8px' }}>③ 任务</h2>
       <p style={muted}>修改 translate / digest 的模型或参数后，已有译文与摘要不再显示，直到重新生成；改回原设置即恢复。修改 polish / grain 会影响之后写入的日记与颗粒。选择器里灰掉的模型附带原因；条件与服务端校验一致。</p>
       <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>

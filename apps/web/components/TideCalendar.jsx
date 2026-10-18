@@ -265,9 +265,9 @@ function SettingsDropdown({ tz, onTzChange, onClose, anchorRef }) {
           })}
         </div>
       </div>
-      {/* 账号设置 — 2026-06-12 (design doc 37, Phase 1): email/password account */}
+      {/* 设置中心 — 2026-10-18 (settings hub design §2): account / channels / clipper / knowledge entries live on /settings */}
       <a
-        href="/settings/account"
+        href="/settings"
         aria-label="账号设置"
         style={{
           display: "flex", alignItems: "center", justifyContent: "space-between",
@@ -276,7 +276,7 @@ function SettingsDropdown({ tz, onTzChange, onClose, anchorRef }) {
           borderRadius: 7, textDecoration: "none", color: "rgba(232,230,225,.75)", fontSize: 12,
         }}
       >
-        <span>👤 账号设置（邮箱 / 密码）</span>
+        <span>👤 设置（账号 / 渠道 / 剪藏）</span>
         <span style={{ color: "rgba(232,230,225,.35)" }}>›</span>
       </a>
       <button style={S.saveBtn} onClick={() => { onTzChange(tzVal); onClose(); }}>保存</button>
