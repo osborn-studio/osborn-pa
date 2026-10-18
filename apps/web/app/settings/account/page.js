@@ -1,6 +1,7 @@
 'use client';
-// app/settings/account/page.js — user account settings (design doc 37).
-// Profile, login identities, email, password, and sign out. Requires an active
+// app/settings/account/page.js — "账号与安全" sub-page of the settings hub (design doc 37; hub design
+// 2026-10-18 §2). Current account, profile + language (#profile), and sign-in methods + email +
+// password (#security). Channel bindings and sign-out live on /settings now. Requires an active
 // session (middleware enforces it).
 // i18n via next-intl (blueprint v2 PR8) — all copy lives in messages/.
 
@@ -9,7 +10,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import AccountIdentitySettings from '../../../components/AccountIdentitySettings';
 import { stableAuthErrorCode } from '../../../lib/auth/errors';
 import { getBrowserSupabase } from '../../../lib/supabase/client';
-import { signOutAndClear } from '../../../lib/local/session-scope';
+import { SettingsShell, SettingsPageHeader } from '../../../components/settings/shell/index.jsx';
 import { AUTH_S, onInputFocus, onInputBlur } from '../../auth-ui';
 
 const MIN_PW = 8;
@@ -19,10 +20,12 @@ const LOCALES = [
   { value: 'en', label: 'English' },
 ];
 
-function Section({ title, children }) {
+function Section({ id, title, children }) {
   return (
     <div
+      id={id}
       style={{
+        scrollMarginTop: 16,
         background: 'var(--glass)',
         border: '1px solid var(--border-glow)',
         borderRadius: 'var(--radius-lg)',
@@ -164,24 +167,10 @@ export default function AccountSettingsPage() {
     }
   };
 
-  const signOut = async () => {
-    // Clears this user's browser caches and in-memory scope first; pending offline
-    // mutations stay in their own namespace until the same user signs in again (§3.7).
-    try {
-      await signOutAndClear({ auth: getBrowserSupabase().auth });
-    } catch {
-      /* ignore */
-    }
-    window.location.href = '/login';
-  };
 
   return (
-    <div style={{ minHeight: '100dvh', background: 'var(--bg-0)', fontFamily: 'var(--font-body)', padding: '24px 16px' }}>
-      <div style={{ maxWidth: 480, margin: '0 auto' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
-          <a href="/" style={{ ...AUTH_S.link, fontSize: 13 }}>{t('back')}</a>
-          <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text)' }}>{t('accountTitle')}</h1>
-        </div>
+    <SettingsShell>
+        <SettingsPageHeader title={t('accountTitle')} group={t('groupAccount')} hubLabel={t('hubTitle')} backLabel={t('backToSettings')} />
 
         <Section title={t('currentAccount')}>
           <p style={{ margin: '0 0 7px', fontSize: 13, color: 'var(--text-dim)' }}>
@@ -194,7 +183,7 @@ export default function AccountSettingsPage() {
           </p>
         </Section>
 
-        <Section title={t('profile')}>
+        <Section id="profile" title={t('profile')}>
           <form onSubmit={saveProfile}>
             <label style={AUTH_S.label}>{t('displayName')}</label>
             <input
@@ -238,13 +227,10 @@ export default function AccountSettingsPage() {
           </form>
         </Section>
 
+        {/* #security groups sign-in methods, email and password as one anchor target for the hub row. */}
+        <section id="security" aria-label={t('rowSecurity')} style={{ scrollMarginTop: 16 }}>
         <Section title={t('signInMethods')}>
           <AccountIdentitySettings />
-        </Section>
-
-        <Section title={t('channels')}>
-          <p style={{ margin: '0 0 10px', fontSize: 13, color: 'var(--text-dim)' }}>{t('channelsHint')}</p>
-          <a href="/settings/channels" style={{ ...AUTH_S.link, fontSize: 13 }}>{t('manageChannels')}</a>
         </Section>
 
         <Section title={t('changeEmail')}>
@@ -301,26 +287,7 @@ export default function AccountSettingsPage() {
             </button>
           </form>
         </Section>
-
-        <button
-          type="button"
-          onClick={signOut}
-          style={{
-            width: '100%',
-            padding: '11px',
-            background: 'rgba(232,93,93,0.08)',
-            border: '1px solid rgba(232,93,93,0.25)',
-            borderRadius: 'var(--radius-md)',
-            color: 'var(--red)',
-            fontSize: 13,
-            fontWeight: 600,
-            cursor: 'pointer',
-            fontFamily: 'var(--font-body)',
-          }}
-        >
-          {t('signOut')}
-        </button>
-      </div>
-    </div>
+        </section>
+    </SettingsShell>
   );
 }

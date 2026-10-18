@@ -50,7 +50,7 @@ describe("BottomNav", () => {
     expect(src).not.toMatch(/window\.innerWidth|matchMedia/);
   });
   it("covers the five mobile tabs (Today remains the default entry)", () => {
-    for (const href of ["/today", "/calendar", "/goal", "/knowledge", "/settings/account"]) {
+    for (const href of ["/today", "/calendar", "/goal", "/knowledge", "/settings"]) {
       expect(src).toContain(`href: '${href}'`);
     }
   });
@@ -101,7 +101,7 @@ describe("Strategic radar navigation wiring (Phase D, Item 1)", () => {
     const nav = read("components/BottomNav.jsx");
     expect(nav).not.toMatch(/strategic-radar/);
     // still exactly the five canonical tabs
-    for (const href of ["/today", "/calendar", "/goal", "/knowledge", "/settings/account"]) {
+    for (const href of ["/today", "/calendar", "/goal", "/knowledge", "/settings"]) {
       expect(nav).toContain(`href: '${href}'`);
     }
   });

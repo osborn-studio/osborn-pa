@@ -1,19 +1,56 @@
 import { describe, it, expect } from 'vitest';
-import { settingsDirectory } from '../app/api/lib/settings/directory.js';
+import { settingsDirectory, settingsLinks } from '../app/api/lib/settings/directory.js';
 
 const OWNER = '9f250d89-20be-47bc-9e69-2d8e64ee88e9', B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const env = { OWNER_USER_ID: OWNER };
-describe('settings directory (entry points on /settings/account)', () => {
-  it('owner sees clipper tokens, source settings (when the flag allows) and the LLM page', () => {
-    expect(settingsDirectory({ userId: OWNER, env, sourceSettingsEnabled: () => true }).map(l => l.key)).toEqual(['clipper', 'sources', 'llm']);
-    expect(settingsDirectory({ userId: OWNER, env, sourceSettingsEnabled: () => true }).find(l => l.key === 'llm').href).toBe('/settings/llm');
+const shape = groups => groups.map(g => [g.key, g.rows.map(r => r.key)]);
+
+describe('settings directory (groups rendered on /settings)', () => {
+  it('owner: three groups, the knowledge group with the owner-only LLM row and sources', () => {
+    const groups = settingsDirectory({ userId: OWNER, env, sourceSettingsEnabled: () => true });
+    expect(shape(groups)).toEqual([
+      ['account', ['profile', 'security']],
+      ['connect', ['channels', 'clipper']],
+      ['knowledge', ['llm', 'sources']],
+    ]);
+    const rows = Object.fromEntries(groups.flatMap(g => g.rows).map(r => [r.key, r]));
+    expect(rows.profile.href).toBe('/settings/account#profile');
+    expect(rows.security.href).toBe('/settings/account#security');
+    expect(rows.channels.href).toBe('/settings/channels');
+    expect(rows.clipper.href).toBe('/settings/clipper');
+    expect(rows.llm).toMatchObject({ href: '/settings/llm', ownerOnly: true });
+    expect(rows.sources).toMatchObject({ href: '/settings/sources' });
+    expect(rows.sources.ownerOnly).toBeFalsy();
   });
-  it('a second user never gets the owner-only LLM link, and no sources link unless the flag allows them', () => {
-    expect(settingsDirectory({ userId: B, env, sourceSettingsEnabled: () => false }).map(l => l.key)).toEqual(['clipper']);
-    expect(settingsDirectory({ userId: B, env, sourceSettingsEnabled: id => id === B }).map(l => l.key)).toEqual(['clipper', 'sources']);
+  it('second user: two groups and never the LLM row; the knowledge group appears only when sources are allowed', () => {
+    expect(shape(settingsDirectory({ userId: B, env, sourceSettingsEnabled: () => false }))).toEqual([
+      ['account', ['profile', 'security']],
+      ['connect', ['channels', 'clipper']],
+    ]);
+    expect(shape(settingsDirectory({ userId: B, env, sourceSettingsEnabled: id => id === B }))).toEqual([
+      ['account', ['profile', 'security']],
+      ['connect', ['channels', 'clipper']],
+      ['knowledge', ['sources']],
+    ]);
   });
   it('fails closed without a configured owner or a signed-in user', () => {
-    expect(settingsDirectory({ userId: OWNER, env: {}, sourceSettingsEnabled: () => true }).map(l => l.key)).toEqual(['clipper', 'sources']);
+    expect(shape(settingsDirectory({ userId: OWNER, env: {}, sourceSettingsEnabled: () => true }))).toEqual([
+      ['account', ['profile', 'security']],
+      ['connect', ['channels', 'clipper']],
+      ['knowledge', ['sources']],
+    ]);
     expect(settingsDirectory({ userId: null, env, sourceSettingsEnabled: () => true })).toEqual([]);
+    expect(settingsDirectory({ userId: '', env, sourceSettingsEnabled: () => true })).toEqual([]);
+  });
+  it('accepts the owner id in any UUID spelling (same rule as isOwnerUser)', () => {
+    for (const owner of [OWNER.toUpperCase(), ` ${OWNER} `]) {
+      const groups = settingsDirectory({ userId: OWNER, env: { OWNER_USER_ID: owner }, sourceSettingsEnabled: () => false });
+      expect(shape(groups).at(-1)).toEqual(['knowledge', ['llm']]);
+    }
+  });
+  it('derives the flat link list from the groups', () => {
+    expect(settingsLinks({ userId: B, env, sourceSettingsEnabled: () => false }).map(l => l.href))
+      .toEqual(['/settings/account#profile', '/settings/account#security', '/settings/channels', '/settings/clipper']);
+    expect(settingsLinks({ userId: null, env })).toEqual([]);
   });
 });

@@ -90,7 +90,9 @@ it.each([
   ['/workspace', 'view=diary', 'diary'], ['/workspace', 'view=board', 'goal'],
   ['/workspace', 'view=schedule', 'calendar'], ['/today/health', 'section=nutrition', 'health'],
   ['/knowledge', 'open=canonical%2Fid', 'knowledge'], ['/review', 'lane=execution', 'review'],
-  ['/goalpost', '', null],
+  // Settings hub (design 2026-10-18 §2): the hub and its aliases highlight the one `account` leaf.
+  ['/settings', '', 'account'], ['/settings/account', '', 'account'], ['/settings/channels', '', 'account'],
+  ['/settings/clipper', '', 'clipper'], ['/goalpost', '', null],
 ])('renders exact active leaf for %s?%s', async (path, query, leaf) => {
   navigation.path = path; navigation.query = query; await render(shell()); await act(async () => resize(1024));
   const active = host.querySelector('.pa-shell-desktop [aria-current="page"]');
@@ -99,10 +101,11 @@ it.each([
 });
 it('uses every reviewed route, filters reader and never links unavailable PA', async () => {
   await render(shell()); await act(async () => resize(1024));
-  for (const href of ['/workspace', '/goal', '/calendar', '/workspace?view=matrix', '/workspace?view=diary', '/today/health', '/strategic-radar', '/summary', '/review', '/settings/account', '/settings/clipper', '/portal']) {
+  for (const href of ['/workspace', '/goal', '/calendar', '/workspace?view=matrix', '/workspace?view=diary', '/today/health', '/strategic-radar', '/summary', '/review', '/settings', '/settings/clipper', '/portal']) {
     expect(host.querySelector(`a[href="${href}"]`)).not.toBeNull();
   }
   expect(host.querySelector('a[href="/pa"]')).toBeNull();
+  expect(host.querySelector('a[href="/settings/account"]')).toBeNull(); // the hub is the only settings entry; aliases resolve, they are not links
   expect(host.querySelector('a[href="/knowledge/reader"]')).toBeNull();
   expect(host.querySelector('[aria-label="PA 尚未开放"]').disabled).toBe(true);
   await render(shell({ capabilities: { 'knowledge-reader-v2': true } }));
@@ -177,6 +180,8 @@ new Function('require', 'module', 'exports', compile('../lib/shell/rollout.js'))
 const { paShellEnabled } = policyModule.exports;
 const sourcePolicyModule = { exports: {} };
 new Function('require', 'module', 'exports', compile('../app/api/lib/knowledge/source-policy-rollout.js'))(() => ({}), sourcePolicyModule, sourcePolicyModule.exports);
+const ownerModule = { exports: {} };
+new Function('require', 'module', 'exports', compile('../app/api/lib/auth/owner-integration.js'))(() => ({}), ownerModule, ownerModule.exports);
 const serverAuth = { getUser: vi.fn() };
 const getServerSupabase = vi.fn(async () => ({ auth: serverAuth }));
 const moduleExports = { exports: {} };
@@ -185,6 +190,7 @@ const requireLayout = name => {
   if (name === 'react') return React;
   if (name === 'react/jsx-runtime') return { jsx: (type, props, key) => h(type, { ...props, key }), jsxs: (type, props, key) => h(type, { ...props, key }), Fragment: React.Fragment };
   if (name === './api/lib/knowledge/source-policy-rollout.js') return sourcePolicyModule.exports;
+  if (name === './api/lib/auth/owner-integration.js') return ownerModule.exports;
   if (name === '../lib/shell/rollout') return { paShellEnabled };
   if (name === '../lib/supabase/server') return { getServerSupabase };
   if (name === 'next-intl/server') return { getLocale: async () => 'zh', getMessages: async () => ({}) };
@@ -221,6 +227,12 @@ it('sends only the approved boolean, opaque server identity and React slots', as
     }
   }
   expect(serverAuth.getUser).toHaveBeenCalledTimes(4);
+});
+it.each([[OWNER.toUpperCase(), true], [` ${OWNER} `, true], ['', false], [OTHER, false]])('derives the llm-settings capability with isOwnerUser for OWNER_USER_ID=%j → %s (design 2026-10-18 §5, audit r2-3)', async (owner, expected) => {
+  // 'on' + NODE_ENV=test enables the shell for any UUID, so the capability is observable independently of the shell gate.
+  vi.stubEnv('PA_SHELL_V3', 'on'); vi.stubEnv('OWNER_USER_ID', owner);
+  serverAuth.getUser.mockResolvedValue({ data: { user: { id: OWNER } }, error: null });
+  expect(findShell(await RootLayout({ children: '内容' })).props.capabilities['llm-settings']).toBe(expected);
 });
 it.each(['off', 'invalid'])('retains legacy layout for configured disabled mode %s', async mode => {
   vi.stubEnv('PA_SHELL_V3', mode);

@@ -9,6 +9,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { getBrowserSupabase } from '../../../lib/supabase/client';
+import { SettingsShell, SettingsPageHeader } from '../../../components/settings/shell/index.jsx';
 import { AUTH_S } from '../../auth-ui';
 
 const CHANNEL = 'telegram';
@@ -126,12 +127,8 @@ export default function ChannelSettingsPage() {
   const expiresText = link?.expiresAt ? new Date(link.expiresAt).toLocaleTimeString() : '';
 
   return (
-    <div style={{ minHeight: '100dvh', background: 'var(--bg-0)', fontFamily: 'var(--font-body)', padding: '24px 16px' }}>
-      <div style={{ maxWidth: 480, margin: '0 auto' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 20 }}>
-          <a href="/settings/account" style={{ ...AUTH_S.link, fontSize: 13 }}>{t('back')}</a>
-          <h1 style={{ margin: 0, fontSize: 18, fontWeight: 700, color: 'var(--text)' }}>{t('channelsTitle')}</h1>
-        </div>
+    <SettingsShell>
+        <SettingsPageHeader title={t('channelsTitle')} group={t('groupConnect')} hubLabel={t('hubTitle')} backLabel={t('backToSettings')} />
 
         <Section title={t('telegramBinding')}>
           <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-dim)' }}>{t('telegramBindingHint')}</p>
@@ -179,7 +176,6 @@ export default function ChannelSettingsPage() {
 
           {msg.text && <p style={msg.type === 'ok' ? AUTH_S.ok : AUTH_S.err}>{msg.text}</p>}
         </Section>
-      </div>
-    </div>
+    </SettingsShell>
   );
 }

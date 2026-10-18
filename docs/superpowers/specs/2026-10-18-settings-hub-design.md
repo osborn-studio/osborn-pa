@@ -84,3 +84,13 @@ groups = [
 3. `/settings` 页面 + `AccountSummary` + 服务端渲染测试；`BottomNav`/`TideCalendar` 入口改向；删 `account/layout.js`。
 4. 账号页改造为"账号与安全"；channels / clipper / sources / llm 套统一页头（llm 的"供应商与模型 / 任务"两项分段导航，`#providers` / `#tasks` 锚点在浏览器验收里实际定位）。
 5. Playwright 走查 + 文档（本文附验收记录）。
+
+## 10. 实施记录（2026-10-18，分支 `codex/settings-hub`）
+
+- 五个切片全部落地：`api/lib/settings/directory.js` 分组化（`settingsLinks` 为派生扁平列表）；`components/settings/shell/`（`SettingsShell` / `SettingsPageHeader` / `SettingsGroup` / `SettingsRow` + 线框图标，无 client 指令，响应式规则在 `globals.css` 的 `pa-settings-*`）；`/settings` 服务端页面 + `AccountSummary` / `SignOutButton` / `SettingsHubNav` 客户端岛；账号页改为"账号与安全"（`#profile` / `#security`），channels / clipper / sources / llm 套统一页头，LLM 两项分段导航 `#providers` / `#tasks`；`BottomNav` / `TideCalendar` / `lib/shell/routes.js` 入口全部指向 `/settings`；`account/layout.js` 删除。
+- owner 判定统一为 `isOwnerUser`（目录、`/settings/llm`、`/api/llm-config`、root layout 的 `llm-settings` capability），`__tests__/owner-gate-consistency.test.js` 对大写 / 带空白 / 未配置 / 他人 / 畸形五种写法断言四处一致。
+- RSC 边界守卫：`__tests__/rsc-client-import-guard.test.js` 静态扫描 `app/**/page.{js,jsx}` 与 `app/**/layout.js`，对 client 模块只允许默认导入；含正反用例。
+- §8 旧断言逐项迁移：channel-settings-page / multi-tenant-auth（TideCalendar、安全退出）/ app-shell（`a[href="/settings"]`、别名高亮）/ today-command-center / today-module / settings-directory-layout（删除，由 `settings-hub-page.test.jsx` 取代）；`llm-settings.test.jsx` 原 37 例保留并新增页头用例。
+- 浏览器走查：`apps/web/scripts/test-settings-pages-browser.mjs`（账号页 + LlmSettings，390px / 1280px，页头、返回 `/settings`、锚点实际定位、无横向滚动），已加入 `.github/workflows/knowledge-reader.yml`。本地通过。
+- 解释与取舍：页头与 i18n——clipper / sources 服务端页用 `getTranslations('settings')`，LLM 页头在 `LlmSettings`（客户端、组件整体为硬编码中文）内写固定文案；设计稿页头右侧的邮箱改放身份卡（服务端只知 userId）；`SourceSettings` 去掉 eyebrow 与 h1 后，`test-knowledge-source-settings-ui.mjs` 改断言首段说明文字；`AccountIdentitySettings` 的 OAuth 回跳仍为 `/settings/account`（功能回跳，不是入口）。
+- 待 owner 生产验收（§8 最后一条）。

@@ -93,7 +93,9 @@ describe('buildBookmarklet', () => {
 });
 
 vi.mock('next/navigation', () => ({ redirect: vi.fn(path => { throw new Error(`REDIRECT:${path}`); }) }));
+vi.mock('next-intl/server', () => ({ getTranslations: async () => key => `t:${key}` }));
 vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveAuthorizedUser: vi.fn() }));
+import { renderToStaticMarkup } from 'react-dom/server';
 import ClipperSetupPage from '../app/settings/clipper/page.js';
 import { resolveAuthorizedUser } from '../app/api/lib/auth/resolve-user.js';
 describe('server page gate', () => {
@@ -111,5 +113,11 @@ describe('server page gate', () => {
     const page = await ClipperSetupPage();
     const component = JSON.stringify(page);
     expect(component).toContain(`"principal":"${user}"`); expect(component).toContain('"appUrl":"https://osbornpa.com"');
+    // Unified settings header (design 2026-10-18 §2): back → /settings, breadcrumb 设置 › 连接, h1 = the hub's clipper row title.
+    const html = renderToStaticMarkup(page);
+    expect(html).toMatch(/<a [^>]*href="\/settings"[^>]*aria-label="t:backToSettings"/);
+    expect(html).toContain('t:hubTitle › t:groupConnect');
+    expect(html).toMatch(/<h1[^>]*>t:rowClipper<\/h1>/);
+    expect(html).not.toMatch(/font-family:system-ui/);
   });
 });

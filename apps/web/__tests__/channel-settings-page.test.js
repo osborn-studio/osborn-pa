@@ -5,6 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { settingsDirectory } from '../app/api/lib/settings/directory.js';
 const appRoot = resolve(fileURLToPath(new URL('.', import.meta.url)), '..');
 const read = (rel) => readFileSync(resolve(appRoot, rel), 'utf8');
 
@@ -29,8 +30,12 @@ describe('/settings/channels', () => {
     expect(page).toMatch(/if \(next\?\.verified_at\) setLink\(null\);/);
     expect(page).toMatch(/Date\.now\(\) > expiresAt\) \{ setLink\(null\)/);
   });
-  it('is linked from the account page and registered in the i18n guard with keys in both catalogs', () => {
-    expect(read('app/settings/account/page.js')).toMatch(/href="\/settings\/channels"/);
+  it('is reached from the settings hub "connect" group (not the account page) and registered in the i18n guard with keys in both catalogs', () => {
+    const connect = settingsDirectory({ userId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', env: {}, sourceSettingsEnabled: () => false }).find(g => g.key === 'connect');
+    expect(connect.rows.map(r => r.href)).toContain('/settings/channels');
+    expect(read('app/settings/account/page.js')).not.toMatch(/\/settings\/channels/);
+    expect(read('app/settings/channels/page.js')).toMatch(/SettingsPageHeader/);
+    expect(read('app/settings/channels/page.js')).not.toMatch(/href="\/settings\/account"/);
     expect(read('__tests__/i18n-foundation.test.js')).toMatch(/"app\/settings\/channels\/page\.js"/);
     for (const locale of ['zh-CN', 'en']) {
       const settings = JSON.parse(read(`messages/${locale}.json`)).settings;

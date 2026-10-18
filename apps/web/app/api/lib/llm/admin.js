@@ -5,6 +5,7 @@ import { validateConfig } from './validate.js';
 import { invalidateConfigCache } from './config.js';
 import { usageRecorder, costMicroCny } from './usage.js';
 import { listModels as defaultListModels } from './models-list.js';
+import { isOwnerUser } from '../auth/owner-integration.js';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const reply = (body, status = 200) => Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store', Vary: 'Cookie, Authorization' } });
 const fail = (code, status) => Object.assign(new Error(code), { status });
@@ -33,7 +34,9 @@ export function createLlmAdminHandler({ env, authenticate, supabase, testModel, 
       const origin = request.headers.get('origin');
       if (request.headers.get('sec-fetch-site') === 'cross-site' || (origin && origin !== new URL(request.url).origin)) throw fail('ORIGIN_REJECTED', 403);
       const identity = await authenticate(request);
-      if (!UUID.test(identity?.userId || '') || identity.source !== 'session' || !UUID.test(config.OWNER_USER_ID || '') || identity.userId !== config.OWNER_USER_ID) throw fail('SESSION_REQUIRED', 403);
+      // Owner rule shared with the directory, the page and the AppShell capability (hub design 2026-10-18 §5):
+      // isOwnerUser trims and canonicalises both sides, so an env value with whitespace or upper case still matches only the owner.
+      if (!UUID.test(identity?.userId || '') || identity.source !== 'session' || !isOwnerUser(identity.userId, config)) throw fail('SESSION_REQUIRED', 403);
       const input = await readJson(request);
       const sb = supabase();
       switch (input?.action) {

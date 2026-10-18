@@ -126,18 +126,19 @@ describe('account settings page', () => {
   it('wires change-password via updateUser({ password })', () => {
     expect(src).toMatch(/updateUser\(\{\s*password:\s*pw\s*\}\)/);
   });
-  it('wires sign out through the scope-aware path (clears this user\'s browser caches first, design §3.7)', () => {
-    expect(src).toMatch(/signOutAndClear\(\{\s*auth:\s*getBrowserSupabase\(\)\.auth\s*\}\)/);
-    expect(src).not.toMatch(/supabase\.auth\.signOut\(\)/);
-    expect(src).toMatch(/\/login/);
+  it('no longer signs out itself: the scope-aware sign-out moved to the hub (components/settings/SignOutButton.jsx, settings-hub-client.test)', () => {
+    expect(src).not.toMatch(/signOutAndClear|auth\.signOut/);
+    expect(exists('components/settings/SignOutButton.jsx')).toBe(true);
+    expect(read('components/settings/SignOutButton.jsx')).toMatch(/signOutAndClear\(\{\s*auth:\s*getBrowserSupabase\(\)\.auth\s*\}\)/);
   });
 });
 
 // ── Settings dropdown entry point ───────────────────────────────────────────
 describe('settings dropdown links to account settings', () => {
-  it('TideCalendar settings dropdown has an /settings/account link', () => {
+  it('TideCalendar settings dropdown links to the /settings hub (design 2026-10-18 §2)', () => {
     const src = read('components/TideCalendar.jsx');
-    expect(src).toMatch(/href=["']\/settings\/account["']/);
+    expect(src).toMatch(/href=["']\/settings["']/);
+    expect(src).not.toMatch(/href=["']\/settings\/account["']/);
   });
 });
 
