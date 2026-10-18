@@ -115,7 +115,7 @@ A（models.dev 数据）就是 L0 的生成器；B（DISCOVERY 策略记录）�
 | 归属 | **PA 先做**：`packages/llm-registry/` 在 PA 仓；Vox Agent 在自己的 session 跟进（已发指点）。 |
 | 真源与价格 | owner 的目标：**一个地方统一获取和配置价格，其他 app / 网页去那里拿**；更远期：各模型价格直接来自 provider；再远期：所有 app 和网页的推理都经由带审计的中转网关（TokenHub 一类）走，一键更新全部应用的 LLM 配置、价格与智能路由。因此 L0 不只是静态文件：**PA Cloud 提供只读 registry 端点**（见 §8 阶段 1），owner 在 PA `/settings/llm` 确认的价格即权威价；models.dev 只是参考价来源。 |
 | 多端点默认 | 注册表给 `defaultEndpoint`（默认 OpenAI 兼容端点，与 PA / Vox 现状一致），app 可按供应商覆盖。 |
-| secret 命名 | 注册表给 `secret.id`（= 供应商 id）与 `secret.env`（PA 用的环境变量名列表）；平台映射规则写进 schema 文档：Keychain service `osborn.llm.<secret.id>`，Windows 凭据库 target 同串，Android Keystore alias 同串，Linux Secret Service attribute `osborn.llm.secret=<id>`。 |
+| secret 命名 | 注册表给 `secret.id`（= 供应商 id）与 `secret.env`（PA 用的环境变量名列表）；平台映射规则以 L0 规格 §3.2 为唯一权威版本：macOS Keychain service `osborn.llm` + account `<secret.id>`（过渡期双读 Vox 旧位置），Windows 凭据库 target `osborn.llm/<secret.id>`，Linux Secret Service `{service: osborn.llm, account: <id>}`，Android Keystore alias `osborn.llm.<secret.id>`。 |
 | Swift 侧 | Vox 继续自研（`OpenAICompatibleLLMConfig<Tag>` + `ClaudeChatClient`），数据改为从 L0 读；不引入 SwiftLLMKit / AnyLanguageModel。 |
 | 用量结构 | L1 契约现在就按 AI SDK 形状定 `usage{input, output, reasoning?, cached_input?}`；PA 用量表的两列等有供应商真正上报时再 additive 加。 |
 | 下一步 | A（L0 schema v0 在 PA）+ 五项里的 C / D / E 继续。MiniMax 真实调用由 owner 在生产页点。 |
