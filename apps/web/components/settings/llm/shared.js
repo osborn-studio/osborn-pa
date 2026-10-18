@@ -7,7 +7,7 @@ export const api = async body => {
   } catch { return { status: 0, body: { ok: false, code: 'NETWORK_ERROR' } }; }
 };
 export const CLASS_TEXT = { auth: '密钥被拒绝或无权限', bad_request: '请求被拒绝（模型名或参数）', rate_limited: '限流', server_error: '供应商服务错误', timeout: '超时', network: '网络错误', truncated: '输出被截断', invalid_output: '输出无效', refused: '模型拒答', config: '配置问题', aborted: '已取消' };
-export const explain = code => (code === 'NETWORK_ERROR' ? '网络错误，请重试' : code === 'LLM_CONFIG_CONFLICT' ? '配置已被其他地方修改，请重新加载' : code === 'LLM_PROVIDER_NOT_CONFIGURED' ? '密钥未配置' : code);
+export const explain = code => (code === 'LLM_TEST_RATE_LIMITED' ? '本小时的测试调用次数已用完（每滚动 1 小时 60 次），稍后再试' : code === 'NETWORK_ERROR' ? '网络错误，请重试' : code === 'LLM_CONFIG_CONFLICT' ? '配置已被其他地方修改，请重新加载' : code === 'LLM_PROVIDER_NOT_CONFIGURED' ? '密钥未配置' : code);
 // Failure summary for a test call: class in words plus the sanitized HTTP status, never upstream text.
 export const testFailure = b => [CLASS_TEXT[b.class] || explain(b.code), /^LLM_HTTP_(\d{3})$/.test(b.last_code || '') ? `HTTP ${b.last_code.slice(9)}` : null].filter(Boolean).join(' · ');
 // A model-list fetch failure, in words (design §3①): auth / unsupported / timeout / ...
