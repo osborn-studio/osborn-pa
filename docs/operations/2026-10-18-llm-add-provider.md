@@ -43,3 +43,10 @@
 | 测试调用被拒 `SPEND_BOUND_UNAVAILABLE` | 没填价格；补齐两个价格并保存 |
 | 测试调用 `LLM_MODEL_MISMATCH` | 返回模型名与填写不一致；用"采用返回名"按钮改正后保存重测 |
 | 测试调用 `LLM_CONFIG_CONFLICT` | 页面版本落后（另一个标签页保存过）；重新加载 |
+
+## 2026-10-18 更新：目录与内置默认值来自注册表
+
+- 供应商目录和内置模型默认值不再手写在 `apps/web/app/api/lib/llm/{providers,known-models}.js`，而是从 `packages/llm-registry/data/{providers,models}.json` 派生（`deriveProviders('pa')` / `deriveKnownModels('pa')`）。
+- 加供应商：编辑 `packages/llm-registry/data/providers.json`（新 id、`secret.env`、端点、`aliases` / `sources.modelsdev`），**不要改已有条目的 id / secret.env 顺序 / base_url**（`compat/baseline-v1.json` 会拒绝）；要换地址就加新端点键或新 id 并把旧的标 `deprecated`。
+- 更新内置默认值：`node packages/llm-registry/scripts/sync-models.mjs --fetch --usd-cny <当日汇率>`；人工覆盖写在 `data/models.overrides.json`（部分覆盖的上游条目消失时脚本会报错，补成完整条目或删掉）。PA 一侧的有效默认值变化要写进 `packages/llm-registry/fixtures/pa-baseline-v1.json` 的 `accepted_drift`。
+- 设置页的"测试连接并刷新列表"只做 GET /models（不计费，显示延迟与模型数）；真实调用在模型行的"测试调用"。
