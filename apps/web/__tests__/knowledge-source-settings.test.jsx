@@ -62,6 +62,7 @@ describe('source settings',()=>{
 
 vi.mock('next/navigation',()=>({notFound:vi.fn(()=>{throw new Error('NOT_FOUND');}),redirect:vi.fn(path=>{throw new Error(`REDIRECT:${path}`);})}));
 vi.mock('../app/api/lib/knowledge/source-policy-api.js',()=>({resolveSourceSession:vi.fn()}));
+vi.mock('next-intl/server',()=>({getTranslations:async()=>key=>`t:${key}`}));
 import SourceSettingsPage from '../app/settings/sources/page.jsx';
 import { resolveSourceSession } from '../app/api/lib/knowledge/source-policy-api.js';
 import { sourceSettingsRequest } from '../components/knowledge/SourceSettings.jsx';
@@ -73,7 +74,11 @@ describe('server page gate and transport',()=>{
     vi.stubEnv('KNOWLEDGE_SOURCE_SETTINGS','allowlist');vi.stubEnv('KNOWLEDGE_SOURCE_SETTINGS_ALLOWLIST',user);
     resolveSourceSession.mockResolvedValue({userId:null,source:null});await expect(SourceSettingsPage()).rejects.toThrow('REDIRECT:/login');
     resolveSourceSession.mockResolvedValue({userId:other,source:'session'});await expect(SourceSettingsPage()).rejects.toThrow('NOT_FOUND');
-    resolveSourceSession.mockResolvedValue({userId:user,source:'session'});expect((await SourceSettingsPage()).props.principal).toBe(user);
+    resolveSourceSession.mockResolvedValue({userId:user,source:'session'});
+    // The page now wraps the component in the unified settings shell (design 2026-10-18 §2): the principal rides on the inner SourceSettings element.
+    const page=await SourceSettingsPage();const html=JSON.stringify(page);
+    expect(html).toContain(`"principal":"${user}"`);expect(html).not.toContain(`"principal":"${user.toUpperCase()}"`);
+    expect(html).toContain('"backLabel":"t:backToSettings"');expect(html).toContain('"title":"t:rowSources"');expect(html).toContain('"group":"t:groupKnowledge"');
   });
   it('turns HTTP failures and network failures into visible errors',async()=>{
     vi.stubGlobal('fetch',vi.fn().mockResolvedValue({ok:false,status:409,json:async()=>({error:{code:'VERSION_CONFLICT'}})}));

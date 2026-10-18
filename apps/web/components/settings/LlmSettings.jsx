@@ -7,6 +7,7 @@ import ModelRow from './llm/ModelRow.jsx';
 import TaskChains from './llm/TaskChains.jsx';
 import HistoryUsage from './llm/HistoryUsage.jsx';
 import { api, cny, explain, muted, priced, same, testFailure, toMicro } from './llm/shared.js';
+import { SettingsShell, SettingsPageHeader } from './shell/index.jsx';
 // Provider-first three-step page (design 2026-10-18 §3): ① providers → ② models → ③ tasks, history/usage at the bottom.
 // Keys never appear here; the page only says which Vercel variable a provider reads.
 const REGION = { cn: 0, intl: 1, us: 2 };
@@ -118,8 +119,13 @@ export default function LlmSettings() {
   // Every provider from the server catalogue, plus a placeholder card for any model whose provider is no longer listed.
   const providers = sortProviders([...state.providers, ...[...new Set(Object.values(draft.models).map(m => m.provider))].filter(pid => !state.providers.some(p => p.id === pid)).map(pid => ({ id: pid, label: pid, region: null, key_names: [], configured: false }))]);
   return (
-    <main style={{ padding: '24px 16px', maxWidth: 1080, margin: '0 auto', minWidth: 0, boxSizing: 'border-box' }}>
-      <h1 style={{ fontSize: 20 }}>大语言模型配置 <small style={muted}>当前版本 {state.version}</small> <button type="button" onClick={load} disabled={busy} style={{ fontSize: 12 }}>重新加载</button></h1>
+    <SettingsShell maxWidth={1080}>
+    <main style={{ minWidth: 0 }}>
+      {/* Unified settings header (hub design 2026-10-18 §2): version + reload keep their text in the right slot;
+          two-item segmented nav — provider cards already contain their models, so no separate models anchor. */}
+      <SettingsPageHeader title="大语言模型" group="知识与模型" hubLabel="设置" backLabel="返回设置"
+        right={<><span style={muted}>当前版本 {state.version}</span><button type="button" onClick={load} disabled={busy} style={{ fontSize: 12 }}>重新加载</button></>} />
+      <nav className="pa-settings-segments" aria-label="页内导航"><a href="#providers">供应商与模型</a><a href="#tasks">任务</a></nav>
       <p style={{ ...muted, fontSize: 13 }}>① 选一家已配置密钥的供应商 → ② 刷新列表并勾选模型、核对价格、保存后测试 → ③ 把模型分配给任务。密钥只放 Vercel 环境变量，页面不显示也不输入。</p>
       {state.brain && <p data-brain-model style={{ fontSize: 13, color: 'var(--text-muted, #8a97a8)' }}>
         Brain 分析模型：<strong style={{ color: 'var(--text, #e0e6ed)' }}>{state.brain.model}</strong>
@@ -128,7 +134,7 @@ export default function LlmSettings() {
       {message && <p role="status">{message}</p>}
       {details.length > 0 && <ul role="alert">{details.map(d => <li key={d}>{d}</li>)}</ul>}
       <fieldset disabled={busy} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-        <h2 style={{ fontSize: 16 }}>① 供应商 · ② 模型</h2>
+        <h2 id="providers" style={{ fontSize: 16, scrollMarginTop: 16 }}>① 供应商 · ② 模型</h2>
         {providers.map(p => {
           const mine = Object.entries(draft.models).filter(([, m]) => m.provider === p.id);
           const connId = connectionModel(p.id);
@@ -157,5 +163,6 @@ export default function LlmSettings() {
         <HistoryUsage version={state.version} onRestore={restore} reloadKey={loadRef.current} />
       </fieldset>
     </main>
+    </SettingsShell>
   );
 }

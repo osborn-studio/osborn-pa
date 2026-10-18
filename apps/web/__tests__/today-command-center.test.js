@@ -208,7 +208,7 @@ describe("Task 9 — TodayEvidencePanel contract", () => {
 describe("Task 9 — BottomNav mobile default-entry semantics preserved", () => {
   const nav = read("components/BottomNav.jsx");
   it("still ships the five canonical mobile tabs with /today as the default entry", () => {
-    for (const href of ["/today", "/calendar", "/goal", "/knowledge", "/settings/account"]) {
+    for (const href of ["/today", "/calendar", "/goal", "/knowledge", "/settings"]) {
       expect(nav).toContain(`href: '${href}'`);
     }
   });

@@ -405,3 +405,24 @@ describe('Brain analysis model (item 10)', () => {
     expect($('[data-brain-model]').textContent).toMatch(/尚未上报/);
   });
 });
+
+describe('LlmSettings — unified settings page header (design 2026-10-18 §2)', () => {
+  it('renders the shared header with back → /settings, breadcrumb, version + reload in the right slot, and a two-item segmented nav', async () => {
+    await render();
+    const header = $('header.pa-settings-head');
+    expect(header).not.toBeNull();
+    expect(header.querySelector('h1').textContent).toBe('大语言模型');
+    expect(host.querySelector('h1').textContent).not.toContain('大语言模型配置');
+    const back = header.querySelector('a[href="/settings"]');
+    expect(back.getAttribute('aria-label')).toBe('返回设置');
+    expect(header.textContent).toContain('设置 › 知识与模型');
+    expect(header.querySelector('.pa-settings-head-right').textContent).toContain('当前版本 7');
+    expect(header.querySelector('.pa-settings-head-right button').textContent).toBe('重新加载');
+    const segments = [...host.querySelectorAll('nav.pa-settings-segments a')];
+    expect(segments.map(a => [a.getAttribute('href'), a.textContent])).toEqual([['#providers', '供应商与模型'], ['#tasks', '任务']]);
+    expect($('#providers')).not.toBeNull();
+    expect($('#tasks')).not.toBeNull();
+    expect($('#tasks').textContent).toContain('③ 任务');
+    expect($('#models')).toBeNull(); // no separate "models" anchor: provider cards contain their models (audit r1-3)
+  });
+});

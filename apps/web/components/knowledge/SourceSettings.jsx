@@ -105,7 +105,7 @@ export default function SourceSettings({ principal, request = sourceSettingsRequ
   const save = draft => run({source:draft.source,expected_version:draft.version,enabled:draft.enabled,
     ocr_allowed:draft.ocr_allowed,asr_allowed:draft.asr_allowed,provider:draft.provider,monthly_cap_fen:draft.monthly_cap_fen});
   return <main className={styles.page}>
-    <header><p className={styles.eyebrow}>JARVIS · KNOWLEDGE</p><h1>来源处理授权</h1>
+    <header>
       <p>第三方 OCR / ASR 默认关闭。逐来源保存授权与预算；实际处理连接器尚未连接。</p>
       <p className={styles.muted}>额度限制应用内支出授权，并非服务商账单保证。未知费用保持预留，不会自动退款或重试。现有本地评分无需付费云服务。</p></header>
     {status==='permission' ? <p role="alert">登录身份或访问权限已变化，来源设置已清除。请登录后重新打开此页。</p> : <>
