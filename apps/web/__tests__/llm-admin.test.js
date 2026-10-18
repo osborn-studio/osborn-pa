@@ -28,7 +28,7 @@ describe('llm admin api', () => {
   it('load returns config, provider status without key values, and task catalogue', async () => {
     const r = await (await handler(req({ action: 'load' }))).json();
     expect(r.version).toBe(7);
-    expect(r.providers.find(p => p.id === 'openai')).toEqual({ id: 'openai', base: 'https://api.openai.com/v1', key_names: ['OPENAI_API_KEY'], key_in_use: 'OPENAI_API_KEY', configured: true });
+    expect(r.providers.find(p => p.id === 'openai')).toEqual({ id: 'openai', label: 'OpenAI', region: 'intl', protocol: 'openai_compatible', base: 'https://api.openai.com/v1', key_names: ['OPENAI_API_KEY'], key_in_use: 'OPENAI_API_KEY', configured: true });
     expect(JSON.stringify(r)).not.toContain('sk-secret-value');
   });
   it('save validates the whole document before any write and passes expected_version', async () => {
