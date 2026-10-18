@@ -11,7 +11,8 @@
     "packages/domain",
     "packages/life-horizon",
     "packages/sdk",
-    "packages/prompt-kit"
+    "packages/prompt-kit",
+    "packages/llm-registry"
   ],
   "scripts": {
     "bootstrap:status": "node scripts/bootstrap-status.mjs",
