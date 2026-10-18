@@ -262,6 +262,21 @@ describe('LlmSettings — test calls against saved configuration', () => {
     expect($('[data-test-result]')).toBeNull();
     expect(host.textContent).not.toContain('1 ms');
   });
+  it('a successful test on a model without an expected name also offers to adopt the echoed name (Codex code r1)', async () => {
+    await render();
+    mockFetch(b => (b.action === 'test' ? Response.json({ ok: true, config_version: 7, model: 'gpt-4o-mini', response_model: 'gpt-4o-mini-2024-07-18', latency_ms: 9, usage: { input: 1, output: 1 }, cost_micro_cny: 1 }) : null));
+    await expandProvider('openai');
+    await click(testButton('openai:gpt-4o-mini')); await flush();
+    const adopt = [...testRow('openai:gpt-4o-mini').querySelectorAll('button')].find(b => b.textContent.includes('采用返回名'));
+    expect(adopt.textContent).toContain('gpt-4o-mini-2024-07-18');
+    await click(adopt);
+    await expandModel('openai:gpt-4o-mini');
+    expect(byLabel('openai:gpt-4o-mini 返回模型').value).toBe('gpt-4o-mini-2024-07-18');
+    // Already matching: no adopt button on success.
+    mockFetch(b => (b.action === 'test' ? Response.json({ ok: true, config_version: 7, model: 'x', response_model: 'gpt-4o-mini-2024-07-18', latency_ms: 9, usage: { input: 1, output: 1 }, cost_micro_cny: 1 }) : null));
+    await click(testButton('openai:gpt-4o-mini-2024-07-18')); await flush();
+    expect([...testRow('openai:gpt-4o-mini-2024-07-18').querySelectorAll('button')].some(b => b.textContent.includes('采用返回名'))).toBe(false);
+  });
   it('offers to adopt the echoed model name after a mismatch failure, which then needs a save before retesting', async () => {
     await render();
     mockFetch(b => (b.action === 'test' ? Response.json({ ok: false, code: 'LLM_ALL_FAILED', class: 'bad_request', last_code: 'LLM_MODEL_MISMATCH', response_model: 'gpt-4o-mini-2024-07-18', config_version: 7 }, { status: 502 }) : null));
