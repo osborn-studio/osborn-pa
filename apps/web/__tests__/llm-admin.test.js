@@ -85,7 +85,7 @@ describe('Brain analysis model (item 10)', () => {
       expect(testModel).not.toHaveBeenCalled();
       const r = await (await handler(req({ action: 'test', model_id: 'openai:gpt-4o-mini', expected_version: 7 }))).json();
       expect(testModel).toHaveBeenCalledWith('openai:gpt-4o-mini', expect.anything(), expect.anything(), OWNER, expect.objectContaining({ version: 7, config: expect.objectContaining({ schema: 'pa-llm-config-v1' }) }));
-      expect(r).toMatchObject({ ok: true, config_version: 7 });
+      expect(r).toMatchObject({ ok: true, config_version: 7, tests_remaining: 19 });
     });
     it('a model-name mismatch failure exposes the sanitized actual response model so the page can adopt it', async () => {
       testModel.mockImplementationOnce(async () => { throw Object.assign(new Error('LLM_ALL_FAILED'), { code: 'LLM_ALL_FAILED', cls: 'invalid_output', lastCode: 'LLM_MODEL_MISMATCH', responseModel: 'gpt-4o-mini-2024-07-18' }); });

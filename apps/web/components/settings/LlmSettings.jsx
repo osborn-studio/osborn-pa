@@ -99,7 +99,8 @@ export default function LlmSettings() {
     if (!r.body.ok && r.body.code === 'LLM_CONFIG_CONFLICT') { setMessage(explain(r.body.code)); write(null); return; }
     // The echoed name is kept on success too, so an alias/new model can adopt it without first failing (Codex code r1).
     const echoed = typeof r.body.response_model === 'string' && /^[A-Za-z0-9._:/-]{1,100}$/.test(r.body.response_model) ? r.body.response_model : null;
-    write(r.body.ok ? { kind: 'ok', model: id, text: okText(r.body), response_model: echoed }
+    const quota = Number.isSafeInteger(r.body.tests_remaining) ? ` · 本小时还可测试 ${r.body.tests_remaining} 次` : '';
+    write(r.body.ok ? { kind: 'ok', model: id, text: okText(r.body) + quota, response_model: echoed }
       : { kind: 'fail', model: id, text: `失败：${testFailure(r.body)}`, response_model: r.body.last_code === 'LLM_MODEL_MISMATCH' ? echoed : null });
   };
   const writeTest = id => v => setTests(t => { if (v === null) { const { [id]: _, ...rest } = t; return rest; } return { ...t, [id]: v }; });

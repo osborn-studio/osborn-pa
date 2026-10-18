@@ -283,6 +283,16 @@ describe('LlmSettings — test calls against saved configuration', () => {
     expect(host.querySelector('fieldset').disabled).toBe(false);
     expect(byLabel('polish 温度').value).not.toBe('1.5');   // nothing typed during the lock survives into the fresh draft
   });
+  it('explains the hourly test quota and shows the remaining count (owner hit the limit 2026-10-18)', async () => {
+    await render();
+    mockFetch(b => (b.action === 'test' ? Response.json({ ok: false, code: 'LLM_TEST_RATE_LIMITED', limit: 60 }, { status: 429 }) : null));
+    await expandProvider('openai');
+    await click(testButton('openai:gpt-4o-mini')); await flush();
+    expect(testRow('openai:gpt-4o-mini').textContent).toContain('测试调用次数已用完');
+    mockFetch(b => (b.action === 'test' ? Response.json({ ok: true, config_version: 7, tests_remaining: 41, tests_limit: 60, model: 'gpt-4o-mini', response_model: 'gpt-4o-mini', latency_ms: 9, usage: { input: 1, output: 1 }, cost_micro_cny: 1 }) : null));
+    await click(testButton('openai:gpt-4o-mini')); await flush();
+    expect(testRow('openai:gpt-4o-mini').textContent).toContain('本小时还可测试 41 次');
+  });
   it('a successful test on a model without an expected name also offers to adopt the echoed name (Codex code r1)', async () => {
     await render();
     mockFetch(b => (b.action === 'test' ? Response.json({ ok: true, config_version: 7, model: 'gpt-4o-mini', response_model: 'gpt-4o-mini-2024-07-18', latency_ms: 9, usage: { input: 1, output: 1 }, cost_micro_cny: 1 }) : null));
