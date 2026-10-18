@@ -240,6 +240,10 @@ jobs:
           RESIZABLE_SHELL_HEADED: "1"
           RESIZABLE_SHELL_ARTIFACT_DIR: artifacts/knowledge-reader/sidebar
         run: xvfb-run -a node apps/web/scripts/test-sidebar-ui.mjs
+      - name: LLM settings page browser walkthrough (provider-first redesign, 320px and 1440px)
+        env:
+          LLM_SETTINGS_SCREENSHOTS: artifacts/knowledge-reader/llm-settings
+        run: node apps/web/scripts/test-llm-settings-browser.mjs
       - name: Brain reading PostgreSQL and responsive feedback loop
         env:
           BRAIN_READING_BROWSER: "on"

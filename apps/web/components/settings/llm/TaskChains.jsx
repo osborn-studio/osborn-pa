@@ -54,7 +54,8 @@ export default function TaskChains({ tasks, draft, providers, setTask, onEditMod
                 <label style={field}>单次超时 ms<input aria-label={`${name} 单次超时`} type="number" value={t.attempt_timeout_ms ?? ''} onChange={e => setTask(name, { attempt_timeout_ms: Number(e.target.value) })} style={{ width: 80 }} /></label>
                 <label style={field}>总截止 ms<input aria-label={`${name} 总截止`} type="number" value={t.deadline_ms ?? ''} onChange={e => setTask(name, { deadline_ms: Number(e.target.value) })} style={{ width: 80 }} /></label>
               </div>
-              {problems.map(([id, e]) => <p key={id} data-task-problem style={danger}>{id}：{e.reasons.join('；')}，保存会被拒绝。 <button type="button" onClick={() => onEditModel(id)}>去修改模型参数</button></p>)}
+              {problems.map(([id, e]) => { const serverRejects = e.reasons.some(r => r !== '缺价格'); return (
+                <p key={id} data-task-problem style={danger}>{id}：{e.reasons.join('；')}，{serverRejects ? '保存会被拒绝' : '保存可以，但调用会被预算准入拒绝'}。 <button type="button" onClick={() => onEditModel(id)}>去修改模型参数</button></p>); })}
             </li>);
         })}
       </ul>
