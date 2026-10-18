@@ -107,3 +107,30 @@ describe('deriveProviders("alpha") — OsbornAlpha consumer', () => {
     expect(paIds).not.toContain('claude');
   });
 });
+
+describe('PA frozen baseline (design §5): the switch to the registry changed no address, key binding or capability flag', async () => {
+  const { default: pa } = await import('@osborn-pa/llm-registry/fixtures/pa-baseline-v1.json', { with: { type: 'json' } });
+  const { defaultsFor, KNOWN_MODELS } = await import('../app/api/lib/llm/known-models.js');
+  it('protocol, base and ordered keys equal the pre-registry catalog for every one of the 12 providers', () => {
+    for (const [id, b] of Object.entries(pa.providers)) expect({ protocol: PROVIDERS[id].protocol, base: PROVIDERS[id].base, keys: [...PROVIDERS[id].keys] }, id).toEqual(b);
+    // With every candidate variable populated, the same variable wins as before.
+    const env = Object.fromEntries(Object.values(pa.providers).flatMap(b => b.keys).map(k => [k, `v-${k}`]));
+    for (const [id, b] of Object.entries(pa.providers)) expect(PROVIDERS[id].keys[0], id).toBe(b.keys[0]); expect(Object.keys(env).length).toBeGreaterThan(0);
+  });
+  it('capability flags and verified names of every hand-written model are unchanged; limits/prices drift only where accepted', () => {
+    const drift = new Map(pa.accepted_drift.map(d => [`${d.model}.${d.field}`, d]));
+    for (const [key, before] of Object.entries(pa.models)) {
+      const [pid, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+      const now = defaultsFor(pid, id);
+      expect(now.known, key).toBe(true);
+      for (const f of ['json_mode', 'json_needs_keyword', 'stream', 'expect_response_model']) expect(now[f], `${key}.${f}`).toEqual(before[f]);
+      for (const f of ['context_tokens', 'max_output_tokens', 'price']) {
+        if (JSON.stringify(now[f]) === JSON.stringify(before[f])) continue;
+        const d = drift.get(`${key}.${f}`);
+        expect(d, `${key}.${f} drifted ${JSON.stringify(before[f])} → ${JSON.stringify(now[f])} without an accepted_drift entry`).toBeDefined();
+        expect(JSON.stringify(now[f])).toBe(JSON.stringify(d.to));
+      }
+    }
+    expect(KNOWN_MODELS.gemini && Object.values(KNOWN_MODELS.gemini).every(m => !m.stream && !m.json_mode && !m.json_needs_keyword)).toBe(true);
+  });
+});

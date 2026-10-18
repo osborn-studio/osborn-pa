@@ -4,7 +4,8 @@ import { PROVIDERS, providerKey, buildRequest, parseResponse } from '../app/api/
 const env = { OPENAI_API_KEY: 'sk-o', DASHSCOPE_API_KEY: 'ds-a', JINA_API_KEY: 'j' };
 describe('provider catalog', () => {
   it('binds each key variable to one fixed https endpoint', () => {
-    expect(Object.keys(PROVIDERS).sort()).toEqual(['dashscope_cn', 'dashscope_intl', 'dashscope_us', 'deepseek', 'gemini', 'kimi_cn', 'kimi_intl', 'minimax_cn', 'minimax_intl', 'openai', 'openrouter', 'zhipu']);
+    // Registry-derived: the original 12 plus doubao (ARK); claude/ollama are reported by unsupportedProviders('pa').
+    expect(Object.keys(PROVIDERS).sort()).toEqual(['dashscope_cn', 'dashscope_intl', 'dashscope_us', 'deepseek', 'doubao', 'gemini', 'kimi_cn', 'kimi_intl', 'minimax_cn', 'minimax_intl', 'openai', 'openrouter', 'zhipu']);
     expect(PROVIDERS.dashscope_intl.base).toBe('https://dashscope-intl.aliyuncs.com/compatible-mode/v1');
     for (const p of Object.values(PROVIDERS)) {
       expect(p.base).toMatch(/^https:\/\/[a-z0-9.-]+(\/[a-z0-9./-]*)?$/);
@@ -72,10 +73,9 @@ describe('provider catalog', () => {
 describe('model discovery policy (TokenHub learnings design §3)', () => {
   it('declares one policy per protocol and every catalog protocol is covered', async () => {
     const { DISCOVERY } = await import('../app/api/lib/llm/providers.js');
-    expect(Object.keys(DISCOVERY).sort()).toEqual(['gemini', 'openai_compatible']);
-    for (const p of Object.values(PROVIDERS)) expect(DISCOVERY[p.protocol]).toBeDefined();
-    expect(DISCOVERY.openai_compatible).toEqual({ path: '/models', auth: 'bearer', extract: 'openai' });
-    expect(DISCOVERY.gemini).toEqual({ path: '/models?pageSize=200', auth: 'header', header: 'x-goog-api-key', extract: 'gemini' });
+    expect(Object.keys(DISCOVERY).sort()).toEqual(Object.keys(PROVIDERS).sort());
+    expect(DISCOVERY.deepseek).toEqual({ path: '/models', auth: 'bearer', header: 'Authorization', prefix: 'Bearer ', extract: 'openai' });
+    expect(DISCOVERY.gemini).toEqual({ path: '/models?pageSize=200', auth: 'header', header: 'x-goog-api-key', prefix: '', extract: 'gemini' });
     expect(Object.isFrozen(DISCOVERY)).toBe(true);
   });
   it('discoveryRequest builds the URL and auth header from the policy, never putting the key in the URL', async () => {

@@ -1,7 +1,7 @@
 {
  "schema": "osborn-llm-registry/pa-baseline@1",
  "frozen_at": "2026-10-18",
- "note": "Effective defaults of the hand-written known-models.js before switching PA to the registry. Fields json_mode/json_needs_keyword/stream/expect_response_model/known must match exactly; context_tokens/max_output_tokens/price may differ only where accepted_drift lists them.",
+ "note": "Effective defaults of the hand-written known-models.js before switching PA to the registry. Fields json_mode/json_needs_keyword/stream/expect_response_model/known must match exactly; context_tokens/max_output_tokens/price may differ only where accepted_drift lists them. accepted_drift lists every limit/price change the registry introduced on 2026-10-18 with its reason.",
  "providers": {
   "dashscope_cn": {
    "protocol": "openai_compatible",
@@ -461,5 +461,457 @@
    "hint": null
   }
  },
- "accepted_drift": []
+ "accepted_drift": [
+  {
+   "model": "dashscope_cn:qwen-flash",
+   "field": "context_tokens",
+   "from": 128000,
+   "to": 1000000,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_cn:qwen-flash",
+   "field": "max_output_tokens",
+   "from": 8192,
+   "to": 32768,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_cn:qwen-turbo",
+   "field": "context_tokens",
+   "from": 128000,
+   "to": 1000000,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_cn:qwen-turbo",
+   "field": "max_output_tokens",
+   "from": 8192,
+   "to": 16384,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_cn:qwen-turbo",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 312400,
+    "output": 617700,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "dashscope_cn:qwen-plus",
+   "field": "context_tokens",
+   "from": 128000,
+   "to": 1000000,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_cn:qwen-plus",
+   "field": "max_output_tokens",
+   "from": 8192,
+   "to": 32768,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_cn:qwen-plus",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 816500,
+    "output": 2037700,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "dashscope_cn:qwen-max",
+   "field": "context_tokens",
+   "from": 128000,
+   "to": 131072,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_cn:qwen-max",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 2449500,
+    "output": 9776700,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "dashscope_intl:qwen-flash",
+   "field": "context_tokens",
+   "from": 128000,
+   "to": 1000000,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_intl:qwen-flash",
+   "field": "max_output_tokens",
+   "from": 8192,
+   "to": 32768,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_intl:qwen-flash",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 355000,
+    "output": 2840000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "dashscope_intl:qwen-turbo",
+   "field": "context_tokens",
+   "from": 128000,
+   "to": 1000000,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_intl:qwen-turbo",
+   "field": "max_output_tokens",
+   "from": 8192,
+   "to": 16384,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_intl:qwen-turbo",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 355000,
+    "output": 1420000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "dashscope_intl:qwen-plus",
+   "field": "context_tokens",
+   "from": 128000,
+   "to": 1000000,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_intl:qwen-plus",
+   "field": "max_output_tokens",
+   "from": 8192,
+   "to": 32768,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_intl:qwen-plus",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 2840000,
+    "output": 8520000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "dashscope_intl:qwen-max",
+   "field": "context_tokens",
+   "from": 128000,
+   "to": 32768,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_intl:qwen-max",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 11360000,
+    "output": 45440000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "dashscope_us:qwen-flash",
+   "field": "context_tokens",
+   "from": 128000,
+   "to": 1000000,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_us:qwen-flash",
+   "field": "max_output_tokens",
+   "from": 8192,
+   "to": 32768,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_us:qwen-flash",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 355000,
+    "output": 2840000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "dashscope_us:qwen-turbo",
+   "field": "context_tokens",
+   "from": 128000,
+   "to": 1000000,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_us:qwen-turbo",
+   "field": "max_output_tokens",
+   "from": 8192,
+   "to": 16384,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_us:qwen-turbo",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 355000,
+    "output": 1420000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "dashscope_us:qwen-plus",
+   "field": "context_tokens",
+   "from": 128000,
+   "to": 1000000,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_us:qwen-plus",
+   "field": "max_output_tokens",
+   "from": 8192,
+   "to": 32768,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "dashscope_us:qwen-plus",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 2840000,
+    "output": 8520000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "openai:gpt-4o-mini",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 1065000,
+    "output": 4260000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "openai:gpt-4.1-mini",
+   "field": "context_tokens",
+   "from": 1000000,
+   "to": 1047576,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "openai:gpt-4.1-mini",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 2840000,
+    "output": 11360000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "openai:gpt-4.1",
+   "field": "context_tokens",
+   "from": 1000000,
+   "to": 1047576,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "openai:gpt-4.1",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 14200000,
+    "output": 56800000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "gemini:gemini-2.5-flash",
+   "field": "context_tokens",
+   "from": 1000000,
+   "to": 1048576,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "gemini:gemini-2.5-flash",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 2130000,
+    "output": 17750000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "zhipu:glm-4.6",
+   "field": "context_tokens",
+   "from": 200000,
+   "to": 204800,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "zhipu:glm-4.6",
+   "field": "max_output_tokens",
+   "from": 128000,
+   "to": 131072,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "zhipu:glm-4.6",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 4260000,
+    "output": 15620000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "zhipu:glm-4.5",
+   "field": "context_tokens",
+   "from": 128000,
+   "to": 131072,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "zhipu:glm-4.5",
+   "field": "max_output_tokens",
+   "from": 96000,
+   "to": 98304,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "zhipu:glm-4.5",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 4260000,
+    "output": 15620000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "zhipu:glm-4.5-air",
+   "field": "context_tokens",
+   "from": 128000,
+   "to": 131072,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "zhipu:glm-4.5-air",
+   "field": "max_output_tokens",
+   "from": 96000,
+   "to": 98304,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "zhipu:glm-4.5-air",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 1420000,
+    "output": 7810000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "minimax_cn:MiniMax-M2",
+   "field": "context_tokens",
+   "from": 200000,
+   "to": 204800,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "minimax_cn:MiniMax-M2",
+   "field": "max_output_tokens",
+   "from": 8192,
+   "to": 131072,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "minimax_cn:MiniMax-M2",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 2130000,
+    "output": 8520000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "minimax_intl:MiniMax-M2",
+   "field": "context_tokens",
+   "from": 200000,
+   "to": 204800,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "minimax_intl:MiniMax-M2",
+   "field": "max_output_tokens",
+   "from": 8192,
+   "to": 131072,
+   "reason": "models.dev 的真实上限取代手敲值"
+  },
+  {
+   "model": "minimax_intl:MiniMax-M2",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 2130000,
+    "output": 8520000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  },
+  {
+   "model": "openrouter:anthropic/claude-sonnet-4.5",
+   "field": "price",
+   "from": null,
+   "to": {
+    "input": 21300000,
+    "output": 106500000,
+    "as_of": "2026-10-18"
+   },
+   "reason": "models.dev 参考价（USD × usd_cny 折算），页面标注参考价、保存前核对"
+  }
+ ]
 }
