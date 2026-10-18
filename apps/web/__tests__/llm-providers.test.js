@@ -68,3 +68,24 @@ describe('provider catalog', () => {
     expect(parseResponse('gemini', { candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: 'x' }] } }] }).refusal).toBe(false);
   });
 });
+
+describe('model discovery policy (TokenHub learnings design §3)', () => {
+  it('declares one policy per protocol and every catalog protocol is covered', async () => {
+    const { DISCOVERY } = await import('../app/api/lib/llm/providers.js');
+    expect(Object.keys(DISCOVERY).sort()).toEqual(['gemini', 'openai_compatible']);
+    for (const p of Object.values(PROVIDERS)) expect(DISCOVERY[p.protocol]).toBeDefined();
+    expect(DISCOVERY.openai_compatible).toEqual({ path: '/models', auth: 'bearer', extract: 'openai' });
+    expect(DISCOVERY.gemini).toEqual({ path: '/models?pageSize=200', auth: 'header', header: 'x-goog-api-key', extract: 'gemini' });
+    expect(Object.isFrozen(DISCOVERY)).toBe(true);
+  });
+  it('discoveryRequest builds the URL and auth header from the policy, never putting the key in the URL', async () => {
+    const { discoveryRequest } = await import('../app/api/lib/llm/providers.js');
+    expect(discoveryRequest('deepseek', { name: 'DEEPSEEK_API_KEY', value: 'sk-d' })).toEqual({ url: 'https://api.deepseek.com/models', headers: { Authorization: 'Bearer sk-d' }, extract: 'openai' });
+    const g = discoveryRequest('gemini', { name: 'GEMINI_API_KEY', value: 'g-1' });
+    expect(g).toEqual({ url: 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=200', headers: { 'x-goog-api-key': 'g-1' }, extract: 'gemini' });
+    expect(g.url).not.toContain('g-1');
+    expect(discoveryRequest('nope', { name: 'X_API_KEY', value: 'x' })).toBeNull();
+    // A key bound to another provider never travels to this endpoint.
+    expect(() => discoveryRequest('openai', { name: 'MOONSHOT_API_KEY', value: 'k' })).toThrow(/LLM_PROVIDER_KEY_MISMATCH/);
+  });
+});

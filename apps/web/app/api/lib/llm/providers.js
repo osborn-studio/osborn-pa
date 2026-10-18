@@ -19,6 +19,22 @@ export const PROVIDERS = Object.freeze({
   minimax_intl: entry('openai_compatible', 'https://api.minimax.io/v1', ['MINIMAX_INTL_API_KEY', 'MINIMAX_API_KEY'], 'MiniMax · 海外', 'intl'),
   openrouter: entry('openai_compatible', 'https://openrouter.ai/api/v1', ['OPENROUTER_API_KEY'], 'OpenRouter', 'intl'),
 });
+// Model discovery per protocol (TokenHub learnings design §3): how to list a provider's models.
+// Adding a protocol later (e.g. anthropic: /v1/models + x-api-key + anthropic-version) is one entry here
+// plus a parser in parseResponse/extract; nothing in models-list.js changes.
+export const DISCOVERY = Object.freeze({
+  openai_compatible: Object.freeze({ path: '/models', auth: 'bearer', extract: 'openai' }),
+  gemini: Object.freeze({ path: '/models?pageSize=200', auth: 'header', header: 'x-goog-api-key', extract: 'gemini' }),
+});
+/** URL + auth headers for GET models; null for an unknown provider. The key must be one bound to the provider. */
+export function discoveryRequest(providerId, key) {
+  const p = Object.hasOwn(PROVIDERS, providerId) ? PROVIDERS[providerId] : null;
+  if (!p) return null;
+  if (!key || !p.keys.includes(key.name)) throw new LLMError('LLM_PROVIDER_KEY_MISMATCH', 'config', 503);
+  const d = DISCOVERY[p.protocol];
+  const headers = d.auth === 'bearer' ? { Authorization: `Bearer ${key.value}` } : { [d.header]: key.value };
+  return { url: `${p.base}${d.path}`, headers: { ...headers, ...(d.headers || {}) }, extract: d.extract };
+}
 export function providerKey(id, env = process.env) {
   const p = Object.hasOwn(PROVIDERS, id) ? PROVIDERS[id] : null;
   if (!p) return null;
