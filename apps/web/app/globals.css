@@ -179,3 +179,101 @@ body {
 .pa-bottom-nav-active {
   color: var(--primary);
 }
+
+/* ── Settings hub & sub-pages (design 2026-10-18 §3/§4) ─────────────────────
+   One component tree for phone and desktop; only these rules switch the layout.
+   Phone (<900px): one list card per group, rows divided by --border.
+   Desktop (≥900px): hub shows a left anchor nav + two-column cards per group. */
+.pa-settings-list {
+  background: var(--glass);
+  border: 1px solid var(--border-glow);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.pa-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 10px 14px;
+  box-sizing: border-box;
+  text-decoration: none;
+  color: inherit;
+  border-top: 1px solid var(--border);
+  transition: background .15s;
+}
+.pa-settings-row:first-child { border-top: 0; }
+.pa-settings-row:hover, .pa-settings-row:focus-visible { background: rgba(100,210,255,0.05); outline: none; }
+.pa-settings-row:focus-visible .pa-settings-row-title { text-decoration: underline; }
+.pa-settings-hub { display: block; }
+.pa-settings-hub-nav { display: none; }
+.pa-settings-segments {
+  display: flex;
+  gap: 4px;
+  height: 40px;
+  padding: 3px;
+  margin: 0 0 18px;
+  background: var(--glass);
+  border: 1px solid var(--border-glow);
+  border-radius: var(--radius-lg);
+  box-sizing: border-box;
+}
+.pa-settings-segments a {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-decoration: none;
+  border-radius: calc(var(--radius-lg) - 3px);
+}
+.pa-settings-segments a:hover, .pa-settings-segments a:focus-visible { color: var(--text); background: var(--bg-2); outline: none; }
+@media (min-width: 900px) {
+  .pa-settings-hub {
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 28px;
+    align-items: start;
+  }
+  .pa-settings-hub-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    position: sticky;
+    top: 20px;
+  }
+  .pa-settings-hub-nav a {
+    display: block;
+    padding: 10px 12px;
+    border-radius: var(--radius-md);
+    font-size: 14px;
+    color: var(--text-muted);
+    text-decoration: none;
+  }
+  .pa-settings-hub-nav a[aria-current="true"] {
+    color: var(--text);
+    background: var(--glass);
+    border: 1px solid var(--border-glow);
+  }
+  .pa-settings-hub .pa-settings-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    overflow: visible;
+  }
+  .pa-settings-hub .pa-settings-row {
+    min-height: 96px;
+    align-items: flex-start;
+    padding: 16px;
+    background: var(--glass);
+    border: 1px solid var(--border-glow);
+    border-radius: var(--radius-lg);
+  }
+  .pa-settings-hub .pa-settings-row:first-child { border-top: 1px solid var(--border-glow); }
+  .pa-settings-hub .pa-settings-row-chevron { align-self: center; }
+}

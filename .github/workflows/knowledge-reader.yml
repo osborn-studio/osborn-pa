@@ -244,6 +244,10 @@ jobs:
         env:
           LLM_SETTINGS_SCREENSHOTS: artifacts/knowledge-reader/llm-settings
         run: node apps/web/scripts/test-llm-settings-browser.mjs
+      - name: Settings sub-pages browser walkthrough (unified header, anchors, 390px and 1280px)
+        env:
+          SETTINGS_PAGES_SCREENSHOTS: artifacts/knowledge-reader/settings-pages
+        run: node apps/web/scripts/test-settings-pages-browser.mjs
       - name: Brain reading PostgreSQL and responsive feedback loop
         env:
           BRAIN_READING_BROWSER: "on"

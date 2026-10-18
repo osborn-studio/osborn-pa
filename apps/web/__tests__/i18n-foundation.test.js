@@ -60,6 +60,7 @@ const MIGRATED = [
   "app/auth/reset/page.js",
   "app/settings/account/page.js",
   "app/settings/channels/page.js",
+  "app/settings/page.js",
 ];
 
 // Strings that legitimately stay hardcoded (a language's own native name

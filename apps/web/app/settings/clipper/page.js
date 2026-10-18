@@ -6,7 +6,9 @@
 // 吊销 button (components/settings/ClipperTokens.jsx). The page reads no token from the environment.
 
 import { redirect } from "next/navigation";
+import { getTranslations } from "next-intl/server";
 import ClipperTokens from "../../../components/settings/ClipperTokens.jsx";
+import { SettingsShell, SettingsPageHeader } from "../../../components/settings/shell/index.jsx";
 import { resolveAuthorizedUser } from "../../api/lib/auth/resolve-user.js";
 
 export const dynamic = "force-dynamic";
@@ -16,14 +18,18 @@ export default async function ClipperSetupPage() {
   const identity = await resolveAuthorizedUser(undefined, { integrationToken: null, checkSession: true });
   if (identity.source !== "session" || !identity.userId) redirect("/login");
   const appUrl = (process.env.APP_URL || "").replace(/\/$/, "");
+  const t = await getTranslations("settings");
 
+  // Unified settings shell and header (hub design 2026-10-18 §2); the credential component is unchanged.
   return (
-    <main style={{ maxWidth: 640, margin: "40px auto", padding: "0 20px", fontFamily: "system-ui" }}>
-      <h1 style={{ fontSize: 22 }}>网页剪藏凭据（Clipper）</h1>
-      <p style={{ color: "#666", fontSize: 13 }}>
-        书签和浏览器扩展用这里生成的个人凭据保存网页。凭据只属于当前账号、只能剪藏，可随时吊销；请勿分享书签 URL。
-      </p>
-      <ClipperTokens principal={identity.userId.toLowerCase()} appUrl={appUrl} />
-    </main>
+    <SettingsShell maxWidth={640}>
+      <SettingsPageHeader title={t("rowClipper")} group={t("groupConnect")} hubLabel={t("hubTitle")} backLabel={t("backToSettings")} />
+      <main style={{ minWidth: 0 }}>
+        <p style={{ margin: "0 0 16px", color: "var(--text-muted)", fontSize: 13 }}>
+          书签和浏览器扩展用这里生成的个人凭据保存网页。凭据只属于当前账号、只能剪藏，可随时吊销；请勿分享书签 URL。
+        </p>
+        <ClipperTokens principal={identity.userId.toLowerCase()} appUrl={appUrl} />
+      </main>
+    </SettingsShell>
   );
 }

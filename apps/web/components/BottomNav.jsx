@@ -14,7 +14,7 @@ const TABS = [
   { key: 'calendar', href: '/calendar', icon: '📅' },
   { key: 'goals', href: '/goal', icon: '🎯' },
   { key: 'knowledge', href: '/knowledge', icon: '📚' },
-  { key: 'me', href: '/settings/account', icon: '👤' },
+  { key: 'me', href: '/settings', icon: '👤' },
 ];
 
 // 这些前缀下不渲染（auth 流程页无 session，导航无意义）。
