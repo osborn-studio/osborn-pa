@@ -1,0 +1,2616 @@
+{
+  "as_of": "2026-10-18T00:00:00+00:00",
+  "management": "board refreshed to actual repository status as of 2026-10-18; no deployment daemon; no acceptance granted",
+  "inventory": {
+    "work_packages": 12,
+    "subtasks": 61
+  },
+  "board_refresh_2026_10_18": {
+    "state_ladder": [
+      "planned",
+      "implemented",
+      "locally_verified",
+      "ci_verified",
+      "staged",
+      "deployed_disabled",
+      "owner_canary",
+      "accepted",
+      "observing",
+      "blocked_external"
+    ],
+    "rules": [
+      "a merged PR is at most ci_verified, or deployed_disabled when the code is on a deployed main but hard-disabled in production",
+      "accepted only where the plan's acceptance text is met by evidence that can be pointed to; none qualified",
+      "observing kept for D3.4 (24 h quote window from 2026-10-18) and F1.5 (three-day window restarts after the 2026-10-15..17 silent skip)",
+      "out-of-plan work is listed separately and not mapped onto subtasks"
+    ],
+    "pr_verification": "gh pr view -R <owner/repo> <n> --json state,mergedAt,title on 2026-10-18",
+    "state_counts": {
+      "planned": 35,
+      "implemented": 1,
+      "locally_verified": 2,
+      "ci_verified": 18,
+      "deployed_disabled": 3,
+      "observing": 2
+    },
+    "accepted": 0
+  },
+  "business_progress": {
+    "D1.1": {
+      "package": "D1",
+      "state": "ci_verified",
+      "evidence": "Alpha #69 merged 2026-10-15: scripts/ci/migration-history.ts + check-migration-history.ts, docs/verification/migration-history.md; Git blob/SHA256 identity shown; production SQL equivalence unverified"
+    },
+    "D1.2": {
+      "package": "D1",
+      "state": "ci_verified",
+      "evidence": "Alpha #69 merged 2026-10-15: 39 migrations applied fresh and via seeded upgrade in Linux CI; 'historical file identity' proven, 'final schema equivalent to production' unverified"
+    },
+    "D1.3": {
+      "package": "D1",
+      "state": "ci_verified",
+      "evidence": "Alpha #69 merged 2026-10-15: original file restored on main; no production drift check performed, so no forward-fix migration has been shown necessary or unnecessary"
+    },
+    "D1.4": {
+      "package": "D1",
+      "state": "ci_verified",
+      "evidence": "Alpha #69 merged 2026-10-15: offline history comparator with duplicate/missing/unknown-remote negatives in CI; production history not collected"
+    },
+    "D2.1": {
+      "package": "D2",
+      "state": "ci_verified",
+      "evidence": "Alpha #69 merged 2026-10-15: Linux PG17 discovery, S4_POSTGRES_BIN, non-root initdb, random loopback port in CI"
+    },
+    "D2.2": {
+      "package": "D2",
+      "state": "ci_verified",
+      "evidence": "Alpha #69 merged 2026-10-15; Alpha #75 merged 2026-10-18 fixed the owned-cluster teardown crash (SQLSTATE 57P01 after pool.end) that failed main CI for the #73 merge commit"
+    },
+    "D2.3": {
+      "package": "D2",
+      "state": "ci_verified",
+      "evidence": "Alpha #69 merged 2026-10-15: critical-suite registry (research-checks.ts); 0 critical skips reported on #70/#72/#73 CI"
+    },
+    "D2.4": {
+      "package": "D2",
+      "state": "ci_verified",
+      "evidence": "Alpha #69 merged 2026-10-15: lint/typecheck/unit, real DB, build, dependency audit in one workflow; Alpha #74 merged 2026-10-17 cleared the npm audit gate that was failing main"
+    },
+    "D6.1": {
+      "package": "D6",
+      "state": "planned",
+      "evidence": "no evidence (no docs/STATUS.md recorded in any of the four repositories)"
+    },
+    "D6.2": {
+      "package": "D6",
+      "state": "planned",
+      "evidence": "no evidence; deferred by the plan until a second machine consumer exists"
+    },
+    "D6.3": {
+      "package": "D6",
+      "state": "planned",
+      "evidence": "no evidence of a cross-repo contract manifest with offline CI compare; Alpha #73 merged 2026-10-17 docs/contracts/pa-revocation-v1.md covers one feed only and is not mapped"
+    },
+    "D6.4": {
+      "package": "D6",
+      "state": "implemented",
+      "evidence": "this board refresh (2026-10-18) applies the single state table to all 61 subtasks; acceptance rule (every accepted carries test+deploy+business evidence) is vacuous because zero subtasks are accepted"
+    },
+    "F1.1": {
+      "package": "F1",
+      "state": "planned",
+      "evidence": "no evidence; 2026-10-04 attempt: Vercel metadata probe 403, Supabase UI signed out; production daily flags, OWNER, namespace/generation and ledger identity remain unknown"
+    },
+    "F1.2": {
+      "package": "F1",
+      "state": "ci_verified",
+      "evidence": "PA #93 merged 2026-10-06: pause/resume reconciliation, late-reply fences, failed-pause recovery; single logical run under midnight concurrent cron+retry not separately evidenced"
+    },
+    "F1.3": {
+      "package": "F1",
+      "state": "ci_verified",
+      "evidence": "PA #93 merged 2026-10-06: interrupted feedback keeps its event_id for explicit replay; draft→confirmed action and completion CAS not separately evidenced"
+    },
+    "F1.4": {
+      "package": "F1",
+      "state": "planned",
+      "evidence": "no evidence inside the package; related out-of-plan work not mapped: PA #124 merged 2026-10-10 (account deletion), Brain #61 merged 2026-10-08 / Brain #62 merged 2026-10-08 (personal deletion ledger)"
+    },
+    "F1.5": {
+      "package": "F1",
+      "state": "observing",
+      "evidence": "PA #128 merged 2026-10-18 records a silent skip 2026-10-15..17 (ledger.osbornpa.com outage); the three-consecutive-day window restarts no earlier than 2026-10-18; no owner-confirmed real action and completion recorded"
+    },
+    "I1.1": {
+      "package": "I1",
+      "state": "ci_verified",
+      "evidence": "Alpha #70 merged 2026-10-17 carries docs/adr/2026-10-04-research-runtime-boundary.md; independent receipt-storage/runner resource decision still open"
+    },
+    "I1.2": {
+      "package": "I1",
+      "state": "deployed_disabled",
+      "evidence": "Alpha #70 merged 2026-10-17: local/candidate-production config, TLS verify-full, privilege catalog checks; production hard-disabled, no ALPHA_S4/ALPHA_S6 variables in Alpha production; deployment recorded by the originating session, Alpha deploys are manual (#74/#77) and no deploy receipt is in this repo"
+    },
+    "I1.3": {
+      "package": "I1",
+      "state": "deployed_disabled",
+      "evidence": "Alpha #70 merged 2026-10-17: candidate production auth reuses verified session, owner allowlist, rejects local cookies and body/header actor claims; production hard-disabled; real session refresh and RLS acceptance open"
+    },
+    "I1.4": {
+      "package": "I1",
+      "state": "planned",
+      "evidence": "no evidence; I1b, gated on D4 recovery proof and the runner/receipt-storage decision (plan §8); Alpha #76 inactive ledger replay is not mapped"
+    },
+    "I1.5": {
+      "package": "I1",
+      "state": "planned",
+      "evidence": "no evidence; I1b"
+    },
+    "I1.6": {
+      "package": "I1",
+      "state": "deployed_disabled",
+      "evidence": "Alpha #70 merged 2026-10-17: runtime-privileges and TLS smoke run in CI; production hard-disabled; go/no-go report against the real production configuration not run"
+    },
+    "I1.7": {
+      "package": "I1",
+      "state": "planned",
+      "evidence": "no evidence; no staging end-to-end run recorded"
+    },
+    "I1.9": {
+      "package": "I1",
+      "state": "ci_verified",
+      "evidence": "PA #94 merged 2026-10-09: grant snapshots, contiguous revocation positions, scoped reader; candidate SQL outside automatic migrations, nothing installed in production, no endpoint exposed"
+    },
+    "I1.10": {
+      "package": "I1",
+      "state": "ci_verified",
+      "evidence": "Alpha #73 merged 2026-10-17: revocation consumer, fail-closed freshness, registered-access cutover; the 30-second runner-host sync process and the 60-second staging proof are not evidenced"
+    },
+    "I1.8": {
+      "package": "I1",
+      "state": "planned",
+      "evidence": "no evidence; production S3 not reached"
+    },
+    "I2.1": {
+      "package": "I2",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "I2.2": {
+      "package": "I2",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "I2.3": {
+      "package": "I2",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "I2.4": {
+      "package": "I2",
+      "state": "planned",
+      "evidence": "no evidence; ALPHA_S6_REAL_MARKET not configured in Alpha production"
+    },
+    "I2.5": {
+      "package": "I2",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "I3.1": {
+      "package": "I3",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "I3.2": {
+      "package": "I3",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "I3.3": {
+      "package": "I3",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "I3.4": {
+      "package": "I3",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "I3.5": {
+      "package": "I3",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "F2.1": {
+      "package": "F2",
+      "state": "ci_verified",
+      "evidence": "PA #110 merged 2026-10-09, PA #111 merged 2026-10-09: blind labelling entry hides verdicts and marks nothing seen; a before/after pair counts only after 60 s; the export schema (item/version, phase, actor, timestamp, shown suggestion, source) is not separately evidenced"
+    },
+    "F2.2": {
+      "package": "F2",
+      "state": "planned",
+      "evidence": "no evidence; real label count not collected (a 20-pair click-through trial on 2026-10-09 was deleted with owner approval, see PA #111)"
+    },
+    "F2.3": {
+      "package": "F2",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "F2.4": {
+      "package": "F2",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "F2.5": {
+      "package": "F2",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "F3.1": {
+      "package": "F3",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "F3.2": {
+      "package": "F3",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "F3.3": {
+      "package": "F3",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "F3.4": {
+      "package": "F3",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "F3.5": {
+      "package": "F3",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "D3.1": {
+      "package": "D3",
+      "state": "locally_verified",
+      "evidence": "osstack quote inventory batch 2026-10-06 (latest 20 Actions runs: 16 success / 4 preferred-source degradation, fallback available in all four); read-only, no PR"
+    },
+    "D3.2": {
+      "package": "D3",
+      "state": "ci_verified",
+      "evidence": "Alpha #72 merged 2026-10-17: cancellation/timeout ownership (TWSE/Tushare), bounded retries, shared in-flight batches; on main, Alpha production deploy is manual"
+    },
+    "D3.3": {
+      "package": "D3",
+      "state": "ci_verified",
+      "evidence": "Alpha #72 merged 2026-10-17: probe availability vs preferred-source degradation, alert receipts require affected rows, bounded alert-window snapshot RPC; human notification delivery not evidenced"
+    },
+    "D3.4": {
+      "package": "D3",
+      "state": "observing",
+      "evidence": "Wind/DataGateway path restored 2026-10-18 (Alpha #77 merged 2026-10-18 records the verified /datagateway Funnel mount); 24 h observation at the existing schedule starts 2026-10-18, denominator and failure classes not yet collected"
+    },
+    "D4.1": {
+      "package": "D4",
+      "state": "planned",
+      "evidence": "no evidence of a single credential-holding release executor per environment; Alpha #77 merged 2026-10-18 documents manual CLI-only Alpha production deploys and is not mapped"
+    },
+    "D4.2": {
+      "package": "D4",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "D4.3": {
+      "package": "D4",
+      "state": "ci_verified",
+      "evidence": "Brain #63 merged 2026-10-09: bootstrap_host.py and CI rebuild drill (teardown, bootstrap from scratch, restore from the encrypted export, ledger reconciliation); partial: CI container only, no isolated real host, live drill proposed as phase 2"
+    },
+    "D4.4": {
+      "package": "D4",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "D4.5": {
+      "package": "D4",
+      "state": "planned",
+      "evidence": "no measured RPO/RTO; docs/deployment/HOST-REBUILD.md in Brain #63 merged 2026-10-09 is an untested runbook"
+    },
+    "D5.1": {
+      "package": "D5",
+      "state": "locally_verified",
+      "evidence": "Brain #58 merged 2026-10-06 (docs only): running release release-trunc-c1c0b997a280, 18 pending IMA items, ledger total recorded; partial: call receipts and verification-failure rows not inventoried"
+    },
+    "D5.2": {
+      "package": "D5",
+      "state": "ci_verified",
+      "evidence": "Brain #64 merged 2026-10-08: model allow-list and model reported on every claim; Brain #58 merged 2026-10-06 confirms #57 deployed 2026-09-29; partial: synthetic reproduction of wrong filename hash / truncated usage and the #56 deployment check not evidenced"
+    },
+    "D5.3": {
+      "package": "D5",
+      "state": "planned",
+      "evidence": "no evidence of a manual single-task recoverer; related but not mapped: Brain #59 merged 2026-10-06 (transient outages retry instead of durable pause), Brain #60 merged 2026-10-07 (ledger-recorded budget migration)"
+    },
+    "D5.4": {
+      "package": "D5",
+      "state": "planned",
+      "evidence": "no evidence"
+    },
+    "D5.5": {
+      "package": "D5",
+      "state": "planned",
+      "evidence": "no evidence"
+    }
+  },
+  "package_summary": {
+    "D1": {
+      "subtasks": 4,
+      "states": "ci_verified 4"
+    },
+    "D2": {
+      "subtasks": 4,
+      "states": "ci_verified 4"
+    },
+    "D6": {
+      "subtasks": 4,
+      "states": "planned 3, implemented 1"
+    },
+    "F1": {
+      "subtasks": 5,
+      "states": "planned 2, ci_verified 2, observing 1"
+    },
+    "I1": {
+      "subtasks": 10,
+      "states": "planned 4, ci_verified 3, deployed_disabled 3"
+    },
+    "I2": {
+      "subtasks": 5,
+      "states": "planned 5"
+    },
+    "I3": {
+      "subtasks": 5,
+      "states": "planned 5"
+    },
+    "F2": {
+      "subtasks": 5,
+      "states": "planned 4, ci_verified 1"
+    },
+    "F3": {
+      "subtasks": 5,
+      "states": "planned 5"
+    },
+    "D3": {
+      "subtasks": 4,
+      "states": "locally_verified 1, ci_verified 2, observing 1"
+    },
+    "D4": {
+      "subtasks": 5,
+      "states": "planned 4, ci_verified 1"
+    },
+    "D5": {
+      "subtasks": 5,
+      "states": "planned 3, locally_verified 1, ci_verified 1"
+    }
+  },
+  "verified_prs": {
+    "osborn-studio/osbornalpha": {
+      "69": {
+        "state": "MERGED",
+        "merged_at": "2026-10-15",
+        "title": "Restore migration history and require real PostgreSQL CI"
+      },
+      "70": {
+        "state": "MERGED",
+        "merged_at": "2026-10-17",
+        "title": "Harden research runtime configuration and privilege boundaries"
+      },
+      "72": {
+        "state": "MERGED",
+        "merged_at": "2026-10-17",
+        "title": "Harden quote cancellation, timeouts, cache retention and alert receipts (split from #71)"
+      },
+      "73": {
+        "state": "MERGED",
+        "merged_at": "2026-10-17",
+        "title": "I1: revocation consumer, registered-access cutover, evaluator recovery (split from #71)"
+      },
+      "74": {
+        "state": "MERGED",
+        "merged_at": "2026-10-17",
+        "title": "fix(deps): clear high npm audit advisories blocking CI on main"
+      },
+      "75": {
+        "state": "MERGED",
+        "merged_at": "2026-10-18",
+        "title": "fix(ci): guard owned and research pools against late backend termination"
+      },
+      "76": {
+        "state": "MERGED",
+        "merged_at": "2026-10-18",
+        "title": "feat(ledger): inactive timestamp-filtered judgment replay and import-calls CLI boundary"
+      },
+      "77": {
+        "state": "MERGED",
+        "merged_at": "2026-10-18",
+        "title": "docs(datagateway): Funnel /datagateway mount, CLI-only production deploys, breaker caution"
+      },
+      "78": {
+        "state": "OPEN",
+        "merged_at": null,
+        "title": "feat(analyst): analyst scoring layer — recommendations, forward scores, simulated books, portfolio adoption"
+      }
+    },
+    "osborn-studio/osborn-pa": {
+      "93": {
+        "state": "MERGED",
+        "merged_at": "2026-10-06",
+        "title": "Fix Reader pause reconciliation and confirmed-clear notifications"
+      },
+      "94": {
+        "state": "MERGED",
+        "merged_at": "2026-10-09",
+        "title": "Add candidate grant snapshots and revocation producer"
+      },
+      "110": {
+        "state": "MERGED",
+        "merged_at": "2026-10-09",
+        "title": "feat: start blind labelling without exposing any Brain verdict (item 9 follow-up)"
+      },
+      "111": {
+        "state": "MERGED",
+        "merged_at": "2026-10-09",
+        "title": "feat: calibration pairs count only after a minute of reading (item 9 follow-up)"
+      },
+      "112": {
+        "state": "MERGED",
+        "merged_at": "2026-10-09",
+        "title": "docs: second-user design — isolation foundation, phased rollout, audited (v14)"
+      },
+      "113": {
+        "state": "MERGED",
+        "merged_at": "2026-10-09",
+        "title": "feat: database access model for the second user (P0-a1)"
+      },
+      "114": {
+        "state": "MERGED",
+        "merged_at": "2026-10-09",
+        "title": "feat: per-user spend accounting (P0-a2)"
+      },
+      "115": {
+        "state": "MERGED",
+        "merged_at": "2026-10-09",
+        "title": "feat: owner-default instrumentation and explicit user_id writers (P0-a3)"
+      },
+      "116": {
+        "state": "MERGED",
+        "merged_at": "2026-10-09",
+        "title": "feat: constrain cross-user references and double-filter grain retrieval (P0-a4)"
+      },
+      "117": {
+        "state": "MERGED",
+        "merged_at": "2026-10-09",
+        "title": "feat(auth): P0-b1 identity resolution"
+      },
+      "118": {
+        "state": "MERGED",
+        "merged_at": "2026-10-09",
+        "title": "feat: wire per-user spend admission into every paid model call (P0-d)"
+      },
+      "119": {
+        "state": "MERGED",
+        "merged_at": "2026-10-09",
+        "title": "test(trust-boundary): four-layer gate with committed baseline (P0-g)"
+      },
+      "120": {
+        "state": "MERGED",
+        "merged_at": "2026-10-09",
+        "title": "feat(p0e): verified Telegram channel binding, sender-bound webhook, cron per granted user"
+      },
+      "121": {
+        "state": "MERGED",
+        "merged_at": "2026-10-09",
+        "title": "P0-c: legacy capture path and shared-credential clean-up"
+      },
+      "122": {
+        "state": "MERGED",
+        "merged_at": "2026-10-09",
+        "title": "feat(web): P0-f browser-side isolation"
+      },
+      "123": {
+        "state": "MERGED",
+        "merged_at": "2026-10-10",
+        "title": "Prepare OSBORN Clipper for the Chrome Web Store"
+      },
+      "124": {
+        "state": "MERGED",
+        "merged_at": "2026-10-10",
+        "title": "Account deletion, PA side (P6-a)"
+      },
+      "125": {
+        "state": "MERGED",
+        "merged_at": "2026-10-11",
+        "title": "Save links sent to the Telegram bot to the knowledge base"
+      },
+      "126": {
+        "state": "MERGED",
+        "merged_at": "2026-10-11",
+        "title": "Auto-analyze the owner's Telegram, bookmarklet and clipper captures"
+      },
+      "127": {
+        "state": "MERGED",
+        "merged_at": "2026-10-11",
+        "title": "Restore layered reading digests in the Reader"
+      },
+      "128": {
+        "state": "MERGED",
+        "merged_at": "2026-10-18",
+        "title": "Telegram alert when the daily reading loop stops running (ledger outage follow-up)"
+      }
+    },
+    "osborn-studio/osborn-brain": {
+      "58": {
+        "state": "MERGED",
+        "merged_at": "2026-10-06",
+        "title": "docs: #57 cloud deploy record and week-long auto-pause incident"
+      },
+      "59": {
+        "state": "MERGED",
+        "merged_at": "2026-10-06",
+        "title": "fix(cloud-machine): retry transient PA outages instead of pausing durably"
+      },
+      "60": {
+        "state": "MERGED",
+        "merged_at": "2026-10-07",
+        "title": "feat(cloud): explicit ledger-recorded budget migration (knowledge loop item 4)"
+      },
+      "61": {
+        "state": "MERGED",
+        "merged_at": "2026-10-08",
+        "title": "ops: personal deletion ledger at ledger.osbornpa.com (site, config install, supervision)"
+      },
+      "62": {
+        "state": "MERGED",
+        "merged_at": "2026-10-08",
+        "title": "ops: run start.sh through bash; record personal ledger execution and acceptance"
+      },
+      "63": {
+        "state": "MERGED",
+        "merged_at": "2026-10-09",
+        "title": "Rebuild the host, phase 1: bootstrap_host.py, CI rebuild drill, runbook"
+      },
+      "64": {
+        "state": "MERGED",
+        "merged_at": "2026-10-08",
+        "title": "feat: model allow-list, operator model switch, model reported on claim (item 10)"
+      },
+      "65": {
+        "state": "OPEN",
+        "merged_at": null,
+        "title": "docs: cloud deploy record for #64 (model allow-list and report)"
+      },
+      "66": {
+        "state": "MERGED",
+        "merged_at": "2026-10-11",
+        "title": "Restore pre-reading digests with DeepSeek Flash"
+      },
+      "67": {
+        "state": "MERGED",
+        "merged_at": "2026-10-11",
+        "title": "Make DeepSeek reading digests concise and readable"
+      }
+    }
+  },
+  "outside_the_12_packages": [
+    {
+      "repo": "osborn-studio/osbornalpha",
+      "pr": 78,
+      "state": "OPEN",
+      "merged_at": null,
+      "note": "analyst scoring layer; supersedes the 2026-09-22 v4 portfolio-merge direction"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 112,
+      "state": "MERGED",
+      "merged_at": "2026-10-09",
+      "note": "second-user P0 series (#112–#122)"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 113,
+      "state": "MERGED",
+      "merged_at": "2026-10-09",
+      "note": "second-user P0 series"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 114,
+      "state": "MERGED",
+      "merged_at": "2026-10-09",
+      "note": "second-user P0 series"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 115,
+      "state": "MERGED",
+      "merged_at": "2026-10-09",
+      "note": "second-user P0 series"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 116,
+      "state": "MERGED",
+      "merged_at": "2026-10-09",
+      "note": "second-user P0 series"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 117,
+      "state": "MERGED",
+      "merged_at": "2026-10-09",
+      "note": "second-user P0 series"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 118,
+      "state": "MERGED",
+      "merged_at": "2026-10-09",
+      "note": "second-user P0 series"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 119,
+      "state": "MERGED",
+      "merged_at": "2026-10-09",
+      "note": "second-user P0 series"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 120,
+      "state": "MERGED",
+      "merged_at": "2026-10-09",
+      "note": "second-user P0 series"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 121,
+      "state": "MERGED",
+      "merged_at": "2026-10-09",
+      "note": "second-user P0 series"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 122,
+      "state": "MERGED",
+      "merged_at": "2026-10-09",
+      "note": "second-user P0 series"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 123,
+      "state": "MERGED",
+      "merged_at": "2026-10-10",
+      "note": "capture: Chrome Web Store clipper"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 124,
+      "state": "MERGED",
+      "merged_at": "2026-10-10",
+      "note": "account deletion (P6-a); related to F1.4, not mapped"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 125,
+      "state": "MERGED",
+      "merged_at": "2026-10-11",
+      "note": "capture: Telegram links to knowledge base"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 126,
+      "state": "MERGED",
+      "merged_at": "2026-10-11",
+      "note": "capture: auto-analyze owner captures"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 127,
+      "state": "MERGED",
+      "merged_at": "2026-10-11",
+      "note": "Reader layered digests"
+    },
+    {
+      "repo": "osborn-studio/osborn-pa",
+      "pr": 128,
+      "state": "MERGED",
+      "merged_at": "2026-10-18",
+      "note": "daily-loop stall alert; cited only as F1.5 observation evidence"
+    },
+    {
+      "repo": "osborn-studio/osborn-brain",
+      "pr": 61,
+      "state": "MERGED",
+      "merged_at": "2026-10-08",
+      "note": "personal deletion ledger; related to F1.4/D4.2, not mapped"
+    },
+    {
+      "repo": "osborn-studio/osborn-brain",
+      "pr": 62,
+      "state": "MERGED",
+      "merged_at": "2026-10-08",
+      "note": "personal deletion ledger execution record"
+    },
+    {
+      "repo": "osborn-studio/osborn-brain",
+      "pr": 65,
+      "state": "OPEN",
+      "merged_at": null,
+      "note": "deploy record for #64"
+    },
+    {
+      "repo": "osborn-studio/osborn-brain",
+      "pr": 66,
+      "state": "MERGED",
+      "merged_at": "2026-10-11",
+      "note": "DeepSeek pre-reading digests"
+    },
+    {
+      "repo": "osborn-studio/osborn-brain",
+      "pr": 67,
+      "state": "MERGED",
+      "merged_at": "2026-10-11",
+      "note": "DeepSeek digest readability"
+    }
+  ],
+  "supporting_evidence_only": [
+    {
+      "repo": "osborn-studio/osbornalpha",
+      "pr": 74,
+      "state": "MERGED",
+      "merged_at": "2026-10-17",
+      "note": "dependency audit gate repair; cited on D2.4"
+    },
+    {
+      "repo": "osborn-studio/osbornalpha",
+      "pr": 75,
+      "state": "MERGED",
+      "merged_at": "2026-10-18",
+      "note": "owned-pool teardown guard; cited on D2.2"
+    },
+    {
+      "repo": "osborn-studio/osbornalpha",
+      "pr": 76,
+      "state": "MERGED",
+      "merged_at": "2026-10-18",
+      "note": "inactive timestamp-filtered judgment replay; not mapped to any subtask"
+    },
+    {
+      "repo": "osborn-studio/osbornalpha",
+      "pr": 77,
+      "state": "MERGED",
+      "merged_at": "2026-10-18",
+      "note": "docs: manual CLI-only production deploys, /datagateway mount; cited on D3.4 and D4.1"
+    },
+    {
+      "repo": "osborn-studio/osborn-brain",
+      "pr": 58,
+      "state": "MERGED",
+      "merged_at": "2026-10-06",
+      "note": "docs: #57 deploy record and auto-pause incident; cited on D5.1/D5.2"
+    },
+    {
+      "repo": "osborn-studio/osborn-brain",
+      "pr": 59,
+      "state": "MERGED",
+      "merged_at": "2026-10-06",
+      "note": "transient outage retry; D5-related, not mapped"
+    },
+    {
+      "repo": "osborn-studio/osborn-brain",
+      "pr": 60,
+      "state": "MERGED",
+      "merged_at": "2026-10-07",
+      "note": "ledger-recorded budget migration; D5-related, not mapped"
+    }
+  ],
+  "production": "not_changed_by_this_refresh",
+  "releases_approved": false,
+  "business_progress_2026_10_07": {
+    "D1.1": "historical candidate found; production SQL equivalence unverified",
+    "D1.2": "39 migrations locally applied; exact historical recovery and synthetic seeded upgrade verified; production equivalence unverified",
+    "D2": "implemented; Linux GitHub CI passed on draft Alpha PR #69; awaiting merge gates",
+    "F1.1": "bounded Vercel metadata probe returned 403; Supabase UI signed out; runtime flags/ledger remain unknown",
+    "F1.2": "PA PR93 merged2026-10-06T14:51:52Z (f1e9e632); production deployment and remaining F1 acceptance unverified; prior ready-for-review text historical",
+    "D1.4": "offline history comparator implemented; PR69 head4e6ef46 current-head CI passed; production history not collected",
+    "I1a": "PR70 head80ae247 Linux CI passed; production hard-closed; revocation protocol work in progress",
+    "I1.9/I1.10": "candidate PA producer, Alpha signed contract and atomic consumer locally integrated; draft PA94/Alpha71; operational roles/export metadata/transport/freshness wiring remain open",
+    "D3.1": "Read-only latest20 existing Actions logs inventoried:16 success/4 preferred-source degradation failures; fallback available in four failures; root cause remains unverified. No new probes/reruns.",
+    "D3.2/D3.3": "Next: deterministic retry/freshness/source separation stubs; production policy unchanged",
+    "D3.2": "Actual Next15.5.26 production fixture validates patched fetch/source attribution, six overlapping same-set requests and real35s-force/61s expiry. Local single-process gate closed; deployed auth/topology/distributed rate/backoff/market freshness remain.",
+    "D3.3/D3.4": "Fallback provenance preserved; availability/preferred-source alert separation and24h ordinary schedule acceptance still open.",
+    "D3.3": "Bounded snapshot and receipt HTTP/role behavior verified locally on owned PostgREST16.4. Target permissions/history/version, late-event reconciliation and recovery/outbox remain; no production equivalence or human notification delivery."
+  },
+  "control_runtime_tasks": [
+    {
+      "id": "kc-s0-baseline-v1",
+      "outcome": "success",
+      "run_id": "run_f4a0cb55-3d6c-434a-9673-06786bbc8c1c"
+    },
+    {
+      "id": "kc-control-opus-audit-v1",
+      "outcome": "success",
+      "run_id": "run_93fd2a75-b920-45f3-8edf-16147ee02ba8"
+    },
+    {
+      "id": "kc-github-plan-baseline-v2",
+      "outcome": "success",
+      "run_id": "run_3b150135-2ce8-478c-9194-ba1ca3b3f862"
+    },
+    {
+      "id": "kc-control-opus-audit-v2",
+      "outcome": "success",
+      "run_id": "run_eed843a0-6d9a-42b9-8b35-74699c5dc441"
+    },
+    {
+      "id": "kc-github-plan-baseline-v3",
+      "outcome": "success",
+      "run_id": "run_73fe6359-8e04-4bf8-8266-e5803a5f4f49"
+    },
+    {
+      "id": "kc-control-opus-audit-v3",
+      "outcome": "success",
+      "run_id": "run_df87f5c5-bc83-495e-be06-084cf7e5da48"
+    },
+    {
+      "id": "kc-github-plan-baseline-v4",
+      "outcome": "success",
+      "run_id": "run_425d861f-ed7c-496e-b3a3-d812ca1495ed"
+    },
+    {
+      "id": "kc-d1-source-trace-v1",
+      "outcome": "success",
+      "run_id": "run_bf0e3818-5aa0-431f-8369-7625cdb37d85"
+    },
+    {
+      "id": "kc-control-regression-v4",
+      "outcome": "success",
+      "run_id": "run_75783a98-c90b-4555-b9ea-1705418cc7e6"
+    }
+  ],
+  "control_tests": {
+    "passed": 15,
+    "failed": 0,
+    "run_id": "run_75783a98-c90b-4555-b9ea-1705418cc7e6"
+  },
+  "audit_status": "Three Opus control reviews. v1 isolation rejected; v2/v3 artifacts verified; final B1 fix host-verified by negative tests, not re-reviewed by Opus.",
+  "ci_triggered": true,
+  "business_code_modified": true,
+  "files": {
+    "control.py": "add5cf6390adb45119f3e5770689941b674f788db64949fd6ab1784ca3f639a5",
+    "test_control.py": "6471bc3e58bd6c015cb421aec4dddd243b88338188663981392ee08859470f46",
+    "trace_d1.py": "2b4ed8c3b9a5db57768e70c017163713156f37c41fe8ed698c8986cedd3fa84d",
+    "quote_run_inventory.py": "4fc2d93055b1e7c4134d9c600610ad24c8fe6b400a525854da6ff1b093815e77",
+    "test_quote_run_inventory.py": "4a0bc99514592235a142a9a3bf426ca4c64476b39f8e73f2390262e3861807d7"
+  },
+  "alpha_batch": {
+    "pr": "https://github.com/osborn-studio/osbornalpha/pull/69",
+    "commit": "4e6ef46",
+    "worktree": "/Volumes/AIMATE_WORK/Developer/CodeX/OsbornAlpha-knowledge-cycle",
+    "local_tests": {
+      "passed": 1557,
+      "critical_passed": 65,
+      "critical_skipped": 0,
+      "critical_suites": 12
+    },
+    "verification": "fresh/seeded migration rehearsal, typecheck, lint, build passed",
+    "opus": "three code reviews; no blocking code findings in r3; final signal fix host-verified",
+    "task": {
+      "task_id": "task_9a18acc8",
+      "capability": "code.test",
+      "outcome": "success",
+      "iterations": 1,
+      "agent_id": "local-command",
+      "duration_ms": 29112,
+      "run_id": "run_043e3cc1-00ce-4eaa-befa-143b009012d6",
+      "started_at": "2026-10-04T07:33:03.351Z",
+      "completed_at": "2026-10-04T07:33:12.162Z",
+      "execution_summary": "Process group 5264 gone (kill(-pgid, 0): ESRCH); leader exit observed",
+      "execution_commands": [
+        {
+          "command": "env PATH=/opt/homebrew/opt/node@22/bin:/opt/homebrew/bin:/usr/bin:/bin npm run test:db",
+          "exit_code": 0,
+          "duration_ms": 8811,
+          "summary": "(!) Your Vite config uses features that are unsupported by `configLoader: 'native'`, which is planned to become the default in a future major version of Vite: - ESM syntax in a file loaded as CommonJS (vitest.config.ts:1:1). Use a `.mjs` ex"
+        }
+      ],
+      "verifier_agent_id": "local-verifier",
+      "verify_summary": "1 verifier command and 0 verifier adapters passed. 1 evaluation passed.",
+      "verify_issue_count": 0,
+      "verify_commands": [
+        {
+          "command": "env PATH=/opt/homebrew/opt/node@22/bin:/opt/homebrew/bin:/usr/bin:/bin npm run typecheck && npm run lint && npm run build",
+          "exit_code": 0,
+          "duration_ms": 20247,
+          "summary": "<w> [webpack.cache.PackFileCacheStrategy/webpack.FileSystemInfo] Parsing of /Volumes/AIMATE_WORK/Developer/CodeX/OsbornAlpha-knowledge-cycle/node_modules/next-intl/dist/esm/production/extractor/format/index.js for build dependencies failed "
+        }
+      ],
+      "evaluations": [
+        {
+          "spec_id": "verify-command-1",
+          "mode": "command",
+          "description": "Shell verifier: env PATH=/opt/homebrew/opt/node@22/bin:/opt/homebrew/bin:/usr/bin:/bin npm run typecheck && npm run lint && npm run build",
+          "required": true,
+          "weight": 1,
+          "pass": true,
+          "summary": "command passed (20247 ms)",
+          "implicit": true
+        }
+      ],
+      "changed_files": [
+        ".gitattributes",
+        ".github/workflows/ci.yml",
+        "docs/verification/2026-10-04-d1-d2.md",
+        "package.json",
+        "scripts/ci/migration-rehearsal.ts",
+        "scripts/ci/research-checks.ts",
+        "scripts/ci/research-db.ts",
+        "scripts/s4/local-db.ts",
+        "src/lib/research/ci-contract.test.ts",
+        "supabase/migrations.lock.json",
+        "supabase/migrations/20260904090000_watchlist_decision_sync.sql"
+      ],
+      "diff_summary": ".gitattributes | 2 ++ docs/verification/2026-10-04-d1-d2.md | 2 ++ scripts/ci/migration-rehearsal.ts | 18 +++++++++++------- scripts/ci/research-db.ts | 2 +- scripts/s4/local-db.ts | 5 ++++- 5 files changed, 20 insertions(+), 9 deletions(-)",
+      "commit_hash": "ef669e7"
+    },
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-a",
+    "release": "draft; automatic migration/branching behavior must be verified before merge; production untouched",
+    "ci": {
+      "status": "passed",
+      "commit": "4e6ef46",
+      "run_id": 37201578839
+    },
+    "merge_gates": {
+      "required_approvals": 1,
+      "required_status_checks": "not_configured",
+      "repository_webhooks": "none listed; does not exclude GitHub App integrations",
+      "supabase_auto_migration": "unknown"
+    }
+  },
+  "pa_f1_batch": {
+    "worktree": "/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA-reading-pause-reconcile",
+    "branch": "codex/reading-pause-reconcile",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-f1",
+    "production": "not_changed",
+    "tested_at": "2026-10-04T09:45:31.589592+00:00",
+    "features_enabled": false,
+    "runtime_acceptance": "not_verified",
+    "pr": "https://github.com/osborn-studio/osborn-pa/pull/93",
+    "commit": "174de64",
+    "tests": {
+      "web_files": 279,
+      "passed": 5466,
+      "new_regressions": 8
+    },
+    "audit": "two completed Opus 5.5 reviews; one timed out attempt; final fixes host verified",
+    "build": "passed",
+    "browser": "390 and 1440 px synthetic Chromium passed",
+    "ci": {
+      "status": "passed",
+      "runs": [
+        37193395486,
+        37193395466
+      ],
+      "checks": [
+        "workspace",
+        "database-and-browser (22)",
+        "database-and-browser (24)"
+      ]
+    },
+    "osstack_final_task": "task_940f7894",
+    "access_status": "Sidebar browser automation unavailable; open request queued; current Supabase login unverified"
+  },
+  "alpha_history_followup": {
+    "commit": "4e6ef46",
+    "full_tests_passed": 1572,
+    "critical_passed": 65,
+    "critical_skipped": 0,
+    "final_focused_checks": 20,
+    "typecheck": "passed",
+    "lint": "passed",
+    "opus": "one additional completed Opus 5.5 review; no blockers; digest and no-echo suggestions host-verified",
+    "osstack_final_task": "task_6a06f85f",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-history",
+    "production": "not_accessed"
+  },
+  "continuation": {
+    "automation_id": "automation",
+    "status": "ACTIVE",
+    "interval_minutes": 30,
+    "policy": "continue independent authorized work; notify actionable changes only"
+  },
+  "alpha_i1_batch": {
+    "worktree": "/Volumes/AIMATE_WORK/Developer/CodeX/OsbornAlpha-runtime-preflight",
+    "branch": "codex/research-runtime-preflight",
+    "base": "4e6ef46",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1",
+    "production": "not_accessed",
+    "audit": "two completed isolated claude-opus-5-5 audits; three findings fixed; final reachable DDL fix host-verified",
+    "push": "one aggregated push",
+    "pr": "https://github.com/osborn-studio/osbornalpha/pull/70",
+    "commit": "80ae247",
+    "tests": {
+      "passed": 1624,
+      "critical_passed": 65,
+      "critical_skipped": 0,
+      "privilege_checks": 10,
+      "tls_checks": 3,
+      "typecheck": "passed",
+      "lint": "passed",
+      "build": "passed"
+    },
+    "osstack_final_task": "task_6300dd64",
+    "ci": {
+      "run_id": 37207493704,
+      "status": "passed",
+      "commit": "80ae247"
+    },
+    "session_followup": {
+      "status": "implemented and host verified; pushed",
+      "new_tests": 20,
+      "audit": "Opus5.5 no blockers; final cookie whitespace and provider tests host verified",
+      "production": "hard-disabled"
+    },
+    "previous_ci": {
+      "run_id": 37206268264,
+      "status": "passed",
+      "commit": "dd01a3e"
+    }
+  },
+  "revocation_batch": {
+    "branch": "codex/revocation-feed-contract",
+    "worktree": "/Volumes/AIMATE_WORK/Developer/CodeX/OsbornAlpha-runtime-preflight",
+    "base": "80ae247",
+    "status": "PR71 exact-head CI success at1bf26cc; arm provenance bridge design next, not production-ready",
+    "local_tests": 1677,
+    "new_tests": 53,
+    "task": "task_cce062a3",
+    "not_implemented": [
+      "operational schema/least-privilege roles",
+      "runtime freshness and import mapping integration",
+      "polling process and production acceptance"
+    ],
+    "production": "not_changed",
+    "audit": "two Opus5.5 reviews; missing expected scope found in guard and fixed; final fix host verified",
+    "consumer": {
+      "status": "candidate persistence pushed in Alpha draft PR71",
+      "task": "task_8393ff0d",
+      "automatic_migration": false,
+      "production": false,
+      "full_tests": 1677,
+      "typecheck": "passed",
+      "lint": "passed",
+      "build": "passed",
+      "audit": "two Opus5.5 reviews; six issues fixed; final concurrency/isolation fixes host verified",
+      "verification": "isolated PG rollback/concurrency/scoped version/replay/late mapping tests, typecheck lint build passed"
+    },
+    "pr": "https://github.com/osborn-studio/osbornalpha/pull/71",
+    "commit": "1bf26cc9e5bf0cf40126c71139d9cc734efcd8a3",
+    "ci": {
+      "run_id": 37404251625,
+      "head": "1bf26cc9e5bf0cf40126c71139d9cc734efcd8a3",
+      "status": "completed",
+      "url": "https://github.com/osborn-studio/osbornalpha/actions/runs/37404251625",
+      "conclusion": "success"
+    },
+    "candidate_reference": {
+      "status": "pushed in aggregated Alpha PR71 batch",
+      "commit": "01b898d",
+      "osstack_final_task": "task_9c65db64",
+      "verification": "revocation and ingest tests, typecheck and lint passed after audit fixes; full default regression passed before final fixes",
+      "audit": "one verified Claude Opus5.5 audit; trusted grant-version authority and error propagation findings fixed; final host-verified",
+      "remaining": [
+        "authenticated PA reference transport",
+        "trusted reference persistence",
+        "atomic binding_map registration",
+        "request freshness integration"
+      ],
+      "production": "not_changed"
+    },
+    "previous_ci": {
+      "run_id": 37402280693,
+      "head": "0c1ef63",
+      "conclusion": "failure",
+      "cause": "all code/build gates passed; production audit source-map-js high advisory blocked"
+    },
+    "registration": {
+      "status": "candidate pushed; runtime unwired",
+      "commit": "236fd3d",
+      "osstack_task": "task_623dcfe6",
+      "verification": "isolated registration+consumer DB suites, typecheck, lint passed",
+      "audit": "one verified Opus5.5 review; coverage and diagnostic fixes host-verified; expected version authority documented as trusted authenticated PA metadata, acquisition still pending",
+      "production": "not_changed"
+    },
+    "retention_guards": {
+      "status": "candidate pushed; not operational retention policy",
+      "commit": "69fb05e",
+      "osstack_task": "task_044fdabf",
+      "verification": "non-owner DML mutation, truncate, mapping update, trigger disable and replication parameter rejection; consumer compatibility, typecheck and lint passed",
+      "audit": "one verified Opus5.5 review; explicit DDL/parameter privilege boundaries and mapping update regression added; final host-verified",
+      "production": "not_changed"
+    },
+    "protected_access": {
+      "status": "pushed in aggregated candidate batch; not routed",
+      "commit": "40b0f98",
+      "osstack_task": "task_5edf7d22",
+      "verification": "isolated PostgreSQL registration/access: both owner-lock orders, exact mapping, real checkpoint/grant expiry rollback, tombstone and coverage denials; typecheck and lint passed",
+      "audit": "two verified Claude Opus5.5 audits; coverage fixed, protocol canonical identity evidence and concurrency/denial evidence strengthened; final host-verified",
+      "production": "not_changed",
+      "remaining": [
+        "mandatory S4 route integration without nested pool transactions",
+        "authenticated expected-reference authority store",
+        "bounded operation duration and efficient retained history assurance",
+        "operational least privilege and release gates"
+      ]
+    },
+    "same_client_composition": {
+      "status": "pushed in aggregated candidate batch; not routed",
+      "commit": "ee7cba7",
+      "osstack_task": "task_4072ccb1",
+      "verification": "single-connection isolated PG: explicit/RC/clean transaction entry, outer rollback, expiry catch-and-COMMIT forced rollback, transaction escape rejection; typecheck and lint passed",
+      "audit": "verified claude-opus-5-5 composition review; both findings fixed; final host-verified",
+      "production": "not_changed"
+    },
+    "stored_reference_access": {
+      "status": "candidate pushed; not operational authority acquisition",
+      "commit": "9694d9a",
+      "osstack_task": "task_cc385c2a",
+      "verification": "isolated existing-registration lookup, unknown scope/payload, malformed actor, pre-aborted/dirty transaction, expiry rollback and independent tombstone denial; typecheck/lint passed",
+      "audit": "one verified claude-opus-5-5 review; moved resolution under transaction/owner-lock/error boundary and expanded regression evidence; final host-verified",
+      "production": "not_changed"
+    },
+    "registered_import": {
+      "status": "candidate pushed in aggregate; not routed",
+      "commit": "4c1aaf8",
+      "osstack_task": "task_f95f13fe",
+      "full_regression_before_final_fixes": {
+        "passed": 1697,
+        "critical_passed": 65,
+        "critical_skipped": 0,
+        "task": "task_37bb225d",
+        "build": "passed"
+      },
+      "verification": "real S4 runtime import/duplicate, missing registration, approval tampering, re-approved reference/version/watermark mismatch, anchor-integrity and revoked duplicate denial; final typecheck/lint passed",
+      "audit": "one verified claude-opus-5-5 audit; mapping-payload linkage, negative evidence and business error preservation fixed; final host-verified",
+      "production": "not_changed"
+    },
+    "registered_operations": {
+      "status": "candidate pushed in aggregate; not routed",
+      "commit": "375e350",
+      "osstack_task": "task_3be8c743",
+      "verification": {
+        "full_passed": 1697,
+        "critical_passed": 65,
+        "critical_skipped": 0,
+        "targeted": "real status/card exposure; stored mismatch, stale/reset-binding tombstone denial, delayed real exposure rollback and same-key retry",
+        "typecheck": "passed",
+        "lint": "passed",
+        "build": "passed"
+      },
+      "audit": "one verified claude-opus-5-5 audit; negative evidence/real rollback tests added and generic type loss fixed; final host-verified",
+      "production": "not_changed"
+    },
+    "registered_decisions_history_citation": {
+      "status": "candidate pushed; HTTP adoption incomplete",
+      "commit": "2235ad8",
+      "osstack_task": "task_4b7a05af",
+      "verification": {
+        "passed": 1697,
+        "critical_passed": 65,
+        "critical_skipped": 0,
+        "typecheck": "passed",
+        "lint": "passed",
+        "build": "passed",
+        "targeted": "registered decision/CAS/replay, citation/history, stored version integrity, precise stale denial with fresh delayed controls, atomic real mutation rollback"
+      },
+      "audit": "verified claude-opus-5-5 review; source-version binding and failure-cause evidence fixed; final host-verified",
+      "production": "not_changed"
+    },
+    "http_error_contract": {
+      "status": "pushed in aggregate; no route cutover",
+      "commit": "cc59583",
+      "osstack_task": "task_a4e78470",
+      "verification": "S4/S6 real handler table tests plus actual local PostgreSQL guard-to-S4 HTTP; typecheck/lint passed",
+      "audit": "verified claude-opus-5-5 review; split denial vs unresolved causes, added branded error and 500 transaction-contract classification, extended evidence; final host-verified",
+      "inventory": "docs/contracts/revocation-route-cutover.md",
+      "production": "not_changed"
+    },
+    "batch_guard": {
+      "status": "pushed; registered list candidate uses batch guard",
+      "commit": "b7a60be",
+      "osstack_task": "task_636c3edf",
+      "verification": "1-100 unique bounded copied/frozen references; second-binding denial, delayed later check crossing first grant expiry, post-work expiry and coded-error suppression, rollback; existing isolated registration/operations suite and typecheck/lint passed",
+      "audit": "verified claude-opus-5-5 review; authorized-set, bounds and error-disclosure findings addressed; heterogeneous-feed and actual list race coverage tracked as remaining; final host-verified",
+      "remaining": [
+        "heterogeneous feed tombstone/coverage batch acceptance",
+        "actual bounded list and pagination semantics",
+        "feed query/coverage deduplication at production scale"
+      ],
+      "production": "not_changed"
+    },
+    "registered_list": {
+      "status": "candidate pushed; HTTP GET unchanged",
+      "commit": "59f42fe",
+      "osstack_task": "task_f92d41af",
+      "verification": {
+        "passed": 1721,
+        "critical_passed": 65,
+        "critical_skipped": 0,
+        "typecheck": "passed",
+        "lint": "passed",
+        "build": "passed",
+        "targeted": "two actual feed registrations, precise cursor/bounds, absent mapping, later-row corruption and lock-delayed expiry, owner/page isolation, tombstone/pruning"
+      },
+      "audit": "one verified claude-opus-5-5 review; strict cursor validation and missing evidence added; unique constraint proven; final host-verified",
+      "production": "not_changed"
+    },
+    "import_http_prerequisite": {
+      "status": "pushed in aggregate; collection routes adopted",
+      "commit": "e95a83a",
+      "osstack_task": "task_9904c55f",
+      "verification": "real isolated registered import/read/decision errors through S4 HTTP; invalid watermark/parser fixtures; 34 HTTP unit cases, typecheck/lint passed",
+      "audit": "two verified claude-opus-5-5 reviews; missing dependency concerns resolved; unsafe integer test fixture fixed; final host verified",
+      "production": "not_changed"
+    },
+    "protected_ui": {
+      "status": "pushed in aggregate; collection route pagination added; other routes incomplete",
+      "commit": "08e6e9a",
+      "osstack_task": "task_45321dc8",
+      "verification": "11 generation unit tests; real Chromium UI with synthetic mocked HTTP: unavailable vs empty, delayed citation, decision draft retention, pinned full-body retry, saved-with-refresh-failure, 320px layout; typecheck/lint/final build passed",
+      "audit": "two verified claude-opus-5-5 reviews; blocking findings handled; final corrections host-verified",
+      "production": "not_changed",
+      "remaining": [
+        "pagination and authenticated route cutover",
+        "durable unresolved-write recovery across reload",
+        "deeper response schema validation",
+        "S6 evaluation UI and server repeat-exposure review",
+        "broader selection/unmount browser cases"
+      ]
+    },
+    "collection_routes": {
+      "status": "local collection GET/POST adopted; production hard-disabled; draft pushed",
+      "commit": "7ce8167",
+      "osstack_task": "task_01a80cc0",
+      "aggregate_task": "task_2cbe3ff0",
+      "verification": "actual authenticated Next handler + isolated PostgreSQL POST/GET/duplicate/query/denial tests; Chromium synthetic HTTP pagination and failure recovery; full test:db/typecheck/lint/build passed",
+      "audit": "one verified claude-opus-5-5 review; POST/list and UI issues fixed; terminal revoked-row browsing recovery retained as explicit release blocker; final fixes host verified",
+      "production": "not_changed",
+      "release_blockers": [
+        "terminal denied-row archive/index policy with independent metadata authorization",
+        "legacy-row trusted provisioning",
+        "remaining S6/ledger/anchor route adoption",
+        "operational PA trust/roles and production gates"
+      ]
+    },
+    "item_routes": {
+      "status": "pushed in aggregate; candidate S4 routes wired",
+      "commit": "48704f0",
+      "osstack_task": "task_45df9a7b",
+      "verification": "actual five item handlers signed local agent auth/other-owner/strict citation/happy mutation/replay/conflict/stale/tombstone/no-write snapshots and delayed post-entry rollback; production gate tests with zero connections; typecheck/lint/build passed",
+      "audit": "one verified claude-opus-5-5 review; route/production/auth evidence added; malformed signed-session error normalization and real Next network acceptance explicitly remain; final host verified",
+      "production": "not_changed"
+    },
+    "local_session": {
+      "status": "pushed in aggregate",
+      "commit": "301ded3",
+      "osstack_task": "task_d51e7dc7",
+      "integration_task": "task_7bff5307",
+      "verification": "21 parser tests +2 real production gate tests; actual isolated registered-handler session compatibility; typecheck/lint passed",
+      "audit": "verified claude-opus-5-5 review; strengthened duplicate/canonical-bit/boundary/UTF8 evidence; existing fatal decoder confirmed; final test additions host verified",
+      "production": "not_changed"
+    },
+    "observation_report": {
+      "status": "pushed; candidate report/replay implemented; HTTP unchanged",
+      "commit": "31fc654",
+      "osstack_task": "task_245cc5ce",
+      "verification": {
+        "full_passed": 1765,
+        "critical_passed": 65,
+        "critical_skipped": 0,
+        "typecheck": "passed",
+        "lint": "passed",
+        "build": "passed",
+        "targeted": "real report exposure identity, provisioned other-owner/nonexistent denial, stored identity corruption, fresh slow positive and stale exposure rollback; tombstone denial"
+      },
+      "audit": "one verified claude-opus-5-5 review; corruption and real owner evidence added; replay surface explicitly unavailable pending market binding/acceptance; final host verified",
+      "production": "not_changed"
+    },
+    "observation_replay": {
+      "status": "candidate pushed; S6 HTTP/store adoption incomplete",
+      "commit": "713909b",
+      "osstack_task": "task_1f39a595",
+      "verification": "real synthetic frozen markets/evaluation/replay; market observation scope, event hash linkage, consistently rehashed forgery denial, precise exposure artifacts, real other-observation/owner and slow stale rollback; full test:db/typecheck/lint/build passed",
+      "audit": "one verified claude-opus-5-5 review; commit-event binding/exposure/foreign evaluation evidence implemented; final corrections host verified",
+      "production": "not_changed"
+    },
+    "registered_preparation": {
+      "status": "local candidate committed; evaluator internal only; HTTP/store commit unchanged",
+      "commit": "8728b69",
+      "osstack_task": "task_62d2f7b4",
+      "aggregate_task": "task_12eb195a",
+      "verification": "isolated frozen input equality, denied candidate reference and record-kind corruption, existing alternate source identity, owner/stale/source registration checks; full test:db/typecheck/lint/build passed; final fixture type fix targeted reverified",
+      "audit": "two verified claude-opus-5-5 reviews; cross-candidate information-set blocker fixed; second found no confirmed blocker; final source fixture host verified",
+      "production": "not_changed",
+      "push": "pushed in aggregate a5e65bf",
+      "remaining": [
+        "registered evaluator store and commit with session scope/expiry checks",
+        "S6 route adoption and disclosure exposure semantics",
+        "report receipt/event integrity follow-up"
+      ]
+    },
+    "evaluator_session_completion": {
+      "commit": "0153d86",
+      "status": "local committed; registered store remains open",
+      "osstack_task": "task_9b4d5a64",
+      "verification": "full isolated database suite, typecheck/lint/build passed; delayed expiry atomic rollback, fresh SQL-error preservation, expired error suppression, fresh retry, bounded session mutation lock contention",
+      "audit": "verified claude-opus-5-5 review; savepoint and fixture-order findings fixed; existing session-lock migration proven; final host verified",
+      "production": "not_changed",
+      "push": "pushed in aggregate a5e65bf"
+    },
+    "registered_store": {
+      "commit": "830038a",
+      "status": "local candidate; HTTP unchanged; release evidence incomplete",
+      "osstack_task": "task_0fe0f341",
+      "verification": "122s registration plus full DB acceptance, typecheck/lint/build passed; real delayed commit feed/session expiry atomic rollback, scoped retries/CAS and denied-candidate reassignment",
+      "audit": "verified claude-opus-5-5 review; scoped idempotency lookup fixed, evidence extended; remaining release gaps explicit; final host verified",
+      "production": "not_changed",
+      "push": "pushed in aggregate a5e65bf",
+      "remaining": [
+        "S6 route disclosure and real router acceptance"
+      ]
+    },
+    "store_pair_acceptance": {
+      "commit": "a5e65bf",
+      "status": "pushed candidate evidence",
+      "osstack_task": "task_0d9ec93e",
+      "verification": "two approved registered feeds/candidates with four frozen markets; signed consumer state and independent tombstone denial, unaffected exact rows, healthy/revoked collision with positive controls; local acceptance/typecheck/lint passed",
+      "audit": "verified Opus5.5 review; all three evidence findings addressed; final host verified",
+      "production": "not_changed"
+    },
+    "consumer_store_handoff": {
+      "commit": "8e302d1",
+      "status": "both orderings verified locally; production unchanged",
+      "osstack_task": "task_b35beb6e",
+      "verification": "actual registered insert gate, exact owner advisory key and consumer waiter, committed evaluation/ControlEvent/revision, signed feed cursor/inbox, post-revocation replay denial; acceptance/typecheck/lint passed",
+      "audit": "verified Opus5.5 review; cleanup and lock evidence strengthened, reverse ordering tracked; final host verified",
+      "production": "not_changed",
+      "reverse_commit": "787a090",
+      "reverse_osstack_task": "task_01f72212",
+      "reverse_verification": "consumer inbox gate and exact owner lock; prepared runtime commit queued then binding_revoked; complete business snapshots unchanged, signed feed cursor/inbox/revocation checked",
+      "reverse_audit": "verified Opus5.5; fixture ordering/cleanup/wait budget fixed; final host verified",
+      "push": "pushed in aggregate923dda1"
+    },
+    "approved_grant_expiry": {
+      "commit": "2332ece",
+      "status": "local candidate acceptance complete",
+      "osstack_task": "task_25cef927",
+      "verification": "consistently built/approved8s grant vs60s control, both9s real insert delays; four nontransactional witnesses prove all writes ran then exact grant_expired rollback; full business/trust snapshots and positive persisted rows; acceptance/typecheck/lint passed",
+      "audit": "verified Opus5.5 review; evidence gaps fixed, pre-approval manifest extension boundary clarified; final host verified",
+      "production": "not_changed",
+      "push": "pushed in aggregate923dda1"
+    },
+    "s6_report_routes": {
+      "commit": "954b84d",
+      "status": "local read/replay adoption only; mixed-policy endpoint remains release-blocked",
+      "osstack_task": "task_5f461cde",
+      "acceptance_task": "task_57700ee6",
+      "verification": "actual exported Next handlers with signed local cookies and isolated PG, report/replay success+exposure/auth/owner/stale/tombstone/corruption and no-store; all-action configured production gate with zero connections; full database suite passed; final typecheck/lint/build passed",
+      "audit": "verified Opus5.5; S6 error mapping fixed, production bodies strengthened, legacy prepare/exact retry behavior characterized; final host verified",
+      "production": "not_changed",
+      "remaining": [
+        "machine routes and served-router/UI acceptance",
+        "route inter-transaction revocation timing",
+        "shadow-positive prepare acceptance"
+      ],
+      "push": "pushed in aggregate923dda1"
+    },
+    "s6_evaluate_route": {
+      "commit": "07d50e0",
+      "status": "local browser evaluate adopted; prepare and machine routes remain legacy",
+      "osstack_task": "task_6888c304",
+      "full_task": "task_8914ca67",
+      "verification": "actual handler fresh timed commit/exact duplicate/revision conflict, stale/tombstone fresh+retry denial, post-insert stale503 state rollback, cross-observation collision503; full DB suite passed; final acceptance/typecheck/lint/build passed",
+      "audit": "verified Opus5.5; commit-stage/collision evidence extended; savepoint boundary documented; inter-transaction route timing remains follow-up; final host verified",
+      "production": "not_changed",
+      "push": "pushed in aggregate923dda1"
+    },
+    "s6_prepare_display": {
+      "commit": "923dda1",
+      "status": "pushed; all four browser observation actions registered",
+      "osstack_task": "task_7f79d633",
+      "verification": "134s registration+full DB, typecheck/lint/build; prepare exposure atomicity, late stale rollback, exact timestamp/revision/period/artifacts/source checks and market corruption/policy denials",
+      "audit": "verified Opus5.5; policy parity and evidence gaps fixed; inventory semantics explicit; final host verified",
+      "production": "not_changed"
+    },
+    "ci_clock_fix": {
+      "commit": "cfb7cbd",
+      "osstack_final_task": "task_5bb405ac",
+      "verification": "signed contract + registration/list smoke passed143863ms; typecheck/lint passed",
+      "audit": "verified Opus5.5; clock domain and uppercase differential corrected; final host verified; general fixture builder deferred",
+      "production": "not_changed",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-revocation-ci-clock"
+    },
+    "evaluator_disclosure": {
+      "commit": "6aae14d",
+      "push": "pushed in aggregate11876be",
+      "osstack_task": "task_c29567aa",
+      "verification": "158536ms registration+full DB passed; typecheck/lint/build passed; read exposure positive, repeated/benchmark, denied sessions and late feed/session rollback",
+      "audit": "verified Opus5.5; session digest attribution and scope/resolver documentation added; final host verified; savepoint retained with rationale",
+      "production": "not_changed",
+      "remaining": [
+        "shadow-positive and concurrent session revoke disclosure evidence",
+        "owner-wide session scope review"
+      ]
+    },
+    "evaluator_rpc": {
+      "commit": "11876be",
+      "osstack_task": "task_a8c7fbb6",
+      "tests": {
+        "passed": 1770,
+        "critical": 68,
+        "critical_skipped": 0
+      },
+      "verification": "real loopback HTTP conformance, signed consumer/inbox denial, dead sessions and attack headers; typecheck/lint/build passed",
+      "audit": "verified Opus5.5; protocol compatibility and evidence strengthened; final host verified",
+      "production": "not_changed"
+    },
+    "rpc_error_compatibility": {
+      "commit": "cfa9e9c",
+      "push": "pushed in aggregatecbfea31",
+      "osstack_task": "task_95b75faf",
+      "full_task": "task_90207420",
+      "verification": "full isolated DB1781 passed/68 critical/zero skipped; final expanded cause tests,typecheck,lint passed",
+      "audit": "verified Opus5.5; typed exhaustive mapping/cause coverage accepted, legacy business-error and status/retryable semantics documented; final host verified",
+      "production": "not_changed"
+    },
+    "shadow_disclosure": {
+      "commit": "2ca4630",
+      "push": "pushed in aggregatecbfea31",
+      "osstack_task": "task_3350f635",
+      "tests": {
+        "passed": 1789,
+        "critical": 69,
+        "skipped": 0
+      },
+      "verification": "fresh registered synthetic reject lineage;4 helper/socket exposures, full sibling preservation and all-read stale denial; typecheck/lint passed",
+      "audit": "verified Opus5.5; evidence gaps fixed, real-time week-boundary test edge documented; final host verified",
+      "production": "not_changed"
+    },
+    "session_revoker_handoff": {
+      "commit": "68f7f1a",
+      "push": "pushed in aggregatecbfea31",
+      "osstack_task": "task_f903adbf",
+      "tests": {
+        "passed": 1790,
+        "critical": 70,
+        "skipped": 0
+      },
+      "verification": "exact owner lock/runtime waiter; revoker commit leads401/no business rows; known-dead token rejected before held lock; typecheck/lint passed",
+      "audit": "verified Opus5.5; lock evidence, cleanup and exact business snapshots strengthened; final host verified",
+      "remaining": "read-first verified in session_read_first; full session metadata snapshot not covered",
+      "production": "not_changed"
+    },
+    "session_read_first": {
+      "commit": "cbfea31",
+      "osstack_task": "task_5a7f1804",
+      "tests": {
+        "passed": 1791,
+        "critical": 71,
+        "skipped": 0
+      },
+      "verification": "real HTTP read pauses under owner lock; specific revoker queues, one exposure commits then revoke; future obs/market401, exact exposure unchanged; build/typecheck/lint passed",
+      "audit": "verified Opus5.5; cleanup bounds, connection setting isolation and future exposure assertions fixed; final host verified",
+      "production": "not_changed"
+    },
+    "served_browser": {
+      "commit": "ec7391f",
+      "push": "pushed in aggregate c42400e",
+      "osstack_task": "task_0255facd",
+      "verification": "real Next development/isolated PG/Chromium; zero mocked API, pending evaluation/replay/reload/320px/auth/stale recovery/signed revocation; typecheck/lint passed",
+      "audit": "verified Opus5.5; signed event, evidence scope, copied app/process groups fixed; final host verified",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/served-browser-verified",
+      "production": "not_changed",
+      "remaining": "production build/browser; disposed continuation addressed by fa667c4, durable pending writes still open"
+    },
+    "disposed_evaluation_view": {
+      "commit": "fa667c4",
+      "push": "pushed in aggregate c42400e",
+      "osstack_task": "task_96696e01",
+      "verification": "real Next development/PG/Chromium delayed authentic prepare/replay across unmount/remount; no late evaluate/anchor click/download; lost committed response retries exact key and count; typecheck/lint passed",
+      "audit": "verified Opus5.5; retry affordance/key preservation, layout lifecycle and negative evidence fixed; final host verified",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/disposed-browser-final",
+      "production": "not_changed",
+      "remaining": "pending write durability across unmount/reload; production serving/operational gates remain open"
+    },
+    "built_browser": {
+      "commit": "c42400e",
+      "push": "aggregate ec7391f+fa667c4+c42400e",
+      "osstack_tasks": [
+        "task_1a906623",
+        "task_c8d955c3"
+      ],
+      "verification": "built Next start/local PG/Chromium signed registered workflow; interrupted active Chromium cleanup, typecheck/lint passed; build interruption separately passed",
+      "audit": "two verified Opus5.5 reviews; teardown, child-vs-final evidence, listener identity, Chromium group and provenance scope addressed; final host verified",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/built-browser-verified/acceptance-result.json",
+      "production": "not_changed",
+      "remaining": "deployed production runtime not verified; durable pending writes across reload/unmount still open"
+    },
+    "evaluation_journal": {
+      "status": "local uncommitted work in progress; do not overwrite or promote yet",
+      "worktree": "/Volumes/AIMATE_WORK/Developer/CodeX/OsbornAlpha-runtime-preflight",
+      "base": "c42400e",
+      "osstack_task": "task_fe86e7f5",
+      "verification": "real Next/PG/Chromium storage denied -> no dispatch, commit then ack failure -> same key + empty journal, mount recovery, 5s timeout + delayed open close/no dispatch, foreign owner404/anonymous401 and signed revocation context403; typecheck/lint passed",
+      "audit": "second journal Opus5.5 review; distinct server/storage failures, unknown local commit handling and late-open evidence addressed; terminal/corrupt reconciliation still open",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/journal-fault-verified",
+      "production": "not_changed",
+      "remaining": [
+        "damaged-key server fence and compare-before-delete local recovery",
+        "logout retention policy; no automatic TTL purge",
+        "final built-mode acceptance and aggregate commit"
+      ],
+      "known_key_resolution": {
+        "status": "implemented locally; uncommitted",
+        "verification": "1792 fullDB tests,72 critical,zero skipped; real Next browser explicit resolve, lost cancellation reply/retry, late evaluation denied; typecheck/lint passed",
+        "audit": "verified Opus5.5; global key conflict, receipt/cancel contradiction and binding/receipt integrity, distinct browser cancellation error addressed; final host verified",
+        "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/intent-verified-browser"
+      },
+      "queued_resolution": {
+        "status": "both registered-service orderings verified; not HTTP concurrency",
+        "task": "task_5affcca0",
+        "verification": "1794 full DB tests,74 critical,0 skipped;39 migrations;typecheck/lint passed",
+        "audit": "Opus5.5 verified; READ COMMITTED pinned and unique/inside-try trigger cleanup hardened; final host verified. Historical engine independence open.",
+        "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/intent-race-final-db.log"
+      },
+      "historical_receipt": {
+        "status": "implemented locally; uncommitted",
+        "task": "task_37808aa9",
+        "verification": "1810 DB tests,74 critical,0 skipped;39 migrations;typecheck/lint;literal real synthetic row golden plus forbidden evaluator spies",
+        "audit": "verified Opus5.5; literal hash vector, legacy key grammar, stronger engine/adapter spies addressed; final host verified",
+        "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/historical-receipt-final-db.log",
+        "limits": "stored consistency only; not historical mathematical replay, independent tamper proof, or packaged engine upgrade rehearsal"
+      },
+      "cancellation_storage": {
+        "status": "local candidate migration; not applied in production",
+        "task": "task_334602d0",
+        "migration": "20261005165000_evaluation_intent_cancel.sql",
+        "verification": "1814 DB tests,78 critical,0 skipped;40 migrations;typecheck/lint;fresh vs seeded schema rehearsal passed;bad legacy state atomic rollback and readonly preflight tested",
+        "audit": "verified Opus5.5; bounded locks, preflight, bad legacy preservation, immutability and shape/owner scope regressions addressed; final host verified",
+        "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/cancellation-preflight-db.log",
+        "release_gate": "inspect authorized production size/violations and schedule bounded serial migration; no automatic retry or merge"
+      },
+      "internal_fence": {
+        "status": "internal primitive only; NOT exposed to HTTP/browser",
+        "task": "task_95989a69",
+        "verification": "1816 DB tests,80 critical,0 skipped;40 migrations;typecheck/lint;queued both orders, fault rollback, repeat after newer work, orphan/collision/corrupt replay fail closed",
+        "audit": "Opus5.5 verified; rollback and orphan guard addressed; fence-specific shape/index and additional replay negatives remain open before exposure; final host verified",
+        "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/intent-fence-verified-db.log",
+        "remaining": [
+          "full forged replay payload/candidate negative permutations",
+          "durable local recovery key and damaged snapshot CAS",
+          "real browser lost reply/reload/cross-tab acceptance"
+        ],
+        "storage": {
+          "status": "candidate migration implemented locally; not deployed",
+          "migration": "20261005175000_evaluation_intent_fence.sql",
+          "task": "task_0dcdb39b",
+          "verification": "1832 full DB tests,96 critical,0 skipped;41 migrations;typecheck/lint;fresh vs seeded migration rehearsal passed",
+          "audit": "verified Opus5.5; RLS fail-closed preflight, named constraint and missing shape regressions addressed; final host verified",
+          "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/fence-storage-final-db.log"
+        }
+      },
+      "local_recovery": {
+        "status": "Candidate recovery, transport, diagnostic and erase UI integrated and pushed; historical milestone statuses below are superseded by aggregate_verification",
+        "task": "task_a6ecfe1d",
+        "verification": "initial task_e766534a1848 DB tests,96 critical,41 migrations; final real Chromium module cross-tab/reload/CAS and existing served UI acceptance pass;typecheck/lint",
+        "audit": "verified Opus5.5; explicit ack outcomes, confirmed fence token, minimal request projection; unsupported damage retained rather than unsafe sentinel purge",
+        "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/local-recovery-verified-browser",
+        "remaining": [
+          "current-head Linux CI",
+          "wider registered-path/operational/release gates; production remains disabled"
+        ],
+        "opaque_handle": {
+          "status": "implemented locally; not HTTP/UI integrated",
+          "task": "task_fe86e7f5",
+          "verification": "real Chromium held-hash peer deletion/ABA replacement, crypto failure retention, reload, digest mismatch, missing confirmation; served UI regressions/typecheck/lint passed",
+          "audit": "verified Opus5.5; scope/digest/single-use confirmation and nonce-backed ABA protection addressed; actual trusted transport wrapper still open",
+          "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opaque-recovery-final-browser"
+        },
+        "late_completion": {
+          "status": "module fault injection verified; HTTP damaged recovery remains unwired",
+          "task": "task_894e83b5",
+          "verification": "Real Chromium commit-before-timeout, delayed callback delivered after rejection, reload and peer claim retain same key; existing served UI/PG acceptance and cleanup/typecheck/lint passed",
+          "audit": "Verified Opus5.5; both timing/witness gaps fixed; final host verified",
+          "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/late-journal-final-browser"
+        },
+        "quarantine": {
+          "status": "local primitive implemented; UI/retention lifecycle release gates remain",
+          "task": "task_4d5d0468",
+          "verification": "Real Chromium Date/Map/cycles retained; async marker-success abort rolls back original; two peer claims one quarantine; newer record survives ack; third cycle cap preserves original; served UI/PG acceptance cleanup/typecheck/lint passed",
+          "audit": "Verified Opus5.5; row cap and async/race tests addressed; explicit purge/export/privacy lifecycle and classified capacity outcome still open",
+          "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/quarantine-journal-final-browser"
+        },
+        "classified_errors": {
+          "status": "module implemented; UI-specific routing pending",
+          "task": "task_0259a6a3",
+          "verification": "Typed damaged pending/active recovery/damaged marker/full quarantine/unavailable; error sentinel does not leak; unsupported replacement retained and old marker released; real Chromium and served UI/PG cleanup/typecheck/lint pass",
+          "audit": "Verified Opus5.5; both findings addressed; final host verified",
+          "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/journal-errors-verified-browser"
+        },
+        "ui_diagnostics": {
+          "status": "classified read diagnostics implemented; recovery action still unwired",
+          "task": "task_3aa882b2",
+          "verification": "Served UI pending/marker damage and valid recovery-pending explanations, compute disabled, report heading available, raw originals preserved and no sentinel leak/quarantine; cleanup/typecheck/lint pass",
+          "audit": "Verified Opus5.5; latest-load ownership and preservation evidence corrected; exact overlapping-load schedule and capacity UI remain open",
+          "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/journal-ui-final-browser"
+        },
+        "transport": {
+          "status": "candidate helper only; route/UI not integrated",
+          "task": "task_1785c22d",
+          "verification": "Transport tests reject denial/wrong key/scope/observation/invalid reply and timeout, exact minimal fetch projection; Chromium CAS generation key change and existing served UI acceptance/cleanup/typecheck/lint pass",
+          "audit": "Verified Opus5.5 scope and generation binding findings addressed; final host verified",
+          "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/fence-transport-final-browser",
+          "required_server_contract": "fenced response must carry actual authenticated journalScope and observationId; must not echo untrusted caller scope"
+        },
+        "http_integration": {
+          "status": "authenticated route and production-export browser transport integrated; recovery button not enabled",
+          "task": "task_bbc41928",
+          "verification": "Real fence lost committed reply then reload/same-key ack; exact network body action/key only; JSON and Date cases; Date quarantine retained; each fence once revision; foreign same-key/anonymous and revoked owner old+new key deny without mutation; cleanup/typecheck/lint pass",
+          "audit": "Verified Opus5.5: denial evidence fixed; blanket JSON quarantine rejected in favor of documented bounded-snapshot disposal after confirmation; Date retention acceptance added; final host verified",
+          "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/fence-route-final-browser"
+        },
+        "recovery_action": {
+          "status": "candidate user-confirmed UI implemented; not deployed",
+          "task": "task_ad0d788b",
+          "verification": "Real UI cancellation preserves pending/no marker and server revision; accepted recovery uses real fence and clears matching local state; full quarantine no fence mutation or repeated confirmation control; served browser/PG cleanup/typecheck/lint pass",
+          "audit": "Verified Opus5.5; count TDZ test bug and full-capacity confirmation loop fixed; final host verified",
+          "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/recovery-action-final-browser"
+        },
+        "quarantine_erase": {
+          "status": "explicit scoped erase primitive implemented; confirmation UI pending",
+          "task": "task_4c6fd74b",
+          "verification": "Count-only private single-use selection, exact key-set CAS, stale set refusal, async delete rollback, other scope preserved, pending damage retained, active/damaged marker denied; Chromium/served UI/PG cleanup/typecheck/lint pass",
+          "audit": "Verified Opus5.5; destructive-selection binding and failure evidence addressed; final host verified",
+          "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/quarantine-erase-final-browser"
+        },
+        "quarantine_erase_ui": {
+          "status": "candidate explicit erase/lifecycle disclosure implemented; not deployed",
+          "task": "task_dd801282",
+          "verification": "Awaited cancel preserves copies/pending/revision; selected-set peer change refused with report retained/count refreshed; accepted erase preserves pending and server revision; served Chromium/PG cleanup/typecheck/lint pass",
+          "audit": "Verified Opus5.5 failure routing/dialog issues fixed; final host verified",
+          "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/quarantine-erase-ui-verified-browser",
+          "policy": "local only, no arbitrary clone export/upload, logout retains copies and unresolved work; explicit irreversible selected-set deletion only"
+        },
+        "aggregate_verification": {
+          "status": "full DB and final built browser passed; aggregate commit pushed",
+          "db_task": "task_1e8f7dff",
+          "browser_task": "task_850f81b6",
+          "verification": "1861 full DB tests,96 critical,0 skipped,41 migrations; built Next/PG/Chromium and cleanup,typecheck/lint passed; both same-instance cross-id controls and positive guard-removal mutants passed",
+          "audit": "Verified Opus5.5 source review: sound design; host execution closes missing run evidence. Same-id counter independence and route-handler failure diagnostics are limited coverage, not claimed. Final whitespace-only test cleanup and docs after acceptance.",
+          "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/journal-instance-built-browser",
+          "commit": "4c20914ac6b9e324d540c18d33a9f1f5bf9ca65d"
+        },
+        "ci_contract_correction": {
+          "status": "pushed",
+          "tasks": [
+            "task_55632f8c",
+            "task_8176f52c",
+            "task_52707e48"
+          ],
+          "failed_repro_tasks": [
+            "task_028682c3",
+            "task_065486b7",
+            "task_bb76612b"
+          ],
+          "verification": "registration, list, retention, typecheck/lint pass; cross-key stale/revoked/expired-session/tombstone denial; counts/state preservation; runtime unchanged",
+          "audit": "two verified Opus5.5 reviews; direct-store negative controls and explicit freshness added; final additions host verified",
+          "commit": "4da37c859d482a7a3b3f49122078c0f12f634041",
+          "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-registration-collision-final/disposition.md"
+        }
+      }
+    },
+    "registered_market_freeze": {
+      "status": "aggregated with handoff/CLI and pushed",
+      "task": "task_211a9a82",
+      "initial_failed_task": "task_d26104e8",
+      "verification": "real PG positive/duplicate, stale/revoked same/new key, late insert rollback, candidate corruption, ticker/id/owner/conflict and tombstone; typecheck/lint/diff pass",
+      "audit": "verified Opus5.5; existing candidate consistency confirmed with new tests, signature/runtime synthetic-only; final host verified",
+      "remaining": [
+        "current-head CI",
+        "remaining registered ledger/arm/anchor and terminal/archive/index integration",
+        "operational/production admission"
+      ],
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/registered-market-freeze-final.log"
+    },
+    "registered_handoff_freeze": {
+      "status": "implemented synthetic-only; local operator CLI adopted; not deployed",
+      "task": "task_fc099b63",
+      "failed_tasks": [
+        "task_eb1b126b",
+        "task_70fb2ffd"
+      ],
+      "verification": "1861 full DB tests,96 critical,zero skips,41 migrations; actual local CLI first write one market/control row, duplicate, stale/revoked denial, nonlocal/query/bad directory rejection, real flag cannot admit nonsynthetic bundle; typecheck/lint/diff pass",
+      "audit": "verified Opus5.5; guard and positive CLI coverage added; branded revocation errors classified; child NODE_ENV explicit; final host verified",
+      "commit": "0c1ef633cb2dadf2110aa77c09e43c595a18a59b",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/registered-market-final-acceptance.log"
+    },
+    "dependency_patch": {
+      "task": "task_cb787a7c",
+      "status": "pushed",
+      "versions": {
+        "ajv": "8.20.0",
+        "source-map-js": "1.2.2"
+      },
+      "verification": "1861 DB tests,96critical,41migrations; built browser cleanup/typecheck/lint pass; production audit0; bounded offset check pass; exact lock diff and registry integrity verified",
+      "remaining_dev_audit": {
+        "high": 8,
+        "moderate": 2,
+        "scope": "Tailwind3 and lint chains; no force major updates or suppression"
+      },
+      "audit": "verified Opus5.5; disposition records no exhaustive-schema/CSS-byte/signature attestation; host verification",
+      "commit": "1bf26cc9e5bf0cf40126c71139d9cc734efcd8a3"
+    },
+    "registered_arm_plan": {
+      "status": "audited candidate contract; bridge design required before implementation",
+      "task": "task_c1731699",
+      "file": "docs/contracts/registered-arm-report-plan.md in Alpha runtime-preflight worktree",
+      "findings": [
+        "ledger ownership does not bind thesis/week/arm to S4 observation",
+        "raw latest evaluation selection lacks bounded provenance/integrity acceptance"
+      ],
+      "disposition": "accept restrictive whole-report eligibility and bounded raw receipt validation; reject contiguous revisions because fences consume revisions",
+      "next": "Validate existing Observation -> S4 Decision -> ChangeCard thesis lineage plus referenced label period; ResearchCard is distinct namespace. Settle repeated thesis/week/arm and week alignment before disclosure.",
+      "runtime_changed": false
+    },
+    "arm_structural_gate": {
+      "status": "local unused pure gate; no authorization or runtime adoption",
+      "task": "task_379e642c",
+      "tests": 6,
+      "verification": "focused tests,typecheck,lint,diff pass",
+      "audit": "verified Opus5.5; canonical IDs already enforced, single-read fields and research_card_id namespace corrected; final host verified",
+      "files": [
+        "src/lib/research/s6/arm-eligibility.ts",
+        "src/lib/research/s6/arm-eligibility.test.ts"
+      ],
+      "remaining": "registered lineage resolver, bounded receipt integrity, whole-report exposure/freshness transaction and CLI acceptance"
+    },
+    "arm_lineage_gate": {
+      "status": "local unused pure checker; no runtime authorization or deployment",
+      "task": "task_4328af3c",
+      "tests": "14 focused including structural gate",
+      "verification": "typecheck/lint/diff pass",
+      "audit": "verified Opus5.5; action relabeling fixed, namespaces documented, explicit reused revision regression; final host verified",
+      "remaining": [
+        "real writer JSONB round-trip acceptance",
+        "ResearchCard and ledger provenance",
+        "schema/version and repeated arm semantics",
+        "registered bounded report transaction and receipt/exposure/freshness validation"
+      ],
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-lineage/disposition.md"
+    },
+    "arm_lineage_writer_acceptance": {
+      "status": "local synthetic actual legacy writer acceptance; no registered runtime caller",
+      "task": "task_6276c793",
+      "initial_failed_task": "task_32d6ac25",
+      "verification": "1876 tests,97critical,13suites,zero skips,41migrations,PG17.10 stopped,typecheck/lint/diff pass",
+      "audit": "verified Opus5.5; targeted card hash negative and actual shadow positive added; final host verified",
+      "correction": "buildCards creates fresh ThesisRevision, previous_revision_id links history; prior host reuse claim was wrong",
+      "remaining": [
+        "persisted ResearchCard/ledger provenance and canonical date projection",
+        "supersession and cohort semantics",
+        "registered aggregate transaction, receipts, exposure rollback and CLI acceptance"
+      ],
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-lineage-db/disposition.md"
+    },
+    "arm_cohort_admission": {
+      "status": "inactive restrictive gate; current weekly writers cannot produce eligible full cohort",
+      "task": "task_5d9acd97",
+      "verification": "focused eligibility,lineage,legacy report,typecheck,lint,diff pass",
+      "audit": "verified Opus5.5; multi-card refusal and missing writer links explicitly tested/documented",
+      "remaining": "Prospective confirmed arm-to-observation capture and temporal/exposure ordering; persisted routing projection; registered report transaction",
+      "production": "unchanged"
+    },
+    "arm_prerequisite_checkpoint": {
+      "commit": "f242f0a",
+      "status": "local committed,not pushed,inactive",
+      "task": "task_9648ebd3",
+      "verification": "1880tests,97critical/13suites,zero skips,41migrations,PG17.10 stopped,typecheck/lint/diff",
+      "audit": "verified Opus5.5; nonhuman/nonindependent baseline refusal and prior_label_id naming fixed; final host verified",
+      "remaining": "prospective arm/observation bridge, registered report transaction; no usable registered cohort today"
+    },
+    "arm_routing_read": {
+      "status": "local internal prerequisite,unused by runtime",
+      "task": "task_838a6466",
+      "verification": "1881tests,98critical/13suites,zero skips,41migrations,PG17.10 stopped,typecheck/lint/diff",
+      "audit": "verified Opus5.5; cross-since observation reuse and persisted overflow regressions fixed; final host verified",
+      "remaining": "trusted prospective arm capture,ResearchCard provenance,registered aggregate transaction",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-routing/disposition.md"
+    },
+    "arm_evaluation_batch": {
+      "status": "local inactive integrity helper; no history completeness guarantee",
+      "task": "task_67b15a3d",
+      "verification": "1881tests,98critical/13suites,zero skips,41migrations,PG17.10 stopped,typecheck/lint/diff",
+      "audit": "verified Opus5.5; renamed highestInBatch, explicit loader completeness obligation, actual fence gaps and control mutations; final host verified",
+      "remaining": [
+        "complete locked query adapter and omission tests",
+        "distinct valid rows duplicate revision mutation",
+        "prospective arm bridge and registered report activation"
+      ],
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-evaluations/disposition.md"
+    },
+    "arm_evaluation_read": {
+      "status": "internal bounded reader implemented,local checkpoint only",
+      "commit": "d199b6b",
+      "task": "task_3305ac17",
+      "verification": "1881tests,98critical/13suites,zero skips,41migrations,PG17.10 stopped,typecheck/lint/diff",
+      "audit": "verified Opus5.5 no source blocker; loader orphan/linkage rollback and100/overflow evidence added,final host verified",
+      "remaining": "prospective arm capture,ResearchCard provenance,aggregate registered grants/freshness/exposure,CLI adoption",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-evaluation-read/disposition.md"
+    },
+    "prospective_arm_capture_contract": {
+      "status": "audited implementation contract only,not implemented",
+      "task": "task_1ce8975a",
+      "file": "docs/contracts/prospective-arm-capture.md in Alpha runtime-preflight",
+      "audit": "verified Opus5.5; slot/card mismatch, exposure bypass and timing/action semantics addressed in contract; final host edits",
+      "finding": "current evaluateObservation computes descriptive price return, not direction-aware decision payoff",
+      "next": "versioned action/payoff protocol with synthetic evaluator conformance before enrollment schema/runtime",
+      "production": "unchanged"
+    },
+    "arm_payoff_protocol": {
+      "status": "local inactive pure long/cash protocol; interrupted work resumed",
+      "task": "task_d861f088",
+      "previous_task": "task_2e02305c",
+      "verification": "4focused tests,typecheck/lint/diff pass",
+      "audit": "verified Opus5.5; exported computeAlpha rounding and negative benchmark validation added; final host verified",
+      "remaining": "authenticated immutable plan/enrollment schema,fixed anchor and registered evaluator/report integration",
+      "production": "unchanged",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-payoff/disposition.md"
+    },
+    "arm_plan_schema": {
+      "status": "inactive pure wire schema/payoff prerequisites,local checkpoint only",
+      "commit": "cc8b3dd",
+      "task": "task_8590f9b8",
+      "initial_failed_task": "task_a82d00a3",
+      "verification": "10 focused tests/2suites,typecheck/lint/diff pass; no DB/full-suite rerun",
+      "audit": "verified Opus5.5; hash regex fixed, shared exact-object and Proxy refusal, all digest binding/boundary mutations; final host verified",
+      "remaining": "append-only enrollment event/state contract,authenticated confirmation/exposure,DB uniqueness/RLS/idempotency,immutable observation construction,registered report adoption",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-plan-schema-20261006-0854/disposition.md",
+      "production": "unchanged",
+      "remote_pr71": "draft1bf26cc unchanged; local cc8b3dd/f242f0a/d199b6b unpushed"
+    },
+    "arm_plan_recovery": {
+      "status": "inactive pure verifier; checkpoint434b61e",
+      "task": "task_57161db4",
+      "initial_task": "task_26771cd8",
+      "verification": "16focused tests/2suites,typecheck/lint/diff pass; no DB/full-suite rerun",
+      "audit": "verified Opus5.5 no blocker; accepted canonical builder/error classification and focused mutations; final host verified",
+      "remaining": "trusted freeze-event resolution,append-only state/DB constraints and authenticated commands,registered freshness/report",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-plan-recovery-20261006-0924/disposition.md",
+      "production": "unchanged",
+      "remote_pr71": "open draft1bf26cc unchanged; no push/Actions"
+    },
+    "arm_enrollment_ordering": {
+      "status": "inactive pure ordering gate,local checkpoint434b61e includes previous recovery changes",
+      "task": "task_580b856b",
+      "initial_failed_task": "task_bc71e892",
+      "verification": "19focused tests/3suites,typecheck/lint/diff; no DB/full-suite rerun",
+      "audit": "verified Opus5.5; distinct invalid_transition/terminal_state and typed reason/deadline visibility obligations accepted; final host verified",
+      "remaining": "append-only event persistence/complete replay validation,DB uniqueness/RLS/idempotency,authenticated owner commands/exposure,registered report",
+      "production": "unchanged",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-state-20261006-0954/disposition.md",
+      "remote_pr71": "open draft1bf26cc unchanged,no push/Actions"
+    },
+    "arm_refusal_storage_prototype": {
+      "status": "isolated refusal-only prototype,held outside deployable migrations,local checkpoint618354e",
+      "task": "task_aa5f967c",
+      "failed_tasks": [
+        "task_fe6b9e2d",
+        "task_a2f7a460"
+      ],
+      "previous_success": "task_7707488d used42migration-path scripts before final admission hold",
+      "verification": "1901tests99critical/13suites0skip,41deployable migrations plus explicitly applied isolated prototype,ownedPG17.10 stopped,typecheck/lint/diff",
+      "audit": "two verified Opus5.5 audits; narrowed reason/terminal scope,server timestamp column grants/canonical checks,held SQL outside migration chain; final fixes host verified",
+      "limitations": [
+        "no full event journal,actor/origin payload or authenticated commands",
+        "hashes format-only; complete replay,source/security/thesis checks and observation reservations absent",
+        "unique key refusal does not supply persisted-response idempotency",
+        "correct-claim cross-owner FK and exhaustive negatives remain coverage follow-up"
+      ],
+      "production": "unchanged,no migration/route/flag activation",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-storage-final-20261006-1024/disposition.md",
+      "remote_pr71": "draft1bf26cc unchanged,no push/Actions"
+    },
+    "arm_refusal_storage_negative_acceptance": {
+      "status": "aggregated local checkpoint c07b245; refusal-only prototype held outside deployable migrations",
+      "task": "task_50b2ed7b",
+      "previous_task": "task_421b6bac",
+      "verification": "1901tests99critical/13suites0skip,41deployable migrations plus explicitly isolated prototype,ownedPG17.10 stopped,typecheck/lint/diff",
+      "audit": "verified Opus5.5; DB-clock margins/positive controls and dead previous-hash branch fixed; final host verified",
+      "coverage": "actual correct-claim named cross-owner FKs,actual API INSERT denial,bounded JSON/event negatives with unique-key masking avoided",
+      "remaining": "full typed event/actor/origin and complete replay contract,digest/source authority,observation reservations,persisted responses; no full journal/runtime completion",
+      "production": "unchanged",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-storage-negatives-20261006-1054/disposition.md",
+      "remote_pr71": "draft1bf26cc unchanged,no push/Actions"
+    },
+    "arm_journal_contract": {
+      "status": "implementation contract only, local checkpoint c07b245; runtime absent",
+      "tasks": [
+        "task_de82b519",
+        "task_8280150e"
+      ],
+      "audit": "two verified isolated Opus5.5 reviews; all five finding groups addressed; final host corrections not third-reviewed",
+      "decisions": "single v2 genesis; typed owner-global exact-byte replay; terminal actor matrix; journaled unique generation reservation/completion; closed multi-purpose approval bundle",
+      "verification": "git diff --check; prior storage acceptance task_50b2ed7b unchanged (1901 tests/99 critical/13 suites); no new full-suite run for document batch",
+      "remaining": "new v2 wire/parser/replay, versioned producer purpose approvals, full SQL origins/reservations/responses and authenticated command integration",
+      "production": "unchanged; no paid generation or dormant capability enabled",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-journal-contract-final-20261006-1124/disposition.md",
+      "remote_pr71": "open draft1bf26cc unchanged; local c07b245 unpushed; no new Actions"
+    },
+    "arm_journal_wire": {
+      "status": "aggregated local checkpoint55e84e6; inactive prerequisite",
+      "task": "task_a4fb7d62",
+      "initial_task": "task_c0ed4e67",
+      "audit_task": "task_39d59f13",
+      "failed_task": "task_17fa4fb6",
+      "verification": "19 focused tests/3 suites,typecheck/lint/diff; no DB/full suite rerun",
+      "audit": "verified Opus5.5; defensive ref coercion checks, canonical/type binding tests and discriminated payloads accepted; final host verified",
+      "remaining": "v2 genesis schema,complete bounded replay with trusted head/typed origins,full SQL persistence and authenticated commands/source bundle",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-journal-wire-20261006-1154/disposition.md",
+      "production": "unchanged; no endpoint/worker/flag activation",
+      "remote_pr71": "unchanged open draft1bf26cc; no push/Actions"
+    },
+    "arm_journal_integrity": {
+      "status": "inactive structural bounded replay only, local checkpoint55e84e6",
+      "task": "task_26df503c",
+      "audit_task": "task_ff5c85d2",
+      "failed_tasks": [
+        "task_43d56732",
+        "task_2960d680"
+      ],
+      "verification": "32 focused tests/5 suites,typecheck/lint/diff; no DB/full suite rerun",
+      "audit": "verified isolated Opus5.5; distinct fixtures/artifact IDs,transition error order/trusted-head truncation checks,bounded array/object preflight accepted; final host verified",
+      "remaining": "v2 genesis wire and trusted loader,typed origin/actor/permission/deadline/exposure authority,full SQL persistence and authenticated commands",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-journal-integrity-20261006-1224/disposition.md",
+      "production": "unchanged; no route/worker/flag activation",
+      "remote_pr71": "open draft1bf26cc unchanged; local55e84e6 unpushed; no Actions"
+    },
+    "arm_source_bundle": {
+      "status": "aggregated local checkpoint b53ca3b; inactive prerequisite",
+      "task": "task_6b3064de",
+      "initial_task": "task_d8b7b68a",
+      "audit_task": "task_a98f96b3",
+      "verification": "38 focused tests/6 suites,typecheck/lint/diff; no DB/full suite rerun",
+      "audit": "verified isolated Opus5.5; unmasked processor boundaries,all grant ID/hash uniqueness pairs and mapping semantics handled; final host verified",
+      "remaining": "new versioned producer approvals/authorizer,v2 genesis and frozen intent binding,trusted owner/workspace/source/grant resolution and current guard/replay permission",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-source-bundle-20261006-1254/disposition.md",
+      "production": "unchanged; structural parsing authorizes no processing",
+      "remote_pr71": "unchanged open draft1bf26cc; no push/Actions"
+    },
+    "arm_v2_genesis": {
+      "status": "inactive exact v2 genesis integrity schema, local checkpointb53ca3b",
+      "task": "task_aae15d81",
+      "initial_task": "task_e6eda00c",
+      "audit_task": "task_fe0e2ca5",
+      "verification": "45 focused tests/7 suites,typecheck/lint/diff; no DB/full suite rerun",
+      "audit": "verified Opus5.5; cross-object UUID disjointness/78 alias tests,pinned independent canonical/digest vectors,full source_bundle intent/calendar naming/server-derived times handled; final host verified",
+      "remaining": "trusted owner/type/hash genesis loading,actor/origin/calendar/source approvals,full event authority/SQL persistence and confirmed commands",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-genesis-20261006-1324/disposition.md",
+      "production": "unchanged; no route/worker/flag activation",
+      "remote_pr71": "open draft1bf26cc unchanged; localb53ca3b unpushed; no new Actions"
+    },
+    "arm_stored_snapshot_integrity": {
+      "status": "inactive already-loaded structural binder only, local checkpointf58f511; no SQL loader",
+      "task": "task_a41d8e07",
+      "initial_task": "task_ab9b4c72",
+      "audit_task": "task_d38094d8",
+      "failed_task": "task_d10d185a",
+      "verification": "52 focused tests/8 suites,typecheck/lint/diff; no DB/full suite rerun",
+      "audit": "verified Opus5.5; principal/object namespace separation,auth/actor identity aliases and shared allocation table handled; final host verified",
+      "remaining": "authenticated owner-locked SQL loading,typed origin/current source/calendar/deadline authority,full persistence and confirmed command integration",
+      "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-arm-stored-integrity-20261006-1354/disposition.md",
+      "production": "unchanged; no route/worker/flag activation",
+      "remote_pr71": "open draft1bf26cc unchanged; localf58f511 unpushed; no new Actions"
+    }
+  },
+  "pa_revocation_producer": {
+    "worktree": "/Volumes/AIMATE_WORK/Developer/CodeX/Osborn-PA-revocation-producer",
+    "branch": "codex/revocation-producer",
+    "commit": "b4af8e0",
+    "pr": "https://github.com/osborn-studio/osborn-pa/pull/94",
+    "ci": {
+      "status": "passed",
+      "commit": "b4af8e0",
+      "run_ids": [
+        37224546529,
+        37224546526
+      ]
+    },
+    "osstack_final_task": "task_6026df32",
+    "verification": "isolated PA SQL, cross-session rollback/visibility/contention, immutable controls and deferred consistency; fresh signed PA page applied/replayed in isolated Alpha DB",
+    "audit": "two Opus5.5 reviews; seven groups of findings handled; final fixes host verified",
+    "production": "not_changed",
+    "scoped_reader": {
+      "status": "pushed in aggregated PR94 batch",
+      "osstack_task": "task_2d908aeb",
+      "verification": "dedicated non-superuser definer; authenticated role/OID scope; full fixture database privilege inventory; forged JWT denied; PA to Alpha conformance passed",
+      "production": "not_changed",
+      "commit": "d52f202",
+      "audit": "two verified Opus5.5 reviews; two evidence gaps fixed; second review no blockers; final regression additions host-verified"
+    },
+    "previous_ci": {
+      "status": "passed",
+      "commit": "8da4258",
+      "run_ids": [
+        37220751679,
+        37220751531
+      ]
+    },
+    "privilege_inventory": {
+      "status": "candidate pushed; not production readiness",
+      "commit": "954dd29",
+      "osstack_task": "task_02828d44",
+      "audit": "Opus5.5 three findings: column ACL and explicit system/large-object access fixed; wrapper semantics explicitly outside report per reviewer alternative; final host-verified",
+      "verification": "privilege drift negative fixtures and PA/Alpha isolated cross-repository acceptance passed",
+      "excluded": [
+        "stored function semantic attestation",
+        "system PUBLIC ACL baseline",
+        "future default ACL",
+        "cross-database access",
+        "operational provisioning/authentication"
+      ],
+      "production": "not_changed"
+    },
+    "export_reference": {
+      "status": "pushed in aggregated PA PR94 batch",
+      "osstack_task": "task_c5f6a523",
+      "verification": "isolated invoker/RLS/unique constraints/null/personal/withdrawal/INSERT revoked scope tests plus existing PA/Alpha conformance",
+      "production": "not_changed",
+      "commit": "8da4258",
+      "audit": "two verified Opus5.5 reviews; RLS negative existence and INSERT-revoked capture fixed; uniqueness proven from existing migrations; watermark, conservative policy-only gate and independent guard tests added; final host verified",
+      "remaining": [
+        "payload authentication and metadata transport",
+        "Alpha import registration",
+        "operational export permissions",
+        "human consent/configuration verification"
+      ]
+    }
+  },
+  "cross_repository_export_acceptance": {
+    "status": "pushed in aggregated PA94/Alpha71 batch",
+    "alpha_commit": "f6537fa",
+    "pa_commit": "b4af8e0",
+    "osstack_task": "task_c39ac8f5",
+    "verification": "PA actual reference/config/pages through approved synthetic Alpha pack, registration, source withdrawal, original and repackaged denial; TZ Asia/Shanghai, typecheck, lint, bounded runner process-tree test passed",
+    "audit": "two verified Opus5.5 reviews; findings fixed or schema-boundary clarified; final host-verified",
+    "production": "not_changed",
+    "remaining": [
+      "deployed authentication/authority transport",
+      "operational credentials",
+      "request-path mandatory mapping/freshness",
+      "efficient durable retention/recovery"
+    ]
+  },
+  "pr_snapshot_20261006_1354": {
+    "pa93": "OPEN non-draft174de64 unchanged",
+    "pa94": "OPEN draftb4af8e0 unchanged",
+    "alpha69": "OPEN draft4e6ef46 unchanged",
+    "alpha70": "OPEN non-draft80ae247; status correction to historical draft descriptions; updatedAt2026-10-04T13:57:39Z,not newly transitioned this run; no merge",
+    "alpha71": "OPEN draft1bf26cc unchanged"
+  },
+  "quote_inventory_batch": {
+    "as_of": "2026-10-06T14:37:36.005451+00:00",
+    "inventory_task": "task_857da99f",
+    "opus_task": "task_b3888d9d",
+    "final_task": "task_1a71c152",
+    "tests_passed": 6,
+    "tests_failed": 0,
+    "logs_read": 20,
+    "conclusions": {
+      "success": 16,
+      "failure": 4
+    },
+    "events": {
+      "schedule": 20
+    },
+    "range_start": "2026-10-02T15:06:16Z",
+    "range_end": "2026-10-06T09:23:41Z",
+    "categories": {
+      "timeout": 0,
+      "dns": 0,
+      "http": 0,
+      "source_selection": 4,
+      "stale": 0
+    },
+    "evidence": "/Volumes/AIMATE_WORK/PrivateVerification/quote-20261006-1424-corrected/summary.json",
+    "raw_logs_outside_git": true,
+    "root_cause_verified": false,
+    "production_changed": false,
+    "actions_triggered": false,
+    "pushed": false,
+    "preferred_source_failures_with_available_fallback": 4,
+    "limitations": [
+      "Latest20 existing runs span multiple days, not a continuous24h observation",
+      "Four failed probes have meta.failed=0, stale=0 and non-Wind selected sources for both symbols; source degradation, not established outage",
+      "No transport diagnostic matches is not proof of absence",
+      "Final audit fixes host verified, not second reviewed"
+    ]
+  },
+  "quote_transport_batch": {
+    "as_of": "2026-10-06T14:58:42.754665+00:00",
+    "worktree": "/Volumes/AIMATE_WORK/Developer/CodeX/OsbornAlpha-runtime-preflight",
+    "commit": "f50beeb",
+    "initial_task": "task_8ee03fb2",
+    "opus_task": "task_cde8eac7",
+    "final_task": "task_7237e11f",
+    "verification": "five focused quote suites, typecheck, lint and diff passed; zero verifier issues",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-quote-transport-20261006-1454/disposition.md",
+    "retry_bound": {
+      "http_attempts": 2,
+      "attempt_ms": 25000,
+      "total_ms": 50000,
+      "retry_after": "minimum, refuse if it exceeds remaining budget"
+    },
+    "scope": "client transport only; server/provider retry multiplication remains open",
+    "audit": "cleanup and missing fixtures accepted; lost Promise.race handlers claim disproved with standalone late-rejection control and cooperative-abort tests; final fixes host verified, not re-reviewed",
+    "production_changed": false,
+    "actions_triggered": false,
+    "pushed": false,
+    "remote_pr71": "open draft1bf26cc"
+  },
+  "quote_server_budget_batch": {
+    "as_of": "2026-10-06T15:28:44.462193+00:00",
+    "commit": "326c8b4",
+    "initial_task": "task_56afa7eb",
+    "initial_status": "route expectation failed after signal signature addition; resolved",
+    "opus_task": "task_6b10e3b1",
+    "final_task": "task_efe607e6",
+    "verification": "six focused quote suites, typecheck/lint/diff pass; zero verifier issues",
+    "hard_budget_ms": 20000,
+    "gateway_wait_ms": 5000,
+    "ticker_soft_budget_ms": 14000,
+    "paid_wrapper_max_attempts": 1,
+    "scope": "await/cancellation/dispatch guard only; TWSE/Tushare inner operations and provider Retry-After remain open",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-quote-server-budget-20261006-1524/disposition.md",
+    "production_changed": false,
+    "pushed": false,
+    "actions_triggered": false,
+    "remote_pr71": "open draft1bf26cc"
+  },
+  "twse_cancellation_batch": {
+    "commit": "fe2d491",
+    "interrupted_batch": "2026-10-06T15:54",
+    "resumed_batch": "2026-10-06T16:24",
+    "initial_task": "task_5fcc7576",
+    "opus_task": "task_d768769b",
+    "final_task": "task_410d8652",
+    "verification": "eight focused suites, typecheck/lint/diff success with0 verifier issues; nine provider regressions plus route forwarding",
+    "audit": "all3 accepted, final fixes host verified not second-reviewed",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-twse-cancellation-20261006-1624/disposition.md",
+    "scope": "TWSE quote signal,4s miss fetch/body await deadline, preserve module hits; daily/universe untouched",
+    "limitations": [
+      "TWSE timeout misses preserve null contract: route labels empty, no enriched timeout outcome",
+      "Next Data Cache and shared module cache freshness policy unchanged",
+      "concurrent miss dedup not implemented",
+      "Tushare cached cancellation and provider Retry-After remain open",
+      "no individual guard mutation harness run"
+    ],
+    "production_changed": false,
+    "actions_triggered": false,
+    "pushed": false
+  },
+  "tushare_deadline_batch": {
+    "commit": "bc8b953",
+    "initial_task": "task_cdcbde1e",
+    "opus_task": "task_5ad42030",
+    "final_task": "task_c23f55c9",
+    "verification": "nine focused suites/typecheck/lint/diff pass0 verifier issues; seven new tests including real localhost undici stalled-body release",
+    "scope": "owned8s low-level Tushare fetch+body deadline, all consumers; no per-caller shared-cache abort",
+    "audit": "three minor findings accepted; final fixes host verified not second-reviewed",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-tushare-deadline-20261006-1654/disposition.md",
+    "limitations": [
+      "route may abandon at2.5s while cache-owned request runs up to8s",
+      "does not reverse paid work or cancel all shared subscribers",
+      "provider Retry-After and shared cache freshness/dedup remain open"
+    ],
+    "production_changed": false,
+    "external_provider_called": false,
+    "actions_triggered": false,
+    "pushed": false
+  },
+  "probe_quality_batch": {
+    "commit": "1fa7424",
+    "initial_task": "task_b14b3090",
+    "opus_task": "task_ac80b292",
+    "final_task": "task_f558702d",
+    "tests_passed": 9,
+    "verification": "Python negatives plus actual gateway shell with stub curl, py_compile/diff0 issues",
+    "scope": "D3.3 classification prerequisite and candidate workflow integration; no schedule/probe changes executed",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-probe-quality-20261006-1724/disposition.md",
+    "audit": "3 findings accepted; final edits/workflow integration host verified not second-reviewed",
+    "limitations": [
+      "no independent timestamp/calendar freshness verification",
+      "dedup/recovery open",
+      "no hosted Actions or production acceptance",
+      "D3.4 continuous24h ordinary schedule unverified"
+    ],
+    "production_changed": false,
+    "external_provider_called": false,
+    "actions_triggered": false,
+    "pushed": false
+  },
+  "quote_cron_evidence_batch": {
+    "commit": "5dd562a",
+    "initial_task": "task_f6a42918",
+    "opus_task": "task_42e6a301",
+    "final_task": "task_3cfbf3b0",
+    "route_tests_passed": 18,
+    "verification": "route/observability focused tests, typecheck/lint/diff0 issues",
+    "scope": "authoritative exact-count and returned-row equality <=10000 plus10001 sentinel before evaluation/persistence/delivery",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-quote-cron-evidence-20261006-1754/disposition.md",
+    "audit": "2 findings accepted; final fixes host verified not second-reviewed",
+    "deployment_gates": [
+      "isolated query plan/performance for15-minute range",
+      "verify authoritative count and server cap semantics",
+      "exact-count can add scanned-row/I/O cost; no production stress"
+    ],
+    "production_changed": false,
+    "alerts_sent": false,
+    "actions_triggered": false,
+    "pushed": false
+  },
+  "alert_delivery_truth_batch": {
+    "commit": "d00bae8",
+    "initial_task": "task_de46da5c",
+    "opus_task": "task_cdf72101",
+    "failed_followup_task": "task_67af0e02",
+    "final_task": "task_71b9e9d1",
+    "verification": "eight focused observability/alert-route suites, typecheck/lint/diff pass; zero verifier issues;21 service and3 new per-channel tests",
+    "audit": "3 findings accepted; partial Telegram chunks retained; final fixes host verified not second-reviewed",
+    "scope": "visible unresolved/partial/conflicting alert receipts, stored exact-window replay and per-channel fixed exceptions; no automatic resend",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-alert-delivery-truth-20261006-1824/disposition.md",
+    "limitations": [
+      "outbox/reconciliation/recovery remain open",
+      "unique check_name/window_start with different window_end fails conservatively",
+      "update error checked but affected row not selected back",
+      "provider success receipt does not prove human delivery"
+    ],
+    "production_changed": false,
+    "alerts_sent": false,
+    "actions_triggered": false,
+    "pushed": false
+  },
+  "twse_cache_retention_batch": {
+    "commit": "7e08392",
+    "initial_task": "task_f4ad123a",
+    "opus_task": "task_375b7e41",
+    "post_audit_task": "task_919c603a",
+    "final_task": "task_9c414e32",
+    "cache_tests_passed": 7,
+    "verification": "nine focused provider/quote utility/actual quote batch route suites, typecheck/lint/diff pass0 verifier issues",
+    "audit": "2 findings accepted plus explicit single-fetch assertion; final fixes host verified not second-reviewed",
+    "scope": "monotonic request-start TTL, quote misses no-store, generations prevent older successful response cache overwrite, exact-string per-batch dedup",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-twse-cache-20261006-1854/disposition.md",
+    "deployment_gates": [
+      "isolated Next runtime fetch-option semantics",
+      "cold/cross-instance provider request-rate verification without live stress"
+    ],
+    "limitations": [
+      "no independently verified market timestamp freshness",
+      "older caller still receives own result",
+      "cross-request/instance dedup and rate limiting open",
+      "case aliases/capacity/expired-key reclamation unchanged"
+    ],
+    "production_changed": false,
+    "external_provider_called": false,
+    "actions_triggered": false,
+    "pushed": false
+  },
+  "shared_twse_quotes_batch": {
+    "commit": "7f1f276",
+    "initial_task": "task_82faca9d",
+    "opus_task": "task_da28f8dd",
+    "final_task": "task_c7537558",
+    "verification": "ten focused provider/quote utility/actual batch route suites, typecheck/lint/diff0 verifier issues;8 helper,12 cancellation,7 cache tests",
+    "audit": "3 findings accepted; final fixes host verified not second-reviewed",
+    "scope": "same sorted exact miss-set, one process, shared4s owner deadline; subscriber cancellation independent, last waiter abort/remove; re-entrant promise and malformed provider guards",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-shared-quotes-20261006-1924/disposition.md",
+    "limitations": [
+      "no overlapping-batch/cross-instance dedup or distributed rate limits",
+      "no independently validated market freshness",
+      "same key must identify same trusted operation; operation self-await unsupported",
+      "Next runtime/request-rate deployment gates pending"
+    ],
+    "production_changed": false,
+    "external_provider_called": false,
+    "actions_triggered": false,
+    "pushed": false
+  },
+  "alert_receipt_ack_batch": {
+    "commit": "28b4e4d",
+    "initial_task": "task_bf310c54",
+    "opus_task": "task_c25c5acc",
+    "final_task": "task_0d5ee5ff",
+    "service_tests_passed": 33,
+    "verification": "eight observability/alert-route suites/typecheck/lint/diff0 verifier issues",
+    "audit": "3 findings accepted; final fixes host verified not second-reviewed; failed ack does not prove rollback",
+    "scope": "UPDATE by inserted id SELECT id single must match; returned/thrown acknowledgement errors generic; conflict rows never updated/repaired",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-alert-receipt-ack-20261006-1954/disposition.md",
+    "deployment_gates": [
+      "isolated PostgREST UPDATE RETURNING and actual role/RLS acceptance"
+    ],
+    "limitations": [
+      "returned id does not prove exact delivery JSON/human receipt/recovery",
+      "pre-existing raw insert/read client exceptions outside narrow module guarantee",
+      "outbox/reconciliation/unknown-response recovery open"
+    ],
+    "production_changed": false,
+    "alerts_sent": false,
+    "actions_triggered": false,
+    "pushed": false
+  },
+  "quote_alert_aggregate_batch": {
+    "commit": "e94a6f4",
+    "regression_task": "task_00469808",
+    "regression_head": "28b4e4d",
+    "total_passed": 2048,
+    "critical_suites": 13,
+    "critical_passed": 99,
+    "critical_skipped": 0,
+    "deployment_migrations": 41,
+    "postgres": "17.10 owned isolated instance stopped",
+    "regression_verification": "full DB regression/typecheck/lint/production build/diff0 issues at pre-fix head",
+    "opus_task": "task_ce488653",
+    "final_focused_task": "task_a0023720",
+    "final_verification": "seven quote utility/route suites/typecheck/lint/diff0 issues after cascade fix; latest full regression/build pending remaining integration fixes",
+    "audit": "3 findings: paid fallback starvation fixed; route cache provenance/monotonic/generation and cron row-cap complete aggregation accepted/open before consolidated push",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-quote-alert-aggregate-20261006-2024/disposition.md",
+    "production_changed": false,
+    "external_provider_called": false,
+    "actions_triggered": false,
+    "pushed": false,
+    "cron_row_cap_followup": "closed locally by0a0da6b bounded scalar RPC/real isolated PostgREST; production and late-commit gates remain"
+  },
+  "route_cache_retention_batch": {
+    "commit": "bcc0fb4",
+    "initial_task": "task_3853a461",
+    "opus_task": "task_154e677b",
+    "composition_task": "task_112ed949",
+    "final_task": "task_f0736ffa",
+    "verification": "eleven focused provider/quote utility/route suites/typecheck/lint/diff0 issues;8 provider-cache tests,2 real route/TWSE composition tests with synthetic fetch",
+    "audit": "no scoped code defects;3 test gaps handled; final refinements host verified not second-reviewed",
+    "scope": "route monotonic request-start fresh/stale retention, generation ordering, WeakMap TWSE original start preserved across force module hits",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-route-cache-20261006-2054/disposition.md",
+    "limitations": [
+      "not independent market freshness or full provider force flush",
+      "actual Next fetch/cache runtime and request-rate acceptance open",
+      "cron row-cap complete aggregation still blocks consolidated push",
+      "gateway null-valued key excluding fallback separately triaged"
+    ],
+    "production_changed": false,
+    "external_provider_called": false,
+    "actions_triggered": false,
+    "pushed": false
+  },
+  "quote_scalar_snapshot_batch": {
+    "commit": "0a0da6b",
+    "opus_tasks": [
+      "task_4bc72507",
+      "task_dc8b1223"
+    ],
+    "final_task": "task_c2ace555",
+    "run_id": "run_b9c295f7-ccff-4e11-8147-cffadb26c917",
+    "total_passed": 2069,
+    "critical_suites": 14,
+    "critical_passed": 113,
+    "critical_skipped": 0,
+    "migrations": 42,
+    "postgres": "17.10 isolated stopped",
+    "postgrest": "16.4 owned loopback stopped; maxrows1000 table truncates while scalar1500/sentinel10001 verified",
+    "verification": "full DB/gateway/typecheck/lint/production build/diff passed0 verifier issues",
+    "audit": "two strict Opus5.5 source/synthetic reviews;6 findings handled; final harness fixes host verified not third reviewed",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-quote-snapshot-20261006-2124/disposition.md",
+    "limitations": [
+      "committed-row snapshot only; late/backdated events need reconciliation/watermark",
+      "target role/RLS/schema cache/version/query cost unknown",
+      "actual Next/cache/request-rate and receipt UPDATE acceptance pending",
+      "outbox/recovery/ordinary24h pending"
+    ],
+    "production_changed": false,
+    "external_provider_called": false,
+    "alerts_sent": false,
+    "actions_triggered": false,
+    "pushed": false
+  },
+  "alert_receipt_gateway_batch": {
+    "commit": "a0f2ac9",
+    "initial_task": "task_ad9cbd5e",
+    "opus_task": "task_3259b98e",
+    "final_task": "task_b686fa3c",
+    "verification": "real owned loopback PostgREST16.4/PG17.10 gateway;3 focused suites/typecheck/lint/diff0 verifier issues; owned services stopped",
+    "audit": "3 findings accepted; final refinements host verified not second-reviewed",
+    "scope": [
+      "real application healthy insert/update/dedup readback",
+      "singular missing/RLS hidden406PGRST116",
+      "RLS-hidden PATCH, expiredJWT401, revokedUPDATE403/42501 and transport failure -> generic acknowledgement error",
+      "fresh unconfigured dispatch persists not_configured and refuses replay",
+      "manual successful receipt fixture accepted, no human delivery observed",
+      "delivery env refused before dynamic service load; fetch external positive control blocked"
+    ],
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-alert-receipt-gateway-20261006-2154/disposition.md",
+    "limitations": [
+      "explicit fixture grants/superuser authenticator do not prove target roles",
+      "healthy lostack replay/outbox/reconciliation/recovery remain",
+      "fetch guard not OS-wide network sandbox",
+      "prior2069 full test/build evidence belongs to0a0da6b; no new full run",
+      "actual Next/runtime/cache/request-rate gate remains"
+    ],
+    "production_changed": false,
+    "alerts_sent": false,
+    "external_provider_called": false,
+    "actions_triggered": false,
+    "pushed": false
+  },
+  "quote_next_runtime_batch": {
+    "commit": "f4784ae",
+    "initial_failed_task": "task_c9da486c",
+    "weaker_initial_task": "task_4a6e9c9c",
+    "opus_task": "task_83033d34",
+    "final_task": "task_311edfcb",
+    "verification": "built actual route/provider in synthetic Next15.5.26 fixture, real35s force/61s expiry, six-entry overlap barrier, patched fetch markers, source/stale/price/ex_ch checks; real group worker and ownership tests/typecheck/lint/diff0 issues",
+    "audit": "3 findings accepted; final refinements host verified not second-reviewed",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-quote-next-20261006-2224/disposition.md",
+    "limitations": [
+      "fixture not full deployed app/auth/middleware",
+      "one process exact miss set; not distributed rate/backoff proof",
+      "no market freshness claim",
+      "no independent no-store removal mutant proof",
+      "port probe/rebind race and external kill/interruption gate remain"
+    ],
+    "production_changed": false,
+    "external_provider_called": false,
+    "alerts_sent": false
+  },
+  "consolidated_alpha_push": {
+    "head": "5e86401ccdd1810a1257e5ef5f7cc87464d6127f",
+    "tested_code_head": "f4784ae",
+    "docs_only_followup": "187c43e",
+    "pr": "https://github.com/osborn-studio/osbornalpha/pull/71",
+    "pr_state": "OPEN draft",
+    "pushes": 2,
+    "aggregated_commits": 25,
+    "full_gate_task": "task_f33f266c",
+    "total_passed": 2071,
+    "critical_suites": 14,
+    "critical_passed": 113,
+    "critical_skipped": 0,
+    "migrations": 42,
+    "verification": "owned PG17.10 stopped, full tests/typecheck/lint/production build/diff0 issues",
+    "current_head_linux_ci": "completed success at5e86401; laterlocald886c5c not covered",
+    "manual_ci_dispatches": 2,
+    "production_changed": false,
+    "merged": false,
+    "ci_url": "https://github.com/osborn-studio/osbornalpha/actions/runs/37546678685",
+    "ci_trigger_reason": "stacked base excludes automatic trigger; one existing dispatch on each distinct code head, no unchanged rerun",
+    "ci_head": "5e86401ccdd1810a1257e5ef5f7cc87464d6127f",
+    "followup_aggregated_commits": 2,
+    "previous_ci": "187c43e run37543546276 failed only sharp high audit; all other Linux gates passed"
+  },
+  "gateway_null_fallback_batch": {
+    "local_head": "9b2dfc1",
+    "remote_head": "5e86401ccdd1810a1257e5ef5f7cc87464d6127f",
+    "initial_task": "task_b75e1617",
+    "final_task": "task_e9aa5851",
+    "outcome": "success",
+    "verifier_issues": 0,
+    "verification": "3 focused suites/typecheck/lint/diff; 4 new synthetic cases",
+    "audit": "strict claude-opus-5-5, 3 findings accepted; final refinements host-verified not re-reviewed",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-gateway-null-20261006-2254/disposition.md",
+    "pushes": 1,
+    "production_changed": false,
+    "remaining": "published with sharp security patch; current-head Linux pending; full knowledge-cycle gates unchanged"
+  },
+  "sharp_security_batch": {
+    "head": "5e86401ccdd1810a1257e5ef5f7cc87464d6127f",
+    "published": true,
+    "initial_ci_failure": "37543546276 high audit sharp0.35.4",
+    "fix": "Next sharp override0.35.5, npm-generated27 lock-family nodes; CI Next-resolved native SVG smoke requires rsvg2.63.2",
+    "full_task": "task_671bed09",
+    "final_task": "task_811aa552",
+    "outcome": "success",
+    "verifier_issues": 0,
+    "total_passed": 2075,
+    "critical_passed": 113,
+    "critical_suites": 14,
+    "critical_skipped": 0,
+    "migrations": 42,
+    "db_cleanup": "stopped",
+    "production_audit_vulnerabilities": 0,
+    "audit": "strict claude-opus-5-5, 3 finding groups handled; final changes host verified, not re-reviewed",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-sharp-20261006-2324/disposition.md",
+    "current_linux_ci": {
+      "status": "completed",
+      "conclusion": "success",
+      "headSha": "5e86401ccdd1810a1257e5ef5f7cc87464d6127f",
+      "url": "https://github.com/osborn-studio/osbornalpha/actions/runs/37546678685"
+    },
+    "production_changed": false,
+    "remaining": "Linux native/current-head gate passed; actual deployed native artifact verification/release still open"
+  },
+  "ledger_timestamp_view_batch": {
+    "local_head": "d886c5c",
+    "remote_head": "5e86401ccdd1810a1257e5ef5f7cc87464d6127f",
+    "initial_task": "task_c80aedbb",
+    "final_task": "task_4e849e35",
+    "outcome": "success",
+    "verify_issues": 0,
+    "tests": 2076,
+    "critical_tests": 114,
+    "critical_suites": 14,
+    "critical_skips": 0,
+    "migrations": 42,
+    "db_cleanup": "stopped",
+    "audit": "strict claude-opus-5-5;3 findings handled; final refinements host verified not second-reviewed",
+    "feature": "inactive additive timestamp-filtered source AND judgment view with exact6-digit UTC timestamps; legacy source-only replay unchanged",
+    "scope_limits": "writer-supplied/precommit/nonmonotonic/backdated stamps cannot prove historical commit visibility/exposure/source authority; no callers or admission",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-recorded-ledger-20261006-2354/disposition.md",
+    "pushes": 0,
+    "production_changed": false,
+    "remaining": "later aggregate push; registered ledger authorization/timestamp origins/bounded aggregation and actual human input still open"
+  },
+  "pr_snapshot_20261007_0024": {
+    "pa93": {
+      "state": "MERGED",
+      "head": "174de64",
+      "merge": "f1e9e632bd3af16d1c1b5c471f9dfa1828da04bc",
+      "merged_at": "2026-10-06T14:51:52Z",
+      "deployment_inferred": false
+    },
+    "pa94": {
+      "state": "OPEN draft",
+      "head": "b4af8e0"
+    },
+    "alpha69": {
+      "state": "OPEN draft",
+      "head": "4e6ef46"
+    },
+    "alpha70": {
+      "state": "OPEN non-draft",
+      "head": "80ae247"
+    },
+    "alpha71": {
+      "state": "OPEN draft",
+      "head": "5e86401"
+    },
+    "other_worktrees": "unrelated PA task files preserved; no execution or edits"
+  },
+  "ledger_timestamp_bound_batch": {
+    "local_head": "1366c28",
+    "initial_task": "task_6177c843",
+    "final_task": "task_5c240404",
+    "outcome": "success",
+    "verifier_issues": 0,
+    "tests": 2077,
+    "critical_tests": 115,
+    "critical_suites": 14,
+    "critical_skips": 0,
+    "migrations": 42,
+    "cleanup": "stopped",
+    "audit": "strict claude-opus-5-5;2 test gaps accepted; final refinements host verified not re-reviewed",
+    "scope": "inactive timestamp-filtered SQL101 sentinel rejects>100 matched rows; legacy LIMIT NULL; no partial prefix",
+    "limits": "not scan/sort/bytes bound or historical authority; no caller adoption",
+    "evidence": "/Users/osborn/.osborn/verification/knowledge-cycle-alpha-i1/opus-bounded-ledger-20261007-0024/disposition.md",
+    "pushes": 0,
+    "production_changed": false,
+    "remaining": "aggregate push later; trusted source/timestamp/origin/exposure/report authority remains open"
+  }
+}

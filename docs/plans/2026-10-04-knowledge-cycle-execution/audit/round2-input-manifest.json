@@ -1,0 +1,15 @@
+{
+  "requested_model": "claude-opus-5-5",
+  "round": 2,
+  "tools_enabled": false,
+  "prompt_sha256": "8c625edd31c27ef387305127bc5a820aa69907d793749f48f2d92b83fc28b4ef",
+  "plan_files": {
+    "02-contracts-and-runtime.md": "84512a404fe9014964cd6576afa6390735f714455b3a3f152420f957e7b44d1a",
+    "05-execution-board.md": "0acad331a02689e9977d9043b74d58db9951000aaa5dcf6c51ae3a4e2595edb5",
+    "03-tests-and-evidence.md": "4a2ed97c66fab076e413249e67385550af6d1446bfa8fcd8369e7c907aa09326",
+    "README.md": "ca3cebc03aa141464564da787215ecdd63b018f9bd608e7f3d6876c871276486",
+    "04-release-and-recovery.md": "dca00bde3672808992172551cbc1c987a24eb4cca70c1993aacdf12aee059bb5",
+    "06-audit-resolution-design.md": "6c8d4fd9992e596035887d28befd76fb6032bd30242cf12e3c6db8ab750e6cfd",
+    "01-work-packages.md": "64a7993ffe136577299de2bba0c0cfd4ed1a8d57087ed0bea53d0538ac58ff4d"
+  }
+}

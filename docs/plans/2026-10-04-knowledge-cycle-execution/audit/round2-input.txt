@@ -1,0 +1,918 @@
+请做第二轮独立审计。用户要可执行开发测试部署方案，不是现在实施。以下是首轮原文和修订后的完整计划。重点核首轮12条是否已在计划层面充分处理，逐条closed/partial/open，指出最多5个仍阻塞开工的具体计划缺陷。实施证据未生成是正常后续门槛，不以此否定计划。不要要求放松独立恢复证据，不坚持Actions为唯一发布工具；替代设计有同等控制即接受。辨认两阶段外部append的围栏和故障恢复、撤权有界最终一致、产品范围分期。回复中文，区分可开发与可上线。你没有工具，不能假称测试。
+首轮：
+# 四仓知识循环方案独立审计（Opus 5.5，只审所给材料）
+
+**说明**：本次只读了 README、01 到 05 五份文件，以及 `db.ts`、`auth.ts`、`anchor.ts`、`ci.yml`、`local-db.ts` 的源码。我没有执行任何测试，也没有访问任何仓库或生产环境。下文的“失败场景”都是根据材料推出来的，没有实际复现过。严重度说明：P0 指不改就不能接生产；P1 指会让验收失效或恢复不安全；P2 指成本或可执行性问题。
+
+---
+
+### 1. P0：S4 的 owner 身份完全由应用自己声明，再加上 preview 环境可能拿到生产凭据
+**涉及章节**：02 §2 production；04 R2；01 I1.2 和 I1.6；`db.ts` 的 `transaction`。
+
+**失败场景**：
+- `transaction` 用 `set_config('request.jwt.claim.sub', $1, true)` 把身份交给 RLS。这个值是调用方传进来的，没有经过 JWT 验证。所以只要拿到运行账号的连接串，就能冒充任何 `profiles.role='admin'` 的 UUID。RLS 在这里不是第二道防线，它的强度只等于应用代码本身。
+- Vercel 的环境变量如果配置成 All Environments 或 Preview 范围，任何分支的 preview 部署都会带上 `ALPHA_S4_DATABASE_URL`。R2 只写了“preview 不指向生产库”，没说怎么强制。
+- 现有代码只检查了 `rolsuper/rolbypassrls`，没检查表的 owner。表的 owner 默认不受 RLS 约束，除非开了 `FORCE ROW LEVEL SECURITY`。
+
+**修改**：
+- I1.1 的 ADR 要写明一点：生产 DB 凭据就等于“可以冒充任何 owner”的凭据。
+- 增加服务端配置 `ALPHA_S4_OWNER_ALLOWLIST`，在 `transaction` 里拿到锁之后和 `profiles` 一起校验。
+- 生产 DB 变量只配在 Production 范围。preflight 要求 `VERCEL_ENV==='production'`，并且部署域名在名单里。
+- V13 补两项：查 `pg_class.relowner`（当前用户不是任何 S4 表的 owner），查 `relforcerowsecurity`。
+- 再加一个负例：在 preview 构建里读取 DB 变量，必须是空的。
+
+### 2. P1：merge 后自动部署、自动迁移的风险没有盘点
+**涉及章节**：04 R0 和 R2；05 §3 批次 A/C；01 D1.3。
+
+**失败场景**：如果 Alpha 开了 Vercel 的 Git 集成，或者 Supabase 的 GitHub 集成或 branching，merge 批次 A 时 D1.3 新加的前向修复迁移会在发布窗口之外自动执行到生产库。批次 C 的代码也会立刻上生产。这样“唯一负责人串行”和“一次生产窗口”就没有意义了。
+
+**修改**：
+- S0 里加一项只读盘点：各仓 Vercel 生产分支的自动部署是否开启，Supabase 的 GitHub 集成和自动迁移是否开启，哪些环境变量在哪个范围。
+- 结论写进 STATUS。如果开着自动迁移，D1 和 I1 的迁移 PR 要先关掉集成，或者改成只走受保护的发布流程。
+
+### 3. P1：跨主机的发布排他要求无法强制执行
+**涉及章节**：01 D4.1；04 R0。
+
+**失败场景**：“过期时间 + fencing token，每个突变前拒绝”这个要求对 `supabase`、`vercel` 这类第三方 CLI 根本做不到，它们不会去检查你的 token。只要两台机器都持有生产凭据，并发发布照样会发生。
+
+**修改**：
+- 把全局串行收敛到一个强制点：生产发布只能通过 GitHub Actions 的 `environment: production` 加上 `concurrency: {group: <repo>-prod, cancel-in-progress: false}`，并要求必选审批人。生产凭据只存在这个 environment 的 secret 里，开发机上不放。
+- fencing token 只保留在你自己控制的写入方，也就是 anchor runner 和 Brain worker。用 DB 里的 generation 行做 CAS。
+- D4.1 的验收改成：开发机没有生产凭据；两个并发 workflow 只有一个在跑。
+
+### 4. P1：D1 的来源追溯漏了最直接的来源，生产漂移发现得太晚
+**涉及章节**：01 D1.1、D1.2 的“完成”条件；04 R2。
+
+**失败场景**：
+- “production history 只在最终发布窗口读取一次”意味着，如果生产 schema 和仓库有漂移，要到发布窗口才发现。那时临时写前向修复迁移，就违反了“执行前 plan/dry-run”的要求。
+- 另外，`supabase_migrations.schema_migrations` 有 `statements` 和 `name` 列。如果当时是用 CLI 推送的，那里存的就是精确 SQL，是最强的来源证据。如果是手工 psql 加手工插行，这两列可能是空的。这一点必须核实，不能默认。
+
+**修改**：
+- D1.1 的来源优先级第一位改为“生产 history 行里的 statements”（需要一次已授权的只读查询）。
+- S0 期间提前做一次已授权的 schema-only 只读导出，和候选树做 diff。发布窗口的读取降级为复核：digest 没变才继续。
+- D1.4 的“未知远端版本拒绝”需要一个 history 表的 fixture 来测。现在的 harness 根本不写 history，测不出来。
+
+### 5. P1：真库 harness 和生产权限模型不一致，CI 的绿灯不可信
+**涉及章节**：01 D2.1；03 T2；`local-db.ts`；`ci.yml`。
+
+**失败场景**：
+- harness 用真 superuser `s4_admin` 执行全部迁移，`auth`、`storage` 都是桩。Supabase 上执行迁移的 `postgres` 不是 superuser。CI 全绿，到生产可能因为 grant、create role、owner 权限失败。
+- 整个方案默认 PG17，但生产的大版本没有核实过。
+- `timeout-minutes: 10` 装完 PG17 再跑真库测试，很可能直接超时。
+
+**修改**：
+- S0 记录生产的 `server_version`，CI 固定同一个大版本。
+- harness 改为用一个非 superuser、带 CREATEROLE 的角色执行迁移，模拟 Supabase 的 `postgres`。也可以评估改用和生产同版本的 Supabase 本地镜像。
+- D2.4 明确要按实测重新设定 timeout，不要沿用 10 分钟。
+
+### 6. P1：drainOutbox 在一个长事务里做全量文件 I/O，会活锁
+**涉及章节**：`anchor.ts`；02 §3 “先保持正确性，不做优化”；V09。
+
+**失败场景**：
+- 整个 drain 在一个 `transaction` 里完成。它持有 owner 的 advisory lock，而这把锁和业务写入共用。在锁内全量扫描 journal 并 fsync。
+- 两次 SQL 之间的文件 I/O 都算 idle in transaction。journal 长到扫描超过 30 秒时，会话会被 `idle_in_transaction_session_timeout` 杀掉。此时追加的回执已经 fsync，ACK 却失败了。下次重试又要全量扫描，又超时，结果 anchor 永远 pending。扫描期间这个 owner 的所有写入也都被阻塞。
+- transaction 模式的 pooler 同样受影响。
+
+**修改**：这不是“优化”，而是正确性的门槛。拆成两个阶段：
+- **阶段 A**：在事务外全量校验 journal，验证本身不跳过，得到尾部 sequence 和 hash。
+- **阶段 B**：开短事务，拿锁，确认 DB 里已 ACK 的尾部和阶段 A 一致，然后追加、fsync、ACK。
+- 单写者靠 generation 围栏保证，所以 A 和 B 之间不会被别的写者插入。
+- 验收要压测到“预期一年的数据量的 10 倍”：锁持有时长低于某个上限，并且没有 idle 超时。
+
+### 7. P1：runner 用什么身份运行没有定义，会污染出处并扩大权限
+**涉及章节**：01 I1.4、I1.5；02 §3 “同一 RLS 运行账号模型”。
+
+**失败场景**：`drainOutbox(actor, ...)` 要求 actor 是 admin 的 userId，而且 `addRecord` 会用这个 actor 写入 AnchorReceipt 和 ControlEvent。runner 只能冒充 owner。如果用 `kind:'human'`，就会把真人出处写脏。同时 runner 的凭据就等于 owner 的全部写权限。
+
+**修改**：
+- 为 runner 定义独立的 DB 登录角色。只授予一个 SECURITY DEFINER 函数，函数里限定：只能读 outbox，只能把 anchor 状态从 pending 改为 anchored 或 integrity_failed，只能写 AnchorReceipt 和 ControlEvent 两种记录。
+- actor 用 agent 或新增的 system 类型（附加式迁移），owner 范围来自 manifest。
+- 增加负例：用 runner 凭据写 Decision 或 Observation，必须被拒绝。
+
+### 8. P1：恢复域、数据库身份、独立检查点都没有落到具体位置
+**涉及章节**：02 §3 恢复判定；01 D4.2、D4.3；04 R1。
+
+**失败场景**：
+- 没定义 `database_identity` 是什么。Supabase 的原地 PITR 恢复后身份不变，runner 分辨不出“这是回退过的库”。
+- Supabase 托管备份只能原地恢复整个项目。要在隔离新主机上演练，只能用逻辑 dump（含角色和 RLS）。
+- 如果 PA 和 Alpha 共用一个 Supabase 项目，恢复其中一个就会连带回退另一个。
+
+**修改**：
+- S0 盘点各仓 Supabase 的项目拓扑、备份类型和保留天数。
+- `database_identity` 改为“开通时生成的 identity 行，加上 restore_generation”。恢复 runbook 必须在开放写入前递增 generation，runner 遇到 generation 不匹配就拒绝工作。
+- D4.3 明确用逻辑 dump 恢复到同大版本的一次性 PG。
+
+### 9. P1：PA 撤权传到 Alpha 的链路缺失
+**涉及章节**：02 §1 权威表；01 I1.7；03 V05。
+
+**失败场景**：`bindingFor` 只检查 Alpha 本地的 `research_s4_bindings.revoked` 和 `valid_until`。PA 那边撤销来源授权后，没有任何契约把撤权传到 Alpha。在 `valid_until` 之前，Alpha 会继续用已撤权的来源产生 Observation 和评价。V05 只测了单库内的并发，测不出跨系统的问题。
+
+**修改**：
+- 在 02 里增加撤权契约：PA 提供带序号的撤权 feed，Alpha 拉取并记录最大滞后。超过滞后上限，Alpha 必须 fail-closed，停止新的决定和评价。
+- V05 增加跨系统用例：PA 撤权后 N 分钟内，Alpha 拒绝。
+
+### 10. P1：“真实市场验证”的验收无法证明它想证明的东西
+**涉及章节**：01 I2.1、I2.2、I2.5；02 §5；05 S4。
+
+**失败场景**：
+- provider 和许可都没定，I2.2 无从开工。
+- 日线 bar 一般不带 `available_at`，解析时很容易被填成收盘时间，造成前视偏差。
+- 冻结回执的出处是 `local_receipt`，运维方可以改写，所以 prospective 只能算自证。
+- 一个标的、一次观察，只能证明管线是通的，证明不了“验证”。
+
+**修改**：
+- I2.1 之前先在 ADR 里定死 provider、许可条款和价格口径。
+- `available_at` 规则为：取抓取时间和“收盘时间 + 文档化延迟”两者中较晚的；prospective 样本不允许早于抓取时间。
+- 冻结之前预先登记标的、基准、窗口和 arm。结果标注 self-attested prospective。
+- S4 的出口文字改成“管线正确性验收（n=1）”，明确不代表任何效用结论。
+
+### 11. P2：有几项验收在现实中不可执行或不可证伪
+**涉及章节**：01 F1.4、D2.4；03 §5。
+
+**失败场景**：
+- F1.4 写的是“旧备份不能复活”。可是旧备份本来就含有这些数据，Supabase 的托管备份在保留期内也删不掉。
+- “观察一轮”和 p95 这类指标在 n 很小的时候没有判定规则。
+
+**修改**：
+- F1.4 改成：恢复 runbook 在开放之前必须重放删除账本，用演练证明；同时写明托管备份的保留天数，作为已披露的残留边界。
+- 每个观察类验收都写清楚 n 的下限，以及不满足时的结论是 observing 而不是失败。
+
+### 12. P2：过度设计和范围膨胀
+**涉及章节**：01 D6.2、D6.3、D4.1、F3、I3.3；05 §5。
+
+**问题**：
+- 一个人推进 12 个包，同时还要建 release-state schema、跨仓契约 manifest、全局 fencing 发布登记、F3 工程出口和三态收件回执，22 到 44 天的估算明显偏乐观。
+- 02 §3 要求有“两侧都不会回滚的独立检查点”，否则 I1 生产无限期阻塞。对于只有 1 个 owner、出处本来就是 `local_receipt` 的 canary，这个要求偏重。
+
+**修改**：
+- D6 只保留 STATUS.md 加 D6.3 的 golden 比对，schema 化放到下一期。
+- F3 移出本期。
+- 独立检查点给一个降级出口：由 owner 书面接受“共同回退无法检测”，回执标注 `rollback_undetected_possible`，就允许 canary。或者直接指定一个现成的版本化、跨账号的存储位置。
+
+---
+
+## 计划缺陷与实施门槛的区分
+
+| 类别 | 条目 |
+|---|---|
+| 必须先改文档的计划缺陷 | 1（allowlist、环境范围、owner 检查）、2、3、4（来源优先级、提前做 diff）、6（拆两阶段）、7、8（身份定义）、9、10（ADR 和预先登记） |
+| 实施时必须实测的门槛 | 生产 PG 大版本；Vercel 和 Supabase 集成状态；pooler 下 SET LOCAL 和 advisory lock 的行为；drain 压测；`statements` 列是否有内容；逻辑 dump 的恢复时长（RPO/RTO）；CI 时长 |
+| 可以接受或已覆盖的 | local cookie 在生产硬拒绝、COMMIT 结果未知、真库 CI 跳过即失败、不重写旧迁移、不用 service-role。这些方向正确，已实现的部分不需要重做 |
+
+## 结论
+
+- **能作为开发起点：可以，但有条件。** D1.1、D1.2、D2.1 到 D2.3、F1.1、D3.1、D5.1 现在就可以开工。批次 C（I1）开工前，要先把第 1、6、7、8、9 条写进 I1.1 的 ADR 和测试矩阵。第 2、4、5 条要在 S0 补完盘点。
+- **能作为上线批准：不能。** 有一个 P0（第 1 条）和多个 P1 还开着。生产版本、集成状态、恢复域都还是 unknown。现有代码也仍然把 S4 硬限制在 loopback。目前任何组件都不能算获得了生产批准，F1 也必须单独走完它自己的 Go/No-Go 才能发布。
+FILE 01-work-packages.md
+# 01 工作包与可执行任务
+
+相对路径按各包“仓库”解释。`[新增]`路径是建议产物而不是现有接口。每个任务控制在一个责任边界；表中每行可作为一次开发会话，超过约5个实质文件继续拆分。所有“通过”均是未来验收要求，不是本轮执行结果。
+
+## WP-D1：Alpha数据库历史可重建（P1，最先）
+
+仓库：Alpha。输入：`docs/release/2026-09-27-research-os-rollout.md`、`supabase/migrations/`、`codex/sync-stock-watchlist-20260917`历史。现象：生产已记录20260904090000，main缺该文件。依赖：无。
+
+| 子任务 | 开发动作 | 验证/交付 |
+|---|---|---|
+| D1.1 | 从Git历史、发布时scratch来源及可信发布hash追溯精确原文件；记录来源commit，不猜写SQL | `migration-provenance.json`只含版本/文件hash/来源，无连接串 |
+| D1.2 | 比较原SQL与现有schema、后续迁移依赖；若无法证明字节来源，列冲突，不冒称精确恢复 | 分离“历史文件身份可证”与“最终schema等价”两个结论 |
+| D1.3 | 补入原文件；若发现生产漂移，另加前向修复migration，不修改旧迁移 | 全新PG17及上一可信版本→当前两条路径产生等价业务schema |
+| D1.4 | 新增离线迁移清单校验、重复版本/缺文件/未知远端版本拒绝规则 | 删除该文件/重复版本的负例必须失败；线上已有版本不得重执行 |
+
+完成：历史出处可审计；fresh install/upgrade通过；S0已授权窗口限量核对schema/history/version；最终发布仅复核digest，避免临场发现漂移。回退：文档/校验器可回退，已执行迁移不逆删数据。缺生产权限不阻塞本地来源追溯。
+
+## WP-D2：Alpha真库CI（P1）
+
+仓库：Alpha。入口：`.github/workflows/ci.yml`、`scripts/s4/local-db.ts`、12个`S4_TEST_STATE`条件suite。依赖：D1的候选迁移树；可提前做runner。
+
+| 子任务 | 开发动作 | 验证/交付 |
+|---|---|---|
+| D2.1 | 增加Linux PG17位置发现/显式`S4_POSTGRES_BIN`；非root执行initdb；随机loopback端口和数据库 | 与现有Mac本地harness同路径，不连接生产，不读取.env |
+| D2.2 | `[新增] scripts/ci/research-db-tests.ts`统筹启动→state路径→测试→finally停自己创建的实例；输出仅路径/统计 | 初始化、迁移、测试任一失败均清理；取消job有always清理，不能误停其他实例 |
+| D2.3 | 输出机器可读test manifest；维护“关键suite清单”，缺suite或关键用例skip即失败 | 以破坏S4_TEST_STATE的反例证明质量门能抓住假绿；总测试数增长不需硬编码64 |
+| D2.4 | CI单次执行lint/typecheck/unit、真库、build、依赖审计；资源按测得时长调job预算 | 提交一次后观察一轮；全量test重复执行若无必要则拆无重叠集合 |
+
+完成：受保护CI明确显示真库测试数、0关键跳过；保留失败日志不保留含密码stateFile、原始DB和私有内容。任意测试尝试远程DB启动前拒绝。
+
+## WP-D6：现状与契约版本登记（P2，贯穿）
+
+四仓。依赖：无。
+
+| 子任务 | 动作 | 验收 |
+|---|---|---|
+| D6.1 | 每仓`docs/STATUS.md`[新增]作为唯一当前入口，旧历史页加指针但保留原日期 | 新读者可明确源码、候选、线上、验收SHA差异 |
+| D6.2 | `[新增] release-state.schema.json`登记source_sha、runtime_release、schema_versions_digest、artifact_hashes、flag名称/非敏感值、evidence时间、unknown | secret只记录configured布尔；不导出环境全集 |
+| D6.3 | 跨仓契约manifest固定生产者SHA、schema、golden、tarball；CI离线比较复制的schema | 人为改一个字段/包字节/fixture后消费者检查失败 |
+| D6.4 | 关闭本轮12包用同一状态表，不用“全部完成”覆盖observing | 每个accepted必须有测试+部署+业务范围证据 |
+
+## WP-F1：每日阅读到行动上线验收（P1）
+
+仓库：PA，独立账本需Brain运维配合。入口：`BrainReadingToday.jsx`、`brain-reading/{http,daily,actions,service,ledger}.js`、`brain-reading-daily/route.js`、`vercel.json`、相应SQL。依赖：只依赖本包账本/迁移门，不依赖Alpha D1/I1。
+
+| 子任务 | 开发/核验 | 验收 |
+|---|---|---|
+| F1.1 | 从固定部署清单核实每日三开关、OWNER、namespace/generation、账本身份与最新验收；缺证据就写unknown | 区分IMA自动分析与每日推荐；禁止因为UI不可用而直接设VERIFIED |
+| F1.2 | 核对UTC日界、计划预算、无候选/暂停/清除/超时的UI；只修真实缺口，不重写已有事务 | 午夜边界并发cron+手动重试只生成一个当日逻辑run，失败仍可见 |
+| F1.3 | 同event_id反馈重试、draft→confirmed action、completion CAS；保留原文引用 | HTTP响应丢失后重放不重复建任务，版本冲突展示真实最新状态 |
+| F1.4 | 完成删除账本和备份恢复演练、默认关闭候选、匿名与错误scope拒绝 | 清除后旧页面/旧deployment不复活正文；备份恢复后须先重放删除账本再开放，披露备份保留期 |
+| F1.5 | owner canary：手动每日准备→反馈→明确确认一个真实行动→记录真实完成结果；随后自动cron观察 | owner实际确认/完成才能记真人闭环；代理操作只能记synthetic/agent |
+
+验收窗口：至少连续3个自然日每日运行可解释，失败有受控重试；动作完成以真实所需时长为准，不要求为赶工虚假当天完成。默认UTC日界在UI明示；如果改为用户时区属于独立契约/migration变更，不夹带。
+
+## WP-I1：Alpha S4/S6云端运行与外部回执（P1，高风险）
+
+仓库：Alpha；独立回执runner部署由运营负责。入口：`s4/{db,auth,anchor,http,import,records}.ts`、`s6/{http,store,report}.ts`。依赖：D1+D2；放行依赖D4恢复基线；详细协议见02。
+
+| 子任务 | 开发动作 | 验收 |
+|---|---|---|
+| I1.1 | ADR冻结local/production配置、DB endpoint白名单、运行角色、回执存储恢复域、容量预算 | 没有合适已批准runner/存储时不假装Vercel临时盘可用 |
+| I1.2 | 实现production DB连接配置、TLS verify-full、secret注入、有限池/超时；保留local | 自签/错host/错role/管理员角色拒绝；连接复用后owner不泄露 |
+| I1.3 | 修S4/S6鉴权与origin策略：现有auth同样只允许loopback；production仅现有验证session，local cookie生产硬拒绝 | Host/Origin/反向代理头伪造、CSRF、另owner、过期session、body伪造kind全部拒绝 |
+| I1.4 | 抽出AnchorStore/runner[新增]，Vercel只提交事务outbox；本地驱动保留golden | 先落外部耐久回执再SQL ACK；写失败仍anchor_pending，不能参与需要锚定的评价 |
+| I1.5 | runner幂等和恢复状态机：按owner sequence/hash核验，单写者，租约/代际围栏；独立检查点 | 详见故障矩阵，DB恢复比回执旧时禁止静默抹除外部行 |
+| I1.6 | 开发部署preflight，校验运行账号非owner/非super/bypass、数据权限、目录/证书、generation、无本地cookie | 可机器执行的脱敏go/no-go报告；错误配置不降级为service_role |
+| I1.7 | staging端到端：授权候选导入→人工决定→Observation→anchor→合成评价→Replay | 重复/撤权/竞态/来源失效/跨owner拒绝；旧Research OS无回归 |
+| I1.8 | production按组件分步启用：runner→内部受限API→owner；真实行情仍关闭 | 一条明确授权候选全链路回执，不调用模型、不自动投资建议或下单 |
+
+不得“只删除localhost两处判断”。同样不得将所有路由改用Supabase service-role以绕开RLS。新增存储或付费资源为单独外部条件。
+
+## WP-I2：真实市场证据链与成熟观察（P1）
+
+仓库：Alpha为主，trade仅在确有契约缺口时改。入口：`s6/{market,market-handoff,market-pair,store}.ts`、`identity-attestations.json`、固定0.3.0包。依赖：I1、D3，离线适配可先做。
+
+| 子任务 | 动作 | 验收 |
+|---|---|---|
+| I2.1 | 选一个支持范围内的XNYS/USD标的和SPY/ARCX；确认数据许可、具名身份原文快照、hash | synthetic标记不可复用真实授权；身份校验必须命中同一证据文件 |
+| I2.2 | 固定provider解析器：raw→bars、currency、split、missing-session、observed_at/available_at | 未复权/前后复权禁止混用；未来可用时间、重复冲突、拆股因子错、空洞全部明确拒绝 |
+| I2.3 | target与benchmark同一政策/日历/截止时间，freeze快照不可变 | 换provider不改变已冻结回放；不在本轮扩大A股/港股范围 |
+| I2.4 | `ALPHA_S6_REAL_MARKET`在owner staging证明后才生产启用；精确数据来源及identity manifest配置 | 没identity、未授权source、来源撤销、跨证券必须fail-closed |
+| I2.5 | 冻结真实观察，等待5/20/60会话窗口；生成每arm结果和Replay | 当前时点未到即pending；历史回填标retrospective，不能冒称prospective真人baseline |
+
+5/20/60是交易会话，不是开发天数。本期接口可验收但长期收益验收自然跨月。若日历ARCX/XNYS兼容仍未证明，只保留标记并拒绝将相关结果用于高置信比较；先补官方会话对齐测试再解除该限制。
+
+## WP-I3：Wiki/triage工具成为可重复工作流（P2）
+
+Brain+Alpha。入口：Brain `wiki/`、`brain-wiki-{generate,lint}.ts`、`brain-reading-triage.ts`；Alpha `scripts/wiki/`、`scripts/reading/`。依赖：D6契约、F2真实运行标签门；合成工具联调不等标签。
+
+| 子任务 | 动作 | 验收 |
+|---|---|---|
+| I3.1 | 固定source-pack/items/answers的生产者SHA、schema/hash，运行ID、policy证据引用、过期时间 | 未知政策不出机；restricted连标题也不导出 |
+| I3.2 | 先提供一次显式运行的编排CLI[新增]：导出→validate→人工核scope→judge→import→对照报告 | 已存在输出仅在本工具归属且哈希相符时幂等；原始vault不覆盖 |
+| I3.3 | 增加收件/执行/完成回执，失败恢复和结果未知处理；已有CLI输出包不冒充收件成功 | 收到字节、schema通过、加工完成三个状态分开；重复包不重复付费 |
+| I3.4 | 公开授权样例Wiki引用验证、检索命中、lint建议及triage对照，人工接受后才发布生成页 | 断章/无定位、过期来源、改thesis后复用答案均拒绝；生成不能自授事实verified |
+| I3.5 | 连续3次显式运行无手工改数据库；确认需求后再考虑受认证自动调度 | 手动工作流达标即可结束，不强制开发跨仓HTTP网关 |
+
+## WP-F2：标签、比较与策略校准（P1但等待数据）
+
+Brain+Alpha，PA记录真实反馈。入口：`reading/triage-compare.ts`、Alpha `fanout/calibration.ts`、`scripts/calibration-report.ts`。依赖：真实F1/I3使用；纯算法测试独立。
+
+| 子任务 | 动作 | 验收 |
+|---|---|---|
+| F2.1 | 定义标签表单/导出：item/version、phase、actor、timestamp、展示过的模型建议、来源与授权 | 读前标签不能事后补记为未曝光baseline；不标记视为missing，不是negative |
+| F2.2 | B4累积20篇真实读前/读后配对；采样同时包含推荐与未推荐且用户实际查看的条目 | 分母、缺失、弃权、被排除来源全部报告，防只看系统选中的幸存者偏差 |
+| F2.3 | C1每问题至少30个有效label运行拟合；按source/near-duplicate group切分与时间holdout评估 | 不把同源副本分进训练/验证两侧；样本不足仍insufficient_labels |
+| F2.4 | 版本化比较：policy/thesis/model/tariff/label snapshot/hash；输出建议不直接改线上阈值 | 撤回标签/来源后报告作废或重算，有固定old baseline可回退 |
+| F2.5 | owner审批后的有限策略canary，只改一个预声明因子 | 回退阈值与评价指标事先固定；小样本不宣称统计显著收益 |
+
+真实标签门槛是启动报告的下限，不是“达到30就可自动上线”。合成数据仅证明算法，不计入真实分母。
+
+## WP-F3：主动订阅及工程任务出口（P2，最后）
+
+PA+Brain，外部执行者先为人工。依赖：F1稳定、D6身份回执契约。
+
+| 子任务 | 动作 | 验收 |
+|---|---|---|
+| F3.1 | 增量订阅spec[新增]：明确源白名单、频率/日预算、游标、ETag、退避与停止 | 用户取消后不再新领取；已有IMA通道保持兼容，禁全库自动爬取 |
+| F3.2 | 一个公开源→canonical ingest→去重→现有分析链路，不重造内容身份 | 重启/断线重放不重复入库；失败可见、保留原始来源 |
+| F3.3 | 工程任务包[新增]：问题、验收步骤、来源hash、权限范围、预算、owner确认、request ID | 文档建议不等于执行授权；未确认不得自动创建外部任务/消息 |
+| F3.4 | 第一版人工交接/导入结果：`draft→confirmed→delivered→accepted/rejected→running→completed/failed` | delivery ACK不算任务完成；结果带证据引用、来源、actor和版本 |
+| F3.5 | 完成一个真实小实验，由owner确认结果归档到PA/Brain | 未产生结果的工作不得填completed；无需接自动代码执行或部署平台 |
+
+## WP-D3：行情监控稳定性（P1）
+
+Alpha。入口：quote alert workflow、quote/batch路由、DataGateway adapter。依赖：无，最多有限次观测。
+
+| 子任务 | 动作 | 验收 |
+|---|---|---|
+| D3.1 | 先读最近20次现有Actions日志，按timeout/DNS/HTTP/source选择/stale分类 | 不重跑全部工作流，不把非Wind回退价伪装Wind成功 |
+| D3.2 | 用stub注入cold start、429、502、timeout、partial ticker及stale，定位重试层数乘积 | 总时长/尝试次数硬上限，尊重Retry-After，无无限重试 |
+| D3.3 | 修复根因/探测语义，分开availability与preferred-source degradation | 任意有效行情≠指定来源通过；告警去重、恢复事件明确 |
+| D3.4 | 沿用现有频率观察24小时，给统计分母和失败分类，再决定是否调整cron | 没有新的诊断理由不加探测频率；失败不阻塞隔离代码开发 |
+
+## WP-D4：发布串行与灾备（P1）
+
+PA+Brain+Alpha。入口：PA guarded release工具，Brain `ops/cloud/{backup_export,backup_pull}.py`、安装/恢复脚本。依赖：无；I1生产回执放行依赖本包恢复证明。
+
+| 子任务 | 动作 | 验收 |
+|---|---|---|
+| D4.1 | 指定每个环境单发布负责人；先盘点自动部署/迁移；收敛到每环境唯一持凭据的发布执行点，登记release ID和队列 | 单机flock限制清楚；跨主机不能依靠它；第三方CLI不支持业务围栏，不虚称全局fencing；旧发布通道失去凭据且并发请求被串行排队 |
+| D4.2 | 固定恢复资产清单：DB、外部回执、删除账本、keys/config引用、release包、预算台账 | 独立恢复域不得打包一起回滚；公有证据不含密钥/私人内容 |
+| D4.3 | 在隔离新主机/容器从已获准加密备份恢复，无原实例文件依赖 | 网络出站/调度默认停；验证数据hash、namespace、generation、权限、预算对账锁 |
+| D4.4 | 故障后恢复写入次序与核账脚本；删除账本/外部回执领先时不得修剪来通过 | 恢复后未知调用仍占预算；旧writer被fence；源授权重新验证 |
+| D4.5 | 记录实测RPO/RTO和人工步骤，给操作手册及回退演练回执 | 建议目标RPO≤24h、隔离重建RTO≤2h为待测目标；未达记录差距，不伪造通过 |
+
+## WP-D5：分析失败、pending回执与成本（P1）
+
+Brain+PA。入口：`src/cloud-machine/`、budget/provider、pending feedback、PR56/57。依赖：无；真实付费重试需要原范围与预算有效。
+
+| 子任务 | 动作 | 验收 |
+|---|---|---|
+| D5.1 | 一次限量只读状态清单：running release SHA、待投递/结果未知/验证失败、调用receipt | 9/28的6%/378行只是历史，不据此直接清理当前行 |
+| D5.2 | 合成复现undeclared model notes、错误filename hash、截断usage；核对PR56/57是否实际部署 | 不放松来源和输出schema核心保护；计费与真实usage/保守预留区分 |
+| D5.3 | 单任务人工恢复器：same request重对账；只有证明未调用且授权有效才允许新dispatch | 响应未知不当作失败退款，不通过换request ID/预算ID重置额度 |
+| D5.4 | 存储维护dry-run列候选缓存和可删除条件；不删vault、ledger、receipt、恢复必需artifact | 先核占用/引用再清理；清理可恢复、每次限量并记录 |
+| D5.5 | 观察自然产生的后续一批或明确批准小样本，分类失败率与ACK延迟 | 至少给版本、时间、分母、费用、无法解释项；不自动重跑历史任务 |
+
+FILE 02-contracts-and-runtime.md
+# 02 接口、身份、事务和恢复契约
+
+以下区分“现有”与“拟新增”。不以计划字段暗示代码已存在。
+
+## 1. 权威与数据流
+
+| 对象 | 权威 | 消费者 | 禁止行为 |
+|---|---|---|---|
+| canonical source/revision/body hash | PA | Brain/Alpha/Reader | 消费者仅因同正文丢失来源身份；以本地vault决定云端去重 |
+| 阅读偏好/反馈/行动事务 | PA | Brain策略/owner UI | 在Brain新增第二份可写画像权威 |
+| 加工结果与provider执行账本 | Brain | PA Reader | 模型自报verified/owner形成授权 |
+| Source/Thesis/Decision/Observation | Alpha | trade/研究UI | PA阅读任务冒充投资决定 |
+| 确定性评价 | trade纯核，Alpha持久化输入/结果/回执 | 结果报告 | 生产者升级覆盖旧观察、价格或旧Replay |
+| 删除epoch/generation | 独立删除账本 | PA | 与PA备份一同回滚、空库重建绕过失联 |
+| Alpha外部锚定回执 | 独立AnchorStore/runner（拟生产化） | Alpha恢复/审计 | Vercel临时文件或同库表冒充独立持久证明 |
+
+## 2. Alpha运行模式（拟增量设计）
+
+`ALPHA_RESEARCH_RUNTIME_MODE=local|production`为建议新增配置，未实现前不得写入生产。默认local；production若缺必填项启动preflight失败。
+
+### local
+
+- 保留loopback数据库、origin、现有`alpha_s4_local_session`测试cookie。
+- cookie主体仍为agent，不允许冒充真人；只能合成隔离库。
+- stateFile含随机密码，仅0600临时文件，不能进Actions artifact或报告。
+
+### production
+
+- 明确`ALPHA_S4_ENABLED`、`ALPHA_S6_ENABLED`；启用角色及入口范围只限指定owner beta。
+- DB连接由受控secret注入，允许精确host/port/database名单；校验证书与hostname，不允许`rejectUnauthorized:false`。平台URL的sslmode与Node TLS配置应实测，不能凭配置文本声称verify-full。
+- 不使用Supabase service-role或schema owner；最小登录role继承`alpha_s4_runtime`，无superuser/BYPASSRLS、无建表/任意schema写权限。
+- 事务用同一个PoolClient：BEGIN→角色校验→SET LOCAL身份→preAuth→owner事务advisory lock→重新核grant/权限→业务→COMMIT。回滚失败销毁连接；COMMIT超时返回unknown，不能自动新ID重发。
+- 连接池起步每实例max=2、connect timeout5s、statement timeout15s，作为候选值；总量`实例并发上限×每实例池上限 + runner池 + 预留`必须小于实测可用额度。无法给出实例上限时必须引入受支持的pooler/并发上限验证再放行；不能以max=2声称全局限流。
+- pooler模式以目标平台当前兼容性实测决定。transaction pooling必须证明SET LOCAL、事务级advisory lock、角色/claim不串用；不引入session级锁或依赖长连接状态。
+- host/origin来自受控正式域名清单；不要信任任意X-Forwarded-Host；由平台可信代理配置解析。写请求校验Origin及CSRF，GET不做业务突变。
+- 真实用户复用`requireResearchUser`的有效会话，再绑定S4Actor；body中的userId/actorKind不参与授权。production配置出现LOCAL_AUTH或接受local cookie均必须fail。
+- machine调用如确需引入，应单独scoped service identity和到期/撤销，不用共享用户cookie或万能token。第一期不需要机器调用的路由保持拒绝。
+
+验收必须涵盖Vercel真实请求上下文，不仅mock Request；但不在本次计划期间访问生产凭据。
+
+## 3. Alpha回执：先保留语义，再换部署位置
+
+### 推荐一期实现
+
+- Vercel业务事务沿用SQL outbox；不执行磁盘append。
+- 独立受限runner使用专用最小权限机器角色获取指定owner的outbox（详见06，不复用Web角色），复用现有owner锁/哈希校验；使用独立持久卷，不能与Alpha DB备份同域回滚。是否有可用已授权资源在I1.1/D4核验。
+- 保留现有local receipt格式和`provenance_level=local_receipt`；迁到云主机不自动升级为第三方可信时间戳或WORM。
+- 新增AnchorStore接口建议为`readCheckpoint/readReceipts/appendExpected/flush/verify`，无update/delete/repair公共方法；业务路由不能传root或任意文件路径。
+- 当前版本每次最多append500且在事务中扫描历史链，这构成长事务风险。改为事务外校验历史、短事务内重验尾部与围栏并持久化；不得省略完整性检查，具体并发及耗时门见06。
+
+### 独立身份、次序与提交
+
+推荐新增运行manifest记录store_id、database_identity、deployment_generation、authorized_owner_scope、format_version、last_verified_sequence/hash。manifest可信来源为操作者配置，不从上传包自发现。其不是secret，但也不能替代认证。
+
+1. runner取得该环境单写者资格（带递增generation/fencing token），由存储端执行append条件校验，DB执行ACK围栏；仅客户端检查token不足。旧generation不能append或ACK。
+2. 读取owner链及outbox，核sequence/event_hash/previous_hash，不跨owner。
+3. append到受控文件，完整write后fsync文件和必要父目录，再得到持久receipt；不以buffer成功当耐久。
+4. 同一SQL事务将对应outbox标anchored，并追加AnchorReceipt；DB ACK只能引用已验证持久receipt。
+5. 响应丢失时重读同序列、同hash、同operation；相同为duplicate，异hash为conflict，绝不append第二条逻辑记录。
+
+“exactly once”仅指幂等业务结果，不声称网络传输只发生一次。
+
+### 恢复判定
+
+| 故障状态 | 行为 |
+|---|---|
+| outbox提交、外部append前崩溃 | 保持pending，同ID恢复 |
+| append持久成功、SQL commit失败/未知 | 比对已有receipt后补ACK，不另造新sequence |
+| 部分行、哈希冲突、SQL声明anchored但外部缺行 | 整owner链隔离，停止相关评价；人工调查，不truncate修复 |
+| DB恢复旧副本、外部回执领先 | fail-closed；保存两侧快照，按被证明的业务备份/事件恢复源重建，不仅凭hash虚构丢失正文/事件 |
+| 外部store恢复过旧、DB领先 | fail-closed；从独立备份/见证恢复缺失回执，不能让DB重造“当年已锚定”证据 |
+| 两侧均被恢复到相同旧点 | 单纯互相比对无法发现；必须有不随两者回滚的独立最新检查点/登记证明；若不能提供，标灾备边界未满足，禁止开启生产锚定宣称 |
+| 新实例替代旧writer | 先独立推进generation并证明旧实例拒绝，再切读写；不能只停进程后假设没有在途写 |
+
+跨恢复域检查点只保存scope hash、store/database identity、sequence/hash、generation、time，不存文章/判断正文。持久方式在ADR冻结：若没有已批准且可验证的独立位置，不以普通Git提交或临时文件代替，I1生产门保持blocked。
+
+### 云端保护
+
+- runtime只获得该store/owner所需最小读写，备份/恢复凭据独立。
+- 不向公网暴露管理恢复接口；回执服务内部认证，证书、大小/速率限制、无正文/凭据日志。
+- 当前append-only应用行为不等于操作系统root或DBA不可篡改。文档明确威胁边界。
+- first-canary仅1个owner，runner1个实例，并发事务上限明确；多副本HA另做设计。
+
+## 4. PA每日行动现有契约
+
+不修改当前严格schema仅为“更方便”塞字段。现有：
+
+- daily/loop_state：epoch、runtime_generation。
+- action_create：加request_id、draft_id、expected_revision、confirmed必须true。
+- action_complete：加request_id、action_id、expected_revision、非空result（现上限2000）。
+- canonical来源可撤销、草稿可修订；旧request不得用新epoch偷偷重发。
+- run日界与预算在UI明示；需要时区产品化另开schema版本，不在部署时改UTC含义。
+- timeout不能解释成未提交；重试按钮保持原operation ID，恢复读取权威状态。
+
+为验收新增运行证据应放日志/测试sidecar，不在严格业务包上临时添加debug字段。
+
+## 5. Alpha/trade行情契约
+
+维持0.3.0包与1.0/2.0两代输入的分派；包SHA `c39241a0465da6fe4a8b41da60367b78c7ab37b7e7a69ead1f027cfe635741d4`。
+
+- 原始证据raw bytes→SHA256→解析DTO→immutable market snapshot；保留provider/许可/抓取时点/available_at/identity证据关联。
+- `listing_mic`与`calendar_mic`分离；真实SPY须ARCX身份，目标只在当前政策允许范围。
+- 参数不许由浏览器选择任意as_of、价格集合来制造好结果；服务端冻结观察与选择授权快照。
+- 结果包括policy/engine/calendar/input哈希、每窗口status/reason；数据不足不填零收益。
+- 任何新provider只是新证据，不原地更新旧snapshot；correction生成新版本、原结果留存并可解释作废。
+- 真实观察不使用synthetic身份；retrospective样本不进入prospective收益分母。
+
+## 6. Wiki/triage交接
+
+沿用已有source-pack/items/answers schema，不新增重复权威。建议使用独立transport receipt sidecar，字段为protocol_version、producer_sha、consumer_sha、package_hash、schema_hash、run_id、owner_scope_hash、policy_evidence_ref、accepted_at、status/code。接收方验证自身配置中的授权，不能信任sidecar里的allow。
+
+状态：exported→received→validated→accepted→processing→completed；任何阶段可failed/unknown。收到文件不等于模型加工完成。模型调用预算必须显式；unknown保留预留且先对账，再决定是否再调用。
+
+恢复：包hash与theses_hash等匹配才可复用答案；thesis/问题版本变化强制新run。失败条目逐项可恢复，已完成条目不重新付费。禁止使用原始私有文章做Claude本轮方案审计。
+
+## 7. 兼容与数据迁移策略
+
+- expand→部署双读/兼容消费者→新写入→观察→显式退旧；首次上线不删旧列/回执/包。
+- 历史迁移文件不可重写；回退应用优先关闭新入口，保留已写数据。破坏性down migration不作为普通rollback。
+- 拒绝输入的稳定code有测试；跨仓只共享规范和固定golden，不共享生产DB和服务角色。
+- 任何用户数据删除、保留期、恢复例外必须与现有权威契约一致；不能因接线引入永不清理的第二正文副本。
+
+FILE 03-tests-and-evidence.md
+# 03 测试、故障注入和证据
+
+## 1. 分层矩阵
+
+| 层 | 环境 | 输入 | 必须证明 | 不能据此宣称 |
+|---|---|---|---|---|
+| T0 静态/契约 | 无网络 | 固定schema/golden/code | 版本/hash、类型、无意外依赖 | 线上已生效 |
+| T1 单元/属性 | fake clock/provider | 合成 | 幂等/CAS、边界、确定性 | 实际存储耐久 |
+| T2 真库 | disposable PG17 | 合成 | RLS、事务、并发、恢复 | 生产TLS/平台可用 |
+| T3 服务+浏览器 | 本机/隔离staging | 合成、实际组件 | UI与真实HTTP/SQL、鉴权负例 | 真人阅读/投资效用 |
+| T4 候选部署 | 未绑定正式域名 | 已授权测试owner | bundle、环境、平台鉴权/连接限制 | 正式owner操作完成 |
+| T5 owner canary | 生产受限范围 | 有授权真实样例 | 真实运行回执与恢复 | 长期收益显著 |
+| T6 观察与效果 | 生产只读聚合/真实标签 | 固定窗口 | 日运行、成熟收益、标签对照 | 未成熟窗口结果 |
+
+测试只指向明示localhost隔离库，不加载生产.env。过期grant测试使用fake clock而非延长真实grant。测试账号、合成文章、费用fixture不得混入真人效果分母。
+
+## 2. 必须执行的故障用例
+
+| ID | 注入点 | 预期 | 对应包 |
+|---|---|---|---|
+| V01 | 同owner同request 20并发 | 一份业务结果；同hash重放一致，异hash冲突 | F1/I1 |
+| V02 | owner A的连接归还池后owner B复用 | B看不到A，rollback后claim不残留 | I1/D2 |
+| V03 | 写已commit但HTTP响应丢失 | 同ID重放/读回，禁止新ID自动创建 | F1/I1/D5 |
+| V04 | COMMIT连接断开 | 返回unknown；销毁问题连接，不假装rollback成功 | I1 |
+| V05 | 来源撤权与任务领取/展示并发 | 锁内二次授权，旧结果不再展示受限原文 | F1/I1/I3 |
+| V06 | 清除期间迟到plan/loop_state跨标签页 | 旧epoch数据不复活；刷新后空态正确 | F1 |
+| V07 | 旧PA备份恢复，独立ledger较新 | 恢复前对齐清除和generation；未完成不可开放 | F1/D4 |
+| V08 | ledger比PA旧或身份不符/不可达 | fail-closed，保留恢复入口，不重建空ledger | F1/D4 |
+| V09 | anchor append后SQL ACK前崩溃 | 重读并验证外部行后ACK一次 | I1 |
+| V10 | 部分回执行、hash破坏、两writer | 拒绝、隔离、代际围栏；不修剪来通过 | I1 |
+| V11 | DB与回执分别回退、共同回退 | 最新独立检查点发现差异，评价停止 | I1/D4 |
+| V12 | wrong Origin/Host、伪X-Forwarded、CSRF、local cookie | production拒绝，合法session仍可操作 | I1 |
+| V13 | runtime role为superuser/owner/bypass | preflight和事务防线拒绝 | I1 |
+| V14 | 不可信CA/错hostname/错DB白名单 | 连接前或TLS层拒绝，不回退明文 | I1 |
+| V15 | 移除迁移文件/重复版本/中途失败 | 校验失败，schema版本不虚报完成 | D1 |
+| V16 | 真库环境未建立/suite缺失 | CI失败而非64项静默skip | D2 |
+| V17 | cron+用户重试跨UTC午夜 | 两天各一个逻辑run，不重复同日计划 | F1 |
+| V18 | 假来源/拆股冲突/未来价格/跨证券/SPY身份错误 | 拒绝或data_insufficient，结果无虚假零 | I2 |
+| V19 | 旧引擎1.0和新2.0相同冻结输入 | 各自golden及Replay字节/规范hash一致 | I2 |
+| V20 | 改thesis后复用triage答案/未知授权 | 拒绝复用/禁止外发，未发起模型调用 | I3 |
+| V21 | 模型429/timeout/截断usage/未知费用 | 有界重试、unknown占预留、模型身份不漂移 | D5/I3 |
+| V22 | 模拟行情慢源+stale+partial | 可用性与指定源降级分开，无重试乘法爆炸 | D3 |
+| V23 | 校准样本少/近重复/曝光污染 | insufficient_labels或分组隔离，报告真实分母 | F2 |
+| V24 | 取消订阅/重启cursor/任务只收到未完成 | 停止新领取、幂等补传、delivery不当completion | F3 |
+
+关键用例有至少一个反例证明测试会红；不为所有文案变化新增镜像实现测试。通过后不无理由重跑全套；代码/环境变更或新风险才重测相关集及发布必需门。
+
+## 3. 本地命令（现有）
+
+所有命令从对应仓库的干净工作树根执行。Node版本取package engines，PA建议22，Alpha为22.19–22.x，Brain取锁定Bun1.3.13。下列不包含生产连接命令。
+
+### PA
+
+```sh
+npm ci --ignore-scripts
+npm test --workspace human-calendar
+npm run build --workspace human-calendar
+node apps/web/scripts/verify-brain-reading-artifact.mjs
+node apps/web/scripts/test-knowledge-coverage-db.mjs
+BRAIN_READING_BROWSER=on node apps/web/scripts/test-brain-reading-db.mjs
+python3 scripts/test-pa-production-guard.py
+python3 scripts/test-pa-backup-tools.py
+python3 scripts/test-pa-release-evidence.py
+python3 scripts/test-pa-release-reconcile.py
+```
+
+数据库harness只允许127.0.0.1:55439，操作自己随机创建的库。不要停现用55439服务，不设置他人容器为`PA_READING_TEST_CONTAINER`。测试前检查远程PG*/DATABASE_URL/SUPABASE环境并拒绝，不能靠“应该没连接”保证。
+
+### Alpha
+
+```sh
+npm ci
+npm run lint
+npm run typecheck
+# Linux先设置S4_POSTGRES_BIN为实际PG17 bin；新增runner将在D2替代手工生命周期
+npx tsx scripts/s4/local-db.ts
+# 将输出stateFile路径写入本地S4_TEST_STATE，禁止打印stateFile内容
+npm test -- --reporter=dot
+npm run build
+npx tsx scripts/s6/verify-engine.ts
+npx tsx scripts/s7/verify-handoff.ts
+```
+
+没有S4_TEST_STATE时`npm test`成功不足以验收D2。D2新增CI runner需输出分层统计、关键skip数及schema digest；cleanup仅针对自己创建的directory/进程。
+
+### Brain
+
+```sh
+bun install --frozen-lockfile
+bun run bootstrap:gbrain
+bun run verify
+bun run scripts/verify-deletion-ledger.ts
+```
+
+后两条先核仓库AGENTS、依赖和脚本前置；managed云端HA使用对应专用隔离测试，单主测试不替代其证明。跨仓删除恢复可设置`PA_READING_TEST_WORKSPACE`指向PA测试树，绝不指向生产URL。
+
+### trade
+
+```sh
+npm ci
+npm run test:strict
+npm run test:engine
+npm run pack:engine
+```
+
+trade无业务变化时不必重发包；Alpha独立消费者hash/golden核验仍是发布门。禁止为了“同步版本”无意义重打包改变历史hash。
+
+## 4. 浏览器验收脚本要求
+
+- PA宽度320/768/1024/1440；每日空/失败/ready、兴趣/问题输入、确认行动、撤销、重启、清除；无横向溢出、键盘能触达确认按钮。
+- Alpha候选→scope检查→decision→observation→anchor pending/anchored→evaluation pending/resolved→Replay；给用户区分数据不足/未配置/处理中/权限撤销。
+- 错误不能被空列表掩盖；unknown不能显示成功或“未发生”。
+- 捕捉pageerror和失败请求；截图只用合成数据，真实owner截图默认私有且不上传Claude。
+- 真人验收由用户实际行为记actor=human；代理驱动浏览器永远不作为human_before证据。
+
+## 5. 指标及判定（建议验收目标，不是假定现状）
+
+| 指标 | 目标 | 测量范围 |
+|---|---|---|
+| 数据隔离/幂等 | 0跨owner泄漏、0重复业务创建 | 全部负例/并发测试+canary |
+| DB连接等待 | 达到5s即显式失败 | staging，不要求故障时成功 |
+| 反馈ACK | canary参考p95≤120s；超出须解释/可追踪 | 给n与时间窗，n<20不声称稳定SLO |
+| pending anchor | 超过5min可见告警；不自动绕过 | 只从固定run持续时长统计 |
+| 每日准备 | UTC日界后15min内ready/明确failed | 3个自然日，另核平台scheduler实际行为 |
+| Quote | 24h所有计划运行有结论 | preferred-source与整体availability分开统计 |
+| 灾备 | 建议RPO≤24h，隔离重建RTO≤2h | 实测start/end和恢复范围；未达标记录差距 |
+| 标签 | B4≥20配对；C1每问题≥30有效标签 | 只是真实运行起点，不是统计显著性充分条件 |
+| 投资窗口 | 5/20/60交易会话自然成熟 | prospective/retrospective分别报告 |
+
+指标如不满足，要么修复，要么在发布范围内显式降低承诺并重新审查；不能更换分母、删除坏例或只报最佳一次。
+
+## 6. 证据目录与收据模板（拟新增）
+
+每包`docs/evidence/<date>/<WP-ID>/`只提交脱敏结果；私有数据写本机受限目录，Git中仅摘要/hash/存在状态。
+
+```json
+{
+  "work_package": "I1", "state": "locally_verified",
+  "source_sha": "exact-commit", "input_manifest_sha256": "...",
+  "environment": "isolated-local", "synthetic": true,
+  "started_at": "ISO8601", "finished_at": "ISO8601",
+  "tests": {"passed": 0, "failed": 0, "critical_skipped": 0},
+  "checks": [{"id": "V09", "status": "not_run", "evidence_ref": null}],
+  "runtime_release": null, "deployment_id": null,
+  "migration_versions_digest": null,
+  "blockers": [], "reviewer": "actual reviewer identity"
+}
+```
+
+模板中的0只是结构示例，不得原样当实测。accepted必须含实际运行回执及该范围的人验/恢复证据。审计prompt、输入hash、模型实际返回标识、原文与裁决独立保存；审计意见不冒充测试结果。
+
+FILE 04-release-and-recovery.md
+# 04 发布、停止、回退与恢复操作方案
+
+这是一份未来执行runbook，不是已执行回执。现有运行授权需在具体发布范围核对；本次写方案不自动购买资源、不自动开启个人模型处理。
+
+## 1. 统一发布准备
+
+### R0：锁定版本与负责人
+
+- 从各仓最新main建干净工作树，不改用户未提交文件；固定需要变更的仓库SHA，未变更仓库固定消费artifact。
+- 创建release ID和每环境唯一负责人；记录候选、正式当前deployment、schema历史digest、worker release、非敏感flag差异、rollback target。
+- PA现有flock只同机同账号有效。其他主机须走同一负责人/发布登记；没有全局排他时禁止并行生产变更。不要把旧HOLD文件状态当线上实况；以当前发布记录及guard核验。
+- 一次只处理一个schema/环境变更；CI验证发布的是同一SHA，不能merge后拿别的worktree内容部署。
+
+### R1：恢复保障
+
+- PA用现有加密备份/恢复/pinned executor链；真实内容仅在已授权本地加密备份和隔离恢复范围，不送外部模型。
+- schema-only风险分析和合成演练提前完成；最终bundle稳定后做一次新备份，避免每个任务重复备份。
+- PA执行器保留一小时freshness限制；如果最终演练超过有效期，重新安排窗口和新备份，不放宽时间门。
+- Alpha备份必须覆盖本次实际触及的全部schema及migration history，并包含外部anchor checkpoint的独立快照引用。Brain备份包含配置引用、预算账本、runtime数据与release定位，独立删除账本不随之回滚。
+- 备份失败→停止该环境发布，不反复重试；转去本地工作。把错误类别和下一次条件写清楚。
+
+### R2：候选与生产数据库兼容
+
+- 独立staging/合成数据先验证。连接生产DB的preview本身有读写风险，不能把“未绑定正式域名”当隔离；此阶段preview不指生产库。
+- 迁移采用expand/additive顺序：新schema先兼容旧应用，随后候选应用，最后启用新入口。新增权限尽量收紧；明确旧部署是否仍可工作。
+- D1补回历史文件若remote已有该版本，仅校验不重执行。任何checksum/DDL等价疑点停止migration；不得repair历史仅为CLI不报错。
+- 执行前plan/dry-run列出精确文件、hash、对象、role影响、锁/预期时间和失败点。用事务与适当lock_timeout；会阻塞业务的索引/DDL另做在线策略，不临时执行VACUUM FULL。
+
+## 2. PA每日行动发布
+
+1. 核新候选源码/实际bundle、OWNER配置和独立账本证书/namespace/generation/保留与恢复证据。
+2. 每日推荐、行动和自动准备先关；保留现有IMA自动分析与Reader既有行为。独立记录四类开关，禁止一键全开。
+3. 匿名401/跨站拒绝/非法集成token拒绝；真实owner受控访问可读，状态不能由SSO的HTML200冒充API成功。
+4. 若本期确有迁移，按R1/R2执行；如果最终历史已包含所需migration，不重复应用。
+5. 内部owner canary先启推荐与每日行动，手动调用一次daily路径；确认链路和清除恢复正常后再启daily automation。
+6. 观察至少3自然日，用户实际完成一个行动并记录结果。无法取得真人输入只标awaiting_owner，不伪造，继续Alpha/测试工作。
+7. 验收后更新状态/回执；不得因本包开启Sidebar或改变原用户布局偏好。
+
+停止条件：跨owner、清除后数据复活、重复任务、账本身份/代际冲突、持续未知提交不可对账。先关闭自动任务/新写入入口，保留state/clear恢复通路和outbox，调查后恢复。不可删除浏览器队列“清掉错误”。
+
+## 3. Alpha云端S4/S6发布
+
+1. D1/D2通过，I1 ADR明确endpoint、TLS、roles、origin、runner存储、独立checkpoint和恢复边界。
+2. 运行账号由管理员一次配置；只赋最小role，运行期不持管理员密码。预检从实际运行环境验证RLS/claim reset/TLS和连接上限。
+3. 先部署anchor runner为paused，验证持久卷/可恢复性及旧generation拒绝；S4/S6 API默认关闭。
+4. 在staging合成owner跑完整导入/决定/锚定/评价/Replay，并注入V09–V14。新runner输出不得被当真实收益样本。
+5. 生产正式schema兼容后部署禁用态应用，核默认旧Research OS可用；初始化可信manifest/checkpoint不得从不可信包推断owner。
+6. 指定owner启S4，保持真实行情关；receiver只处理明确授权的候选包，manual trusted binding由服务端持有。
+7. 确认pending→anchored的耐久链后再启S6合成/允许范围；模型REL仍不因而启用。
+8. I2身份/行情证据门通过后才单独启real market；用户确认新观察，等待真实窗口。
+
+停止条件：锚定不一致、来源授权错误、local cookie被接受、连接串池污染、错代际、缺外部receipt还执行评价。停止新决定/评价，保存事件和pending，老研究只读路径尽可能保留。
+
+## 4. Brain/模型运行版本发布
+
+- 先核云端实际release与PR56/57差异，不把main合并等同部署。
+- 模型输出校验改动先跑合成破坏样本和原有golden；避免将容错变成接受任意来源hash。
+- 发布前停止新领取，保留反馈ACK与既有任务对账；有在途调用时记录dispatch IDs，不kill后假定无费用。
+- 新release先paused，配置哈希与旧版本比较；启动预算对账锁如触发，依据调用/账单证据核定未知成本，不改budget ID清零。
+- 受控恢复领取仅在原授权范围，优先观察自然新文章；历史失败重跑需要明确范围和预算。
+- 验收读取/反馈/ACK后记录release、模型identity、tariff、分母/失败分类；不要发布私人材料或原始usage凭据。
+
+## 5. 回退不是恢复旧数据库
+
+| 类型 | 首选动作 | 不能做 |
+|---|---|---|
+| UI/API回归 | 关闭新flag，回到已证明兼容当前schema的旧deployment | 盲回退到不认识新epoch/协议的任意版本 |
+| worker回归 | 停新领取、完成或对账在途、回滚兼容release | 重发所有未知dispatch |
+| additive migration已生效 | 保留schema，前向修复或回应用 | 直接down删除新用户数据 |
+| 数据损坏确需恢复 | 暂停写入、独立账本/receipt先核、推进generation、恢复数据、恢复后对账 | DB/ledger/预算一起回旧快照后自动开机 |
+| anchor integrity失败 | 隔离owner链、保留两侧证据、独立checkpoint核验 | 截断文件/改hash/将pending手工改anchored |
+| 模型预算问题 | 停新调用、核usage与unknown、明确恢复额度 | 未知金额填0或换budget id重置 |
+
+## 6. Go / No-Go清单
+
+按组件裁剪：PA不依赖Alpha anchor，Brain独立修复不依赖Alpha行情。每项写适用范围；不适用必须说明，不能以此绕过自身删除/预算/恢复门。生产自动部署、迁移与发布凭据的唯一执行点先按06核实。
+
+必须全部为真：代码SHA与CI对应；关键真库0跳过；schema历史和bundle一致；新备份及恢复证明有效；owner/角色/证书/原文权限有效；独立账本和anchor恢复域证据完整；可用回退版本已验；发布排他有效；旧writer已fence；有明确停止条件和责任人。
+
+不需要为每个本地步骤再问用户。需要用户的只有尚未授权资源/数据/模型范围以及真人判断本身；将请求收敛到具体缺口，附可审阅材料。等待期间按05继续独立任务。
+
+## 7. 运行观察与发布结束
+
+- 变更后一次有界smoke，随后依赖既有日志/计划检查；不每分钟主动查询生产。
+- 推荐观察24h基础稳定，F1三自然日，F2标签随真实使用收集，I2按5/20/60交易会话。
+- 每个包输出deployed_at、source/runtime/schema/flags digest、实际验收结果和remaining。没有正式域名/运行回执就不能说上线。
+- 清理仅本任务创建的临时库/容器/测试部署；不要回收他人worktree或现用服务。
+
+FILE 05-execution-board.md
+# 05 依赖、排程、PR批次与责任
+
+## 1. 阶段顺序
+
+```text
+S0 当前版本与证据（D6起步）
+ ├─ S1 Alpha迁移历史D1 → 真库CI D2 → S3 Alpha云端I1 → 实源I2 → 自然成熟观察
+ ├─ S2 PA每日行动F1（独立于Alpha）→ 标签F2
+ ├─ 运行可靠性D3/D5与恢复D4（本地可并行；生产严格串行）
+ └─ Wiki/triage I3（合成先行，真实run等标签/授权）→ F2策略效果 → F3订阅/工程出口
+```
+
+D4基础恢复证明是I1生产放行前置；不要求等完整所有灾备扩展才开发I1。D6随每包更新，不成为文档阻塞。
+
+## 2. 责任分配（角色，不代替用户指派人员）
+
+| 角色 | 职责 | 不应承担 |
+|---|---|---|
+| PA开发 | F1、阅读数据/flag/前端、PA发布工具 | 私自改Alpha判断或Brain预算 |
+| Brain开发 | I3 Brain端、D5、Brain备份恢复 | 替用户打真人标签 |
+| Alpha开发 | D1/D2/I1/I2、Alpha I3/F2 | 改trade历史结果、放松RLS过门 |
+| trade维护者 | 固定包/契约回归、有确证缺口才改 | 把真实收益效果归给合成测试 |
+| 发布负责人 | 唯一生产串行执行、备份、preflight、回执、回退 | 并行操作多个数据库造成无法归因 |
+| owner | 新授权范围、实际阅读/判断/行动验收 | 被迫反复批准同一已授权本地工作 |
+| 独立审计者 | 对具体输入与变更挑战、记录问题 | 用“审计通过”替代实测 |
+
+## 3. 建议PR打包
+
+不按每个子任务push；本地实现完一个可验证边界再推。建议而非固定PR数：
+
+| 批次 | 内容 | 预期仓库PR数 | 出口 |
+|---|---|---:|---|
+| A | D1迁移历史+D2真库CI，附D6基线 | Alpha1（超过可审查规模则拆2） | 可重建schema、真库质量门 |
+| B | F1实际缺口与验收工具 | PA0–1 | 如果代码已满足，仅运营验收，不为计数制造PR |
+| C | I1运行配置/身份、anchor持久性与恢复 | Alpha2–3，运维配置按归属 | staging先全部过，再一次生产窗口 |
+| D | I2真实适配/证明模板及包验证 | Alpha1–2；trade0–1（无契约缺口为0） | 实源冻结/Replay，长期观察独立 |
+| E | I3收发流程与F2数据报告 | Brain1、Alpha1–2 | 合成/公开许可样例，不默认开模型 |
+| F | D3+D5各自仓库可靠性修复 | Alpha0–1、Brain0–1 | 有根因才改，避免假进度 |
+| G | D4恢复runner/发布规范 | PA/Brain/Alpha按实际缺口1–3 | 冷恢复证据与单发布流程 |
+| H | F3订阅及工程出口 | PA/Brain2–3 | 一个真实工程任务闭环 |
+
+总量只是拆分建议，不承诺每包必须改代码。跨仓兼容接口先freeze，再并行开发；生产接线按消费者兼容→生产者输出顺序执行。
+
+## 4. 阶段验收出口
+
+| 阶段 | 可宣称 | 不可宣称 |
+|---|---|---|
+| S0 | 基线/未知/授权范围清晰 | 线上实时健康 |
+| S1 | Alpha数据库路径可重复且CI真库覆盖 | S4/S6生产启用 |
+| S2 | 每日清单+一次真实行动回路成立（需人验） | 阅读长期收益改善 |
+| S3 | PA授权候选→Alpha决定/锚定→合成评价跨云可用 | 真实投资收益已证明 |
+| S4 | 真实市场输入和观察已冻结，待成熟 | 没到期的20/60日窗口已通过 |
+| S5 | 固定样本对照/校准报告，范围内建议可审阅 | 自主晋升/自动投资决策 |
+| S6 | 订阅与工程结果首条闭环 | 所有源/所有任务无故障 |
+
+## 5. 工期与资源假设
+
+这是风险规划，不是承诺日期。假设一个主开发者/代理、可用本地PG17/依赖、没有新采购和账号障碍；审计和修复包含在区间内，真实观察等待另计。
+
+| 工作 | 有效工程工作日估计 | 最大不确定性 |
+|---|---:|---|
+| D1+D2+D6基线 | 2–4 | 历史migration能否准确找回、Linux真库环境 |
+| F1 | 1–3 | 生产账本/开关状态、是否出现实际缺口 |
+| I1 | 5–10 | 外部回执的独立恢复证明、连接/身份策略 |
+| I2 | 3–6 | 数据许可、原始证据口径、可用时点 |
+| I3+F2工具增量 | 3–6 | 已有CLI差距、标签采样/报告权限 |
+| D3+D4+D5 | 4–8 | 冷恢复资源、现场故障能否复现 |
+| F3 | 4–7 | 新源和外部任务接收者选择 |
+
+初稿串行合计约22–44有效工程工作日（未经实施测量，不能当排期承诺），不含真实标签、采购、5/20/60交易会话观察。已有功能只需验收可缩短；回执架构或schema追溯出问题则需重估。优先拿S1/S2小闭环，不等待全部22–44日才交付。
+
+审计补强的机器身份、撤权、存储围栏和发布执行点存在额外成本：暂加5–12工程日风险预留，总规划区间27–56日；S0完成后按实际复用程度重新估计。F3仍保留在完整路线图中，但不阻塞F1/I1/I2交付。D6先STATUS和golden，只有出现第二个机器消费者时再做release-state schema，避免为形式重复开发。
+
+## 6. 阻塞规则：不无限等待Supabase
+
+- 第一次失败记录时间、有限错误码、步骤、是否提交未知；同一窗口最多2次有理由的健康核验，相隔至少15分钟；不做持续轮询。
+- 生产备份/DDL失败即暂停该发布窗口，不自动无限重试；provider外部故障标blocked_external。
+- 在不能连接生产时，继续：迁移历史离线追溯、Linux真库CI、schema/golden、TLS负例、UI synthetic、回执故障注入、行情原始响应fixture解析、文档审计。
+- 能连接但没有真人标签：继续I1/I2离线部分/D3–D6，F2保持awaiting_owner。
+- 找不到原迁移：D1不伪造完成，D2可先在已知候选树证明runner，但最终门保持红；其他仓任务继续。
+- 没有独立回执存储：I1本地实现/接口测试继续，生产放行等待明确资源决定；不得拆掉保护绕过。
+- 外部模型登录失效：保留审计输入/hash和本地审查，不冒称得到模型审计。用户指定模型不可用时明确说明，不静默换模型。
+
+## 7. 每次交接模板
+
+```text
+工作包/子任务：
+固定输入SHA/契约版本：
+本次实现/未实现：
+本地测试/关键skip/CI URL：
+模型审计输入hash/模型实际标识/未关闭发现：
+生产动作（没有就写无）：
+下一步：
+阻塞原因及可继续的独立工作：
+禁止丢失的operation IDs/receipt引用（不含私有原文）：
+```
+
+所有状态更新优先写当前包证据，工作包结束时合并更新总表；不每条状态产生Git提交。若计划变更接口/授权/恢复边界，修订对应ADR和测试矩阵后再继续实施。
+
+FILE 06-audit-resolution-design.md
+# 06 Opus首轮审计后补强的实施门
+
+本节是可实施规格；所有新增函数、配置、ADR及测试尚未实现。并非生产批准，也不是审计已替代实测。
+
+## A. S0必交付的只读盘点（一次限量快照）
+
+建立deployment-topology表：组件、项目标识的脱敏引用、是否共用DB、数据库大版本、迁移执行角色能力、部署生产分支、自动部署/自动迁移/branching状态、preview变量范围、备份类型/保留期/恢复范围、发布执行点。unknown不能填默认值。先读配置和既有记录；只有具备授权且连接可用时才限量获取schema-only/version/history，不做全表扫描或数据备份。不可用时本地任务继续。
+
+历史迁移追溯结合Git原文件、可信发布hash及可用history statements/name。history字段存在且非空才能作证；statements即使存在，也不能证明原始文件字节/注释/事务包装完全相同。分别记录文件hash来源、已执行SQL证据、最终schema等价。S0获得digest后，最终发布复核未漂移；若变动，退出窗口，回本地重审而非临时修SQL。
+
+D1增加真实history结构的合成fixture（有statements/空statements/未知版本），D2以实际生产大版本为目标；PG17仅为目前候选。保留轻量PG harness，同时增加目标平台等价权限和扩展的迁移兼容层：不得只用superuser执行后声称平台兼容。非superuser+CREATEROLE也不自动等价Supabase；逐项验证实际迁移涉及的owner/grant/extensions。优先复用对应版本的官方本地环境，差异必须列出。CI timeout按一次实测及余量设定，不能机械继承10分钟。
+
+## B. 生产身份与环境隔离
+
+1. Web运行账号可设置JWT claim，属于受信服务身份。RLS防应用误用/owner隔离，不保证连接凭据泄露后仍不能冒充身份；secret暴露按高权限事件处理。
+2. 增加服务端owner allowlist候选配置，事务内锁后校验；不接受body/包自报owner。allowlist缩小正常应用的范围，不能抵御直接持DB凭据的攻击者。
+3. Production secret只注入生产环境，preview只用隔离库。部署preflight校验可信平台环境和部署来源；Vercel要求Production，独立runner走单独配置。任意header不能使preview被当生产。
+4. 负例不读取/打印secret值：检查preview变量不存在/无法连接生产的布尔证据；生产构建产物和客户端bundle均无连接串。
+5. 查当前角色及可继承/SET ROLE的权限、表owner、RLS/FORCE RLS，拒绝拥有S4/S6业务表或可切换为特权owner的运行账号。不能只查rolsuper/rolbypassrls。RLS策略和最小GRANT负例同时覆盖。
+6. 所有S4/S6写入口都需真实会话、owner scope及CSRF保护；local cookie在production硬拒绝。非Web调用不借用用户cookie。
+
+## C. 唯一发布执行点，而非虚假的CLI围栏
+
+S0盘点所有自动发布路径。迁移只能从一个受控入口执行；Git merge触发的自动迁移在变更前移入该入口或停用。自动应用部署可以保留，但须证明新入口默认关闭、schema兼容且不会启动worker；否则也纳入同一窗口。
+
+一期推荐复用现有已授权发布主机的唯一executor：只有该执行点持生产变更凭据，其他会话提交release manifest排队，主机锁负责串行。若改用Actions，需另验私人加密备份是否仍保持已授权本地处理；不得为了套用environment而上传备份。可用Actions生产environment与concurrency作为调度选择，但不是强制采购/改造，也不声称不同仓库同名concurrency天然互斥。
+
+共享DB/平台项目的仓库必须进同一个发布队列。撤销/轮换旧发布通道的凭据需列清单并在迁移窗口执行；旧凭据未收口只算程序性串行，不算技术排他验收完成。第三方CLI不会校验自定义token；仅自控worker/store使用代际围栏。验收同时提交两个合成发布任务，只有一个突变执行；验旧通道凭据已失效，不泄露secret。
+
+## D. Runner专用权限、短事务与存储围栏
+
+### 身份与权限
+
+新增runner专用登录角色，不继承Web全量业务权限。建议通过范围受限的数据库函数读取/确认outbox，函数签名明确owner、expected_generation、sequence、event_hash和receipt_hash。SECURITY DEFINER如确需使用，固定search_path、全限定对象名、禁止动态SQL、PUBLIC无EXECUTE，函数owner不与登录角色相同，内部强校owner范围/状态/CAS。函数不能创建Decision/Observation或变更用户判断。所有自动记录actor使用现有agent语义并带runner身份；新增system类型必须先做版本兼容，不伪称human。
+
+负例：runner尝试写Decision、读未授权owner、改grant、变generation、跳sequence或直接设置anchored均失败。没有可验证的外部存储证明不能ACK。
+
+### 两阶段算法与TOCTOU边界
+
+A：由单个受围栏runner在SQL事务外读取并完整验证journal，取得store_id/generation/tail(sequence,hash)。长扫描不可占用owner业务锁。当前实现基线保留作回归对照。
+
+B：短事务锁owner，重验DB tail/outbox和授权；存储端在一次串行临界区内校验generation+expected tail并append/fsync，再以同generation和sequence执行SQL ACK。DB尾部可能因历史append成功而领先/落后，按02恢复状态明确对账，不简化为所有tail不等都补写。
+
+关键：普通JSON文件里写token不能阻止旧进程。一期存储由唯一受控进程拥有写权限，所有append/rotate操作经该进程的锁/CAS接口；外部runner没有绕过接口直接写卷权限。代际切换先在该存储原子提交并持久化、再在DB推进；部分成功进入paused/reconcile，不能自动降级。无法建立这个强制点则保持local，不声称已实现跨主机fencing。
+
+A/B之间如tail或generation变化，丢弃旧校验结果重新验证。短事务内append批次按条数和bytes双限；候选目标锁持有p99<2秒、单批上限5秒，在staging测得后调整，不能只提高30秒idle timeout。异常fsync/IO卡死须有runner watchdog：超时关闭DB会话、禁止启动并行替代writer，待旧存储操作终态可对账后恢复。V09增加卡在fsync、generation切换与append并发、扫描超时场景。
+
+容量测试使用合成journal，基准为实际容量预算的一年规模及10倍压力，记录大小、扫描时间、锁等待和磁盘耗时。10倍是压力上限场景，可触发明确背压，但不能持续活锁。没有容量基线先用明确的测试档位，不能宣称证明无限历史可扩展。
+
+### 恢复身份与检查点
+
+database_identity为首次开通时生成且登记的UUID，并绑定平台项目标识；restore_generation由独立恢复登记推进。仅DB内行会随备份回滚，不能自证最新。共同回滚检测仍须独立最新checkpoint；保留这一生产门，不采纳“书面接受即可自动放宽”。
+
+ADR须落下具体存储位置/账号/操作角色、故障域、checkpoint更新时机和落后容忍。最小保证：评价引用的sequence必须已登记到独立checkpoint；未登记的尾部只能pending。因此共同回滚检测范围明确到最后确认的checkpoint，不声称能检测未确认尾部。存储/检查点暂不可用则暂停新锚定评价；核心本地开发继续。
+
+恢复演练优先使用已授权加密逻辑dump→同大版本一次性隔离环境；明确角色、RLS、扩展、history及共享项目影响。不可假设任何托管备份都能随意恢复到另一项目。先证实旧writer失效，登记恢复代际，再恢复/重放删除及预算账本，最后放行；失败默认paused。
+
+## E. PA到Alpha的撤权传播（新增接口工作，不声称现有）
+
+采用PA权威撤权增量feed及Alpha inbox/cursor，另建接口ADR与schema。事件至少包括protocol_version、owner_scope、source_id、grant_id/version、monotonic_seq、effective_at、revocation_id；不带原文。传输使用专用最小scope身份，验证签名/认证、重放、序列连续性、分页完整性。时间戳不能代替顺序号。
+
+Alpha在本地事务中推进cursor并撤销binding；重复同ID幂等，缺序列停止游标并重拉，不能跳过错误页。撤权后停止新决定/评价，既有历史保留状态并遮蔽撤销范围内容；删除另走适用契约。每次处理/展示还检查grant到期。
+
+一期允许有界最终一致性，候选同步30秒、最大可信水位年龄60秒（须staging证实容量；不是已存在SLO）。UI说明最长传播窗口。水位失联/过期即暂停有关来源的新写入与受限原文展示；不只看“最近拉取成功”，还核权威发布水位与有效性。跨系统网络分区不承诺零延迟撤权。
+
+强即时撤权若成为需求，需要PA线性化授权租约/集中确认协议，另改ADR；不能以feed伪称锁内跨库原子性。V25：PA提交撤权→Alpha在上限内拒绝；V26：网络分区/漏序列/重放/时钟偏差→fail-closed。验收前这些边界必须由产品记录接受，不能默认为立即一致。
+
+## F. 真实市场与观测分母
+
+I2先产provider ADR：来源、可用许可、价格复权规则、身份原始证据、抓取延迟、费用、保存/再分发范围。未知许可/价格口径阻塞真实数据接入，不阻塞合成parser开发。
+
+available_at不得猜成收盘时间。至少取实际抓取时点、provider具证据的发布时间/收盘后文档化延迟三者适用项的较晚值；无发布时间证据时按本系统首次获取时点，只能承诺这个保守边界。不得回填成历史当时已知。预先登记证券、benchmark、arm、window、policy、frozen observation hash。local_receipt只能标self-attested prospective，不冒称独立认证业绩。
+
+S4阶段出口为n=1管线正确性和回放验收；长期效用不在这一小样本结论中。F1三日按3/3每日运行给逐日结果（明确failed亦为可解释状态，自动选文成功率另列）；ACK n<20只列逐项及范围，不宣称p95稳定；D3统计24小时计划总数/成功/降级/漏执行，缺运行记unknown。长期标签不足标observing。
+
+备份删除边界：线上数据删除与历史加密备份物理到期不同；披露实测保留期、密钥保管和恢复强制重放。验收不要求证明历史备份字节消失，而要求其不能绕过账本恢复成可服务数据。
+
+FILE README.md
+# 四仓知识循环：开发、测试、验证和部署执行方案
+
+版本：v1.1 修订审计候选；日期：2026-10-04（北京时间）。当前交付仅为方案，不表示已经实施、部署、开通服务或授予新的模型/数据权限。
+
+## 目标与完成定义
+
+保留已经生产验收的 IMA→PA→Brain→Reader→反馈 ACK 链路，在其上完成三条可观察闭环：
+
+1. **阅读行动**：每日清单有理由、有失败和重试状态；反馈持久；明确确认后创建唯一行动；行动结果有来源，不把已读算有用、不把有用算已行动。
+2. **研究结果**：PA授权候选进入Alpha，用户判断被冻结，真实可证明行情经trade确定性评价，成熟窗口结果可回放、可解释；没有成熟数据如实pending。
+3. **知识改善**：公开授权源形成Wiki/检索成果；真实读前/读后标签与研究标签形成版本化对照及校准报告。策略改变经明确人工放行，禁止为完成指标自动伪造标签。
+
+不是本期目标：实盘交易、多市场全覆盖、全库重跑、迁走Vercel/Supabase、重写已完成引擎、把所有文件接口改成HTTP。核心12包之外的产品范围须另列变更。
+
+## 入口
+
+- [01 工作包与依赖](01-work-packages.md)：12包、每包拆分任务、代码位置、验收与失败处理。
+- [02 接口与数据契约](02-contracts-and-runtime.md)：Alpha云端身份/数据库/回执、包交换、状态机及兼容性。
+- [03 测试与验证](03-tests-and-evidence.md)：分层验证、故障矩阵、命令、证据格式与准入条件。
+- [04 部署与恢复](04-release-and-recovery.md)：按组件的发布、开关、迁移、停止、恢复、回退。
+- [05 排程与责任](05-execution-board.md)：依赖、PR批次、阶段出口、工期假设、阻塞时可继续的工作。
+- [06 审计后补强的实施门](06-audit-resolution-design.md)：生产身份、发布执行点、撤权、runner短事务与存储围栏；与前文有冲突时以本节较具体要求为准。
+- [审计原文与逐条处置](audit/README.md)：Claude CLI Opus5.5，实际调用身份与输入哈希以回执为准。
+- [基线事实与12项缺口](../../reviews/2026-10-04-four-repo-knowledge-cycle-audit.md)。基线仓库归档在`/tmp/osborn-cycle-audit-20261004`，仅为临时阅读副本，不作为部署来源。
+
+## 实际基线与不可混淆的状态
+
+| 仓库 | 已核实main | 现有证据 |
+|---|---|---|
+| PA | b5c25af8cbae5a017b40a88ab5062ad4153a2de2 | 9/27迁移和生产发布；9/28新IMA链路；最新main CI通过 |
+| Brain | 83e399bb106905765af67111708662116f782600 | 9/28 M7迁云/真人反馈；最新main CI通过；运行版本未重新探测 |
+| Alpha | ef669e7352f5db8d095eb624a49f75a0293bbfdb | Research OS已发布，S4/S6休眠；CI1488过/64跳过 |
+| trade | d5f4e124c1abb88149f6eb24fc5b1d969bb44e0f | 0.3.0包/engine1.1.0/market-policy2.0已被Alpha采用，CI通过 |
+
+工程状态采用 `planned → implemented → locally_verified → ci_verified → staged → deployed_disabled → owner_canary → accepted`；每次迁移/线上状态单独记时间和SHA。某一环accepted不自动使整套系统accepted。观察期未完成标`observing`；外部阻塞标`blocked_external`并继续不依赖它的任务。
+
+## 架构决定（本方案推荐，实施前由证据检验）
+
+- PA继续拥有canonical内容与阅读事务；Brain继续拥有加工/知识生成；Alpha继续拥有研究判断/观察；trade保持纯计算固定包。
+- Alpha采用**显式local/production两种运行配置**，不能仅删localhost判断。真实用户走现有session鉴权；本地测试HMAC cookie仅local模式可用。
+- Vercel不承担本地回执文件的持久性。Alpha S4外部回执由独立可持久化runner承担，与生产DB恢复分离；复用已批准资源须先核容量和权限，没有合适资源则只阻塞该生产步骤，不擅自购买。
+- 数据库运行账号不得superuser/BYPASSRLS；事务保留owner约束、角色检查、事务级身份和advisory lock。连接池必须通过复用污染测试。
+- 保留当前人工确认和显式grant，契约/schema/包hash变化由生产者先声明、消费者先兼容再切换；旧回放永远可验证。
+- 环境配置/价格/预算未知不填默认真值。此前某文章或新IMA授权不扩展到其他私人文章、Jev、全历史重跑或新目的。
+
+## 提交与授权
+
+本次是方案及审计，不执行上线。后续执行沿用已有明确授权；遇到新付费资源、外部私人数据处理、用户才能完成的真实标签/投资判断时，只询问具体缺失的授权/输入。无需反复确认本地测试、可逆开发和已授权动作。
+
+每个完整工作包聚合代码、测试、文档后一次推送；本地可小步提交。PR质量门保留，不skip-ci、不每条进度提交。生产迁移和发布由唯一负责人串行，独立仓库本地开发可并行；本方案不自动创建其他任务或代理。
