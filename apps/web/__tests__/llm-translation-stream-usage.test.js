@@ -59,6 +59,10 @@ describe('readTranslationStream usage sink (TokenHub learnings design §5.2)', (
     const timeout = new ReadableStream({ pull() { const e = new Error('took too long'); e.name = 'TimeoutError'; throw e; } });
     const t = await readTranslationStream(timeout, () => {}, {}).catch(e => e);
     expect(t.message).toBe('TRANSLATION_STREAM_FAILED'); expect(t.name).toBe('TimeoutError');
+    // A terminated connection surfaces as a TypeError from fetch's body stream; the route maps that name to 'network'.
+    const reset = new ReadableStream({ pull() { throw new TypeError('terminated'); } });
+    const n = await readTranslationStream(reset, () => {}, {}).catch(e => e);
+    expect(n.message).toBe('TRANSLATION_STREAM_FAILED'); expect(n.name).toBe('TypeError'); expect(n.cause).toBeInstanceOf(TypeError);
   });
   it('still works for callers that pass no sink', async () => {
     expect(await readTranslationStream(body(content('[0] ok', 'stop') + DONE))).toBe('[0] ok');
