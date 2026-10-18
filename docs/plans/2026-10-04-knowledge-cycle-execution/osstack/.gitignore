@@ -1,0 +1,4 @@
+__pycache__/
+evidence/opus-control-*/stream.jsonl
+evidence/opus-control-*/response.json
+evidence/opus-control-*/stderr.txt

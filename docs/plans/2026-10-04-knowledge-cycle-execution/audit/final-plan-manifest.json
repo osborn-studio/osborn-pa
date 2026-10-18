@@ -1,0 +1,20 @@
+{
+  "version": "v1.2",
+  "post_round2_host_revision": true,
+  "plan_files": {
+    "01-work-packages.md": "a1f4a35f059c7a60f022954122da841bce2bfb56c1c102cfbc74059b62c4c7d1",
+    "02-contracts-and-runtime.md": "84512a404fe9014964cd6576afa6390735f714455b3a3f152420f957e7b44d1a",
+    "03-tests-and-evidence.md": "4ca64acf3263c12545eb21bd3ee81d56da7b59cb3b46a0e4255c21dd8a3ec931",
+    "04-release-and-recovery.md": "49b9951dd35604fede971068f05f2cf7794b9902cf7d421db6e1bc12a55df0c8",
+    "05-execution-board.md": "e0f046577a86cc953cf2e368b12b8fc9cb748ac009879b4b04ac723bd97d2c87",
+    "06-audit-resolution-design.md": "15ee97cd3794d8d0c2b92e7a2b7e9b8bb41aa4c5c9353285a73b7ce8751770e1",
+    "README.md": "4bf4df3d55c28b791db2a77387260472fe9ac4027821abcfe97f205d424ddead"
+  },
+  "validation": {
+    "relative_links": "passed",
+    "audit_input_hashes": "passed",
+    "actual_model_both_rounds": "claude-opus-5-5",
+    "business_tests": "not_run",
+    "production_operations": "none"
+  }
+}
