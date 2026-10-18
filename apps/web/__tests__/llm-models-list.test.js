@@ -50,7 +50,7 @@ describe('listModels (design §5)', () => {
   it.each([[401, 'auth'], [403, 'auth'], [404, 'bad_request'], [429, 'rate_limited'], [503, 'server_error']])('HTTP %s is classified as %s and carries no upstream text', async (status, cls) => {
     fetch.mockImplementationOnce(async () => new Response('secret upstream text', { status }));
     const r = await listModels('deepseek', { env, fetch, now: 5 });
-    expect(r).toEqual({ ok: false, provider_id: 'deepseek', code: `LLM_HTTP_${status}`, class: cls });
+    expect(r).toEqual({ ok: false, provider_id: 'deepseek', code: `LLM_HTTP_${status}`, class: cls, latency_ms: expect.any(Number) });
     expect((await listModels('deepseek', { env, fetch, now: 6 })).ok).toBe(false);   // failures are not cached as lists
     expect(fetch).toHaveBeenCalledTimes(2);
   });
@@ -73,5 +73,15 @@ describe('listModels (design §5)', () => {
     expect(await listModels('deepseek', { env, fetch, now: 2 })).toMatchObject({ ok: false, code: 'LLM_INVALID_ENVELOPE', class: 'invalid_output' });
     fetch.mockImplementationOnce(async () => openaiList(Array.from({ length: 600 }, (_, i) => `m-${String(i).padStart(4, '0')}`))());
     expect((await listModels('deepseek', { env, fetch, now: 3 })).models.length).toBe(500);
+  });
+  it('reports latency_ms (TokenHub learnings design §4): measured on a live GET, carried over on a cache hit', async () => {
+    let t = 1000; const now = () => t;
+    fetch.mockImplementationOnce(async () => { t += 137; return openaiList(['deepseek-chat'])(); });
+    const r = await listModels('deepseek', { env, fetch, now: 1000, clock: now });
+    expect(r.latency_ms).toBe(137);
+    const hit = await listModels('deepseek', { env, fetch, now: 2000, clock: now });
+    expect(hit).toMatchObject({ cached: true, latency_ms: 137 });
+    fetch.mockImplementationOnce(async () => { t += 9; return new Response('x', { status: 503 }); });
+    expect((await listModels('deepseek', { env, fetch, now: 3000, force: true, clock: now })).latency_ms).toBe(9);
   });
 });

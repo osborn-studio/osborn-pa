@@ -117,25 +117,47 @@ describe('LlmSettings — providers (①)', () => {
     // Both variables are named when a provider reads several.
     expect($('[data-provider="dashscope_intl"]').textContent).toContain('DASHSCOPE_TEXT_API_KEY');
     expect($('[data-provider="dashscope_intl"]').textContent).toContain('DASHSCOPE_API_KEY');
-    // No saved, enabled, priced model → connection test disabled with the hint.
-    expect(byLabel('gemini 测试连接').disabled).toBe(true);
-    expect($('[data-provider="gemini"]').textContent).toContain('先保存一个带价格的已启用模型');
-    expect(byLabel('openai 测试连接').disabled).toBe(false);
+    // The card-level real-call test is gone (TokenHub learnings design §4): the card tests the CONNECTION via the
+    // model list; real calls live on the model rows.
+    expect(byLabel('openai 测试连接')).toBeNull(); expect(byLabel('gemini 测试连接')).toBeNull();
+    expect(byLabel('openai 刷新模型列表').textContent).toBe('测试连接并刷新列表');
+    expect(host.textContent).not.toContain('先保存一个带价格的已启用模型');
   });
-  it('tests the connection with the first saved, enabled, priced model and shows the result on the card', async () => {
-    loadBody.config.models['openai:gpt-4o-mini'].enabled = false;
+  it('the card shows connection health from the model list: latency, model count and age; failures carry an action', async () => {
     await render();
-    mockFetch(b => (b.action === 'test' ? Response.json({ ok: true, config_version: 7, model: 'gpt-4o-mini-2024-07-18', response_model: 'gpt-4o-mini-2024-07-18', latency_ms: 812, usage: { input: 12, output: 7 }, cost_micro_cny: 100 }) : null));
-    await click(byLabel('openai 测试连接')); await flush();
-    expect(calls.find(c => c.action === 'test')).toEqual({ action: 'test', model_id: 'openai:gpt-4o-mini-2024-07-18', expected_version: 7 });
-    expect($('[data-provider="openai"] [data-connection-result]').textContent).toContain('gpt-4o-mini-2024-07-18 · 812 ms · 12/7 tokens · ¥0.0001');
+    mockFetch(b => (b.action === 'list_models' ? Response.json({ ok: true, provider_id: 'openai', models: [{ id: 'gpt-4o-mini', known: true }, { id: 'gpt-4.1', known: true }], fetched_at: new Date().toISOString(), cached: false, latency_ms: 812 }) : null));
+    await click(byLabel('openai 刷新模型列表')); await flush();
+    const result = $('[data-provider="openai"] [data-connection-result]');
+    expect(result.textContent).toContain('连接正常 · 812 ms · 2 个模型'); expect(result.textContent).toContain('刷新');
+    expect(byLabel('openai 刷新模型列表').textContent).toBe('重新测试');
+    mockFetch(b => (b.action === 'list_models' ? Response.json({ ok: false, provider_id: 'openai', code: 'LLM_HTTP_401', class: 'auth', latency_ms: 40 }, { status: 502 }) : null));
+    await click(byLabel('openai 刷新模型列表')); await flush();
+    const fail = $('[data-provider="openai"] [data-connection-result]');
+    expect(fail.textContent).toContain('连接失败：密钥被拒绝或无权限 · HTTP 401 → 密钥被拒绝：到 Vercel 项目 tidecalendar-web 更换 `OPENAI_API_KEY` 后重新部署');
+    expect(fail.textContent).not.toContain('undefined');
+    mockFetch(b => (b.action === 'list_models' ? Response.json({ ok: false, provider_id: 'openai', code: 'LLM_HTTP_404', class: 'bad_request', latency_ms: 40 }, { status: 502 }) : null));
+    await click(byLabel('openai 刷新模型列表')); await flush();
+    expect($('[data-provider="openai"] [data-connection-result]').textContent).toContain('该供应商不提供模型列表接口：用内置建议或手动输入模型名');
   });
   it('reports a version conflict on test as a reload prompt', async () => {
     await render();
     mockFetch(b => (b.action === 'test' ? Response.json({ ok: false, code: 'LLM_CONFIG_CONFLICT', config_version: 9 }, { status: 409 }) : null));
-    await click(byLabel('openai 测试连接')); await flush();
+    await click(byLabel('openai 展开')); await flush();
+    const row = $('[data-model="openai:gpt-4o-mini"]');
+    await click([...row.querySelectorAll('button')].find(b => b.textContent === '测试调用')); await flush();
     expect(host.textContent).toContain('配置已被其他地方修改，请重新加载');
-    expect($('[data-connection-result]')).toBeNull();
+    expect(row.querySelector('[data-test-result]')).toBeNull();
+  });
+  it('a failed model test names the exact Vercel variable to replace (TokenHub learnings design §6)', async () => {
+    await render();
+    mockFetch(b => (b.action === 'test' ? Response.json({ ok: false, code: 'LLM_ALL_FAILED', class: 'auth', last_code: 'LLM_HTTP_401', latency_ms: 50, config_version: 7 }, { status: 502 }) : null));
+    await click(byLabel('openai 展开')); await flush();
+    const row = $('[data-model="openai:gpt-4o-mini"]');
+    await click([...row.querySelectorAll('button')].find(b => b.textContent === '测试调用')); await flush();
+    expect(row.querySelector('[data-test-result]').textContent).toContain('失败：密钥被拒绝或无权限 · HTTP 401 → 密钥被拒绝：到 Vercel 项目 tidecalendar-web 更换 `OPENAI_API_KEY` 后重新部署');
+    mockFetch(b => (b.action === 'test' ? Response.json({ ok: false, code: 'LLM_ALL_FAILED', class: 'bad_request', last_code: 'LLM_HTTP_404', latency_ms: 50, config_version: 7 }, { status: 502 }) : null));
+    await click([...row.querySelectorAll('button')].find(b => b.textContent === '测试调用')); await flush();
+    expect(row.querySelector('[data-test-result]').textContent).toContain('该账号没有这个模型：先"测试连接并刷新列表"，再从列表重新选择');
   });
 });
 
@@ -150,7 +172,7 @@ describe('LlmSettings — models (②)', () => {
     await expandProvider('dashscope_cn');
     await click(byLabel('dashscope_cn 刷新模型列表')); await flush();
     expect(calls.filter(c => c.action === 'list_models')).toEqual([{ action: 'list_models', provider_id: 'dashscope_cn', force: false }]);
-    expect(host.textContent).toContain('3 个可用模型');
+    expect(host.textContent).toContain('连接正常 · 3 个模型');
     expect(byLabel('dashscope_cn 选择 qwen-weird')).not.toBeNull();
     expect(byLabel('dashscope_cn 选择 text-embedding-v3')).toBeNull(); // chat filter on by default
     await click(byLabel('dashscope_cn 只看聊天模型'));
