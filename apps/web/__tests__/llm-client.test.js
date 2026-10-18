@@ -187,3 +187,47 @@ describe('2026-10-18: testModel snapshot and mismatch diagnostics', () => {
     await expect(testModel('openai:gpt-4o-mini-2024-07-18')).rejects.toMatchObject({ lastCode: 'LLM_MODEL_MISMATCH', responseModel: null });
   });
 });
+
+describe('stream settlement (TokenHub learnings design §5.3)', () => {
+  // The seed leaves prices empty; settlement needs a priced model, as admission requires in production.
+  const priced = async () => { const { __setConfigLoaderForTests, invalidateConfigCache } = await import('../app/api/lib/llm/config.js'); const c = structuredClone(SEED); c.models['openai:gpt-4o-mini'].price = { version: 2, input: 1_000_000, output: 2_000_000 }; __setConfigLoaderForTests(async () => ({ version: 2, config: c })); invalidateConfigCache(); return () => { __setConfigLoaderForTests(null); invalidateConfigCache(); }; };
+  it('sends stream_options.include_usage for OpenAI-compatible streams and settles at the reported usage via finish()', async () => {
+    const { __setSpendGateForTests } = await import('../app/api/lib/llm/admission.js');
+    const { recordingSpendGate } = await import('./setup/spend-double.js');
+    const gate = recordingSpendGate(); __setSpendGateForTests(gate);
+    const restore = await priced();
+    try {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('data: [DONE]\n\n', { status: 200 })));
+      const r = await complete({ task: 'translate', messages: [], userId: '9f250d89-20be-47bc-9e69-2d8e64ee88e9' });
+      expect(JSON.parse(fetch.mock.calls[0][1].body).stream_options).toEqual({ include_usage: true });
+      const settled = r.finish(true, undefined, { inputTokens: 1000000, outputTokens: 2000000, responseModel: 'gpt-4o-mini-2024-07-18' });
+      expect(settled).toBeInstanceOf(Promise); await settled; await drain();
+      expect(gate.calls.filter(c => c[0] === 'settle')).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ ok: true, input_tokens: 1000000, output_tokens: 2000000, response_model: 'gpt-4o-mini-2024-07-18' });
+      expect(rows[0].cost_micro_cny).not.toBeNull();
+      // a billed failure (numbering invalid after a complete stream) still settles
+      const f = await complete({ task: 'translate', messages: [], userId: '9f250d89-20be-47bc-9e69-2d8e64ee88e9' });
+      await f.finish(false, 'invalid_output', { inputTokens: 10, outputTokens: 5, responseModel: null }); await drain();
+      expect(gate.calls.filter(c => c[0] === 'settle')).toHaveLength(2);
+      expect(rows[1]).toMatchObject({ ok: false, error_class: 'invalid_output', input_tokens: 10, output_tokens: 5 });
+      // no usage → keep (no settle, no release); oversized counts → treated as no usage
+      const k = await complete({ task: 'translate', messages: [], userId: '9f250d89-20be-47bc-9e69-2d8e64ee88e9' });
+      await k.finish(true); const k2 = await complete({ task: 'translate', messages: [], userId: '9f250d89-20be-47bc-9e69-2d8e64ee88e9' });
+      await k2.finish(true, undefined, { inputTokens: 2147483648, outputTokens: 1 }); await drain();
+      expect(gate.calls.filter(c => c[0] === 'settle')).toHaveLength(2); expect(gate.calls.filter(c => c[0] === 'release')).toHaveLength(0);
+      expect(rows[2]).toMatchObject({ ok: true, input_tokens: null }); expect(rows[3]).toMatchObject({ ok: true, input_tokens: null });
+    } finally { __setSpendGateForTests(null); restore(); }
+  });
+  it('finish() resolves only after the settlement RPC completed (so a route that awaits it keeps the lifecycle alive)', async () => {
+    const { __setSpendGateForTests } = await import('../app/api/lib/llm/admission.js');
+    let done = false;
+    __setSpendGateForTests({ reserve: async () => ({ reservationId: 'r1', remaining: 1, db: 'db' }), settle: async () => { await new Promise(r => setTimeout(r, 50)); done = true; }, release: async () => {} });
+    const restore = await priced();
+    try {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('data: [DONE]\n\n', { status: 200 })));
+      const r = await complete({ task: 'translate', messages: [], userId: '9f250d89-20be-47bc-9e69-2d8e64ee88e9' });
+      const p = r.finish(true, undefined, { inputTokens: 1, outputTokens: 1 });
+      expect(done).toBe(false); await p; expect(done).toBe(true);
+    } finally { __setSpendGateForTests(null); restore(); }
+  });
+});

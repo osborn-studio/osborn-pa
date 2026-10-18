@@ -3,7 +3,7 @@ import { LLMError, httpClass, FALLBACK_CLASSES } from './errors.js';
 import { PROVIDERS, providerKey, buildRequest, parseResponse } from './providers.js';
 import { TASKS } from './tasks.js';
 import { currentConfig } from './config.js';
-import { JSON_KEYWORD_SENTENCE, adaptedSystemPrompt, requestParameters } from './adapt.js';
+import { JSON_KEYWORD_SENTENCE, adaptedSystemPrompt, requestParameters, transportOptions } from './adapt.js';
 import { usageRecorder, costMicroCny } from './usage.js';
 import { admitAttempt, attemptUpperBound } from './admission.js';
 
@@ -20,7 +20,7 @@ export function extractJSON(raw) {
 }
 function attemptOf(id, config, taskConfig) {
   const m = config.models[id];
-  return Object.freeze({ model_id: id, provider: m.provider, name: m.name, protocol: PROVIDERS[m.provider].protocol,
+  return Object.freeze({ model_id: id, provider: m.provider, name: m.name, protocol: PROVIDERS[m.provider].protocol, stream_usage: PROVIDERS[m.provider].stream_usage === true,
     json_mode: m.json_mode, json_needs_keyword: m.json_needs_keyword, stream: m.stream, expect_response_model: m.expect_response_model,
     price: Object.freeze({ ...m.price }), attempt_timeout_ms: taskConfig.attempt_timeout_ms,
     params: Object.freeze({ max_tokens: taskConfig.max_tokens, temperature: taskConfig.temperature }) });
@@ -130,17 +130,29 @@ export async function complete({ snapshot, task, messages, signal, validate, usa
     try {
       const key = providerKey(a.provider);
       if (!key) throw new LLMError('LLM_KEY_MISSING', 'auth', 503);
-      const { url, init } = buildRequest(a.provider, a.name, adapted, requestParameters(a, s.output), key);
+      const { url, init } = buildRequest(a.provider, a.name, adapted, { ...requestParameters(a, s.output), ...transportOptions(a, s.output) }, key);
       let response;
       try { response = await fetch(url, { ...init, signal: attemptSignal }); }
       catch { throw caller.aborted ? new LLMError('LLM_ABORTED', 'aborted', 499) : timeout.aborted ? new LLMError('LLM_TIMEOUT', 'timeout', 504) : new LLMError('LLM_NETWORK', 'network', 502); }
       if (!response.ok) { response.body?.cancel().catch(() => {}); throw new LLMError('LLM_HTTP_' + response.status, httpClass(response.status), 502); }
       if (s.output === 'stream') {
-        // No usage report for streams: the reservation stays until reconciliation (§3.5 settlement rules).
-        spend.keep();
+        // Settlement is decided by the caller's finish(): with the provider's final usage frame the reservation is
+        // settled on the spot (success or billed failure alike — the provider charged either way); without usage it is
+        // kept until reconciliation (§3.5). Callers MUST await finish(): admission hands a slow RPC to after() only
+        // while the request is alive (TokenHub learnings design §5.3). Token counts are bounded to the usage table's
+        // integer columns; anything else counts as "no usage".
         let done = false;
+        const tokens = v => (Number.isSafeInteger(v) && v >= 0 && v <= 2_147_483_647 ? v : null);
         return { body: response.body, provider: a.provider, model: a.name, config_version: s.config_version, fallback_index: n,
-          finish(okFlag, cls = 'invalid_output') { if (!done) { done = true; row(!!okFlag, okFlag ? null : cls); } } };
+          finish(okFlag, cls = 'invalid_output', usage = null) {
+            if (done) return Promise.resolve(); done = true;
+            const inputTokens = tokens(usage?.inputTokens), outputTokens = tokens(usage?.outputTokens);
+            const parsed = inputTokens !== null && outputTokens !== null
+              ? { inputTokens, outputTokens, responseModel: typeof usage?.responseModel === 'string' && /^[A-Za-z0-9._:/-]{1,100}$/.test(usage.responseModel) ? usage.responseModel : null }
+              : {};
+            row(!!okFlag, okFlag ? null : cls, parsed);
+            return Promise.resolve(settleFrom(parsed));   // keep() is synchronous; callers await uniformly
+          } };
       }
       let parsed;
       try { parsed = parseResponse(a.protocol, await readBounded(response, s.maxResponseBytes, attemptSignal)); }
