@@ -63,6 +63,12 @@ describe('listModels (design §5)', () => {
   it('rejects oversized and malformed bodies and caps the list at 500 ids', async () => {
     fetch.mockImplementationOnce(async () => new Response('x'.repeat(1_048_577), { status: 200, headers: { 'content-type': 'application/json' } }));
     expect(await listModels('deepseek', { env, fetch, now: 1 })).toMatchObject({ ok: false, code: 'LLM_MODELS_TOO_LARGE', class: 'invalid_output' });
+    // Codex r1: the bound must hold while reading — an endless body is cut off at 1 MB, never buffered whole.
+    let pulled = 0, cancelled = false;
+    const endless = new ReadableStream({ pull(c) { pulled += 65536; c.enqueue(new Uint8Array(65536).fill(120)); }, cancel() { cancelled = true; } });
+    fetch.mockImplementationOnce(async () => new Response(endless, { status: 200 }));
+    expect(await listModels('deepseek', { env, fetch, now: 9 })).toMatchObject({ ok: false, code: 'LLM_MODELS_TOO_LARGE' });
+    expect(cancelled).toBe(true); expect(pulled).toBeLessThan(2 * 1_048_576);
     fetch.mockImplementationOnce(async () => new Response('not json', { status: 200 }));
     expect(await listModels('deepseek', { env, fetch, now: 2 })).toMatchObject({ ok: false, code: 'LLM_INVALID_ENVELOPE', class: 'invalid_output' });
     fetch.mockImplementationOnce(async () => openaiList(Array.from({ length: 600 }, (_, i) => `m-${String(i).padStart(4, '0')}`))());
