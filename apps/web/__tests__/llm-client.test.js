@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { resolveTask, complete } from '../app/api/lib/llm/client.js';
+import { resolveTask, complete, testModel } from '../app/api/lib/llm/client.js';
+import { SEED } from '../app/api/lib/llm/seed.js';
 import { __setUsageSinkForTests } from '../app/api/lib/llm/usage.js';
 
 // Fresh Response per call: a Response body can be consumed only once.
@@ -168,4 +169,21 @@ describe('testModel', () => {
     await expect(testModel('openai:gpt-4o-mini')).rejects.toMatchObject({ code: 'LLM_ALL_FAILED', cls: 'auth', lastCode: 'LLM_HTTP_401' });
   });
 });
-
+describe('2026-10-18: testModel snapshot and mismatch diagnostics', () => {
+  it('uses the supplied {version, config} snapshot instead of the cached config', async () => {
+    const config = structuredClone(SEED);
+    config.models['openai:brand-new'] = { ...config.models['openai:gpt-4o-mini'], name: 'brand-new', expect_response_model: null };
+    vi.stubGlobal('fetch', vi.fn(async () => ok('ok', { model: 'brand-new' })()));
+    const r = await testModel('openai:brand-new', undefined, undefined, undefined, { version: 42, config });
+    expect(r.model).toBe('brand-new');
+    expect(JSON.parse(fetch.mock.calls[0][1].body).model).toBe('brand-new');
+    await expect(testModel('openai:brand-new')).rejects.toMatchObject({ code: 'LLM_UNKNOWN_MODEL' });   // not in the cached config
+  });
+  it('a response-model mismatch carries the sanitized actual name through LLM_ALL_FAILED', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ok('ok', { model: 'gpt-4o-mini-2024-07-18' })()));
+    await expect(testModel('openai:gpt-4o-mini-2024-07-18', undefined, undefined, undefined, { version: 1, config: { ...structuredClone(SEED), models: { ...structuredClone(SEED).models, 'openai:gpt-4o-mini-2024-07-18': { ...SEED.models['openai:gpt-4o-mini-2024-07-18'], expect_response_model: 'gpt-4o-mini-2024-99-99' } } } }))
+      .rejects.toMatchObject({ code: 'LLM_ALL_FAILED', lastCode: 'LLM_MODEL_MISMATCH', responseModel: 'gpt-4o-mini-2024-07-18' });
+    vi.stubGlobal('fetch', vi.fn(async () => ok('ok', { model: 'weird name!' })()));
+    await expect(testModel('openai:gpt-4o-mini-2024-07-18')).rejects.toMatchObject({ lastCode: 'LLM_MODEL_MISMATCH', responseModel: null });
+  });
+});
