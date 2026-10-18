@@ -47,3 +47,17 @@ describe('usage', () => {
     __setUsageSinkForTests(null, null);
   });
 });
+
+describe('transportOptions — accounting-only request fields (TokenHub learnings design §5.1)', () => {
+  it('adds stream_options.include_usage only for streamed OpenAI-compatible attempts whose provider accepts it', async () => {
+    const { transportOptions, requestParameters } = await import('../app/api/lib/llm/adapt.js');
+    const a = o => ({ ...attempt(), protocol: 'openai_compatible', stream_usage: true, ...o });
+    expect(transportOptions(a(), 'stream')).toEqual({ stream_options: { include_usage: true } });
+    expect(transportOptions(a(), 'text')).toEqual({});
+    expect(transportOptions(a(), 'json')).toEqual({});
+    expect(transportOptions(a({ protocol: 'gemini' }), 'stream')).toEqual({});
+    expect(transportOptions(a({ stream_usage: false }), 'stream')).toEqual({});
+    // requestParameters is hashed into the translation artifact recipe and must not change (Codex design r1 P1).
+    expect(JSON.stringify(requestParameters(a({ params: { max_tokens: 16384, temperature: 0.3 } }), 'stream'))).toBe('{"max_tokens":16384,"temperature":0.3,"stream":true}');
+  });
+});
