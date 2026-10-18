@@ -18,6 +18,7 @@ Start with the [English README](../README.md) or [中文 README](../README.zh-CN
 | Release procedure / 发布流程 | [Deployment runbook](knowledge-implementation/deployment-runbook.md) |
 | Product intent and flows / 产品目标与流程 | [Product index](product/README.md), [GUI and flows](knowledge-implementation/gui-and-flows.md) |
 | Pending work / 待办与验收 | [Backlog](knowledge-implementation/backlog.md), [channel feasibility](knowledge-implementation/channel-feasibility.md) |
+| Four-repo knowledge-cycle plan and board / 四仓知识循环方案与看板 | [Plan](plans/2026-10-04-knowledge-cycle-execution/README.md), [status board](plans/2026-10-04-knowledge-cycle-execution/osstack/BOARD.md) (refreshed 2026-10-18) |
 
 ## Historical and design references / 历史与设计参考
 
