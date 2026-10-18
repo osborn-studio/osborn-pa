@@ -1785,6 +1785,9 @@
   "rpc:account_erase_inner.brain_daily_access(p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "pass"
   },
+  "rpc:account_erase_inner.brain_daily_health(p_user uuid):probe": {
+    "status": "pass"
+  },
   "rpc:account_erase_inner.brain_jev_access(p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "pass"
   },
@@ -2053,6 +2056,9 @@
     "status": "pass"
   },
   "rpc:grant:account_erase_inner.brain_daily_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.brain_daily_health(p_user uuid)": {
     "status": "pass"
   },
   "rpc:grant:account_erase_inner.brain_jev_access(p_user uuid, p_action text, p_input jsonb)": {
@@ -2467,6 +2473,9 @@
     "status": "pass"
   },
   "rpc:grant:public.brain_daily_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_daily_health(p_user uuid)": {
     "status": "pass"
   },
   "rpc:grant:public.brain_jev_access(p_user uuid, p_action text, p_input jsonb)": {
@@ -2990,6 +2999,9 @@
   "rpc:public.brain_daily_access(p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "skip",
     "reason": "error: ok:false INVALID_INPUT"
+  },
+  "rpc:public.brain_daily_health(p_user uuid):probe": {
+    "status": "pass"
   },
   "rpc:public.brain_jev_access(p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "skip",
