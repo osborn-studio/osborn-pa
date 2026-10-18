@@ -24,6 +24,7 @@ const fails = (statement, pattern) => { let f; try { sql(statement); } catch (e)
 const svc = body => JSON.parse(sql(`SET ROLE service_role; ${body}`));
 const owner = randomUUID();
 const migration = '../../../supabase/migrations/20260929120000_llm_config.sql';
+const quota = '../../../supabase/migrations/20261018200000_llm_test_quota_60.sql', quotaRollback = '../../../supabase/rollbacks/20261018200000_llm_test_quota_60.sql';
 const rollback = '../../../supabase/rollbacks/20260929120000_llm_config.sql';
 let created = false;
 try {
@@ -74,9 +75,20 @@ try {
   assert.equal(svc('SELECT public.llm_usage_retention();').ok, true);
   assert.equal(sql('SELECT count(*) FROM llm_private.usage'), '1');
 
-  // Test-call reservation: 25 concurrent, exactly 20 admitted.
+  // Test-call reservation: 25 concurrent, exactly 20 admitted (base migration).
   const results = await Promise.all(Array.from({ length: 25 }, () => parallel(`SET ROLE service_role; SELECT public.llm_test_reserve(${q(owner)})`)));
   assert.equal(results.map(r => JSON.parse(r.split('\n').pop())).filter(r => r.ok).length, 20);
+  // 2026-10-18: quota raised to 60 per rolling hour; the reply carries limit and remaining; rollback restores 20.
+  sql(file(quota)); sql(file(quota));   // idempotent
+  sql('DELETE FROM llm_private.test_reservation');
+  const r60 = (await Promise.all(Array.from({ length: 70 }, () => parallel(`SET ROLE service_role; SELECT public.llm_test_reserve(${q(owner)})`)))).map(r => JSON.parse(r.split('\n').pop()));
+  assert.equal(r60.filter(r => r.ok).length, 60);
+  assert.deepEqual(r60.find(r => !r.ok), { ok: false, code: 'LLM_TEST_RATE_LIMITED', limit: 60 });
+  assert.equal(Math.max(...r60.filter(r => r.ok).map(r => r.remaining)), 59);
+  sql(file(quotaRollback)); sql('DELETE FROM llm_private.test_reservation');
+  const r20 = (await Promise.all(Array.from({ length: 25 }, () => parallel(`SET ROLE service_role; SELECT public.llm_test_reserve(${q(owner)})`)))).map(r => JSON.parse(r.split('\n').pop()));
+  assert.equal(r20.filter(r => r.ok).length, 20);
+  sql(file(quota));
 
   // Rollback removes everything.
   sql(file(rollback));

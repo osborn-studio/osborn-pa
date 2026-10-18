@@ -94,10 +94,10 @@ export function createLlmAdminHandler({ env, authenticate, supabase, testModel, 
             const r = await testModel(input.model_id, usageRecorder(), request.signal, identity.userId, snapshot);
             const price = snapshot.config.models[input.model_id]?.price;
             const cost = price ? costMicroCny({ input: r.usage?.input ?? null, output: r.usage?.output ?? null }, price.input, price.output) : null;
-            return reply({ ok: true, config_version: snapshot.version, provider: r.provider, model: r.model, response_model: r.response_model ?? null, latency_ms: Date.now() - started, usage: r.usage, cost_micro_cny: cost, text: r.text.slice(0, 40) });
+            return reply({ ok: true, config_version: snapshot.version, tests_remaining: reserved.remaining ?? null, tests_limit: reserved.limit ?? null, provider: r.provider, model: r.model, response_model: r.response_model ?? null, latency_ms: Date.now() - started, usage: r.usage, cost_micro_cny: cost, text: r.text.slice(0, 40) });
           } catch (e) {
             const lastCode = /^LLM_[A-Z0-9_]{1,40}$/.test(e.lastCode || '') ? e.lastCode : null;
-            const body = { ok: false, code: e.code || 'LLM_FAILED', class: e.cls || null, last_code: lastCode, latency_ms: Date.now() - started, config_version: snapshot.version };
+            const body = { ok: false, code: e.code || 'LLM_FAILED', class: e.cls || null, last_code: lastCode, latency_ms: Date.now() - started, config_version: snapshot.version, tests_remaining: reserved.remaining ?? null, tests_limit: reserved.limit ?? null };
             // Only a name mismatch discloses the (format-checked) echoed model name, so the page can offer to adopt it.
             if (lastCode === 'LLM_MODEL_MISMATCH') body.response_model = typeof e.responseModel === 'string' && /^[A-Za-z0-9._:/-]{1,100}$/.test(e.responseModel) ? e.responseModel : null;
             return reply(body, 502);
