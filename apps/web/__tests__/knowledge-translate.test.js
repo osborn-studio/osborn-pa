@@ -370,3 +370,61 @@ describe("translate snapshot and usage (PA configurable LLM, L2)", () => {
     expect(rows.map(r => [r.ok, r.error_class])).toEqual([[false, 'invalid_output']]);
   });
 });
+
+describe('stream usage settlement in the route (TokenHub learnings design §5.3–5.4)', () => {
+  const USAGE = `data: ${JSON.stringify({ model: 'gpt-4o-mini-2024-07-18', choices: [], usage: { prompt_tokens: 12, completion_tokens: 7 } })}\n\n`;
+  const payloadWithUsage = text => `data: ${JSON.stringify({ choices: [{ delta: { content: text }, finish_reason: 'stop' }] })}\n\n${USAGE}data: [DONE]\n\n`;
+  let gate, restoreGate;
+  beforeEach(async () => {
+    vi.clearAllMocks(); vi.stubEnv('OWNER_USER_ID', USER); resolveAuthorizedUser.mockResolvedValue({ userId: USER });
+    vi.stubEnv('INTEGRATION_TOKEN', 'test-token'); vi.stubEnv('OPENAI_API_KEY', 'openai-test');
+    const { __setSpendGateForTests } = await import('../app/api/lib/llm/admission.js');
+    const { recordingSpendGate } = await import('./setup/spend-double.js');
+    gate = recordingSpendGate(); __setSpendGateForTests(gate); restoreGate = () => __setSpendGateForTests(null);
+    const { __setConfigLoaderForTests, invalidateConfigCache } = await import('../app/api/lib/llm/config.js');
+    const { SEED } = await import('../app/api/lib/llm/seed.js');
+    const c = structuredClone(SEED); c.models['openai:gpt-4o-mini'].price = { version: 2, input: 1_000_000, output: 2_000_000 };
+    __setConfigLoaderForTests(async () => ({ version: 1, config: c })); invalidateConfigCache();
+  });
+  afterEach(async () => { restoreGate(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); const { __setConfigLoaderForTests, invalidateConfigCache } = await import('../app/api/lib/llm/config.js'); __setConfigLoaderForTests(null); invalidateConfigCache(); });
+  const run = async payload => {
+    const article = { id: ID, title: 'Usage', url: 'https://example.org/u', content: 'First original paragraph with enough words.\n\nSecond original paragraph with enough words.' };
+    const sb = makeSupabase(article); getServiceSupabase.mockReturnValue(sb);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode(payload)); c.close(); } }), { headers: { 'Content-Type': 'text/event-stream' } })));
+    const response = await POST(new Request('http://localhost/api/knowledge-translate', { method: 'POST', headers: { authorization: 'Bearer test-token', 'content-type': 'application/json' }, body: JSON.stringify({ id: article.id }) }));
+    const events = (await response.text()).split('\n').filter(l => l.startsWith('data: ')).map(l => JSON.parse(l.slice(6)));
+    return { sb, events };
+  };
+  it('the request body asks for usage and a complete stream settles the reservation exactly once', async () => {
+    const { events } = await run(payloadWithUsage('[0] 一段\n[1] 二段'));
+    expect(events.at(-1).ok).toBe(true);
+    expect(JSON.parse(fetch.mock.calls[0][1].body).stream_options).toEqual({ include_usage: true });
+    expect(gate.calls.filter(c => c[0] === 'settle')).toHaveLength(1);
+    expect(gate.calls.find(c => c[0] === 'settle')[2]).toBe(12 * 1 + 7 * 2);   // micro-yuan at the configured prices
+  });
+  it('a stream that completed but failed paragraph numbering still settles (the provider billed it)', async () => {
+    const { events } = await run(payloadWithUsage('[0] 只有一段'));
+    expect(events.at(-1).error).toBe('TRANSLATION_INCOMPLETE');
+    expect(gate.calls.filter(c => c[0] === 'settle')).toHaveLength(1);
+  });
+  it('a stream cut before [DONE] keeps the reservation (no settle, no release)', async () => {
+    const { events } = await run(`data: ${JSON.stringify({ choices: [{ delta: { content: '[0] 一段\n[1] 二段' }, finish_reason: 'stop' }] })}\n\n${USAGE}`);
+    expect(events.at(-1).error).toBe('TRANSLATION_INCOMPLETE');
+    expect(gate.calls.filter(c => c[0] === 'settle' || c[0] === 'release')).toHaveLength(0);
+  });
+  it('the SSE stream closes only after a slow settlement finished (finish is awaited)', async () => {
+    const { __setSpendGateForTests } = await import('../app/api/lib/llm/admission.js');
+    let settled = false;
+    __setSpendGateForTests({ reserve: async () => ({ reservationId: 'r', remaining: 1, db: 'db' }), settle: async () => { await new Promise(r => setTimeout(r, 60)); settled = true; }, release: async () => {} });
+    const { events } = await run(payloadWithUsage('[0] 一段\n[1] 二段'));
+    expect(events.at(-1).ok).toBe(true); expect(settled).toBe(true);
+  });
+  it('a transport failure carrying arbitrary text reaches the browser only as a fixed code', async () => {
+    const article = { id: ID, title: 'Leak', url: 'https://example.org/l', content: 'First original paragraph with enough words.' };
+    const sb = makeSupabase(article); getServiceSupabase.mockReturnValue(sb);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(new ReadableStream({ pull() { throw new Error('reset by peer sk-live-topsecret'); } }), { headers: { 'Content-Type': 'text/event-stream' } })));
+    const response = await POST(new Request('http://localhost/api/knowledge-translate', { method: 'POST', headers: { authorization: 'Bearer test-token', 'content-type': 'application/json' }, body: JSON.stringify({ id: article.id }) }));
+    const text = await response.text();
+    expect(text).not.toContain('topsecret'); expect(text).toContain('"error":"TRANSLATION_STREAM_FAILED"');
+  });
+});

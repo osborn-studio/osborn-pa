@@ -134,20 +134,24 @@ export async function POST(request) {
 
           const completedChars = translatedChars;
           let rawTranslation, translations;
+          // `sink.usage` is set only once the provider's [DONE] arrived: that usage was billed whatever we decide
+          // about the text, so every finish() below settles with it. finish() is awaited on every path: settlement
+          // hands a slow RPC to after() only while this request is alive (TokenHub learnings design §5.3).
+          const sink = {};
           // Stream phase: termination/provider/caller errors. Validation phase: paragraph numbering.
           try {
             rawTranslation = await readTranslationStream(call.body, (batchChars) => {
               controller.enqueue(encoder.encode(`data: ${JSON.stringify({ progress: completedChars + batchChars })}\n\n`));
-            });
+            }, sink);
           } catch (error) {
-            call.finish(false, request.signal.aborted ? 'aborted' : error.message === 'TRANSLATION_INCOMPLETE' ? 'truncated'
+            await call.finish(false, request.signal.aborted ? 'aborted' : error.message === 'TRANSLATION_INCOMPLETE' ? 'truncated'
               : error.message === 'TRANSLATION_PROVIDER_ERROR' ? 'server_error' : error.name === 'TimeoutError' ? 'timeout'
-              : error.name === 'TypeError' || error.name === 'AbortError' ? 'network' : 'invalid_output');
+              : error.name === 'TypeError' || error.name === 'AbortError' ? 'network' : 'invalid_output', sink.usage ?? null);
             throw error;
           }
           try { translations = parseNumberedTranslations(rawTranslation, batch.length); }
-          catch (error) { call.finish(false, 'invalid_output'); throw error; }
-          call.finish(true);   // recorded as success only after the paragraphs validate
+          catch (error) { await call.finish(false, 'invalid_output', sink.usage ?? null); throw error; }
+          await call.finish(true, undefined, sink.usage ?? null);   // recorded as success only after the paragraphs validate
           translatedChars = completedChars + rawTranslation.length;
 
           outputBytes += translations.reduce((sum, value) => sum + byteLength(value) + 4, 0);
@@ -170,7 +174,10 @@ export async function POST(request) {
         controller.enqueue(encoder.encode(`data: ${JSON.stringify(result)}\n\n`));
         controller.close();
       } catch (err) {
-        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: err.message })}\n\n`));
+        // Only fixed error codes leave this route; anything else (a transport message, a thrown library error) is
+        // collapsed so no upstream or runtime text can reach the browser (Codex design r2).
+        const code = typeof err?.message === 'string' && /^[A-Z][A-Z0-9_]{2,60}$/.test(err.message) ? err.message : 'TRANSLATION_FAILED';
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: code })}\n\n`));
         controller.close();
       }
     },
