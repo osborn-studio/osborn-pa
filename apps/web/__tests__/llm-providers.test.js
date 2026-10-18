@@ -4,13 +4,25 @@ import { PROVIDERS, providerKey, buildRequest, parseResponse } from '../app/api/
 const env = { OPENAI_API_KEY: 'sk-o', DASHSCOPE_API_KEY: 'ds-a', JINA_API_KEY: 'j' };
 describe('provider catalog', () => {
   it('binds each key variable to one fixed https endpoint', () => {
-    expect(Object.keys(PROVIDERS).sort()).toEqual(['dashscope_cn', 'dashscope_intl', 'dashscope_us', 'deepseek', 'gemini', 'openai']);
+    expect(Object.keys(PROVIDERS).sort()).toEqual(['dashscope_cn', 'dashscope_intl', 'dashscope_us', 'deepseek', 'gemini', 'kimi_cn', 'kimi_intl', 'minimax_cn', 'minimax_intl', 'openai', 'openrouter', 'zhipu']);
     expect(PROVIDERS.dashscope_intl.base).toBe('https://dashscope-intl.aliyuncs.com/compatible-mode/v1');
     for (const p of Object.values(PROVIDERS)) {
       expect(p.base).toMatch(/^https:\/\/[a-z0-9.-]+(\/[a-z0-9./-]*)?$/);
       for (const k of p.keys) expect(k).toMatch(/_API_KEY$/);
     }
     expect(Object.isFrozen(PROVIDERS.openai)).toBe(true);
+  });
+  it('2026-10-18 additions: label and region on every entry, OpenAI-compatible endpoints, own key variables', () => {
+    for (const p of Object.values(PROVIDERS)) { expect(typeof p.label).toBe('string'); expect(['cn', 'intl', 'us']).toContain(p.region); }
+    expect(PROVIDERS.kimi_cn).toMatchObject({ protocol: 'openai_compatible', base: 'https://api.moonshot.cn/v1', keys: ['MOONSHOT_API_KEY'], region: 'cn' });
+    expect(PROVIDERS.kimi_intl).toMatchObject({ base: 'https://api.moonshot.ai/v1', keys: ['MOONSHOT_INTL_API_KEY', 'MOONSHOT_API_KEY'], region: 'intl' });
+    expect(PROVIDERS.zhipu).toMatchObject({ base: 'https://open.bigmodel.cn/api/paas/v4', keys: ['ZHIPU_API_KEY'] });
+    expect(PROVIDERS.minimax_cn).toMatchObject({ base: 'https://api.minimaxi.com/v1', keys: ['MINIMAX_API_KEY'] });
+    expect(PROVIDERS.minimax_intl).toMatchObject({ base: 'https://api.minimax.io/v1', keys: ['MINIMAX_INTL_API_KEY', 'MINIMAX_API_KEY'] });
+    expect(PROVIDERS.openrouter).toMatchObject({ base: 'https://openrouter.ai/api/v1', keys: ['OPENROUTER_API_KEY'] });
+    // A Moonshot key can only ever travel to a Moonshot endpoint.
+    expect(() => buildRequest('openai', 'x', [], {}, { name: 'MOONSHOT_API_KEY', value: 'k' })).toThrow(/LLM_PROVIDER_KEY_MISMATCH/);
+    expect(buildRequest('kimi_cn', 'kimi-k2', [], {}, { name: 'MOONSHOT_API_KEY', value: 'k' }).url).toBe('https://api.moonshot.cn/v1/chat/completions');
   });
   it('takes the first configured variable and never an unlisted one', () => {
     expect(providerKey('dashscope_cn', env)).toEqual({ name: 'DASHSCOPE_API_KEY', value: 'ds-a' });

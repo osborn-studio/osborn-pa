@@ -1,15 +1,23 @@
 import { LLMError } from './errors.js';
 // Deployment-controlled catalog (design §5). A key is only ever sent to the endpoint it is
 // bound to here; the editable configuration can name a provider id, never a URL or variable.
-const entry = (protocol, base, keys) => Object.freeze({ protocol, base, keys: Object.freeze(keys) });
+// `label` and `region` (cn / intl / us) only drive the settings page (2026-10-18 design §4).
+const entry = (protocol, base, keys, label, region) => Object.freeze({ protocol, base, keys: Object.freeze(keys), label, region });
 export const PROVIDERS = Object.freeze({
-  dashscope_cn: entry('openai_compatible', 'https://dashscope.aliyuncs.com/compatible-mode/v1', ['DASHSCOPE_TEXT_API_KEY', 'DASHSCOPE_API_KEY']),
-  dashscope_us: entry('openai_compatible', 'https://dashscope-us.aliyuncs.com/compatible-mode/v1', ['DASHSCOPE_API_KEY']),
+  dashscope_cn: entry('openai_compatible', 'https://dashscope.aliyuncs.com/compatible-mode/v1', ['DASHSCOPE_TEXT_API_KEY', 'DASHSCOPE_API_KEY'], '阿里云百炼 · 国内（Qwen）', 'cn'),
+  dashscope_us: entry('openai_compatible', 'https://dashscope-us.aliyuncs.com/compatible-mode/v1', ['DASHSCOPE_API_KEY'], '阿里云百炼 · 美国（Qwen）', 'us'),
   // Alibaba Cloud Model Studio international (Singapore) keys are only valid on this host.
-  dashscope_intl: entry('openai_compatible', 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', ['DASHSCOPE_TEXT_API_KEY', 'DASHSCOPE_API_KEY']),
-  openai: entry('openai_compatible', 'https://api.openai.com/v1', ['OPENAI_API_KEY']),
-  deepseek: entry('openai_compatible', 'https://api.deepseek.com', ['DEEPSEEK_API_KEY']),
-  gemini: entry('gemini', 'https://generativelanguage.googleapis.com/v1beta', ['GEMINI_API_KEY']),
+  dashscope_intl: entry('openai_compatible', 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1', ['DASHSCOPE_TEXT_API_KEY', 'DASHSCOPE_API_KEY'], '阿里云百炼 · 新加坡（Qwen）', 'intl'),
+  openai: entry('openai_compatible', 'https://api.openai.com/v1', ['OPENAI_API_KEY'], 'OpenAI', 'intl'),
+  deepseek: entry('openai_compatible', 'https://api.deepseek.com', ['DEEPSEEK_API_KEY'], 'DeepSeek（深度求索）', 'cn'),
+  gemini: entry('gemini', 'https://generativelanguage.googleapis.com/v1beta', ['GEMINI_API_KEY'], 'Gemini（Google）', 'intl'),
+  // 2026-10-18 additions (owner decision): all OpenAI-compatible chat/completions endpoints.
+  kimi_cn: entry('openai_compatible', 'https://api.moonshot.cn/v1', ['MOONSHOT_API_KEY'], 'Kimi（月之暗面 · 国内）', 'cn'),
+  kimi_intl: entry('openai_compatible', 'https://api.moonshot.ai/v1', ['MOONSHOT_INTL_API_KEY', 'MOONSHOT_API_KEY'], 'Kimi（Moonshot · 海外）', 'intl'),
+  zhipu: entry('openai_compatible', 'https://open.bigmodel.cn/api/paas/v4', ['ZHIPU_API_KEY'], '智谱 GLM', 'cn'),
+  minimax_cn: entry('openai_compatible', 'https://api.minimaxi.com/v1', ['MINIMAX_API_KEY'], 'MiniMax · 国内', 'cn'),
+  minimax_intl: entry('openai_compatible', 'https://api.minimax.io/v1', ['MINIMAX_INTL_API_KEY', 'MINIMAX_API_KEY'], 'MiniMax · 海外', 'intl'),
+  openrouter: entry('openai_compatible', 'https://openrouter.ai/api/v1', ['OPENROUTER_API_KEY'], 'OpenRouter', 'intl'),
 });
 export function providerKey(id, env = process.env) {
   const p = Object.hasOwn(PROVIDERS, id) ? PROVIDERS[id] : null;
