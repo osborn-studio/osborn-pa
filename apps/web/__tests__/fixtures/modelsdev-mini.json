@@ -1,0 +1,26 @@
+{
+  "alibaba-cn": { "id": "alibaba-cn", "name": "Alibaba (China)", "models": {
+    "qwen-flash": { "id": "qwen-flash", "name": "Qwen Flash", "description": "DROP ME", "reasoning": true, "tool_call": true, "release_date": "2025-07-28", "modalities": { "input": ["text"], "output": ["text"] }, "limit": { "context": 1000000, "output": 32768 }, "cost": { "input": 0.022, "output": 0.216 } },
+    "qwen-plus": { "id": "qwen-plus", "structured_output": true, "reasoning": false, "release_date": "2025-09-01", "modalities": { "input": ["text"], "output": ["text"] }, "limit": { "context": 20000000, "output": 2000000 }, "cost": { "input": 0.1, "output": 0.3 } },
+    "qwen-vl-ocr": { "id": "qwen-vl-ocr", "release_date": "2025-01-01", "modalities": { "input": ["image"], "output": ["text"] }, "limit": { "context": 32000, "output": 4096 }, "cost": { "input": 1, "output": 1 } },
+    "bad id": { "id": "bad id", "release_date": "2025-01-01", "modalities": { "input": ["text"], "output": ["text"] }, "limit": { "context": 32000, "output": 4096 }, "cost": { "input": 1, "output": 1 } },
+    "qwen-nolimit": { "id": "qwen-nolimit", "release_date": "2025-01-01", "modalities": { "input": ["text"], "output": ["text"] }, "cost": { "input": 1, "output": 1 } },
+    "qwen-free": { "id": "qwen-free", "release_date": "2024-01-01", "modalities": { "input": ["text"], "output": ["text"] }, "limit": { "context": 8192, "output": 2048 } }
+  } },
+  "deepseek": { "id": "deepseek", "name": "DeepSeek", "models": {
+    "deepseek-v4-flash": { "id": "deepseek-v4-flash", "structured_output": true, "reasoning": true, "release_date": "2026-10-01", "modalities": { "input": ["text", "image"], "output": ["text"] }, "limit": { "context": 1000000, "output": 393216 }, "cost": { "input": 0.15, "output": 0.6, "cache_read": 0.003 } },
+    "deepseek-absurd": { "id": "deepseek-absurd", "release_date": "2026-10-02", "modalities": { "input": ["text"], "output": ["text"] }, "limit": { "context": 128000, "output": 8192 }, "cost": { "input": 1e9, "output": 1 } },
+    "deepseek-nan": { "id": "deepseek-nan", "release_date": "2026-10-03", "modalities": { "input": ["text"], "output": ["text"] }, "limit": { "context": 128000, "output": 8192 }, "cost": { "input": "free", "output": -1 } }
+  } },
+  "google": { "id": "google", "models": {
+    "gemini-2.5-flash": { "id": "gemini-2.5-flash", "structured_output": true, "release_date": "2025-06-17", "modalities": { "input": ["text"], "output": ["text"] }, "limit": { "context": 1048576, "output": 65536 }, "cost": { "input": 0.3, "output": 2.5 } },
+    "gemini-2.5-flash-image": { "id": "gemini-2.5-flash-image", "release_date": "2025-08-01", "modalities": { "input": ["text"], "output": ["image"] }, "limit": { "context": 32768, "output": 8192 }, "cost": { "input": 0.3, "output": 30 } },
+    "veo-3.1-generate-preview": { "id": "veo-3.1-generate-preview", "release_date": "2025-10-01", "modalities": { "input": ["text"], "output": ["video"] }, "limit": { "context": 1024, "output": 1 }, "cost": { "input": 0, "output": 0 } }
+  } },
+  "openrouter": { "id": "openrouter", "models": {
+    "anthropic/claude-sonnet-4.5": { "id": "anthropic/claude-sonnet-4.5", "structured_output": true, "release_date": "2025-09-29", "modalities": { "input": ["text"], "output": ["text"] }, "limit": { "context": 200000, "output": 64000 }, "cost": { "input": 3, "output": 15 } },
+    "openai/gpt-4o-mini:free": { "id": "openai/gpt-4o-mini:free", "release_date": "2025-01-01", "modalities": { "input": ["text"], "output": ["text"] }, "limit": { "context": 128000, "output": 16384 }, "cost": { "input": 0, "output": 0 } },
+    "aion-labs/aion-2.0": { "id": "aion-labs/aion-2.0", "release_date": "2025-01-01", "modalities": { "input": ["text"], "output": ["text"] }, "limit": { "context": 128000, "output": 16384 }, "cost": { "input": 1, "output": 1 } }
+  } },
+  "mistral": { "id": "mistral", "models": { "mistral-large": { "id": "mistral-large", "release_date": "2025-01-01", "modalities": { "input": ["text"], "output": ["text"] }, "limit": { "context": 128000, "output": 8192 }, "cost": { "input": 1, "output": 1 } } } }
+}

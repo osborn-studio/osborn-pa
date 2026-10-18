@@ -1,7 +1,7 @@
 // Provider model listing for the settings page (2026-10-18 design §5). Read-only, never billed,
 // never written to the database. The key is resolved server-side from the catalog binding and
 // nothing from the request (headers, URL, upstream body) is ever returned.
-import { PROVIDERS, providerKey } from './providers.js';
+import { PROVIDERS, providerKey, discoveryRequest } from './providers.js';
 import { httpClass } from './errors.js';
 import { knownDefaults } from './known-models.js';
 export const MODEL_LIST_CACHE_MS = 10 * 60_000;
@@ -10,8 +10,8 @@ const ID = /^[A-Za-z0-9._:/-]{1,100}$/;
 const cache = new Map();
 export function __resetModelListCacheForTests() { cache.clear(); }
 const failure = (providerId, code, cls) => ({ ok: false, provider_id: providerId, code, class: cls });
-function extractIds(protocol, json) {
-  if (protocol === 'gemini') {
+function extractIds(extract, json) {
+  if (extract === 'gemini') {
     if (!Array.isArray(json?.models)) return null;
     return json.models.filter(x => Array.isArray(x?.supportedGenerationMethods) && x.supportedGenerationMethods.includes('generateContent'))
       .map(x => (typeof x?.name === 'string' ? x.name.replace(/^models\//, '') : null));
@@ -21,13 +21,11 @@ function extractIds(protocol, json) {
 }
 export async function listModels(providerId, { env = process.env, fetch: f = globalThis.fetch, now = Date.now(), force = false, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   if (typeof providerId !== 'string' || !Object.hasOwn(PROVIDERS, providerId)) throw Object.assign(new Error('INVALID_INPUT'), { code: 'INVALID_INPUT', status: 422 });
-  const p = PROVIDERS[providerId];
   const key = providerKey(providerId, env);
   if (!key) return { ok: false, provider_id: providerId, code: 'LLM_PROVIDER_NOT_CONFIGURED' };
   const hit = cache.get(providerId);
   if (!force && hit && now - hit.fetched_at < MODEL_LIST_CACHE_MS) return { ok: true, provider_id: providerId, models: hit.models, fetched_at: hit.fetched_at, cached: true };
-  const url = p.protocol === 'gemini' ? `${p.base}/models?pageSize=200` : `${p.base}/models`;
-  const headers = p.protocol === 'gemini' ? { 'x-goog-api-key': key.value } : { Authorization: `Bearer ${key.value}` };
+  const { url, headers, extract } = discoveryRequest(providerId, key);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let response;
@@ -53,7 +51,7 @@ export async function listModels(providerId, { env = process.env, fetch: f = glo
   } catch { return failure(providerId, controller.signal.aborted ? 'LLM_TIMEOUT' : 'LLM_NETWORK', controller.signal.aborted ? 'timeout' : 'network'); }
   finally { clearTimeout(timer); }
   let ids;
-  try { ids = extractIds(p.protocol, JSON.parse(text)); } catch { ids = null; }
+  try { ids = extractIds(extract, JSON.parse(text)); } catch { ids = null; }
   if (!ids) return failure(providerId, 'LLM_INVALID_ENVELOPE', 'invalid_output');
   const models = [...new Set(ids.filter(id => typeof id === 'string' && ID.test(id)))].sort().slice(0, MAX_IDS)
     .map(id => ({ id, known: knownDefaults(providerId, id) !== null }));
