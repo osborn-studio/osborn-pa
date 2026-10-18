@@ -1304,6 +1304,54 @@
   "http:/api/llm-config:POST:inbox": {
     "status": "pass"
   },
+  "http:/api/llm-registry/v1/models.json:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/llm-registry/v1/models.json:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/llm-registry/v1/models.json:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/llm-registry/v1/models.json:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/llm-registry/v1/models.json:OPTIONS:B": {
+    "status": "pass"
+  },
+  "http:/api/llm-registry/v1/models.json:OPTIONS:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/llm-registry/v1/models.json:OPTIONS:anon": {
+    "status": "pass"
+  },
+  "http:/api/llm-registry/v1/models.json:OPTIONS:inbox": {
+    "status": "pass"
+  },
+  "http:/api/llm-registry/v1/providers.json:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/llm-registry/v1/providers.json:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/llm-registry/v1/providers.json:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/llm-registry/v1/providers.json:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/llm-registry/v1/providers.json:OPTIONS:B": {
+    "status": "pass"
+  },
+  "http:/api/llm-registry/v1/providers.json:OPTIONS:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/llm-registry/v1/providers.json:OPTIONS:anon": {
+    "status": "pass"
+  },
+  "http:/api/llm-registry/v1/providers.json:OPTIONS:inbox": {
+    "status": "pass"
+  },
   "http:/api/notify:GET:B": {
     "status": "pass"
   },
