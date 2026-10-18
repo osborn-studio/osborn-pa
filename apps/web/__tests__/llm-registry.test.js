@@ -93,3 +93,17 @@ describe('deriveProviders("pa") (design §5)', () => {
     expect(providerById('kimi_cn').id).toBe('kimi_cn'); expect(providerById('nope')).toBeNull();
   });
 });
+
+describe('deriveProviders("alpha") — OsbornAlpha consumer', () => {
+  it('maps Alpha ids via aliases and picks the endpoint Alpha speaks (ARK coding plan is Anthropic Messages)', () => {
+    const d = deriveProviders('alpha');
+    expect(d.doubao).toMatchObject({ protocol: 'openai', endpoint: 'openai-chat-completions', alias: 'ark' });
+    expect(byId.doubao.endpoints['anthropic-messages'].base_url).toBe('https://ark.cn-beijing.volces.com/api/coding');
+    expect(d.claude).toMatchObject({ protocol: 'anthropic', endpoint: 'anthropic-messages', base: 'https://api.anthropic.com', chat_path: '/v1/messages' });
+    expect(d.kimi_cn.alias).toBe('kimi'); expect(d.minimax_cn.alias).toBe('minimax'); expect(d.deepseek.alias).toBe('deepseek');
+    expect(d.gemini).toMatchObject({ protocol: 'openai', endpoint: 'openai-chat-completions', base: 'https://generativelanguage.googleapis.com/v1beta/openai' });   // falls back to the OpenAI-compatible endpoint
+    expect(unsupportedProviders('alpha')).toEqual([{ id: 'ollama', reason: 'local_only' }]);
+    const paIds = Object.keys(deriveProviders('pa'));
+    expect(paIds).not.toContain('claude');
+  });
+});

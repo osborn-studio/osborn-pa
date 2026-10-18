@@ -163,7 +163,8 @@
       ],
       "aliases": {
         "vox": "openai",
-        "vox_keychain_account": "tf_llm_openai"
+        "vox_keychain_account": "tf_llm_openai",
+        "alpha": "openai"
       },
       "sources": {
         "modelsdev": "openai",
@@ -213,7 +214,8 @@
       ],
       "aliases": {
         "vox": "deepseek",
-        "vox_keychain_account": "tf_llm_deepseek"
+        "vox_keychain_account": "tf_llm_deepseek",
+        "alpha": "deepseek"
       },
       "sources": {
         "modelsdev": "deepseek",
@@ -350,7 +352,10 @@
         "docs": "https://platform.moonshot.cn/docs/api/chat",
         "api_key": "https://platform.moonshot.cn/console/api-keys"
       },
-      "status": "active"
+      "status": "active",
+      "aliases": {
+        "alpha": "kimi"
+      }
     },
     {
       "id": "kimi_intl",
@@ -476,7 +481,8 @@
       ],
       "aliases": {
         "vox": "minimaxCN",
-        "vox_keychain_account": "tf_llm_minimaxCN"
+        "vox_keychain_account": "tf_llm_minimaxCN",
+        "alpha": "minimax"
       },
       "sources": {
         "modelsdev": "minimax-cn",
@@ -626,7 +632,8 @@
       ],
       "aliases": {
         "vox": "doubao",
-        "vox_keychain_account": "tf_llm_doubao"
+        "vox_keychain_account": "tf_llm_doubao",
+        "alpha": "ark"
       },
       "secret": {
         "id": "doubao",
@@ -651,6 +658,11 @@
               "value": "disabled"
             }
           }
+        },
+        "anthropic-messages": {
+          "base_url": "https://ark.cn-beijing.volces.com/api/coding",
+          "chat_path": "/v1/messages",
+          "discovery_path": "/v1/models"
         }
       },
       "default_endpoint": "openai-chat-completions",

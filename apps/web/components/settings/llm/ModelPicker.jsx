@@ -1,10 +1,11 @@
 'use client';
 import React, { useState } from 'react';
 import { suggest } from '../../../app/api/lib/llm/known-models.js';
+import { NON_CHAT } from '../../../app/api/lib/llm/model-filter.js';
+export { NON_CHAT };
 import { muted, row } from './shared.js';
 // Design §3②: list = refreshed ∪ configured ∪ built-in suggestions, deduped; the default filter hides
 // non-chat ids; configured models are checked and cannot be unchecked here (use 停用/移除 on the row).
-export const NON_CHAT = /embedding|embed|tts|whisper|audio|transcri|image|dall|realtime|moderation|rerank|vision-only/i;
 export default function ModelPicker({ provider, refreshed, configuredNames, onAdd }) {
   const [chatOnly, setChatOnly] = useState(true), [query, setQuery] = useState(''), [custom, setCustom] = useState('');
   const seen = new Map();
