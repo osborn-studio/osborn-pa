@@ -18,7 +18,7 @@ const OPENROUTER_PREFIXES = ['deepseek/', 'anthropic/', 'google/', 'openai/', 'm
 const ID = /^[A-Za-z0-9._:/-]{1,100}$/, DATE = /^\d{4}-\d{2}-\d{2}$/;
 const CONTEXT = [1024, 10_000_000], OUTPUT = [1, 1_000_000], PRICE_MAX = 1_000_000_000_000;
 const COMPLETE = ['context', 'output', 'structured_output', 'reasoning'];
-const OVERRIDABLE = new Set([...COMPLETE, 'price_cny_micro', 'response_model', 'response_model_verified_at', 'hint_zh', 'capabilities']);
+const OVERRIDABLE = new Set([...COMPLETE, 'price_cny_micro', 'response_model', 'response_model_verified_at', 'hint_zh', 'capabilities', 'release_date']);
 
 const clamp = (v, [lo, hi], warn) => { if (!Number.isSafeInteger(v) || v < lo) return null; if (v > hi) { warn(); return hi; } return v; };
 export const toMicroCny = (usd, rate) => { const m = Math.round(usd * rate * 1e6); return Number.isSafeInteger(m) && m >= 0 && m <= PRICE_MAX ? m : null; };
@@ -66,6 +66,7 @@ export function buildModels(api, { providers = providersDoc, overrides = overrid
     for (const [id, o] of Object.entries(overrides.overrides?.[pid] || {})) {
       if (!ID.test(id)) throw new Error(`override ${pid}:${id}: invalid id`);
       for (const k of Object.keys(o)) if (!OVERRIDABLE.has(k)) throw new Error(`override ${pid}:${id}: field ${k} is not overridable`);
+      if ('release_date' in o && o.release_date !== null && !(typeof o.release_date === 'string' && DATE.test(o.release_date))) throw new Error(`override ${pid}:${id}: release_date must be YYYY-MM-DD or null`);
       const complete = COMPLETE.every(k => k in o);
       const base = kept.get(id);
       if (!base && !complete) throw new Error(`override ${pid}:${id} is partial but models.dev has no such model (removed, or cut by the ${MAX_PER_PROVIDER} cap): complete it or delete it`);
