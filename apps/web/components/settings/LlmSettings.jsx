@@ -18,7 +18,7 @@ const okText = b => `${b.model} · ${b.latency_ms} ms · ${b.usage?.input ?? '?'
 export default function LlmSettings() {
   const [state, setState] = useState(null), [draft, setDraft] = useState(null), [note, setNote] = useState('');
   const [message, setMessage] = useState(''), [details, setDetails] = useState([]), [busy, setBusy] = useState(false), [priceText, setPriceText] = useState({});
-  const [meta, setMeta] = useState({}), [editGen, setEditGen] = useState({}), [tests, setTests] = useState({}), [connections, setConnections] = useState({});
+  const [meta, setMeta] = useState({}), [editGen, setEditGen] = useState({}), [tests, setTests] = useState({});
   const [lists, setLists] = useState({}), [openProviders, setOpenProviders] = useState({}), [openModels, setOpenModels] = useState({});
   // Latest values for in-flight test responses to compare against (design §3② r4): a response is shown only
   // when its seq is still the newest for that key, the config version/load epoch is unchanged and the model
@@ -35,7 +35,7 @@ export default function LlmSettings() {
       if (mine !== loadSeqRef.current) return;
       if (!r.body.ok) { setMessage(explain(r.body.code)); return; }
       loadRef.current += 1;
-      setState(r.body); setDraft(structuredClone(r.body.config)); setPriceText({}); setMeta({}); setEditGen({}); setTests({}); setConnections({});
+      setState(r.body); setDraft(structuredClone(r.body.config)); setPriceText({}); setMeta({}); setEditGen({}); setTests({});
     } finally { if (mine === loadSeqRef.current) setBusy(false); }
   };
   useEffect(() => { load(); }, []);
@@ -46,7 +46,6 @@ export default function LlmSettings() {
     setDraft(d => ({ ...d, models: { ...d.models, [id]: { ...d.models[id], ...patch } } }));
     setEditGen(g => ({ ...g, [id]: (g[id] || 0) + 1 }));
     setTests(t => { const { [id]: _, ...rest } = t; return rest; });
-    setConnections(c => Object.fromEntries(Object.entries(c).filter(([, v]) => v.model !== id)));
   };
   const addModel = (provider, name) => {
     const id = `${provider}:${name}`; if (draft.models[id]) return;
@@ -100,13 +99,12 @@ export default function LlmSettings() {
     // The echoed name is kept on success too, so an alias/new model can adopt it without first failing (Codex code r1).
     const echoed = typeof r.body.response_model === 'string' && /^[A-Za-z0-9._:/-]{1,100}$/.test(r.body.response_model) ? r.body.response_model : null;
     const quota = Number.isSafeInteger(r.body.tests_remaining) ? ` · 本小时还可测试 ${r.body.tests_remaining} 次` : '';
+    // The action text names the variable the provider reads (TokenHub learnings design §6).
+    const keyName = state.providers.find(p => p.id === state.config.models[id]?.provider)?.key_in_use ?? null;
     write(r.body.ok ? { kind: 'ok', model: id, text: okText(r.body) + quota, response_model: echoed }
-      : { kind: 'fail', model: id, text: `失败：${testFailure(r.body)}`, response_model: r.body.last_code === 'LLM_MODEL_MISMATCH' ? echoed : null });
+      : { kind: 'fail', model: id, text: `失败：${testFailure(r.body, { keyName })}`, response_model: r.body.last_code === 'LLM_MODEL_MISMATCH' ? echoed : null });
   };
   const writeTest = id => v => setTests(t => { if (v === null) { const { [id]: _, ...rest } = t; return rest; } return { ...t, [id]: v }; });
-  const writeConnection = pid => v => setConnections(c => { if (v === null) { const { [pid]: _, ...rest } = c; return rest; } return { ...c, [pid]: v }; });
-  // Connection test uses the first SAVED, enabled, priced model of the provider (design §3①).
-  const connectionModel = pid => Object.entries(state.config.models).find(([, m]) => m.provider === pid && m.enabled && priced(m))?.[0] || null;
   const refresh = async pid => {
     setLists(l => ({ ...l, [pid]: { ...l[pid], loading: true } }));
     const r = await api({ action: 'list_models', provider_id: pid, force: !!lists[pid]?.result });
@@ -132,7 +130,7 @@ export default function LlmSettings() {
       <SettingsPageHeader title="大语言模型" group="知识与模型" hubLabel="设置" backLabel="返回设置"
         right={<><span style={muted}>当前版本 {state.version}</span><button type="button" onClick={load} disabled={busy} style={{ fontSize: 12 }}>重新加载</button></>} />
       <nav className="pa-settings-segments" aria-label="页内导航"><a href="#providers">供应商与模型</a><a href="#tasks">任务</a></nav>
-      <p style={{ ...muted, fontSize: 13 }}>① 选一家已配置密钥的供应商 → ② 刷新列表并勾选模型、核对价格、保存后测试 → ③ 把模型分配给任务。密钥只放 Vercel 环境变量，页面不显示也不输入。</p>
+      <p style={{ ...muted, fontSize: 13 }}>① 选一家已配置密钥的供应商，测试连接并刷新列表 → ② 勾选模型、核对价格、保存后在模型行测试调用 → ③ 把模型分配给任务。密钥只放 Vercel 环境变量，页面不显示也不输入。</p>
       {state.brain && <p data-brain-model style={{ fontSize: 13, color: 'var(--text-muted, #8a97a8)' }}>
         Brain 分析模型：<strong style={{ color: 'var(--text, #e0e6ed)' }}>{state.brain.model}</strong>
         {state.brain.reported ? `（Brain 于 ${new Date(state.brain.reported_at).toLocaleString()} 上报）` : '（Brain 尚未上报，按默认值）'}
@@ -143,12 +141,10 @@ export default function LlmSettings() {
         <h2 id="providers" style={{ fontSize: 16, scrollMarginTop: 16 }}>① 供应商 · ② 模型</h2>
         {providers.map(p => {
           const mine = Object.entries(draft.models).filter(([, m]) => m.provider === p.id);
-          const connId = connectionModel(p.id);
           return (
             <ProviderCard key={p.id} provider={p} enabledCount={mine.filter(([, m]) => m.enabled).length} modelCount={mine.length}
               expanded={!!openProviders[p.id]} onToggle={() => setOpenProviders(o => ({ ...o, [p.id]: !o[p.id] }))}
-              list={lists[p.id]} onRefresh={() => refresh(p.id)}
-              connection={connections[p.id]} connectionHint={connId ? null : '先保存一个带价格的已启用模型'} onTestConnection={() => connId && runTest(`conn:${p.id}`, connId, writeConnection(p.id))}>
+              list={lists[p.id]} onRefresh={() => refresh(p.id)}>
               {p.configured && <ModelPicker provider={p} refreshed={lists[p.id]?.result?.ok ? lists[p.id].result.models : null} configuredNames={mine.map(([, m]) => m.name)} onAdd={name => addModel(p.id, name)} />}
               {!p.configured && <p style={muted}>密钥未配置：只能查看和编辑已加入的模型，不能刷新列表或测试。</p>}
               <ul style={{ padding: 0, margin: '8px 0 0' }}>

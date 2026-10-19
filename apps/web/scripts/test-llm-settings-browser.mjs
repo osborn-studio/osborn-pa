@@ -73,7 +73,7 @@ try {
     await shot('1-cards');
     // ① refresh the model list, ② pick deepseek-chat (unpriced → test disabled, selector disabled with reason)
     await page.getByRole('button', { name: 'deepseek 刷新模型列表', exact: true }).click();
-    await page.getByText(/3 个可用模型/).waitFor();
+    await page.getByText(/连接正常.*3 个模型/).waitFor();   // card-level connection health (TokenHub learnings C)
     await page.getByRole('button', { name: 'deepseek 展开', exact: true }).click();
     assert.equal(await page.getByLabel('deepseek 选择 deepseek-embedding', { exact: true }).count(), 0, 'non-chat ids are hidden by default');
     await page.getByLabel('deepseek 选择 deepseek-chat', { exact: true }).check();

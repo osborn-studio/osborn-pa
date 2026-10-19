@@ -12,3 +12,12 @@ export function requestParameters(attempt, output) {
   if (output === 'stream') p.stream = true;
   return p;
 }
+/**
+ * Accounting-only request fields (TokenHub learnings design §5.1). Kept OUT of requestParameters() because that
+ * function is hashed into the translation artifact recipe: adding stream_options there would invalidate every
+ * stored translation. Only client.js merges this into the request body.
+ */
+export function transportOptions(attempt, output) {
+  if (output === 'stream' && attempt.protocol === 'openai_compatible' && attempt.stream_usage) return { stream_options: { include_usage: true } };
+  return {};
+}
