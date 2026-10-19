@@ -50,3 +50,7 @@
 - 加供应商：编辑 `packages/llm-registry/data/providers.json`（新 id、`secret.env`、端点、`aliases` / `sources.modelsdev`），**不要改已有条目的 id / secret.env 顺序 / base_url**（`compat/baseline-v1.json` 会拒绝）；要换地址就加新端点键或新 id 并把旧的标 `deprecated`。
 - 更新内置默认值：`node packages/llm-registry/scripts/sync-models.mjs --fetch --usd-cny <当日汇率>`；人工覆盖写在 `data/models.overrides.json`（部分覆盖的上游条目消失时脚本会报错，补成完整条目或删掉）。PA 一侧的有效默认值变化要写进 `packages/llm-registry/fixtures/pa-baseline-v1.json` 的 `accepted_drift`。
 - 设置页的"测试连接并刷新列表"只做 GET /models（不计费，显示延迟与模型数）；真实调用在模型行的"测试调用"。
+
+## 2026-10-19 核对：MiniMax 路径
+
+owner 在生产 `/settings/llm` 对 MiniMax（`minimax_cn`，`https://api.minimaxi.com/v1`）执行"测试连接并刷新列表"与模型行真实调用，均通过：OpenAI 兼容路径 `/v1/chat/completions` 与 `/v1/models` 可用。TokenHub 预设中的 `/anthropic/v1` 是 Anthropic 兼容端点，注册表已作为 `anthropic-messages` 端点另列，PA 不使用。
