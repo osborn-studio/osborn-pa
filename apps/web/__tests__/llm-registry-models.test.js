@@ -88,3 +88,15 @@ describe('models.json generation (design 2026-10-18-llm-registry-l0 §4)', () =>
     expect(NON_CHAT.test('text-embedding-3-small')).toBe(true); expect(NON_CHAT.test('qwen-flash')).toBe(false);
   });
 });
+
+describe('release_date override (Alpha feedback 2026-10-19)', () => {
+  it('a complete override may carry release_date (taken from the ARK model-id suffix) so newest-first rules work for providers without a models.dev source', async () => {
+    const overrides = { overrides: { doubao: { 'doubao-seed-2-0-pro-260215': { context: 256000, output: 32768, structured_output: true, reasoning: true, release_date: '2026-02-15' } } } };
+    const { data } = buildModels({}, { ...opts, overrides });
+    expect(data.providers.doubao['doubao-seed-2-0-pro-260215']).toMatchObject({ source: 'override', release_date: '2026-02-15' });
+    expect(validateModels(data).ok).toBe(true);
+    expect(() => buildModels({}, { ...opts, overrides: { overrides: { doubao: { x: { context: 256000, output: 1, structured_output: true, reasoning: true, release_date: 'Feb 2026' } } } } })).toThrow();
+    for (const id of ['doubao-seed-2-0-pro-260215', 'doubao-seed-2-0-lite-260215', 'doubao-seed-2-0-mini-260215']) expect(modelsDoc.providers.doubao[id].release_date).toBe('2026-02-15');
+    expect(modelsDoc.providers.doubao['doubao-seed-1-6-flash-250828'].release_date).toBe('2025-08-28');
+  });
+});

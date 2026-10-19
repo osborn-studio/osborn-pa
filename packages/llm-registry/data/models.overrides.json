@@ -153,28 +153,32 @@
     "output": 32768,
     "structured_output": true,
     "reasoning": true,
-    "hint_zh": "火山方舟模型，上下文/输出上限与价格待核对（models.dev 无 doubao 来源）"
+    "hint_zh": "火山方舟模型，上下文/输出上限与价格待核对（models.dev 无 doubao 来源）",
+    "release_date": "2026-02-15"
    },
    "doubao-seed-2-0-lite-260215": {
     "context": 256000,
     "output": 32768,
     "structured_output": true,
     "reasoning": true,
-    "hint_zh": "火山方舟模型，上下文/输出上限与价格待核对（models.dev 无 doubao 来源）"
+    "hint_zh": "火山方舟模型，上下文/输出上限与价格待核对（models.dev 无 doubao 来源）",
+    "release_date": "2026-02-15"
    },
    "doubao-seed-2-0-mini-260215": {
     "context": 256000,
     "output": 32768,
     "structured_output": true,
     "reasoning": true,
-    "hint_zh": "火山方舟模型，上下文/输出上限与价格待核对（models.dev 无 doubao 来源）"
+    "hint_zh": "火山方舟模型，上下文/输出上限与价格待核对（models.dev 无 doubao 来源）",
+    "release_date": "2026-02-15"
    },
    "doubao-seed-1-6-flash-250828": {
     "context": 256000,
     "output": 32768,
     "structured_output": true,
     "reasoning": true,
-    "hint_zh": "火山方舟模型，上下文/输出上限与价格待核对（models.dev 无 doubao 来源）"
+    "hint_zh": "火山方舟模型，上下文/输出上限与价格待核对（models.dev 无 doubao 来源）",
+    "release_date": "2025-08-28"
    }
   }
  }
