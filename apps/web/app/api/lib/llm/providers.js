@@ -5,14 +5,14 @@ import { LLMError } from './errors.js';
 // Derived from the cross-app registry (@osborn-pa/llm-registry, design 2026-10-18-llm-registry-l0 §5). The shape
 // is unchanged: { protocol, base, keys, label, region } plus stream_usage (dialect.stream_options). fixtures/pa-baseline-v1.json
 // freezes the pre-registry catalog so an edit to providers.json can never silently move a key to another host.
-import { deriveProviders, providerById, resolveUrl } from '@osborn-pa/llm-registry/derive';
+import { deriveProviders, providerById, resolveUrl, authFor } from '@osborn-pa/llm-registry/derive';
 export const PROVIDERS = Object.freeze(deriveProviders('pa'));
 // Model discovery (design §3): the registry gives each endpoint an explicit discovery_path; auth comes from the
 // provider's auth record. Adding a protocol later is a registry entry plus a parser in extract (models-list.js).
 const EXTRACT = Object.freeze({ 'openai-chat-completions': 'openai', 'gemini-generate-content': 'gemini' });
 export const DISCOVERY = Object.freeze(Object.fromEntries(Object.entries(PROVIDERS).map(([id, p]) => {
-  const r = providerById(id), e = r.endpoints[p.endpoint];
-  return [id, Object.freeze({ path: e.discovery_path, auth: r.auth.type === 'none' ? 'none' : r.auth.header === 'Authorization' ? 'bearer' : 'header', header: r.auth.header, prefix: r.auth.prefix ?? '', extract: EXTRACT[p.endpoint] })];
+  const r = providerById(id), e = r.endpoints[p.endpoint], a = authFor(r, p.endpoint);
+  return [id, Object.freeze({ path: e.discovery_path, auth: a.type === 'none' ? 'none' : a.header === 'Authorization' ? 'bearer' : 'header', header: a.header, prefix: a.prefix ?? '', extract: EXTRACT[p.endpoint] })];
 })));
 /** URL + auth headers for GET models; null for an unknown provider. The key must be one bound to the provider. */
 export function discoveryRequest(providerId, key) {

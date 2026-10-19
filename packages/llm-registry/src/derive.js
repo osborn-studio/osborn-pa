@@ -26,6 +26,8 @@ const APP_PROTOCOLS = Object.freeze({
 });
 function appRules(appId) { const r = APP_PROTOCOLS[appId]; if (!r) throw new Error(`unknown app: ${appId}`); return r; }
 
+/** Auth for one endpoint: the endpoint's own override when present, else the provider's (Alpha feedback 2026-10-18). */
+export function authFor(p, endpointType) { return p.endpoints[endpointType]?.auth ?? p.auth; }
 /** The endpoint an app should use for a provider: its default when the app speaks it, else the first endpoint the app does speak. */
 export function endpointFor(appId, p) {
   const protocols = appRules(appId);
@@ -42,7 +44,7 @@ export function deriveProviders(appId) {
     if (!type) continue;
     const e = p.endpoints[type];
     out[p.id] = Object.freeze({ protocol: protocols[type], endpoint: type, base: e.base_url, chat_path: e.chat_path, keys: Object.freeze([...p.secret.env]), label: p.label.zh, region: p.region,
-      stream_usage: e.dialect?.stream_options !== false, alias: p.aliases?.[appId] ?? null });
+      stream_usage: e.dialect?.stream_options !== false, alias: p.aliases?.[appId] ?? null, auth: Object.freeze({ ...authFor(p, type) }) });
   }
   return out;
 }
