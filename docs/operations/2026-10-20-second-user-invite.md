@@ -65,4 +65,5 @@ Vercel 环境变量（只核对，不打印值）：`SIGNUPS_ENABLED` 不设或�
 
 - 本地：`node apps/web/scripts/test-user-invite-db.mjs`（本地一次性 PG 17，127.0.0.1:55439）；`cd apps/web && npx vitest run`。
 - §4.1 要求在**全新浏览器**里端到端走一遍：邀请 → 邮件 → 设密 → 登录 → 空资料库；再验证 `/register` 显示邀请制提示、登录页没有 OAuth 按钮。
-- 信任边界门禁（`test-trust-boundary.mjs`）需要登记新函数与新路由（rpc-registry 与 baseline 由集成方审阅提交）。
+- 信任边界门禁（`test-trust-boundary.mjs`）：5 个邀请 RPC 的 `public.`（service）与 `account_erase_inner.`（internal）两份、两个触发器函数已登记在 `rpc-registry.json`；baseline 只新增 `/api/admin/invite`、`/api/invite/accept` 与这些函数的条目。
+- `/api/admin/invite` 的管理员判定走 `ownerAdmin`（`integration-auth.js`，读 `profiles.role`），并只接受浏览器会话：服务端凭据（INTEGRATION_TOKEN、owner_integration）返回 403，因为每个邀请 RPC 都要把发起的管理员记为 `p_actor`。

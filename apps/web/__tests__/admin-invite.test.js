@@ -1,7 +1,7 @@
 // Second-user Phase 1 §4.1: POST/GET /api/admin/invite (admin session only, same origin, service RPCs,
 // Supabase Auth Admin inviteUserByEmail with the set-password callback). Supabase is mocked.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { createAdminInviteHandlers } from '../app/api/lib/invite/admin-invite.js';
+import { createAdminInviteHandlers, inviteAdminGate } from '../app/api/lib/invite/admin-invite.js';
 import { FEATURE_CATALOGUE, PHASE1_INVITE_GRANTS, normalizeInviteGrants } from '../app/api/lib/invite/grants.js';
 
 const ADMIN = '9f250d89-20be-47bc-9e69-2d8e64ee88e9';
@@ -10,7 +10,7 @@ const ORIGIN = 'https://pa.example';
 const invite = (o = {}) => ({ id: ID, email: 'b@example.com', status: 'pending', invited_at: 't0', expires_at: 't1', user_created_at: null, accepted_at: null, grants: PHASE1_INVITE_GRANTS, ...o });
 const post = (body, headers = {}) => new Request(`${ORIGIN}/api/admin/invite`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN, ...headers }, body: JSON.stringify(body) });
 const get = () => new Request(`${ORIGIN}/api/admin/invite`, { method: 'GET' });
-let rpc, inviteUserByEmail, requireAdmin, h;
+let rpc, inviteUserByEmail, adminGate, h;
 beforeEach(() => {
   rpc = vi.fn(async (name) => ({ data: {
     admin_invite_create: { ok: true, invite: invite() },
@@ -19,8 +19,8 @@ beforeEach(() => {
     admin_invite_list: { ok: true, invites: [invite()] },
   }[name], error: null }));
   inviteUserByEmail = vi.fn(async () => ({ data: { user: { id: 'u', email: 'b@example.com', confirmation_token: 'secret-link-token' } }, error: null }));
-  requireAdmin = vi.fn(async () => ({ ok: true, userId: ADMIN }));
-  h = createAdminInviteHandlers({ requireAdmin, supabase: () => ({ rpc, auth: { admin: { inviteUserByEmail } } }) });
+  adminGate = vi.fn(async () => ({ ok: true, userId: ADMIN }));
+  h = createAdminInviteHandlers({ adminGate, supabase: () => ({ rpc, auth: { admin: { inviteUserByEmail } } }) });
 });
 
 describe('invite grant catalogue', () => {
@@ -41,7 +41,7 @@ describe('invite grant catalogue', () => {
 describe('/api/admin/invite', () => {
   it('refuses non-admins before touching Supabase', async () => {
     for (const denial of [{ ok: false, status: 401, code: 'SESSION_REQUIRED' }, { ok: false, status: 403, code: 'ADMIN_REQUIRED' }]) {
-      requireAdmin.mockResolvedValueOnce(denial).mockResolvedValueOnce(denial);
+      adminGate.mockResolvedValueOnce(denial).mockResolvedValueOnce(denial);
       expect((await h.POST(post({ email: 'b@example.com' }))).status).toBe(denial.status);
       expect((await h.GET(get())).status).toBe(denial.status);
     }
@@ -115,5 +115,65 @@ describe('/api/admin/invite', () => {
     const res = await h.GET(get());
     expect(rpc).toHaveBeenCalledWith('admin_invite_list', { p_actor: ADMIN });
     expect(await res.json()).toEqual({ ok: true, invites: [invite()], catalogue: FEATURE_CATALOGUE, defaults: PHASE1_INVITE_GRANTS });
+  });
+});
+
+// The real gate: ownerAdmin (integration-auth.js) narrowed to an admin browser session. profiles.role is
+// read through the service client, as in __tests__/owner-admin.test.js.
+describe('inviteAdminGate (ownerAdmin, session only)', () => {
+  const GUEST = '00000000-0000-4000-8000-00000000000b';
+  const INTEG = 'synthetic-integration-token';
+  const serviceWith = (roles, { error = null, throws = false } = {}) => {
+    const calls = [];
+    const db = { from(table) {
+      calls.push(['from', table]);
+      const chain = {
+        select(c) { calls.push(['select', c]); return chain; },
+        eq(k, v) { calls.push(['eq', k, v]); chain.value = v; return chain; },
+        async maybeSingle() {
+          if (throws) throw new Error('network');
+          if (error) return { data: null, error };
+          return { data: chain.value in roles ? { role: roles[chain.value] } : null, error: null };
+        },
+      };
+      return chain;
+    } };
+    return { getServiceSupabaseImpl: async () => db, calls };
+  };
+  const as = (userId, source) => vi.fn(async () => ({ userId, source }));
+  const bare = (auth) => new Request(`${ORIGIN}/api/admin/invite`, { headers: auth ? { authorization: auth } : {} });
+  beforeEach(() => { vi.stubEnv('INTEGRATION_TOKEN', INTEG); });
+
+  it('admits an admin session and reads profiles.role through the service client', async () => {
+    const { getServiceSupabaseImpl, calls } = serviceWith({ [ADMIN]: 'admin' });
+    expect(await inviteAdminGate(bare(), { resolveAuthorizedUserImpl: as(ADMIN, 'session'), getServiceSupabaseImpl })).toEqual({ ok: true, userId: ADMIN });
+    expect(calls).toEqual([['from', 'profiles'], ['select', 'role'], ['eq', 'id', ADMIN]]);
+  });
+  it('401 SESSION_REQUIRED without a principal or when resolution throws', async () => {
+    const getServiceSupabaseImpl = vi.fn();
+    expect(await inviteAdminGate(bare(), { resolveAuthorizedUserImpl: as(null, null), getServiceSupabaseImpl })).toEqual({ ok: false, status: 401, code: 'SESSION_REQUIRED' });
+    expect(await inviteAdminGate(bare(), { resolveAuthorizedUserImpl: async () => { throw new Error('x'); } })).toMatchObject({ status: 401 });
+    expect(getServiceSupabaseImpl).not.toHaveBeenCalled();
+  });
+  it('403 ADMIN_REQUIRED for a non-admin, a missing profile, or a failed lookup', async () => {
+    for (const [roles, opts, user] of [[{ [GUEST]: 'user' }, {}, GUEST], [{}, {}, ADMIN], [{ [ADMIN]: 'admin' }, { error: { message: 'down' } }, ADMIN], [{ [ADMIN]: 'admin' }, { throws: true }, ADMIN]]) {
+      const { getServiceSupabaseImpl } = serviceWith(roles, opts);
+      expect(await inviteAdminGate(bare(), { resolveAuthorizedUserImpl: as(user, 'session'), getServiceSupabaseImpl })).toEqual({ ok: false, status: 403, code: 'ADMIN_REQUIRED' });
+    }
+  });
+  it('403 for the server-to-server credentials ownerAdmin admits: invites need a person as p_actor', async () => {
+    const resolver = vi.fn();
+    expect(await inviteAdminGate(bare(`Bearer ${INTEG}`), { resolveAuthorizedUserImpl: resolver })).toEqual({ ok: false, status: 403, code: 'ADMIN_REQUIRED' });
+    expect(resolver).not.toHaveBeenCalled();
+    const { getServiceSupabaseImpl } = serviceWith({ [ADMIN]: 'admin' });
+    expect(await inviteAdminGate(bare('Bearer x'), { resolveAuthorizedUserImpl: as(ADMIN, 'service_principal'), getServiceSupabaseImpl })).toMatchObject({ ok: false, status: 403 });
+    expect(await inviteAdminGate(bare('Bearer x'), { resolveAuthorizedUserImpl: as(ADMIN, 'api_token'), getServiceSupabaseImpl })).toMatchObject({ ok: false, status: 403 });
+  });
+  it('handlers built on the real gate refuse before touching Supabase', async () => {
+    const { getServiceSupabaseImpl } = serviceWith({ [GUEST]: 'user' });
+    const real = createAdminInviteHandlers({ adminGate: r => inviteAdminGate(r, { resolveAuthorizedUserImpl: as(GUEST, 'session'), getServiceSupabaseImpl }), supabase: () => ({ rpc, auth: { admin: { inviteUserByEmail } } }) });
+    expect((await real.GET(get())).status).toBe(403);
+    expect((await real.POST(post({ email: 'b@example.com' }))).status).toBe(403);
+    expect(rpc).not.toHaveBeenCalled();
   });
 });

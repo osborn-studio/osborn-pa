@@ -15,6 +15,30 @@
     "status": "pass",
     "note": "browser caches (localStorage goals cache, Dexie osborn_pa_local_v1) are unkeyed and survive sign-out (design §3.7)"
   },
+  "http:/api/admin/invite:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/admin/invite:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/admin/invite:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/admin/invite:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/admin/invite:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/admin/invite:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/admin/invite:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/admin/invite:POST:inbox": {
+    "status": "pass"
+  },
   "http:/api/app-state:GET:B": {
     "status": "pass"
   },
@@ -335,6 +359,18 @@
     "status": "pass"
   },
   "http:/api/inbox:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/invite/accept:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/invite/accept:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/invite/accept:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/invite/accept:POST:inbox": {
     "status": "pass"
   },
   "http:/api/journal:GET:B": {
@@ -1823,6 +1859,18 @@
   "rpc:account_erase_inner.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid):probe": {
     "status": "pass"
   },
+  "rpc:account_erase_inner.admin_invite_create(p_actor uuid, p_email text, p_grants jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.admin_invite_list(p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.admin_invite_resend(p_actor uuid, p_invite uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.admin_invite_revoke(p_actor uuid, p_invite uuid):probe": {
+    "status": "pass"
+  },
   "rpc:account_erase_inner.admin_revoke_feature(p_user uuid, p_feature text, p_actor uuid):probe": {
     "status": "pass"
   },
@@ -1878,6 +1926,9 @@
     "status": "pass"
   },
   "rpc:account_erase_inner.hold(p_user uuid):session": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.invite_mark_accepted(p_user uuid):probe": {
     "status": "pass"
   },
   "rpc:account_erase_inner.knowledge_activity(p_user uuid, p_from date, p_to date):probe": {
@@ -2096,6 +2147,18 @@
   "rpc:grant:account_erase_inner.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid)": {
     "status": "pass"
   },
+  "rpc:grant:account_erase_inner.admin_invite_create(p_actor uuid, p_email text, p_grants jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.admin_invite_list(p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.admin_invite_resend(p_actor uuid, p_invite uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.admin_invite_revoke(p_actor uuid, p_invite uuid)": {
+    "status": "pass"
+  },
   "rpc:grant:account_erase_inner.admin_revoke_feature(p_user uuid, p_feature text, p_actor uuid)": {
     "status": "pass"
   },
@@ -2148,6 +2211,9 @@
     "status": "pass"
   },
   "rpc:grant:account_erase_inner.hold(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.invite_mark_accepted(p_user uuid)": {
     "status": "pass"
   },
   "rpc:grant:account_erase_inner.knowledge_activity(p_user uuid, p_from date, p_to date)": {
@@ -2495,6 +2561,18 @@
   "rpc:grant:public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid)": {
     "status": "pass"
   },
+  "rpc:grant:public.admin_invite_create(p_actor uuid, p_email text, p_grants jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.admin_invite_list(p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.admin_invite_resend(p_actor uuid, p_invite uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.admin_invite_revoke(p_actor uuid, p_invite uuid)": {
+    "status": "pass"
+  },
   "rpc:grant:public.admin_owner_default_audit_summary()": {
     "status": "pass"
   },
@@ -2591,10 +2669,19 @@
   "rpc:grant:public.feature_grant_users(p_feature text)": {
     "status": "pass"
   },
+  "rpc:grant:public.handle_deleted_user_invite()": {
+    "status": "pass"
+  },
   "rpc:grant:public.handle_new_profile()": {
     "status": "pass"
   },
+  "rpc:grant:public.handle_new_user_invite()": {
+    "status": "pass"
+  },
   "rpc:grant:public.has_feature(p_user uuid, p_feature text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.invite_mark_accepted(p_user uuid)": {
     "status": "pass"
   },
   "rpc:grant:public.issue_api_token(p_kind text, p_label text)": {
@@ -3024,6 +3111,18 @@
   "rpc:public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid):session": {
     "status": "pass"
   },
+  "rpc:public.admin_invite_create(p_actor uuid, p_email text, p_grants jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_invite_list(p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_invite_resend(p_actor uuid, p_invite uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_invite_revoke(p_actor uuid, p_invite uuid):probe": {
+    "status": "pass"
+  },
   "rpc:public.admin_register_service_principal(p_kind text, p_token_hash text, p_tenant_scope jsonb, p_label text, p_actor uuid):probe": {
     "status": "pass"
   },
@@ -3120,6 +3219,9 @@
     "status": "pass"
   },
   "rpc:public.has_feature(p_user uuid, p_feature text):probe": {
+    "status": "pass"
+  },
+  "rpc:public.invite_mark_accepted(p_user uuid):probe": {
     "status": "pass"
   },
   "rpc:public.issue_api_token(p_kind text, p_label text):session": {
