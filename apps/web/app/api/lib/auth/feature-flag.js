@@ -7,15 +7,21 @@
 //                       (public.has_feature via feature-grant.js);
 //   value 'on'        → only for flags with `devOn`, and only when NODE_ENV is development/test:
 //                       every authenticated user passes (kept from knowledge/reader-rollout.js);
-//   anything else     → nobody passes.
-// has_feature is queried only in allowlist mode, so with production values the answers are exactly
+//   unset or empty    → the grant decides: has_feature(userId, flag's feature). §3.1: feature_grant
+//                       is the source of truth and the env values are a compatibility layer
+//                       (production sets no KNOWLEDGE_* variables; the owner holds all 18 grants);
+//   anything else     → nobody passes ('off' and typos stay a kill switch).
+// has_feature is queried only in allowlist and unset modes; with 'owner' the answers are exactly
 // what the former `process.env.<FLAG> === 'owner'` checks gave for the owner.
+// flagMode() still returns null for an unset flag: deployment-wide "is this on?" checks (crons,
+// brain-cloud/http.js) are unchanged; only the per-user featureEnabled falls back to the grant.
 //
 // Features with no flag (§3.1 `translate`, `digest`, ...) are checked with `featureGranted`: the
 // grant is the only authority, so the owner passes because the owner holds the grant (P0-a
 // bootstrap, migration 20261010100000_access_model), never because of OWNER_USER_ID.
 // The six user routes that compared the caller with OWNER_USER_ID (§3.2 last bullet) use these two
-// functions; life-horizon/v2 is still owner-only pending an owner decision (no §3.1 feature).
+// functions, except brain-policy-pause (Brain policy control stays owner-only, §3.2) and
+// life-horizon/v2 (owner-only pending an owner decision; no §3.1 feature).
 // This module deliberately reads env directly and does not import resolve-user.js.
 import { featureEnabled as hasFeatureGrant } from './feature-grant.js';
 
@@ -59,6 +65,13 @@ export function flagMode(flag, env = process.env) {
   if (value === 'allowlist') return 'allowlist';
   if (def.devOn && value === 'on' && ['development', 'test'].includes(env?.NODE_ENV)) return 'on';
   return null;
+}
+
+/** True when a known flag has no value (unset or empty): the per-user decision is the grant. */
+export function flagUnset(flag, env = process.env) {
+  if (!FEATURE_FLAGS[flag]) return false;
+  const value = env?.[flag];
+  return value === undefined || value === null || value === '';
 }
 
 /** Canonical (lower-case) UUIDs in a known flag's env allowlist. */
@@ -105,6 +118,7 @@ export async function featureEnabled(flag, userId, env = process.env, deps = {})
   const def = FEATURE_FLAGS[flag];
   const id = canonical(userId);
   if (!def || !id) return false;
+  if (flagUnset(flag, env)) return lookup(id, def.feature, deps);
   const mode = flagMode(flag, env);
   if (mode === 'on') return true;
   if (mode === 'owner') return id === canonical(env?.OWNER_USER_ID);

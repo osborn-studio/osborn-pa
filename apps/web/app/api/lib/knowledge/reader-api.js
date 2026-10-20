@@ -42,11 +42,11 @@ function commandPayload(kind,body) {
 }
 export function createReaderCommandHandler(kind,{enabled=knowledgeReaderEnabled,resolveUser=resolveAuthorizedUser,getDatabase=getServiceSupabase}={}) {
   return async (request,itemId)=>{
-    if(!enabled()) return readerError('NOT_FOUND',404);
+    if(!(await enabled())) return readerError('NOT_FOUND',404);
     try {
       const identity=await resolveUser(request);
       if(!identity.userId) return readerError('UNAUTHORIZED',401);
-      if(!enabled(identity.userId)) return readerError('NOT_FOUND',404);
+      if(!(await enabled(identity.userId))) return readerError('NOT_FOUND',404);
       if(identity.source==='session' && request.headers.get('origin')!==new URL(request.url).origin) return readerError('ORIGIN_REJECTED',403);
       if(!isUUID(itemId)) return readerError('NOT_FOUND',404);
       let body,command;

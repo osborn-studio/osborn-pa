@@ -90,8 +90,9 @@ describe('strict metadata score validation', () => {
   });
 });
 describe('owner reading queue API', () => {
-  it('all routes default off; anonymous reads fail and responses are private', async () => {
-    vi.stubEnv('KNOWLEDGE_READER_V2', '');
+  it('the off switch closes all routes; anonymous reads fail and responses are private', async () => {
+    // Unset/empty now means "the knowledge_reader grant decides" (design §3.1); 'off' is the kill switch.
+    vi.stubEnv('KNOWLEDGE_READER_V2', 'off');
     for (const handler of [queueGET, policyGET, policyPUT]) expect((await handler(get())).status).toBe(404);
     const { queue, rpc } = setup([], defaults, { resolveUser: async () => ({ userId: null }) });
     expect((await queue(get())).status).toBe(401); expect(rpc).not.toHaveBeenCalled();
