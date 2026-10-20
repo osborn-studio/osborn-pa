@@ -24,7 +24,7 @@
 |---|---|---|---|---|---|
 | 1 | `apps/web/app/api/lib/auth/integration-auth.js:30-31` `integrationBearerAuth` | 入 | 捕获入口的旧 bearer 门（`knowledge-save` 旧路径） | 个人 `api_token:clipper`、`service_principal:owner_integration`、同源会话（本 PR 已接入） | 保留到轮换后作为 A 的旧客户端兼容；P0-b2 退场 |
 | 2 | `apps/web/app/api/lib/auth/integration-auth.js:46` `imaConnectorBearer` | 入 | 保证 IMA 专用口令不与公开口令同值 | — | 不变 |
-| 3 | `apps/web/app/api/lib/auth/resolve-user.js:177` 步骤 5 | 入 | bearer → A（`legacy_inbox`） | 个人 token / 服务主体（P0-b1 已有分支） | 不变；P0-b2 退场 |
+| 3 | `apps/web/app/api/lib/auth/resolve-user.js:177` 步骤 5 | 入 | bearer → A（`legacy_inbox`） | 个人 token / 服务主体（P0-b1 已有分支） | 不变；P0-b2 退场。P0-b2-A：`resolveUserIdOrOwner` 改为 `resolveUserOrReject`（无 owner 兜底，解析不出 401、冲突 409），本步骤保留给仍接受 inbox 的调用方（upsert-from-vault、knowledge-save 旧入口） |
 | 4 | `apps/web/app/api/lib/knowledge/legacy-vault-client.js:9` | — | 只用于拒绝"私有口令与公开口令同值" | — | 不变 |
 | 5 | `apps/web/app/api/lib/knowledge/capture-rollout.js:21` `privateCaptureCredential` | — | 同上（capture-v2 入口） | — | 不变 |
 | 6 | `apps/web/app/api/obsidian-write/writer-config.js:9`、`apps/web/app/api/app-state/route.js:76` | — | 同上 | — | 不变 |
@@ -37,7 +37,7 @@
 | 13 | `apps/web/app/api/voice-command/route.js:59` | 出 | 语音命令执行器调下游 | `ownerIntegrationAuthorization()` | 未改：适配器按 §3.4 要么停用要么绑定发送者；停用前先切 bearer（后续小改） |
 | 14 | `apps/web/app/api/facebook/webhook/route.js:176` | 出 | Facebook 适配器调 `/api/knowledge-save` | 同上 | 未改，同 13 |
 | 15 | `apps/web/app/api/lib/knowledge/extract.js:174` | 出 | 服务端抽取回调 `/api/knowledge-extract`（本机代理） | `ownerIntegrationAuthorization()` | 未改：`knowledge-extract` 是 ownerAdmin 路由，`privilegedAuth` 已接受服务主体，换 bearer 即可 |
-| 16 | `apps/web/app/api/sync/upsert-from-vault/route.js:52` | 入 | 本地 vault 同步上行（功能开关默认关） | `privilegedAuth` | 未改；功能关闭 |
+| 16 | `apps/web/app/api/sync/upsert-from-vault/route.js:52` | 入 | 本地 vault 同步上行（功能开关默认关） | `privilegedAuth` | 未改；功能关闭。P0-b2-A：仍只认 inbox bearer，但改走 `resolveUserOrReject`，读写恒按解析出的用户过滤（解析不出 401、冲突 409） |
 | 17 | `apps/web/components/today/TodayCommandCenter.jsx:38,619`、`apps/web/components/knowledge/helpers.js:1` | 出（浏览器） | 早报/Reader 旧的 bearer 读路径 | 这些路由已接受会话；删除 `NEXT_PUBLIC_INBOX_TOKEN` 后这些分支自然失效（Reader 早已 session-only） | 未改；在删除 `NEXT_PUBLIC_INBOX_TOKEN` 的部署里验收 |
 | 18 | `apps/web/public/clipper.js:8` | 出（浏览器） | 书签脚本读 `window.__OSBORN_TOKEN__` | 书签现在由个人 clipper token 生成 | 脚本不变（只改提示文案） |
 | 19 | `apps/web/scripts/vault-watcher.mjs:65`、`knowledge-vault-backfill-http.mjs:129`、`import-ima-note.mjs:59` | 出（CLI） | 本机脚本 | `INTEGRATION_TOKEN` / 个人 token | 未改；运行时由 owner 在 `.env.local` 改值 |
@@ -49,11 +49,11 @@
 
 | # | 位置 | 方向 | 用途 | 替换 | 状态 |
 |---|---|---|---|---|---|
-| 1 | `integration-auth.js:70` `privilegedBearerAuth` → `privilegedAuth` | 入 | 所有 ownerAdmin 路由（knowledge-sync、obsidian-write、notion.js、knowledge-stats、understand、…） | `privilegedAuth` 另接受 `service_principal:owner_integration`（解析为 A） | **本 PR 已扩展**；bearer 比较保留到服务主体登记并验证后 |
-| 2 | `resolve-user.js:178` 步骤 4 | 入 | bearer → A（`legacy_integration`） | `service_principal` 分支（步骤 3） | 不变；P0-b2 退场 |
+| 1 | `integration-auth.js:70` `privilegedBearerAuth` → `privilegedAuth` | 入 | 所有 ownerAdmin 路由（knowledge-sync、obsidian-write、notion.js、understand、…）；P0-b2-A 起 knowledge-stats/list/search/briefing、life/tasks、priorities、commands、knowledge/workspaces* 改为 `authenticatedUser`（`route-auth.js`）+ feature grant，仍接受本口令与服务主体（解析为 A，需 A 的 grant） | `privilegedAuth` 另接受 `service_principal:owner_integration`（解析为 A） | **本 PR 已扩展**；bearer 比较保留到服务主体登记并验证后 |
+| 2 | `resolve-user.js:178` 步骤 4 | 入 | bearer → A（`legacy_integration`） | `service_principal` 分支（步骤 3） | 不变；P0-b2 退场。P0-b2-A：无 owner 兜底，`resolveUserOrReject` 解析不出即 401 |
 | 3 | `legacy-vault-client.js:6` | 出 | 直写 `/api/obsidian-write` | `OWNER_INTEGRATION_TOKEN` 优先 | **本 PR 已替换** |
 | 4 | `webhook/route.js`、`discord/…`、`feishu/…` | 出 | 见 2.1 #10-12 | `ownerIntegrationBearer()` | **本 PR 已替换** |
-| 5 | `voice-command/route.js:59`、`extract.js:174`、`knowledge-digest/route.js:17`、`app-state/route.js:75` | 入/出 | 见 2.1 #13-15；digest 与 app-state 为入站比较 | `privilegedAuth` / `ownerIntegrationAuthorization()` | 未改 |
+| 5 | `voice-command/route.js:59`、`extract.js:174`、`knowledge-digest/route.js:17`、`app-state/route.js:75` | 入/出 | 见 2.1 #13-15；digest 与 app-state 为入站比较 | `privilegedAuth` / `ownerIntegrationAuthorization()` | 未改。P0-b2-A：knowledge-digest 改走 `resolveUserOrReject`；Vercel cron 的 `Authorization: Bearer CRON_SECRET` 现在由解析器直接认作 A（`legacy_cron`），不再依赖 owner 兜底 |
 | 6 | `capture-rollout.js:20` `privateCaptureCredential` | 入 | capture-v2 入口的私有 bearer | `service_principal:owner_integration`（已在 `CAPTURE_PRINCIPALS`） | 不变 |
 | 7 | `scripts/capture-delivery-cli.mjs:67`、`knowledge-mcp/src/client.js:9`、`import-ima-note.mjs:59`、`knowledge-vault-backfill-http.mjs:129` | 出（CLI） | 本机工具 | `OWNER_INTEGRATION_TOKEN` 的明文（同一主体） | 未改；owner 在 `.env.local` 改值 |
 | 8 | `apps/bot-telegram/main.py:15` `OSBORN_PA_INTEGRATION_TOKEN` | 出 | Telegram bot | 同上 | 未改 |
@@ -68,7 +68,7 @@
 ## 3. 登记 `owner_integration` 服务主体（owner 操作，一次）
 
 目标：把 `INTEGRATION_TOKEN` 的"身份"搬进数据库，之后内部调用的 bearer 可以独立轮换，resolver 把它识别为
-`service_principal:owner_integration`（P0-b1 分支）。`privilegedAuth`、`resolveAuthorizedUser`、`resolveUserIdOrOwner`
+`service_principal:owner_integration`（P0-b1 分支）。`privilegedAuth`、`resolveAuthorizedUser`、`resolveUserOrReject`（P0-b2-A 前为 `resolveUserIdOrOwner`）
 在接受私有 bearer 的地方默认也接受它（`integrationToken: null` 同时关闭两者；显式 `principals` 优先），所以
 `/api/understand` 这类"门 + 二次解析"的路由对两种凭据的答案相同；`knowledge-save` 旧入口同样接受。
 

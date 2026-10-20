@@ -1,7 +1,9 @@
 // app/api/knowledge-list/route.js — List saved articles with filtering/pagination
 // GET /api/knowledge-list?page=1&limit=20&folder=05-knowledge&tag=AI&q=search&status=unread
 //     &workspace=<id> - restrict to articles shared into that workspace (M4)
-// Auth: owner session or private integration bearer.
+// Auth: authenticatedUser + the knowledge_reader grant (second-user design §3.2; session, private
+// integration bearer or service_principal:owner_integration). The workspace view additionally needs
+// the workspaces grant; without it the view is empty.
 
 import { createHash } from "node:crypto";
 import { createReadCache } from "../lib/knowledge/read-cache.js";
@@ -9,9 +11,9 @@ import { bridgeEnabled, requireBridge } from "../lib/bridge/service.js";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { NextResponse } from "next/server";
 import { getSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { authenticatedUser, authFailure, userHasFeature } from "../lib/auth/route-auth.js";
 import { workspaceSavedUrlIds } from "../lib/knowledge/workspace-store.js";
-import { resolveAuthorizedUser, buildScope } from "../lib/auth/resolve-user.js";
+import { buildScope } from "../lib/auth/resolve-user.js";
 import { attachMachineBadges } from "../lib/brain-cloud/list-badges.js";
 import { featureEnabled } from "../lib/auth/feature-flag.js";
 import { orderSearchPage, searchKnowledge, semanticHits } from "../lib/knowledge/text-search.js";
@@ -25,10 +27,6 @@ const boundedRead = query => query.abortSignal(AbortSignal.timeout(8000));
 const privateHeaders = { "Cache-Control": "private, no-store" };
 
 const NO_MATCH = "00000000-0000-0000-0000-000000000000";
-
-async function auth(request) {
-  return privilegedAuth(request);
-}
 
 // Pre-0012 fail-soft: the knowledge-action-loop migration adds the lifecycle
 // columns. Until it is applied in an environment, this route must still list
@@ -45,12 +43,9 @@ async function hasLifecycleColumns(sb) {
 const LIFECYCLE_DEFAULTS = { corpus_state: "pending", action_state: "pending", review_after: null };
 
 export async function GET(request) {
-  if (!(await auth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  const { userId } = await resolveAuthorizedUser(request);
-  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await authenticatedUser(request, { feature: "knowledge_reader" });
+  if (!auth.ok) return authFailure(auth);
+  const { userId } = auth;
   const scope = buildScope({ userId });
 
   try {
@@ -80,8 +75,10 @@ export async function GET(request) {
     // workspace member, so the ordinary per-user read filter is disabled only
     // for this explicitly authorized set.
     let workspaceIds = null;
+    // Without the workspaces grant (§3.2) a user belongs to no workspace: the view is empty.
     if (workspace) {
-      const { member, savedUrlIds } = await workspaceSavedUrlIds(workspace, scope);
+      const { member, savedUrlIds } = (await userHasFeature(userId, "workspaces"))
+        ? await workspaceSavedUrlIds(workspace, scope) : { member: false, savedUrlIds: [] };
       workspaceIds = member && savedUrlIds.length ? savedUrlIds : [NO_MATCH];
     }
     const readScope = workspaceIds ? { ...scope, scopeReads: false } : scope;

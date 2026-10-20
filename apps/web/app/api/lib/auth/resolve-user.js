@@ -6,56 +6,48 @@
 // derived from the principal.
 //
 // Resolution order:
-//   1. Supabase browser session  → the logged-in user (only when the
-//      MULTI_TENANT_READS flag is on, to avoid an extra auth round-trip
-//      on every request while multi-tenancy is still dark-launched).
+//   1. Supabase browser session  → the logged-in user (always looked up; the
+//      former read-scoping env gate is retired, P0-b2).
 //   2. Personal api_tokens row    → its user (principal_type api_token, kind
 //      clipper|ima_connector|bot). Only a 43-character base64url bearer is
-//      looked up; no such token has been issued yet, so this cannot fire in
-//      production today.
+//      looked up.
 //   3. service_principal row      → its single tenant (tenant_scope.users of
 //      exactly one user). Multi-tenant principals do not resolve to a user
-//      (P3-a). None is registered yet, so this cannot fire today either.
+//      (P3-a).
 //   Steps 2–3 run only for callers that declare the principal kinds they
 //   accept (deps.principals = { api_token: [kinds], service_principal: [kinds] },
 //   §3.2 "routes authorize on principal_type and kind"); a caller without an
 //   allowlist never queries the credential tables and a resolved principal of
-//   an unlisted kind is not a credential for it. Today only the capture entry
-//   opts in; P0-b2 declares the allowlists of the other routes.
+//   an unlisted kind is not a credential for it.
 //   4. Private INTEGRATION_TOKEN  → the OWNER account (server-side
 //      integrations only; never shipped to the browser, so it can rotate
 //      independently of the shared inbox token below).
 //   5. Shared INBOX_TOKEN         → the OWNER account (Telegram bot,
-//      Safari/Chrome clippers, the web NEXT_PUBLIC_INBOX_TOKEN).
-//   6. CRON_SECRET                → the OWNER account (scheduled jobs).
+//      Safari/Chrome clippers).
+//   6. CRON_SECRET                → the OWNER account (scheduled jobs: ?secret=,
+//      x-cron-secret, or the Vercel cron form `Authorization: Bearer <secret>`).
 //   7. none                       → { userId: null }.
 //
-// A session and a credential that resolve to DIFFERENT users is a
-// PRINCIPAL_CONFLICT (invariant I9). resolveUserId / resolveAuthorizedUser
-// report it as a refusal result ({ userId: null, error: { code, statusCode: 409 } }):
-// their callers already treat a null user as unauthenticated. resolveUserIdOrOwner
-// has a never-null contract whose callers would read a null user as "unscoped",
-// so it THROWS the same error instead — a conflict can never widen a query.
-// P0-b2 maps the error to 409 when it migrates the callers. Every credential maps
-// to the owner today and the only session is the owner's, so it cannot fire in
-// production.
+// There is no owner fallback (second-user design §2 I1, P0-b2): resolveUserOrReject
+// answers an unresolved request with an UNAUTHENTICATED (401) refusal.
 //
-// resolveAuthorizedUser and resolveUserIdOrOwner accept the registered successor of the private
+// A session and a credential that resolve to DIFFERENT users is a
+// PRINCIPAL_CONFLICT (invariant I9). Every resolver here reports it as a refusal
+// result ({ userId: null, error: { code, statusCode: 409 } }) — never a throw;
+// rejectResolution() turns either refusal into the HTTP response.
+//
+// resolveAuthorizedUser and resolveUserOrReject accept the registered successor of the private
 // bearer (service_principal:owner_integration → the owner) by default; see OWNER_INTEGRATION_PRINCIPALS.
 //
-// Every legacy_* answer and every owner fallback is observed asynchronously
-// (principal-observation.js) so P0-b2 knows which routes still depend on them.
+// Every legacy_* answer is observed asynchronously (principal-observation.js) so P0-c knows which
+// routes still depend on the shared credentials.
 //
-// During the single-tenant transition every path resolves to the owner,
-// so behaviour is identical to today. The read-scoping switch lives
-// behind MULTI_TENANT_READS (default off), mirroring the existing
-// LOCAL_FIRST_CANONICAL flag pattern — the machinery ships dark and the
-// risky read filter is flipped on later, with the owner watching.
+// buildScope always scopes reads by a resolved user.
 
 import { getServerSupabase } from "../../../../lib/supabase/server.js";
 import { isTokenShape, resolveApiToken, resolveServicePrincipal } from "./api-token.js";
 import {
-  NO_PRINCIPAL, apiTokenPrincipal, legacyPrincipal, ownerFallbackPrincipal, resolution, servicePrincipal, sessionPrincipal,
+  NO_PRINCIPAL, apiTokenPrincipal, legacyPrincipal, resolution, servicePrincipal, sessionPrincipal,
 } from "./principal.js";
 import { observePrincipal } from "./principal-observation.js";
 
@@ -68,20 +60,31 @@ export function getOwnerUserId() {
   return v && typeof v === "string" ? v.trim() : null;
 }
 
-/** Read-scoping master switch. Off by default — see module header. */
-export function multiTenantReadsEnabled() {
-  return process.env.MULTI_TENANT_READS === "on";
-}
-
 export const PRINCIPAL_CONFLICT = "PRINCIPAL_CONFLICT";
 const CONFLICT_ERROR = Object.freeze({ code: PRINCIPAL_CONFLICT, statusCode: 409 });
 /** The refusal returned when a session and a credential on one request name different users. */
 export function principalConflict() {
   return { ...resolution(NO_PRINCIPAL), error: CONFLICT_ERROR };
 }
-/** The same conflict as a thrown error, for the never-null resolveUserIdOrOwner. */
-export function principalConflictError() {
-  return Object.assign(new Error(PRINCIPAL_CONFLICT), CONFLICT_ERROR);
+export const UNAUTHENTICATED = "UNAUTHENTICATED";
+const UNAUTHENTICATED_ERROR = Object.freeze({ code: UNAUTHENTICATED, statusCode: 401 });
+/** The refusal returned by resolveUserOrReject when nothing on the request names a user. */
+export function unauthenticated() {
+  return { ...resolution(NO_PRINCIPAL), error: UNAUTHENTICATED_ERROR };
+}
+
+const defaultUnauthorized = () => Response.json({ error: "Unauthorized" }, { status: 401 });
+/**
+ * The HTTP refusal for a resolver error, or null when the request resolved. A conflict is always
+ * 409 `{ error: 'Principal conflict', code: 'PRINCIPAL_CONFLICT' }`; an unresolved request uses the
+ * route's own 401 envelope (`unauthorized`), `{ error: 'Unauthorized' }` by default.
+ */
+export function rejectResolution(resolved, unauthorized = defaultUnauthorized) {
+  if (!resolved?.error) return null;
+  if (resolved.error.statusCode === 409) {
+    return Response.json({ error: "Principal conflict", code: PRINCIPAL_CONFLICT }, { status: 409 });
+  }
+  return unauthorized();
 }
 
 function bearerToken(request) {
@@ -153,8 +156,11 @@ function legacyBearerPrincipal(tok, { integrationToken, inboxToken, ownerUserId 
   return null;
 }
 
-/** Step 6: CRON_SECRET as ?secret= query param or x-cron-secret header, mapped to the owner. */
-function cronPrincipal(request, cronSecret, ownerUserId) {
+/**
+ * Step 6: CRON_SECRET as ?secret= query param, x-cron-secret header or the bearer Vercel cron sends,
+ * mapped to the owner.
+ */
+function cronPrincipal(request, tok, cronSecret, ownerUserId) {
   if (!cronSecret || !ownerUserId) return null;
   let secretParam = null;
   try {
@@ -163,7 +169,7 @@ function cronPrincipal(request, cronSecret, ownerUserId) {
     secretParam = null;
   }
   const secretHeader = request?.headers?.get?.("x-cron-secret") || null;
-  return secretParam === cronSecret || secretHeader === cronSecret ? legacyPrincipal(ownerUserId, "cron") : null;
+  return secretParam === cronSecret || secretHeader === cronSecret || tok === cronSecret ? legacyPrincipal(ownerUserId, "cron") : null;
 }
 
 function observe(observeImpl, request, provenance) {
@@ -181,6 +187,7 @@ function observe(observeImpl, request, provenance) {
  * deps.principals: the native principal kinds this caller accepts, e.g.
  * { api_token: ['clipper'], service_principal: ['owner_integration'] }. Omitted
  * means none: the credential tables are not consulted.
+ * deps.checkSession: false skips the session lookup (default true).
  * @returns {Promise<{ userId: string|null, source: string|null, principal: object, error?: { code: 'PRINCIPAL_CONFLICT', statusCode: 409 } }>}
  *   `error` is present only when the session and a credential name different users (userId is then null).
  */
@@ -192,22 +199,19 @@ export async function resolveUserId(request, deps = {}) {
     integrationToken = process.env.INTEGRATION_TOKEN,
     cronSecret = process.env.CRON_SECRET,
     ownerUserId = getOwnerUserId(),
-    // Only do the live session lookup when reads are scoped — otherwise
-    // it adds a Supabase auth round-trip to every request for no benefit
-    // (single tenant resolves to owner regardless).
-    checkSession = multiTenantReadsEnabled(),
+    checkSession = true,
     principals = null,
     observe: observeImpl = observePrincipal,
   } = deps;
 
-  // 1. Browser session (flag-gated to avoid latency while dark).
+  // 1. Browser session.
   const sessionId = checkSession ? await sessionUserId(getServerSupabaseImpl) : null;
 
   // 2–6. One credential: native tables, then the legacy bearers, then the cron secret.
   const tok = bearerToken(request);
   const credential = (tok && ((await nativePrincipal(tok, getServiceSupabaseImpl, principals))
     ?? legacyBearerPrincipal(tok, { integrationToken, inboxToken, ownerUserId })))
-    || cronPrincipal(request, cronSecret, ownerUserId);
+    || cronPrincipal(request, tok, cronSecret, ownerUserId);
 
   // I9: one request belongs to one tenant.
   if (sessionId && credential && credential.user_id.toLowerCase() !== sessionId.toLowerCase()) return principalConflict();
@@ -218,23 +222,17 @@ export async function resolveUserId(request, deps = {}) {
 }
 
 /**
- * Never-null variant for the single-tenant transition: an unresolved
- * request maps to the owner account so production can't break if session
- * resolution hiccups. Returns { userId: null } only when OWNER_USER_ID is
- * unset (i.e. the env wasn't provisioned). Every fallback is observed;
- * P0-b2 replaces this with resolveUserOrReject once the observation is clean.
- * @throws {Error & { code: 'PRINCIPAL_CONFLICT', statusCode: 409 }} on a
- *   session/credential conflict: callers of this variant never check for a
- *   null user, so a conflict must not reach their query building.
+ * Resolve the user a request acts for, or refuse it (second-user design §2 I1, P0-b2). The chain is
+ * resolveUserId's — session, the native principals the caller accepts (by default
+ * service_principal:owner_integration), INTEGRATION_TOKEN, INBOX_TOKEN, CRON_SECRET — and there is
+ * no owner fallback: an unresolved request is `{ userId: null, error: { code: 'UNAUTHENTICATED',
+ * statusCode: 401 } }`, a session/credential conflict `{ userId: null, error: { code:
+ * 'PRINCIPAL_CONFLICT', statusCode: 409 } }`. Never throws; rejectResolution() renders the refusal.
  */
-export async function resolveUserIdOrOwner(request, deps = {}) {
+export async function resolveUserOrReject(request, deps = {}) {
   const res = await resolveUserId(request, { ...deps, principals: defaultPrincipals(deps) });
-  if (res.error) throw principalConflictError();
-  if (res.userId) return res;
-  const ownerUserId = deps.ownerUserId ?? getOwnerUserId();
-  if (!ownerUserId) return res;
-  observe(deps.observe ?? observePrincipal, request, "owner_fallback");
-  return resolution(ownerFallbackPrincipal(ownerUserId));
+  if (res.error || res.userId) return res;
+  return unauthenticated();
 }
 
 /**
@@ -258,11 +256,9 @@ export async function resolveAuthorizedUser(request, deps = {}) {
 }
 
 /**
- * Build the scope object the canonical data services accept.
- * `scopeReads` only filters reads when the master flag is on AND a user
- * was resolved — otherwise reads stay global (today's behaviour) while
- * writes still stamp user_id.
+ * Build the scope object the canonical data services accept: reads are filtered by `user_id`
+ * whenever a user was resolved.
  */
-export function buildScope({ userId }) {
-  return { userId: userId || null, scopeReads: multiTenantReadsEnabled() && !!userId };
+export function buildScope({ userId } = {}) {
+  return { userId: userId || null, scopeReads: !!userId };
 }

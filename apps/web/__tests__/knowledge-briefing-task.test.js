@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 const chatCompletion = vi.fn(async () => JSON.stringify({ items: [{ idx: 0, brief: '播报' }] }));
 vi.mock('../app/api/lib/knowledge/llm.js', () => ({ chatCompletion }));
-vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ privilegedAuth: async () => true }));
 const USER = '00000000-0000-4000-8000-00000000000a';
-vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveUserIdOrOwner: async () => ({ userId: USER }), buildScope: () => ({}) }));
+vi.mock('../app/api/lib/auth/route-auth.js', () => ({ authenticatedUser: async () => ({ ok: true, userId: USER }), authFailure: () => new Response(null, { status: 401 }) }));
+vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ buildScope: () => ({}) }));
 vi.mock('../app/api/lib/user-settings.js', () => ({ getUserTimezone: async () => 'Asia/Shanghai' }));
 const rows = [
   { id: 'a', title: '中文标题', summary: '旧摘要', tags: [], created_at: new Date().toISOString() },

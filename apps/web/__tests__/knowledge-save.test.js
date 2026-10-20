@@ -8,11 +8,23 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 // Mock Supabase module
-vi.mock("../app/api/lib/knowledge/supabase.js", () => ({
-  checkDuplicate: vi.fn(),
-  recordSavedUrl: vi.fn(),
-  enqueue: vi.fn(),
-  generateDigestOnSave: vi.fn(),
+// The legacy bearers resolve to the owner (P0-b2: no unscoped "null user" save any more), so the
+// owner's legacy path runs with a service client; the channel import and the canonical-body guard
+// step aside so these cases keep exercising the legacy pipeline.
+vi.mock("../app/api/lib/knowledge/supabase.js", () => {
+  const chain = new Proxy({}, { get: (_t, prop) => prop === "then" ? (r) => r({ data: null, error: null }) : () => chain });
+  return {
+    checkDuplicate: vi.fn(),
+    recordSavedUrl: vi.fn(),
+    enqueue: vi.fn(),
+    generateDigestOnSave: vi.fn(),
+    getServiceSupabase: vi.fn(() => ({ from: () => chain, rpc: async () => ({ data: null, error: null }) })),
+  };
+});
+vi.mock("../app/api/lib/knowledge/channel-import.js", () => ({
+  channelImportEligible: () => false,
+  guardLegacySave: async () => null,
+  importChannelArticle: async () => ({ fallback: true }),
 }));
 
 // Mock extract module
@@ -46,6 +58,8 @@ beforeEach(() => {
   vi.stubEnv("INTEGRATION_TOKEN", "synthetic-private-writer");
   vi.stubEnv("NEXT_PUBLIC_INBOX_TOKEN", "synthetic-public");
   vi.stubEnv("INBOX_TOKEN", TOKEN);
+  // P0-b2: the legacy bearers resolve to the owner; with no owner configured nothing resolves (401).
+  vi.stubEnv("OWNER_USER_ID", "9f250d89-20be-47bc-9e69-2d8e64ee88e9");
   generateDigestOnSave.mockResolvedValue(undefined);
 });
 

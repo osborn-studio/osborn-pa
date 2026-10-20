@@ -56,9 +56,8 @@ export function rowToWireFormat(row) {
 //   { userId, scopeReads }
 // - userId      → stamped on inserts so rows carry their owner.
 // - scopeReads  → when true, reads + targeted updates add `.eq('user_id')`
-//                 so a caller only sees/touches their own rows. Off by
-//                 default (MULTI_TENANT_READS flag), keeping behaviour
-//                 identical to today during the single-tenant transition.
+//                 so a caller only sees/touches their own rows. buildScope
+//                 sets it whenever a user was resolved (P0-b2).
 
 /** GET — list goals ordered by updated_at desc, optionally scoped to a user. */
 export async function listGoals(scope = {}) {

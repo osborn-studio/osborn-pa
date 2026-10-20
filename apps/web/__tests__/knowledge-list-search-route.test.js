@@ -3,7 +3,19 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const search = vi.hoisted(() => ({ rpc: null, noService: false }));
 vi.mock('../app/api/lib/knowledge/supabase.js', () => ({ getSupabase: vi.fn(), getServiceSupabase: () => { if (search.noService) throw new Error('SUPABASE_SERVICE_ROLE_KEY missing'); return { rpc: (...args) => search.rpc(...args), from: () => { throw new Error('no badges here'); } }; }, applyReadScope: (q,s) => s.scopeReads ? q.eq('user_id', s.userId) : q }));
 vi.mock('../app/api/lib/brain-cloud/list-badges.js', () => ({ attachMachineBadges: async rows => rows }));
-vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ privilegedAuth: async () => true }));
+// P0-b2: the list is behind authenticatedUser + knowledge_reader; the grant check is route-auth's own
+// test (route-auth.test.js), so here every resolved user holds every grant.
+vi.mock('../app/api/lib/auth/route-auth.js', async () => {
+  const { resolveAuthorizedUser } = await import('../app/api/lib/auth/resolve-user.js');
+  return {
+    authenticatedUser: async (request) => {
+      const { userId } = await resolveAuthorizedUser(request);
+      return userId ? { ok: true, userId } : { ok: false, status: 401, body: { error: 'Unauthorized' } };
+    },
+    authFailure: (result) => Response.json(result.body, { status: result.status }),
+    userHasFeature: async () => true,
+  };
+});
 vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveAuthorizedUser: vi.fn(), buildScope: ({userId}) => ({ userId, scopeReads: true }) }));
 vi.mock('../app/api/lib/knowledge/workspace-store.js', () => ({ workspaceSavedUrlIds: vi.fn() }));
 vi.mock('../app/api/lib/knowledge/text-search.js', async importOriginal => ({ ...(await importOriginal()), semanticHits: vi.fn(async () => []) }));

@@ -38,7 +38,7 @@ export function _resetClient() { _client = null; _serviceClient = null; }
 // Phase 3 scoping (design doc 37, blueprint v2 §16 Phase 1)：所有读写接受可选
 // scope = { userId, scopeReads }。
 // - userId     → 写入时 stamp user_id（flag OFF 时也无害）
-// - scopeReads → 为 true 时读查询追加 .eq('user_id')；MULTI_TENANT_READS 打开前恒为 false
+// - scopeReads → 为 true 时读查询追加 .eq('user_id')；buildScope 在解析出用户时恒为 true（P0-b2）
 // 与 canonical-goals.js / canonical-schedule.js 的约定完全一致。
 
 /** 给读查询追加 user_id 过滤（scopeReads 时）。链式查询原样返回。 */

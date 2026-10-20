@@ -11,7 +11,8 @@
 // PATCH /api/notion-goals?id=xxx   — partial update (id may be Supabase
 //                                    uuid OR notion page id)
 //
-// Auth: Bearer <INBOX_TOKEN>.
+// Auth: privilegedAuth (owner session, INTEGRATION_TOKEN, service_principal:owner_integration); the
+// canonical path acts for resolveUserOrReject's user (401 unresolved, 409 conflict; no owner fallback).
 
 import { NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
@@ -27,7 +28,7 @@ import {
 } from "../lib/services/canonical-goals.js";
 import { getSupabase } from "../lib/knowledge/supabase.js";
 import { isCanonicalEnabled } from "../life/_canonical-flag.js";
-import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
+import { resolveUserOrReject, rejectResolution, buildScope } from "../lib/auth/resolve-user.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -93,8 +94,11 @@ export async function GET(request) {
   if (!(await auth(request))) return unauthorized();
 
   if (isCanonicalEnabled()) {
+    const caller = await resolveUserOrReject(request);
+    const refused = rejectResolution(caller, unauthorized);
+    if (refused) return refused;
+    const { userId } = caller;
     try {
-      const { userId } = await resolveUserIdOrOwner(request);
       return NextResponse.json(await listGoalsCanonical(buildScope({ userId })));
     } catch (err) {
       console.error("[notion-goals] canonical GET error:", err.message);
@@ -143,8 +147,11 @@ export async function POST(request) {
   }
 
   if (isCanonicalEnabled()) {
+    const caller = await resolveUserOrReject(request);
+    const refused = rejectResolution(caller, unauthorized);
+    if (refused) return refused;
+    const { userId } = caller;
     try {
-      const { userId } = await resolveUserIdOrOwner(request);
       const wire = {
         text: payload.text,
         column: payload.column,
@@ -202,8 +209,11 @@ export async function PATCH(request) {
   }
 
   if (isCanonicalEnabled()) {
+    const caller = await resolveUserOrReject(request);
+    const refused = rejectResolution(caller, unauthorized);
+    if (refused) return refused;
+    const { userId } = caller;
     try {
-      const { userId } = await resolveUserIdOrOwner(request);
       const resolved = await resolveCanonicalId(reqId);
       if (!resolved) {
         return NextResponse.json({ error: "not_found", message: "目标不存在" }, { status: 404 });

@@ -12,9 +12,8 @@ describe("Morning Focus integration", () => {
     expect(source).not.toContain("今日目标全部完成");
   });
 
-  it("exposes the same resolver through an owner-only API", () => {
-    expect(route).toContain("privilegedAuth(request)");
-    expect(route).toContain("resolveAuthorizedUser(request)");
+  it("exposes the same resolver through a grant-gated user API (P0-b2: life_completion)", () => {
+    expect(route).toContain('authenticatedUser(request, { feature: "life_completion" })');
     expect(route).toContain("scopeReads: true");
     expect(route).toContain("resolveMorningPriorities(goals)");
   });
