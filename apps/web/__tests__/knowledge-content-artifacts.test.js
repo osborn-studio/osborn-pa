@@ -12,6 +12,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("BRAIN_MACHINE_ENABLED", "off");
   vi.stubEnv("OWNER_USER_ID", USER);
+  vi.stubEnv("KNOWLEDGE_READER_V2", "owner");
   mocks.resolveAuthorizedUser.mockResolvedValue({userId:USER});
   article={id:ID,user_id:USER,content:'Original',title:'Title'};
   source={ok:true,item_id:ID,revision_id:ID,body_hash:'a'.repeat(64),capture_epoch:1,body:'Pinned original',original:{...article,content:'Pinned original'},artifacts:[{id:ID,item_id:ID,revision_id:ID,body_hash:'a'.repeat(64),target_language:'zh',recipe_version:TRANSLATION_RECIPE,provider:'openai',model:'gpt-4o-mini',prompt_hash:translationPromptHash('zh'),bilingual_body:'Bilingual'}]};

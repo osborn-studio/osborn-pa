@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({ stats: vi.fn(), resolve: vi.fn(), rpc: vi.fn() }));
 vi.mock('../app/api/lib/knowledge/supabase.js', () => ({ getWeeklyStats: mocks.stats, getServiceSupabase: () => ({ rpc: mocks.rpc }) }));
-vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveUserIdOrOwner: mocks.resolve, buildScope: ({ userId }) => ({ userId, scopeReads: true }) }));
+vi.mock('../app/api/lib/auth/resolve-user.js', async (importOriginal) => ({ ...(await importOriginal()), resolveUserOrReject: mocks.resolve }));
 import { GET } from '../app/api/knowledge-digest/route.js';
 const OWNER = '9f250d89-20be-47bc-9e69-2d8e64ee88e9', B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const req = () => new Request('https://pa.test/api/knowledge-digest?secret=cron');

@@ -1,11 +1,10 @@
 // app/api/lib/auth/principal-observation.js
-// Observation of owner fallbacks and legacy credential hits (second-user design §3.2, plan P0-b1 §3).
+// Observation of legacy credential hits (second-user design §3.2, plan P0-b1 §3).
 //
 // resolve-user.js calls observePrincipal(request, provenance) whenever it answers from a shared
-// environment credential (legacy_*) or from the owner fallback. After 7 days
-// admin_principal_observation_summary() answers (a) which routes really reach owner_fallback in
-// production — the callers P0-b2 must fix before the fallback is removed — and (b) which routes use
-// each legacy credential — P0-c's consumer list.
+// environment credential (legacy_*). admin_principal_observation_summary() answers which routes use
+// each legacy credential — P0-c's consumer list. The owner fallback it also used to record was
+// removed by P0-b2 (I1), so that provenance is no longer observed.
 //
 // Rules: best effort and asynchronous (Next's after() when inside a request, otherwise fire and
 // forget); the row holds only the route path, method, provenance and two booleans — never a user,
@@ -17,7 +16,7 @@
 import { after } from 'next/server.js';
 
 export const OBSERVATION_THROTTLE_MS = 60_000;
-export const OBSERVED_PROVENANCES = Object.freeze(['legacy_inbox', 'legacy_integration', 'legacy_cron', 'legacy_ima', 'owner_fallback']);
+export const OBSERVED_PROVENANCES = Object.freeze(['legacy_inbox', 'legacy_integration', 'legacy_cron', 'legacy_ima']);
 const METHOD = /^[A-Z]{3,10}$/;
 const MAX_ROUTE = 256;
 

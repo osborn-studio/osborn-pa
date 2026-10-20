@@ -16,6 +16,12 @@ vi.mock("../app/api/lib/knowledge/supabase.js", () => ({
 }));
 
 vi.mock("../app/api/lib/auth/resolve-user.js", () => ({ resolveAuthorizedUser }));
+// The route's access gate (the `translate` grant) is covered by owner-route-feature-gates.test.js and
+// knowledge-translation-auth.test.js; here only the test user holds it, without a has_feature RPC.
+vi.mock("../app/api/lib/auth/feature-flag.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  featureGranted: vi.fn(async (feature, userId) => feature === "translate" && userId === "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
+}));
 
 const ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const USER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";

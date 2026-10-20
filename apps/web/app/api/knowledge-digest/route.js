@@ -1,10 +1,12 @@
 // app/api/knowledge-digest/route.js — Weekly knowledge digest via Telegram
 // GET /api/knowledge-digest?secret=CRON_SECRET
 // Triggered by Vercel cron every Sunday 20:00 CST (12:00 UTC)
+// Acts for resolveUserOrReject's user (the cron secret and the private bearer resolve to the owner);
+// 401 when nothing resolves, 409 on a session/credential conflict — no owner fallback (P0-b2).
 
 import { NextResponse } from "next/server";
 import { getWeeklyStats } from "../lib/knowledge/supabase.js";
-import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
+import { resolveUserOrReject, rejectResolution, buildScope } from "../lib/auth/resolve-user.js";
 import { telegramDestination } from "../lib/channel-binding.js";
 
 export async function GET(request) {
@@ -22,8 +24,12 @@ export async function GET(request) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  const resolved = await resolveUserOrReject(request);
+  const refused = rejectResolution(resolved);
+  if (refused) return refused;
+  const { userId } = resolved;
+
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     const articles = await getWeeklyStats(buildScope({ userId }));
     if (!articles.length) {
       return NextResponse.json({ ok: true, message: "No articles this week" });

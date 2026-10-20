@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const INBOX = 'phase-f-real-bearer';
 const VALID_UUID = '11111111-2222-3333-4444-555555555555';
+const DEFAULT_OWNER = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 
 // ── tiny Supabase stand-in ──────────────────────────────────────────────────
 //
@@ -63,14 +64,12 @@ beforeEach(async () => {
   saved = {
     INBOX_TOKEN: process.env.INBOX_TOKEN,
     FEATURE_PHASE_F_VAULT_REVERSE: process.env.FEATURE_PHASE_F_VAULT_REVERSE,
-    MULTI_TENANT_READS: process.env.MULTI_TENANT_READS,
     OWNER_USER_ID: process.env.OWNER_USER_ID,
   };
   process.env.INBOX_TOKEN = INBOX;
   process.env.FEATURE_PHASE_F_VAULT_REVERSE = 'enabled';
-  // Default: single-tenant (today). Individual tests opt into multi-tenant.
-  delete process.env.MULTI_TENANT_READS;
-  delete process.env.OWNER_USER_ID;
+  // P0-b2: the inbox bearer resolves to the owner and every read/write is scoped to it.
+  process.env.OWNER_USER_ID = DEFAULT_OWNER;
   sbState.fetchResult = { data: null, error: null };
   sbState.writeResult = { data: null, error: null };
   sbState.lastWrite = null;
@@ -331,26 +330,7 @@ describe('upsert-from-vault — updated_at bump', () => {
 describe('upsert-from-vault — owner scoping (multi-tenant)', () => {
   const OWNER = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
 
-  it('single-tenant (default): does NOT scope by user_id', async () => {
-    sbState.fetchResult = {
-      data: { id: VALID_UUID, status: 'todo', updated_at: '2026-05-10T00:00:00Z' },
-      error: null,
-    };
-    sbState.writeResult = { data: { id: VALID_UUID }, error: null };
-
-    const res = await routeModule.POST(postReq({
-      entity: 'goal',
-      ref_id: VALID_UUID,
-      changes: { status: 'done' },
-      last_seen_updated_at: '2026-05-10T00:00:00Z',
-    }));
-    expect(res.status).toBe(200);
-    expect(sbState.lastFetch.eqs.every(([c]) => c !== 'user_id')).toBe(true);
-    expect(sbState.lastWrite.eqs.every(([c]) => c !== 'user_id')).toBe(true);
-  });
-
-  it('MULTI_TENANT_READS=on: scopes BOTH read and write by owner user_id', async () => {
-    process.env.MULTI_TENANT_READS = 'on';
+  it('always scopes BOTH read and write by the resolved user_id (P0-b2: no read-scoping flag)', async () => {
     process.env.OWNER_USER_ID = OWNER;
     sbState.fetchResult = {
       data: { id: VALID_UUID, status: 'todo', updated_at: '2026-05-10T00:00:00Z' },
@@ -369,17 +349,16 @@ describe('upsert-from-vault — owner scoping (multi-tenant)', () => {
     expect(scopedToUser(sbState.lastWrite, OWNER)).toBe(true);
   });
 
-  it('MULTI_TENANT_READS=on but no owner resolvable → 403, never touches the DB', async () => {
-    process.env.MULTI_TENANT_READS = 'on';
-    // OWNER_USER_ID intentionally unset → resolveUserIdOrOwner yields null
+  it('no user resolvable → 401, never touches the DB (no owner fallback)', async () => {
+    delete process.env.OWNER_USER_ID; // the inbox bearer then resolves nobody
     const res = await routeModule.POST(postReq({
       entity: 'goal',
       ref_id: VALID_UUID,
       changes: { status: 'done' },
       last_seen_updated_at: '2026-05-10T00:00:00Z',
     }));
-    expect(res.status).toBe(403);
-    expect((await res.json()).error).toBe('forbidden');
+    expect(res.status).toBe(401);
+    expect((await res.json()).error).toBe('unauthorized');
     expect(sbState.lastFetch).toBeNull();
     expect(sbState.lastWrite).toBeNull();
   });

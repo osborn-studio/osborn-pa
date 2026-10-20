@@ -1,6 +1,7 @@
 import { recordBridgeEvent, bridgeError } from '../lib/bridge/service.js';
 import { getServiceSupabase } from '../lib/knowledge/supabase.js';
 import { resolveAuthorizedUser } from '../lib/auth/resolve-user.js';
+import { featureEnabled } from '../lib/auth/feature-flag.js';
 
 export const KNOWLEDGE_STATUS_EVENTS = Object.freeze({
   read: 'knowledge.read', unread: 'knowledge.unread', archive: 'knowledge.archived',
@@ -46,8 +47,9 @@ async function readRequest(request) {
 export async function PATCH(request) {
   try {
     const { userId } = await resolveAuthorizedUser(request);
-    if (!userId || !UUID.test(userId) || !process.env.OWNER_USER_ID || userId !== process.env.OWNER_USER_ID)
-      return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    if (!userId || !UUID.test(userId)) return Response.json({ error: 'Unauthorized' }, { status: 401 });
+    // Second-user design §3.2: KNOWLEDGE_READER_V2 owner|allowlist (+ `knowledge_reader` grant).
+    if (!(await featureEnabled('KNOWLEDGE_READER_V2', userId))) return Response.json({ error: 'Forbidden' }, { status: 403 });
     const body = await readRequest(request);
     const { id, status, event_uuid } = body;
     if (body.event_id !== undefined) {

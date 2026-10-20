@@ -148,6 +148,8 @@ jobs:
         run: node apps/web/scripts/test-knowledge-grain-jobs-db.mjs
       - name: PostgreSQL cross-user references (owner FKs and triggers, pre-check refusal, double-filtered grain retrieval)
         run: node apps/web/scripts/test-cross-user-references-db.mjs
+      - name: PostgreSQL workspace grant fence (RESTRICTIVE workspace policies, empty membership helpers without the grant, rollback)
+        run: node apps/web/scripts/test-workspace-grant-fence-db.mjs
       - name: Brain machine health (stall alert) PostgreSQL contract
         run: node apps/web/scripts/test-brain-machine-health-db.mjs
       - name: Brain daily loop health (stall alert) PostgreSQL contract

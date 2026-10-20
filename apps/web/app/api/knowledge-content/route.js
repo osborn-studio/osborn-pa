@@ -2,6 +2,7 @@
 // GET /api/knowledge-content?id=<uuid>
 // Reads from Supabase saved_urls.content column (stored at save time)
 // Auth: concrete session user or private integration principal.
+// Access: KNOWLEDGE_READER_V2 owner|allowlist (+ `knowledge_reader` grant), second-user design §3.2.
 
 import { hash, validatePins } from '../lib/brain-cloud/contract.js';
 import { NextResponse } from "next/server";
@@ -13,7 +14,8 @@ import { resolveTask } from "../lib/llm/client.js";
 
 export async function GET(request) {
   const { userId } = await resolveAuthorizedUser(request);
-  if (!userId || !UUID.test(userId) || !process.env.OWNER_USER_ID || userId !== process.env.OWNER_USER_ID) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!userId || !UUID.test(userId)) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await featureEnabled('KNOWLEDGE_READER_V2', userId))) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
 
   const url = new URL(request.url);
   const id = url.searchParams.get("id")?.toLowerCase();

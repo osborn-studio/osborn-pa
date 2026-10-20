@@ -1,26 +1,32 @@
 // app/api/life/calendar/route.js
 // Phase C canonical Schedule route — Supabase-backed.
 // Uses the same canonical-schedule service as /api/notion-schedule (shim).
+// Auth: ownerAdmin (lib/notion adminGate), then resolveUserOrReject for the acting user — 401 unresolved, 409 on a
+// session/credential conflict, no owner fallback (P0-b2).
 
 import { NextResponse } from "next/server";
-import { auth, unauthorized } from "../../lib/notion";
+import { adminGate, unauthorized } from "../../lib/notion";
 import {
   listScheduleItems,
   createScheduleItem,
   updateScheduleItem,
 } from "../../lib/services/canonical-schedule.js";
 import { isCanonicalEnabled, canonicalDisabledResponse } from "../_canonical-flag.js";
-import { resolveUserIdOrOwner, buildScope } from "../../lib/auth/resolve-user.js";
+import { resolveUserOrReject, rejectResolution, buildScope } from "../../lib/auth/resolve-user.js";
 
 export async function GET(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   const url = new URL(request.url);
   const date = url.searchParams.get("date");
   const from = url.searchParams.get("from");
   const to = url.searchParams.get("to");
+  const resolved = await resolveUserOrReject(request);
+  const refused = rejectResolution(resolved, unauthorized);
+  if (refused) return refused;
+  const { userId } = resolved;
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     return NextResponse.json(await listScheduleItems({ date, from, to }, buildScope({ userId })));
   } catch (err) {
     return NextResponse.json({ error: "internal_error", message: err.message }, { status: 500 });
@@ -28,14 +34,18 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   let body;
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
+  const resolved = await resolveUserOrReject(request);
+  const refused = rejectResolution(resolved, unauthorized);
+  if (refused) return refused;
+  const { userId } = resolved;
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     return NextResponse.json(await createScheduleItem(body, buildScope({ userId })), { status: 201 });
   } catch (err) {
     return NextResponse.json(
@@ -46,7 +56,8 @@ export async function POST(request) {
 }
 
 export async function PATCH(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   const id = new URL(request.url).searchParams.get("id");
   if (!id) {
@@ -56,8 +67,11 @@ export async function PATCH(request) {
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
+  const resolved = await resolveUserOrReject(request);
+  const refused = rejectResolution(resolved, unauthorized);
+  if (refused) return refused;
+  const { userId } = resolved;
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     return NextResponse.json(await updateScheduleItem(id, body, buildScope({ userId })));
   } catch (err) {
     return NextResponse.json(

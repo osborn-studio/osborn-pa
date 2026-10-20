@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 const state=vi.hoisted(()=>({user:'11111111-1111-4111-8111-111111111111',rpc:vi.fn(),legacy:vi.fn(),activity:vi.fn(),auth:true}));
 vi.mock('../app/api/lib/auth/integration-auth.js',()=>({privilegedAuth:async()=>state.auth}));
-vi.mock('../app/api/lib/auth/resolve-user.js',()=>({resolveAuthorizedUser:async()=>({userId:state.user}),resolveUserIdOrOwner:async()=>({userId:state.user}),buildScope:({userId})=>({userId,scopeReads:true})}));
+vi.mock('../app/api/lib/auth/resolve-user.js',()=>({resolveAuthorizedUser:async()=>({userId:state.user}),buildScope:({userId})=>({userId,scopeReads:true})}));
 vi.mock('../app/api/lib/repositories/activity-supabase.js',()=>({createActivityRepository:()=>({append:state.activity})}));
 vi.mock('../app/api/lib/knowledge/supabase.js',()=>{
  const q={update:()=>q,eq:()=>q,select:()=>q,maybeSingle:()=>state.legacy()};
@@ -12,7 +12,7 @@ import { sample } from '../scripts/bridge/fixture.js';
 const id='44444444-4444-4444-8444-444444444444',event_id='66666666-6666-4666-8666-666666666666';
 function event(){const a=sample();return {schema_name:'feedback-envelope',schema_version:'1.0',event_id,producer:'pa',owner_scope:a.scope,actor_ref:a.scope.user_id,source_ref:a.record.source_ref,pa_item_id:id,event_type:'knowledge.read',semantic_version:'1.0',origin:'pa_reader',plan_id:null,state_after:{read_at:a.now.toISOString(),starred_at:null,archived_at:null,withdrawn_at:null,scope_revoked:false,rights_policy_ref:null},state_revision:1,occurred_at:a.now.toISOString(),received_at:a.now.toISOString(),producer_sequence:1,idempotency_key:event_id,history_completeness:'partial'};}
 const request=body=>new Request('http://localhost/api/knowledge-read',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-beforeEach(()=>{vi.stubEnv('OWNER_USER_ID','11111111-1111-4111-8111-111111111111');state.user='11111111-1111-4111-8111-111111111111';state.auth=true;state.rpc.mockReset();state.legacy.mockReset().mockResolvedValue({data:{id,channel:'web'},error:null});state.activity.mockReset().mockResolvedValue({});state.rpc.mockImplementation(async name=>name==='pa_bridge_ready'?{data:{ready:true,version:'1.0',canonical_reader:true}}:{data:{status:'accepted',event:event()}});});
+beforeEach(()=>{vi.stubEnv('OWNER_USER_ID','11111111-1111-4111-8111-111111111111');vi.stubEnv('KNOWLEDGE_READER_V2','owner');state.user='11111111-1111-4111-8111-111111111111';state.auth=true;state.rpc.mockReset();state.legacy.mockReset().mockResolvedValue({data:{id,channel:'web'},error:null});state.activity.mockReset().mockResolvedValue({});state.rpc.mockImplementation(async name=>name==='pa_bridge_ready'?{data:{ready:true,version:'1.0',canonical_reader:true}}:{data:{status:'accepted',event:event()}});});
 afterEach(()=>vi.unstubAllEnvs());
 describe('existing PATCH reliable/legacy flag matrix',()=>{
  it.each(['on','off'])('unversioned client with flag %s must upgrade',async flag=>{vi.stubEnv('PA_BRIDGE_ENABLED',flag);const r=await PATCH(request({id,status:'read'}));expect(r.status).toBe(426);expect((await r.json()).error).toBe('READER_CLIENT_UPGRADE_REQUIRED');expect(state.rpc).not.toHaveBeenCalled();});

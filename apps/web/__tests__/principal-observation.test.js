@@ -31,9 +31,9 @@ it('records only the route path, method, provenance and the two booleans', async
 });
 
 it('reports absent bearer and cookie as false and uppercases the method', async () => {
-  observePrincipal(req({ method: 'post' }), 'owner_fallback');
+  observePrincipal(req({ method: 'post' }), 'legacy_cron');
   await flush();
-  expect(sink).toHaveBeenCalledWith({ route: '/api/knowledge-list', method: 'POST', provenance: 'owner_fallback', had_bearer: false, had_cookie: false });
+  expect(sink).toHaveBeenCalledWith({ route: '/api/knowledge-list', method: 'POST', provenance: 'legacy_cron', had_bearer: false, had_cookie: false });
 });
 
 it('writes at most one row per (route, provenance) per minute, per process', async () => {
@@ -57,8 +57,9 @@ it('rejects unknown provenances and unparseable requests without scheduling anyt
   expect(observePrincipal(req({ url: 'not a url' }), 'legacy_inbox')).toBe(false);
   expect(observePrincipal(null, 'legacy_inbox')).toBe(false);
   expect(observationRow(req(), 'nope')).toBeNull();
+  expect(observePrincipal(req(), 'owner_fallback')).toBe(false); // retired by P0-b2
   expect(scheduled).toEqual([]);
-  expect(OBSERVED_PROVENANCES).toEqual(['legacy_inbox', 'legacy_integration', 'legacy_cron', 'legacy_ima', 'owner_fallback']);
+  expect(OBSERVED_PROVENANCES).toEqual(['legacy_inbox', 'legacy_integration', 'legacy_cron', 'legacy_ima']);
 });
 
 it('a failing sink logs one line without content and never throws', async () => {
