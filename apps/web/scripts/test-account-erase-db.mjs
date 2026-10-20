@@ -127,7 +127,10 @@ try {
   // Credential tables: the begin fence handles each one; a new credential-like table must be classified.
   const CREDENTIAL_TABLES = ['public.api_tokens', 'public.service_principal', 'public.feature_grant', 'public.channel_binding', 'public.channel_link_nonce',
     'public.channel_identities', 'pa_materializer_private.device_grant', 'brain_machine_private.jev_grant', 'public.pa_bridge_grant',
-    'public.knowledge_identity_alias', 'public.review_sessions', 'public.principal_observation'];
+    'public.knowledge_identity_alias', 'public.review_sessions', 'public.principal_observation',
+    // user_invite (20261020120000) holds no secret (the link token lives in GoTrue); resend and revoke hold the
+    // invited account, and its rows go with the auth.users delete (reviewed exclusion).
+    'public.user_invite'];
   eq(db.json(`SELECT coalesce(jsonb_agg(n.nspname || '.' || c.relname ORDER BY 1), '[]') FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
     WHERE c.relkind='r' AND n.nspname NOT IN ('pg_catalog','information_schema','auth') AND c.relname ~ '(grant|token|device|credential|secret|session|binding|identit|nonce|principal|invite)'
       AND NOT ((n.nspname || '.' || c.relname) = ANY (${q(`{${CREDENTIAL_TABLES.join(',')}}`)}::text[]))`), [], 'credential-like tables are all classified');

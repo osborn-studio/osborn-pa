@@ -61,7 +61,15 @@
       "invalid_email": "请输入有效邮箱",
       "network_error": "连接失败，请检查网络后重试",
       "auth_error": "认证失败，请重试"
-    }
+    },
+    "inviteOnlyTitle": "仅限邀请注册",
+    "inviteOnlySubtitle": "邀请制 · INVITE ONLY",
+    "inviteOnlyBody": "OSBORN PA 目前不开放公开注册。账号由管理员发出邀请邮件创建；收到邀请后，点击邮件中的链接设置密码即可登录。",
+    "setPasswordTitle": "设置登录密码",
+    "setPasswordSubtitle": "接受邀请 · SET PASSWORD",
+    "setPassword": "设置密码并进入",
+    "setPasswordDone": "密码已设置，正在进入…",
+    "inviteLinkInvalid": "邀请链接无效或已过期。请联系管理员重新发送邀请。"
   },
   "nav": {
     "mainNav": "主导航",
@@ -212,6 +220,8 @@
     "rowProfileHint": "显示名称、时区、界面语言",
     "rowSecurity": "登录与安全",
     "rowSecurityHint": "登录方式、修改邮箱、修改密码",
+    "rowUsers": "邀请与账号",
+    "rowUsersHint": "邀请第二位用户、重发或撤销邀请",
     "rowChannels": "渠道绑定",
     "rowChannelsHint": "绑定 Telegram，让 bot 只响应你本人",
     "rowClipper": "剪藏凭据",
