@@ -1153,5 +1153,53 @@
   "public.workspace_grant_holds(p_user uuid)": {
     "audience": "authenticated",
     "reviewed": "RLS helper for the workspace grant fence (20261020110000); boolean only; answers about others only for grant holders"
+  },
+  "account_erase_inner.admin_invite_create(p_actor uuid, p_email text, p_grants jsonb)": {
+    "audience": "internal",
+    "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.admin_invite_create; no API role may execute it"
+  },
+  "account_erase_inner.admin_invite_list(p_actor uuid)": {
+    "audience": "internal",
+    "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.admin_invite_list; no API role may execute it"
+  },
+  "account_erase_inner.admin_invite_resend(p_actor uuid, p_invite uuid)": {
+    "audience": "internal",
+    "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.admin_invite_resend; no API role may execute it"
+  },
+  "account_erase_inner.admin_invite_revoke(p_actor uuid, p_invite uuid)": {
+    "audience": "internal",
+    "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.admin_invite_revoke; no API role may execute it"
+  },
+  "account_erase_inner.invite_mark_accepted(p_user uuid)": {
+    "audience": "internal",
+    "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.invite_mark_accepted; no API role may execute it"
+  },
+  "public.admin_invite_create(p_actor uuid, p_email text, p_grants jsonb)": {
+    "audience": "service",
+    "reviewed": "invite create for /api/admin/invite; service_role only, p_actor verified by access_admin_actor (profiles.role=admin)"
+  },
+  "public.admin_invite_list(p_actor uuid)": {
+    "audience": "service",
+    "reviewed": "invite list for /api/admin/invite; service_role only, p_actor verified by access_admin_actor (profiles.role=admin)"
+  },
+  "public.admin_invite_resend(p_actor uuid, p_invite uuid)": {
+    "audience": "service",
+    "reviewed": "invite resend for /api/admin/invite; service_role only, p_actor verified by access_admin_actor (profiles.role=admin)"
+  },
+  "public.admin_invite_revoke(p_actor uuid, p_invite uuid)": {
+    "audience": "service",
+    "reviewed": "invite revoke for /api/admin/invite; service_role only, p_actor verified by access_admin_actor (profiles.role=admin)"
+  },
+  "public.handle_deleted_user_invite()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.handle_new_user_invite()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "public.invite_mark_accepted(p_user uuid)": {
+    "audience": "service",
+    "reviewed": "marks the session user's invite accepted for /api/invite/accept; service_role only, p_user is the verified session user"
   }
 }

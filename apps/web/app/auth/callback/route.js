@@ -1,18 +1,28 @@
-// app/auth/callback/route.js — exchanges the email-link `code` for a
-// session, then redirects (design doc 37, Phase 1).
+// app/auth/callback/route.js — turns an email link into a session, then redirects (design doc 37, Phase 1;
+// second-user design §4.1).
 //
-// Used by BOTH email-confirmation (register) and password-recovery
-// (reset) links. The `next` query param controls where to land:
+// Two link shapes:
+//   - `code`                 PKCE exchange: email confirmation (register) and password recovery (reset).
+//   - `token_hash` + `type`  email OTP verification. The invite email template links here with
+//                            `type=invite`; an invited user always lands on /auth/set-password to choose a
+//                            password (whatever `next` says). Other email OTP types honour a safe `next`.
+// The `next` query param controls where to land:
 //   - confirmation → / (default)
 //   - recovery     → /auth/reset?stage=set  (to type the new password)
+//   - invite       → /auth/set-password      (fixed)
 
 import { NextResponse } from 'next/server';
 import { safeNextPath } from '../../../lib/auth/redirects';
 import { getServerSupabase } from '../../../lib/supabase/server';
 
+const EMAIL_OTP_TYPES = new Set(['invite', 'recovery', 'email', 'signup', 'magiclink', 'email_change']);
+const INVITE_LANDING = '/auth/set-password';
+
 export async function GET(request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get('code');
+  const tokenHash = searchParams.get('token_hash');
+  const type = searchParams.get('type');
   const next = safeNextPath(searchParams.get('next'), '/');
 
   if (code) {
@@ -22,6 +32,14 @@ export async function GET(request) {
       return NextResponse.redirect(`${origin}${next}`);
     }
     return NextResponse.redirect(`${origin}/login?error=auth_failed`);
+  }
+
+  if (tokenHash) {
+    if (!EMAIL_OTP_TYPES.has(type)) return NextResponse.redirect(`${origin}/login?error=auth_failed`);
+    const supabase = await getServerSupabase();
+    const { error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
+    if (error) return NextResponse.redirect(`${origin}/login?error=auth_failed`);
+    return NextResponse.redirect(`${origin}${type === 'invite' ? INVITE_LANDING : next}`);
   }
 
   // No code — bounce to login.

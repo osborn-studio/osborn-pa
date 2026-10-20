@@ -13,7 +13,14 @@ const PROVIDERS = [
   { id: 'apple', labelKey: 'providerApple' },
 ];
 
-export default function OAuthProviderButtons({ onError }) {
+// Hidden unless the page passes enabled (server-side OAUTH_PROVIDERS_ENABLED=true, second-user design
+// §4.1): an invite-only deployment must not offer a provider sign-in that would create an account.
+export default function OAuthProviderButtons({ enabled = false, onError }) {
+  if (enabled !== true) return null;
+  return <ProviderButtons onError={onError} />;
+}
+
+function ProviderButtons({ onError }) {
   const t = useTranslations('auth');
   const [busyProvider, setBusyProvider] = useState('');
   const enabled = configuredOAuthProviders(

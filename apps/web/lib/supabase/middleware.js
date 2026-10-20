@@ -24,10 +24,11 @@ function isPublicPath(pathname) {
   );
 }
 
-// Phase 0 hardening (blueprint v2 §14.6): /register is only reachable when
-// SIGNUPS_ENABLED=true. Defense-in-depth on top of the Supabase-side
-// disable_signup toggle — a console misclick must not reopen registration
-// before the second-user isolation work is complete (design doc 37, Phase 3).
+// Phase 0 hardening (blueprint v2 §14.6), refined by second-user §4.1: unless
+// SIGNUPS_ENABLED=true, /register itself passes through so the page can show the
+// "registration is by invitation" notice — app/register/page.js then never sends
+// the sign-up form to the browser — and any /register/* sub-path still redirects
+// to /login. Defense-in-depth on top of the Supabase-side disable_signup toggle.
 function signupsEnabled() {
   return process.env.SIGNUPS_ENABLED === 'true';
 }
@@ -58,7 +59,7 @@ function requestedPath(request) {
 export async function updateSession(request) {
   let response = NextResponse.next({ request });
 
-  if (isRegisterPath(request.nextUrl.pathname) && !signupsEnabled()) {
+  if (isRegisterPath(request.nextUrl.pathname) && request.nextUrl.pathname !== '/register' && !signupsEnabled()) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
 

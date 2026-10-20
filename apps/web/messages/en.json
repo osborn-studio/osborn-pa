@@ -61,7 +61,18 @@
       "invalid_email": "Enter a valid email address",
       "network_error": "Connection failed. Check your network and retry",
       "auth_error": "Authentication failed. Please try again"
-    }
+    },
+    "inviteOnlyTitle": "Registration is by invitation",
+    "inviteOnlySubtitle": "INVITE ONLY",
+    "inviteOnlyBody": "OSBORN PA is not open for public sign-up. Accounts are created by an administrator’s invitation email; open the link in that email to set your password and sign in.",
+    "setPasswordTitle": "Set your password",
+    "setPasswordSubtitle": "ACCEPT INVITATION",
+    "setPassword": "Set password and continue",
+    "setPasswordDone": "Password set — taking you in…",
+    "inviteLinkInvalid": "This invitation link is invalid or has expired. Ask the administrator to resend the invitation.",
+    "inviteAcceptFailed": "Your password is set, but the invitation could not be confirmed. Try again.",
+    "inviteAcceptRetry": "Try again",
+    "inviteAcceptRevoked": "This invitation was revoked. Ask the administrator for a new one."
   },
   "nav": {
     "mainNav": "Main navigation",
@@ -212,6 +223,8 @@
     "rowProfileHint": "Display name, time zone, interface language",
     "rowSecurity": "Sign-in & security",
     "rowSecurityHint": "Sign-in methods, change email, change password",
+    "rowUsers": "Invitations",
+    "rowUsersHint": "Invite a second user, resend or revoke invitations",
     "rowChannels": "Channel bindings",
     "rowChannelsHint": "Bind Telegram so the bot answers only you",
     "rowClipper": "Clipper credentials",

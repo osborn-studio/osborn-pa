@@ -63,7 +63,7 @@ describe('proxy auth gate', () => {
 
 // ── Login page ──────────────────────────────────────────────────────────────
 describe('login page — email + password', () => {
-  const src = read('app/login/page.js');
+  const src = read('app/login/LoginForm.jsx');
   it('calls signInWithPassword with email + password', () => {
     expect(src).toMatch(/signInWithPassword\(\{\s*[\s\S]*?email[\s\S]*?password[\s\S]*?\}/);
   });
@@ -79,7 +79,7 @@ describe('login page — email + password', () => {
 
 // ── Register page ───────────────────────────────────────────────────────────
 describe('register page', () => {
-  const src = read('app/register/page.js');
+  const src = read('app/register/RegisterForm.jsx');
   it('exists and calls signUp with emailRedirectTo /auth/callback', () => {
     expect(exists('app/register/page.js')).toBe(true);
     expect(src).toMatch(/supabase\.auth\.signUp\(/);
