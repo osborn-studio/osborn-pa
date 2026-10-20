@@ -39,8 +39,8 @@ it('rejects force, malformed UUID and oversized chunked JSON before preflight',a
  expect((await POST(new Request('http://local',{method:'POST',headers:{'Content-Type':'application/json'},body:stream,duplex:'half'}))).status).toBe(413);
  expect(rpc).not.toHaveBeenCalled();expect(provider).not.toHaveBeenCalled();
 });
-it('off gate prevents all repeated manual calls before DB; load is cache-only',async()=>{
- vi.stubEnv('KNOWLEDGE_DIGEST_V2','off'); // unset/empty means "the knowledge_digest grant decides" (feature-flag.test.js)for(let n=0;n<3;n++)expect((await run({id})).error).toBe('DIGEST_DISABLED');
+it('default-off gate prevents all repeated manual calls before DB; load is cache-only',async()=>{
+ vi.stubEnv('KNOWLEDGE_DIGEST_V2',''); // unset/empty stays off: generation spends money (no grant_fallback)for(let n=0;n<3;n++)expect((await run({id})).error).toBe('DIGEST_DISABLED');
  expect(rpc).not.toHaveBeenCalled();expect(provider).not.toHaveBeenCalled();
  expect((await run({id,action:'load'})).state).toBe('unavailable');expect(provider).not.toHaveBeenCalled();
 });

@@ -50,23 +50,24 @@ it('allowlist mode also admits the env UUID list without touching the database',
   expect(deps.hasFeature).toHaveBeenCalledTimes(1);
 });
 
-it('unset or empty: the grant decides for the owner and everyone else (design §3.1: feature_grant is the source of truth)', async () => {
+it('unset or empty: only KNOWLEDGE_READER_V2 (grant_fallback) defers to the grant; every other flag admits nobody', async () => {
+  expect(Object.entries(FEATURE_FLAGS).filter(([, def]) => def.grant_fallback).map(([flag]) => flag)).toEqual(['KNOWLEDGE_READER_V2']);
   for (const flag of Object.keys(EXPECTED)) {
     const deps = grants([[OWNER, EXPECTED[flag]], [B, EXPECTED[flag]], [C, 'translate']]);
     for (const value of [undefined, '']) {
       const env = { OWNER_USER_ID: OWNER, NODE_ENV: 'production', ...(value === undefined ? {} : { [flag]: value }) };
-      expect(await featureEnabled(flag, OWNER, env, deps)).toBe(true);
-      expect(await featureEnabled(flag, B, env, deps)).toBe(true);
+      const fallback = flag === 'KNOWLEDGE_READER_V2';
+      expect(await featureEnabled(flag, OWNER, env, deps)).toBe(fallback);
+      expect(await featureEnabled(flag, B, env, deps)).toBe(fallback);
       expect(await featureEnabled(flag, C, env, deps)).toBe(false);
-      expect(await featureEnabled(flag, OWNER, { ...env, OWNER_USER_ID: undefined }, deps)).toBe(true); // by grant, not by name
+      expect(await featureEnabled(flag, OWNER, { ...env, OWNER_USER_ID: undefined }, deps)).toBe(fallback); // by grant, not by name
       expect(await featureEnabled(flag, 'not-a-uuid', env, deps)).toBe(false);
-      // Deployment-wide checks (crons, brain-cloud/http.js) still read an unset flag as off.
       expect(flagMode(flag, env)).toBeNull();
     }
-    const noGrant = grants([]);
-    expect(await featureEnabled(flag, OWNER, { OWNER_USER_ID: OWNER }, noGrant)).toBe(false);
+    if (flag !== 'KNOWLEDGE_READER_V2') expect(deps.hasFeature).not.toHaveBeenCalled();
+    expect(await featureEnabled(flag, OWNER, { OWNER_USER_ID: OWNER }, grants([]))).toBe(false);
   }
-  expect(await featureEnabled('BRAIN_MACHINE_ENABLED', B, {}, { hasFeature: async () => { throw new Error('db down'); } })).toBe(false);
+  expect(await featureEnabled('KNOWLEDGE_READER_V2', B, {}, { hasFeature: async () => { throw new Error('db down'); } })).toBe(false);
 });
 
 it('any other non-empty value, an unknown flag, a missing owner or a malformed user fails closed', async () => {

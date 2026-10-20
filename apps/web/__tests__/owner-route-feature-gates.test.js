@@ -86,6 +86,13 @@ describe('digest generation keeps KNOWLEDGE_DIGEST_V2 → knowledge_digest on to
     vi.stubEnv('KNOWLEDGE_DIGEST_V2', 'allowlist');
     as(B); expect(await (await generate()).json()).toMatchObject({ error: 'DIGEST_UNAVAILABLE' });
     as(C); expect(await (await generate()).json()).toMatchObject({ error: 'DIGEST_DISABLED' });
+    // Unset/empty stays "generation off" for everyone, the owner and knowledge_digest holders included.
+    grant([OWNER, 'digest'], [OWNER, 'knowledge_digest'], [B, 'digest'], [B, 'knowledge_digest']);
+    for (const value of [undefined, '']) {
+      if (value === undefined) delete process.env.KNOWLEDGE_DIGEST_V2; else vi.stubEnv('KNOWLEDGE_DIGEST_V2', value);
+      __resetFeatureCache();
+      for (const user of [OWNER, B]) { as(user); expect(await (await generate()).json()).toMatchObject({ error: 'DIGEST_DISABLED' }); }
+    }
   });
 });
 
