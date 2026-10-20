@@ -14,7 +14,7 @@ import { assertSameOrigin, fail, failure, readJson, reply } from './http.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const REFUSAL_STATUS = { INVITE_EXISTS: 409, INVITE_EMAIL_EXISTS: 409, INVITE_ACCEPTED: 409, INVITE_REVOKED: 409, NOT_FOUND: 404 };
+const REFUSAL_STATUS = { INVITE_EXISTS: 409, INVITE_EMAIL_EXISTS: 409, INVITE_ACCEPTED: 409, INVITE_REVOKED: 409, ACCOUNT_ACTIVE: 409, NOT_FOUND: 404 };
 export const INVITE_REDIRECT_NEXT = '/auth/set-password';
 
 async function rpc(sb, name, args) {

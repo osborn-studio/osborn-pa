@@ -69,7 +69,10 @@
     "setPasswordSubtitle": "ACCEPT INVITATION",
     "setPassword": "Set password and continue",
     "setPasswordDone": "Password set — taking you in…",
-    "inviteLinkInvalid": "This invitation link is invalid or has expired. Ask the administrator to resend the invitation."
+    "inviteLinkInvalid": "This invitation link is invalid or has expired. Ask the administrator to resend the invitation.",
+    "inviteAcceptFailed": "Your password is set, but the invitation could not be confirmed. Try again.",
+    "inviteAcceptRetry": "Try again",
+    "inviteAcceptRevoked": "This invitation was revoked. Ask the administrator for a new one."
   },
   "nav": {
     "mainNav": "Main navigation",

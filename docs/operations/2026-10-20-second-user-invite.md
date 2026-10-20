@@ -42,16 +42,16 @@ Vercel 环境变量（只核对，不打印值）：`SIGNUPS_ENABLED` 不设或�
 ## 4. 被邀请人看到什么
 
 1. 收到邮件，点链接 → `/auth/callback?…&token_hash=…&type=invite` → `verifyOtp` 建立会话 → `/auth/set-password`。
-2. 设置密码（至少 8 位，两次一致）。成功后页面调用 `POST /api/invite/accept`，邀请状态变为 `accepted`（幂等；只有设密成功后才调用），然后进入应用。服务端以 `auth.users.encrypted_password` 为准：还没有密码时 RPC 返回 `PASSWORD_NOT_SET`（接口 409），状态保持 `created`，仍可重发或撤销。
+2. 设置密码（至少 8 位，两次一致）。成功后页面调用 `POST /api/invite/accept`，邀请状态变为 `accepted`（幂等；只有设密成功后才调用），然后进入应用。服务端以 `auth.users.encrypted_password` 为准：还没有密码时 RPC 返回 `PASSWORD_NOT_SET`（接口 409），状态保持 `created`，仍可重发或撤销。确认失败时页面显示可重试的错误、不跳转，按钮只重发确认（密码已设）。确认也不依赖浏览器：`admin_invite_list`、重发、撤销都会把"账号已有密码"的已建邀请对账为 `accepted`；对这种邀请，重发和撤销返回 `ACCOUNT_ACTIVE`（接口 409），撤销永远不会删掉已在使用的账号的授权。
 3. 链接无效或已过期：回调跳到 `/login?error=auth_failed`；直接打开 `/auth/set-password` 但没有会话时，页面提示"邀请链接无效或已过期，请联系管理员重新发送"。
-4. 之后用邮箱和密码在 `/login` 登录。`/register` 只显示"仅限邀请注册"，不提供注册表单。
+4. 之后用邮箱和密码在 `/login` 登录。`/register` 只显示"仅限邀请注册"，不提供注册表单（`SIGNUPS_ENABLED` 未设为 `true` 时中间件放行 `/register` 本身以显示该提示，`/register/*` 子路径仍跳转 `/login`）。
 
 ## 5. 重发、撤销、过期
 
 | 状态 | 含义 | 重发 | 撤销 |
 |---|---|---|---|
 | `pending` | 已记录，账号还没建（通常是邮件没发出去） | 可以：新的 24 小时 | 可以 |
-| `created` | 账号已建，还没设密码 | 可以：再次调用 `inviteUserByEmail` | 可以：同时删除该账号的全部 `feature_grant` |
+| `created` | 账号已建，还没设密码 | 可以：再次调用 `inviteUserByEmail`；账号已有密码时拒绝（`ACCOUNT_ACTIVE`，并记为 `accepted`） | 可以：同时删除该账号的全部 `feature_grant`；账号已有密码时拒绝（`ACCOUNT_ACTIVE`） |
 | `expired` | 过期（列表读取时标记） | 可以：恢复为 `pending` 或 `created` | 可以 |
 | `accepted` | 已设密码并登录 | 拒绝（`INVITE_ACCEPTED`） | 拒绝：移除已接受的账号走账号删除流程 |
 | `revoked` | 已撤销 | 拒绝 | 已撤销 |

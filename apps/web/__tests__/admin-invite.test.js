@@ -108,6 +108,11 @@ describe('/api/admin/invite', () => {
     expect((await h.POST(post({ action: 'resend', id: ID }))).status).toBe(409);
     rpc.mockResolvedValueOnce({ data: { ok: false, code: 'NOT_FOUND' }, error: null });
     expect((await h.POST(post({ action: 'revoke', id: ID }))).status).toBe(404);
+    for (const action of ['revoke', 'resend']) {
+      rpc.mockResolvedValueOnce({ data: { ok: false, code: 'ACCOUNT_ACTIVE' }, error: null });
+      const active = await h.POST(post({ action, id: ID }));
+      expect(active.status).toBe(409); expect(await active.json()).toEqual({ ok: false, code: 'ACCOUNT_ACTIVE' });
+    }
     expect((await h.POST(post({ action: 'resend', id: 'not-a-uuid' }))).status).toBe(422);
     expect((await h.POST(post({ action: 'delete', id: ID }))).status).toBe(422);
   });

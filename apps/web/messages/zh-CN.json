@@ -69,7 +69,10 @@
     "setPasswordSubtitle": "接受邀请 · SET PASSWORD",
     "setPassword": "设置密码并进入",
     "setPasswordDone": "密码已设置，正在进入…",
-    "inviteLinkInvalid": "邀请链接无效或已过期。请联系管理员重新发送邀请。"
+    "inviteLinkInvalid": "邀请链接无效或已过期。请联系管理员重新发送邀请。",
+    "inviteAcceptFailed": "密码已设置，但邀请确认失败。请重试。",
+    "inviteAcceptRetry": "重试",
+    "inviteAcceptRevoked": "该邀请已被撤销。请联系管理员重新邀请。"
   },
   "nav": {
     "mainNav": "主导航",

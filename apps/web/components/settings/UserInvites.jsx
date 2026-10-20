@@ -12,6 +12,7 @@ const MESSAGE = {
   INVITE_EMAIL_EXISTS: '该邮箱已注册账号，不能再邀请',
   INVITE_ACCEPTED: '邀请已被接受，不能再重发或撤销',
   INVITE_REVOKED: '邀请已撤销',
+  ACCOUNT_ACTIVE: '对方已设好密码、账号已在使用，邀请已记为已接受；不能再重发或撤销（移除账号请走账号删除流程）',
   INVITE_EMAIL_FAILED: '邀请已记录，但邀请邮件发送失败；请检查 Supabase 邮件设置后点“重发”',
   ACCOUNT_DELETION_PENDING: '该账号正在删除中',
   INVALID_INPUT: '邮箱或权限不合法',
