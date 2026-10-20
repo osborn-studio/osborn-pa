@@ -1,7 +1,7 @@
 // __tests__/phase0-hardening.test.js — Phase 0 止血加固（blueprint v2 §16 Phase 0）
 //
-// 1. /register 注册闸门：SIGNUPS_ENABLED !== 'true' 时 middleware 直接 302 /login，
-//    在触达 Supabase 之前拦截（纵深防御，叠加 Supabase 侧 disable_signup）。
+// 1. /register 注册闸门：SIGNUPS_ENABLED !== 'true' 时 /register 本身放行，由页面只显示"邀请制"提示
+//    （不下发注册表单）；/register/* 子路径 302 /login（纵深防御，叠加 Supabase 侧 disable_signup）。
 // 2. Telegram webhook chat 白名单：webhook secret 只证明请求来自 Telegram，
 //    非授权 chat 的消息必须静默忽略，不得以 owner 身份处理。
 
@@ -22,20 +22,26 @@ describe("signups gate (middleware)", () => {
     vi.unstubAllEnvs();
   });
 
-  it("redirects /register to /login when SIGNUPS_ENABLED is unset", async () => {
+  // Second-user §4.1: with sign-ups closed /register itself is reachable so the page can render the
+  // invitation notice (the page never renders the form then); sub-paths still go to /login.
+  it("lets /register through to the invitation notice when SIGNUPS_ENABLED is unset", async () => {
     vi.stubEnv("SIGNUPS_ENABLED", "");
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "");
+    vi.stubEnv("SUPABASE_URL", "");
     const { updateSession } = await import("../lib/supabase/middleware");
     const res = await updateSession(makeRequest("/register"));
-    expect(res.status).toBeGreaterThanOrEqual(300);
-    expect(res.status).toBeLessThan(400);
-    expect(res.headers.get("location")).toContain("/login");
+    expect(res.headers.get("location")).toBeNull();
   });
 
-  it("redirects /register when SIGNUPS_ENABLED is anything but 'true'", async () => {
-    vi.stubEnv("SIGNUPS_ENABLED", "yes");
-    const { updateSession } = await import("../lib/supabase/middleware");
-    const res = await updateSession(makeRequest("/register"));
-    expect(res.headers.get("location")).toContain("/login");
+  it("redirects /register/* sub-paths to /login unless SIGNUPS_ENABLED is exactly 'true'", async () => {
+    for (const flag of ["", "yes"]) {
+      vi.stubEnv("SIGNUPS_ENABLED", flag);
+      const { updateSession } = await import("../lib/supabase/middleware");
+      const res = await updateSession(makeRequest("/register/confirm"));
+      expect(res.status).toBeGreaterThanOrEqual(300);
+      expect(res.status).toBeLessThan(400);
+      expect(res.headers.get("location")).toContain("/login");
+    }
   });
 
   it("lets /register through when SIGNUPS_ENABLED=true", async () => {

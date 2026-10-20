@@ -22,7 +22,7 @@ describe('source-grounded navigation inventory', () => {
     const hrefs = leaves.flatMap(leaf => [leaf.href, ...(leaf.aliases || [])]);
     for (const href of hrefs) expect(pages).toContain(new URL(href, 'https://local.test').pathname);
     expect(pages.filter(p => !hrefs.some(href => new URL(href, 'https://local.test').pathname === p)).sort())
-      .toEqual(['/auth/reset', '/login', '/register']);
+      .toEqual(['/auth/reset', '/auth/set-password', '/login', '/register']);
     for (const path of ['components/AppHeaderNav.jsx', 'components/BottomNav.jsx']) {
       const links = [...source(path).matchAll(/href(?:=|:)\s*["'](\/[^"']*)["']/g)].map(m => m[1]);
       expect(links.length).toBeGreaterThan(0);
@@ -100,6 +100,7 @@ describe('active group and leaf runtime behavior', () => {
     // Settings hub (design 2026-10-18 §2): hub href plus the account/channels aliases → more/account; llm keeps its own leaf.
     ['/settings', 'more', 'account'], ['/settings/', 'more', 'account'], ['/settings/account#security', 'more', 'account'],
     ['/settings/channels', 'more', 'account'], ['/settings/llm', 'more', 'llm'], ['/settings/clipper', 'more', 'clipper'],
+    ['/settings/users', 'more', 'account'],
   ])('resolves %s while preserving the original href byte for byte', (href, groupId, leafId) => {
     expect(resolveNavigation(href)).toEqual({ groupId, leafId, href });
   });
