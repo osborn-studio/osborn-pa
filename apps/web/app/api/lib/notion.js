@@ -3,13 +3,20 @@
 
 import { NextResponse } from "next/server";
 import { Client } from "@notionhq/client";
-import { privilegedAuth } from "./auth/integration-auth.js";
+import { ownerAdmin } from "./auth/integration-auth.js";
 import { DEFAULT_TIMEZONE, localDateISO } from "../../../lib/i18n/timezone.js";
 
-// ── 特权鉴权（私有 INTEGRATION_TOKEN 或已认证 Supabase session）─────────────
-// 公开的 inbox token（NEXT_PUBLIC_INBOX_TOKEN 同值）在此被明确拒绝。
+// ── 管理员鉴权 ownerAdmin（私有 INTEGRATION_TOKEN、service_principal:owner_integration，
+// 或 profiles.role='admin' 的 Supabase session）──────────────────────────────────────────
+// 公开的 inbox token（NEXT_PUBLIC_INBOX_TOKEN 同值）与 CRON_SECRET 在此被明确拒绝。
+// adminGate 返回 { ok, status }：无主体 401，非管理员 403（交给 unauthorized(gate)）。
+export async function adminGate(request) {
+  return ownerAdmin(request);
+}
+
+/** Boolean form of adminGate, for callers that only need yes/no. */
 export async function auth(request) {
-  return privilegedAuth(request);
+  return (await ownerAdmin(request)).ok;
 }
 
 // ── CRON_SECRET 鉴权（Vercel cron 自动附加此 header）───────────────────────
@@ -67,6 +74,7 @@ export function notionUnavailable(msg = "Notion 连接失败，请稍后重试")
   return NextResponse.json({ error: "notion_unavailable", message: msg }, { status: 503 });
 }
 
-export function unauthorized() {
+export function unauthorized(gate) {
+  if (gate?.status === 403) return NextResponse.json({ error: "forbidden", message: "需要管理员权限" }, { status: 403 });
   return NextResponse.json({ error: "unauthorized", message: "需要 Authorization: Bearer token" }, { status: 401 });
 }

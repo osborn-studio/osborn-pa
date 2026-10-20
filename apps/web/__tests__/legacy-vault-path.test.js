@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { resolveLegacyVaultFile } from '../lib/local/legacy-vault-path.js';
 const mocks = vi.hoisted(() => ({ dequeue: vi.fn(), synced: vi.fn(), auth: vi.fn() }));
 vi.mock('../app/api/lib/knowledge/supabase.js', () => ({ dequeue: mocks.dequeue, markSynced: mocks.synced }));
-vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ privilegedAuth: mocks.auth }));
+vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ ownerAdmin: async (...args) => ((await mocks.auth(...args)) ? { ok: true, status: 200 } : { ok: false, status: 401, error: 'Unauthorized' }) }));
 vi.mock('../lib/local/legacy-knowledge-consumer-policy.js', () => ({ legacyKnowledgeConsumerState: () => ({ active: true, code: 'LEGACY_KNOWLEDGE_ACTIVE' }) }));
 let temp, vault;
 beforeEach(() => {

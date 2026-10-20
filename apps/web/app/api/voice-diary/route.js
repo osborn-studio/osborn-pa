@@ -3,14 +3,15 @@
 // Stores durably in Supabase and fails honestly when persistence is unavailable.
 
 import { NextResponse } from "next/server";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { ownerAdmin } from "../lib/auth/integration-auth.js";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { getOwnerTimezone } from "../lib/user-settings.js";
 import { localDateISO } from "../../../lib/i18n/timezone.js";
 
 export async function POST(request) {
-  if (!(await privilegedAuth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await ownerAdmin(request);
+  if (!gate.ok) {
+    return NextResponse.json({ error: gate.error }, { status: gate.status });
   }
 
   let body;

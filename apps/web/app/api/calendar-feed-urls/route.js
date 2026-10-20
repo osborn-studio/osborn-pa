@@ -7,13 +7,14 @@
 // endpoint hands out.
 
 import { NextResponse } from "next/server";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { ownerAdmin } from "../lib/auth/integration-auth.js";
 
 const FEED_KEYS = ["all", "work", "family", "event"];
 
 export async function GET(request) {
-  if (!(await privilegedAuth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await ownerAdmin(request);
+  if (!gate.ok) {
+    return NextResponse.json({ error: gate.error }, { status: gate.status });
   }
   const feedToken = process.env.CALENDAR_FEED_TOKEN;
   if (!feedToken) {

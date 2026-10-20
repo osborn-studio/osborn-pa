@@ -3,7 +3,7 @@
 // POST /api/life/reviews { period, periodStart, content?, generatedSummary? } (upsert)
 
 import { NextResponse } from "next/server";
-import { auth, unauthorized } from "../../lib/notion";
+import { adminGate, unauthorized } from "../../lib/notion";
 import { resolveUserIdOrOwner } from "../../lib/auth/resolve-user.js";
 import { recordAudit } from "../../lib/audit.js";
 import { listReviews, upsertReview } from "../../lib/services/reviews.js";
@@ -17,7 +17,8 @@ function errResponse(err) {
 }
 
 export async function GET(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
   try {
     const { userId } = await resolveUserIdOrOwner(request);
     const { searchParams } = new URL(request.url);
@@ -37,7 +38,8 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
   let body;
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
