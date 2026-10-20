@@ -11,7 +11,11 @@ vi.mock("../lib/supabase/server.js", () => ({ getServerSupabase: vi.fn(async () 
 vi.mock("../app/api/lib/auth/principal-observation.js", () => ({ observePrincipal: vi.fn() }));
 const state = vi.hoisted(() => ({ principals: {} }));
 vi.mock("../app/api/lib/knowledge/supabase.js", () => ({
-  getServiceSupabase: () => ({ rpc: vi.fn(async (name, { p_hash } = {}) => ({ data: name === "resolve_service_principal" ? state.principals[p_hash] ?? { ok: false, code: "NOT_FOUND" } : { ok: false }, error: null })) }),
+  getServiceSupabase: () => ({
+    rpc: vi.fn(async (name, { p_hash } = {}) => ({ data: name === "resolve_service_principal" ? state.principals[p_hash] ?? { ok: false, code: "NOT_FOUND" } : { ok: false }, error: null })),
+    // ownerAdmin: profiles.role = 'admin' only for the owner.
+    from: () => { const q = { select: () => q, eq: (_c, id) => { q.id = id; return q; }, maybeSingle: async () => ({ data: q.id === OWNER ? { role: "admin" } : null, error: null }) }; return q; },
+  }),
   getSupabase: () => ({}),
 }));
 import { POST } from "../app/api/understand/route.js";
@@ -39,13 +43,14 @@ describe("/api/understand with the owner_integration successor credential", () =
   it("passes both the privileged gate and the canonical identity resolution as the owner", async () => {
     const res = await POST(request(successor));
     expect(res.status).not.toBe(401);
+    expect(res.status).not.toBe(403);
     expect(res.status).toBeLessThan(500);
     expect(observePrincipal).not.toHaveBeenCalled(); // native: nothing legacy to retire
   });
   it("the legacy INTEGRATION_TOKEN still works; a principal scoped to another user and an unknown token do not", async () => {
-    expect((await POST(request("legacy-private"))).status).not.toBe(401);
+    expect([401, 403]).not.toContain((await POST(request("legacy-private"))).status);
     state.principals[hashToken(successor)].tenant_scope = { users: [OTHER] };
-    expect((await POST(request(successor))).status).toBe(401);
+    expect((await POST(request(successor))).status).toBe(403); // resolves, but to a non-admin
     expect((await POST(request("U".repeat(43)))).status).toBe(401);
     expect((await POST(request("public"))).status).toBe(401);
   });

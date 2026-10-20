@@ -3,11 +3,12 @@
 
 import { NextResponse } from "next/server";
 import { getSupabase } from "../lib/knowledge/supabase.js";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { ownerAdmin } from "../lib/auth/integration-auth.js";
 
 export async function GET(request) {
-  if (!(await privilegedAuth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await ownerAdmin(request);
+  if (!gate.ok) {
+    return NextResponse.json({ error: gate.error }, { status: gate.status });
   }
   try {
     const supabase = getSupabase();

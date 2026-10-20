@@ -20,14 +20,14 @@
 import { NextResponse } from "next/server";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { ownerAdmin } from "../lib/auth/integration-auth.js";
 import { resolveVaultWritePath } from "./vault-path.js";
 
 import { configuredWriterRoot } from "./writer-config.js";
 import { readWriteInput } from "./write-input.js";
 
 async function auth(request) {
-  return privilegedAuth(request);
+  return ownerAdmin(request);
 }
 
 // Upsert a section in markdown content.
@@ -89,8 +89,9 @@ function appendToSection(existing, sectionHeading, newContent) {
 }
 
 export async function POST(request) {
-  if (!(await auth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await auth(request);
+  if (!gate.ok) {
+    return NextResponse.json({ error: gate.error }, { status: gate.status });
   }
 
   const vaultRoot = await configuredWriterRoot();

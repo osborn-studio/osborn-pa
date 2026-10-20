@@ -8,7 +8,7 @@ import { legacyKnowledgeConsumerState, assertLegacyKnowledgeConsumerActive } fro
 const mocks = vi.hoisted(() => ({ client: vi.fn(), from: vi.fn(), goals: vi.fn(), schedule: vi.fn(), authorized: vi.fn(), dequeue: vi.fn(), synced: vi.fn() }));
 vi.mock('@supabase/supabase-js', () => ({ createClient: (...args) => { mocks.client(...args); return { from: mocks.from }; } }));
 vi.mock('../app/api/lib/runtime/composition.js', () => ({ createGoalService: () => ({ list: mocks.goals }), createScheduleService: () => ({ list: mocks.schedule }) }));
-vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ privilegedAuth: mocks.authorized }));
+vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ ownerAdmin: async (...args) => ((await mocks.authorized(...args)) ? { ok: true, status: 200 } : { ok: false, status: 401, error: 'Unauthorized' }) }));
 vi.mock('../app/api/lib/knowledge/supabase.js', () => ({ dequeue: mocks.dequeue, markSynced: mocks.synced }));
 let root, previousExitCode;
 beforeEach(() => {
