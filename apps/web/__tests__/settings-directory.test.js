@@ -6,10 +6,10 @@ const env = { OWNER_USER_ID: OWNER };
 const shape = groups => groups.map(g => [g.key, g.rows.map(r => r.key)]);
 
 describe('settings directory (groups rendered on /settings)', () => {
-  it('owner: three groups, the knowledge group with the owner-only LLM row and sources', () => {
+  it('owner: three groups, the owner-only users row under account, the knowledge group with the owner-only LLM row and sources', () => {
     const groups = settingsDirectory({ userId: OWNER, env, sourceSettingsEnabled: () => true });
     expect(shape(groups)).toEqual([
-      ['account', ['profile', 'security']],
+      ['account', ['profile', 'security', 'users']],
       ['connect', ['channels', 'clipper']],
       ['knowledge', ['llm', 'sources']],
     ]);
@@ -19,6 +19,7 @@ describe('settings directory (groups rendered on /settings)', () => {
     expect(rows.channels.href).toBe('/settings/channels');
     expect(rows.clipper.href).toBe('/settings/clipper');
     expect(rows.llm).toMatchObject({ href: '/settings/llm', ownerOnly: true });
+    expect(rows.users).toMatchObject({ href: '/settings/users', ownerOnly: true });
     expect(rows.sources).toMatchObject({ href: '/settings/sources' });
     expect(rows.sources.ownerOnly).toBeFalsy();
   });
@@ -46,6 +47,7 @@ describe('settings directory (groups rendered on /settings)', () => {
     for (const owner of [OWNER.toUpperCase(), ` ${OWNER} `]) {
       const groups = settingsDirectory({ userId: OWNER, env: { OWNER_USER_ID: owner }, sourceSettingsEnabled: () => false });
       expect(shape(groups).at(-1)).toEqual(['knowledge', ['llm']]);
+      expect(shape(groups)[0]).toEqual(['account', ['profile', 'security', 'users']]);
     }
   });
   it('derives the flat link list from the groups', () => {
