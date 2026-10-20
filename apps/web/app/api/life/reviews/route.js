@@ -1,7 +1,7 @@
 // app/api/life/reviews/route.js — Phase 2 Review 模块 API（blueprint v2 §7）。
 // GET  /api/life/reviews?period=day|week&from=&to=&limit=
 // POST /api/life/reviews { period, periodStart, content?, generatedSummary? } (upsert)
-// Auth: privilegedAuth, then resolveUserOrReject for the acting user — 401 unresolved, 409 on a
+// Auth: ownerAdmin (lib/notion adminGate), then resolveUserOrReject for the acting user — 401 unresolved, 409 on a
 // session/credential conflict, no owner fallback (P0-b2).
 
 import { NextResponse } from "next/server";

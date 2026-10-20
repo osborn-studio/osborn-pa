@@ -1173,5 +1173,9 @@
   "public.update_own_profile(p_display_name text, p_locale text, p_timezone text)": {
     "audience": "authenticated",
     "reviewed": "session RPC on the caller's own profile (auth.uid())"
+  },
+  "public.workspace_grant_holds(p_user uuid)": {
+    "audience": "authenticated",
+    "reviewed": "RLS helper for the workspace grant fence (20261020110000); boolean only; answers about others only for grant holders"
   }
 }

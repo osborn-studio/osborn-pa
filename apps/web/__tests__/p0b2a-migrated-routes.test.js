@@ -35,9 +35,12 @@ vi.mock('../app/api/lib/knowledge/supabase.js', () => {
     single: async () => ({ data: { id: ROW, updated_at: '2026-10-02T00:00:00Z' }, error: null }),
     then: (r) => r({ data: [], error: null }),
   };
+  // ownerAdmin (P0-b2-B) reads profiles.role through the service client: the owner is the admin, nobody else.
+  const profiles = { id: null, select: () => profiles, eq: (col, val) => { if (col === 'id') profiles.id = val; return profiles; },
+    maybeSingle: async () => ({ data: profiles.id === OWNER ? { role: 'admin' } : null, error: null }) };
   return {
     getSupabase: () => ({ from: () => builder }),
-    getServiceSupabase: () => ({ rpc: async () => ({ data: { ok: false, code: 'NOT_FOUND' }, error: null }) }),
+    getServiceSupabase: () => ({ rpc: async () => ({ data: { ok: false, code: 'NOT_FOUND' }, error: null }), from: (table) => (table === 'profiles' ? profiles : builder) }),
     getWeeklyStats: svc.getWeeklyStats,
   };
 });

@@ -5,7 +5,7 @@
 //
 // Greenfield 模块：无 LOCAL_FIRST_CANONICAL 门（那是 legacy 迁移的保护），
 // 私人 Life OS 数据只接受 owner session 或私有集成令牌。
-// Auth: privilegedAuth, then resolveUserOrReject for the acting user — 401 unresolved, 409 on a
+// Auth: ownerAdmin (lib/notion adminGate), then resolveUserOrReject for the acting user — 401 unresolved, 409 on a
 // session/credential conflict, no owner fallback (P0-b2).
 
 import { NextResponse } from "next/server";
