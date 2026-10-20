@@ -40,7 +40,10 @@ it('rejects force, malformed UUID and oversized chunked JSON before preflight',a
  expect(rpc).not.toHaveBeenCalled();expect(provider).not.toHaveBeenCalled();
 });
 it('default-off gate prevents all repeated manual calls before DB; load is cache-only',async()=>{
- vi.stubEnv('KNOWLEDGE_DIGEST_V2',''); // unset/empty stays off: generation spends money (no grant_fallback)for(let n=0;n<3;n++)expect((await run({id})).error).toBe('DIGEST_DISABLED');
+ // Unset/empty stays off: generation spends money (KNOWLEDGE_DIGEST_V2 has no grant_fallback).
+ vi.stubEnv('KNOWLEDGE_DIGEST_V2','');resolveAuthorizedUser.mockClear();
+ for(let n=0;n<3;n++)expect((await run({id})).error).toBe('DIGEST_DISABLED');
+ expect(resolveAuthorizedUser).toHaveBeenCalledTimes(3); // the requests really ran
  expect(rpc).not.toHaveBeenCalled();expect(provider).not.toHaveBeenCalled();
  expect((await run({id,action:'load'})).state).toBe('unavailable');expect(provider).not.toHaveBeenCalled();
 });
