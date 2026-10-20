@@ -8,12 +8,13 @@
 // 认证：Authorization: Bearer <INBOX_TOKEN>
 
 import { NextResponse } from "next/server";
-import { auth, unauthorized } from "../lib/notion";
+import { adminGate, unauthorized } from "../lib/notion";
 import { complete } from "../lib/llm/client.js";
 import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
 
 export async function POST(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
   // Billed tenant (spend admission): the principal the gate accepted; the gate is unchanged.
   const { userId } = await resolveAuthorizedUser(request);
 

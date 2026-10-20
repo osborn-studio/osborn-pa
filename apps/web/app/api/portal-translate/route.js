@@ -3,7 +3,7 @@
 // Model from the portal_translate task in /settings/llm (unified client).
 
 import { NextResponse } from "next/server";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { ownerAdmin } from "../lib/auth/integration-auth.js";
 import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
 import { complete } from "../lib/llm/client.js";
 
@@ -16,10 +16,11 @@ const GLOSSARY = {
 };
 
 export async function POST(request) {
-  if (!(await privilegedAuth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await ownerAdmin(request);
+  if (!gate.ok) {
+    return NextResponse.json({ error: gate.error }, { status: gate.status });
   }
-  // Billed tenant (spend admission): the principal the gate accepted; the gate is unchanged.
+  // Billed tenant (spend admission): the principal the gate accepted; ownerAdmin admits only admins.
   const { userId } = await resolveAuthorizedUser(request);
   try {
     const { text, from, to } = await request.json();

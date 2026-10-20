@@ -7,6 +7,12 @@ const session = vi.hoisted(() => ({ userId: null, source: null }));
 vi.mock("../app/api/lib/auth/resolve-user.js", () => ({
   resolveAuthorizedUser: async () => session,
 }));
+// ownerAdmin reads profiles.role through the service client: only "synthetic-owner" is an admin.
+vi.mock("../app/api/lib/knowledge/supabase.js", async (importOriginal) => ({
+  ...(await importOriginal()),
+  getServiceSupabase: () => ({ from: () => { const q = { select: () => q, eq: (_c, id) => { q.id = id; return q; },
+    maybeSingle: async () => ({ data: q.id === "synthetic-owner" ? { role: "admin" } : { role: "user" }, error: null }) }; return q; } }),
+}));
 let root, POST, GET;
 const original = "# Synthetic note\nKeep this text.\n";
 beforeEach(async () => {
@@ -179,5 +185,5 @@ it("supports owner-session-only deployments without a private integration token"
   expect((await GET()).status).toBe(200);
   expect((await POST(request(valid, { authorization: "" }))).status).toBe(200);
   session.userId = "other-user";
-  expect((await POST(request(valid, { authorization: "" }))).status).toBe(401);
+  expect((await POST(request(valid, { authorization: "" }))).status).toBe(403); // signed in, not an admin
 });

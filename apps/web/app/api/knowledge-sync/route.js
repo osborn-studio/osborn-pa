@@ -1,7 +1,7 @@
 // app/api/knowledge-sync/route.js — Queue consumer: sync pending articles to Obsidian
 // Called by Mac mini cron every 5 minutes (or manually)
 // POST /api/knowledge-sync  (Authorization: Bearer INTEGRATION_TOKEN, its registered
-// service_principal:owner_integration successor, or the owner session — privilegedAuth; the public
+// service_principal:owner_integration successor, or an admin session — ownerAdmin; the public
 // INBOX_TOKEN is refused). The consumer writes the OWNER's vault: `dequeue` takes only the owner's
 // rows and logs a counter if a non-owner row ever appears (second-user design §3.3, P0-c).
 
@@ -12,17 +12,18 @@ import { dequeue, markSynced } from "../lib/knowledge/supabase.js";
 import { writeFile, mkdir } from "node:fs/promises";
 import { resolve, dirname } from "node:path";
 import { existsSync } from "node:fs";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { ownerAdmin } from "../lib/auth/integration-auth.js";
 
 const VAULT_ROOT = process.env.OBSIDIAN_VAULT_PATH || resolve(process.env.HOME || "/root", "obsidian-vault");
 
 async function auth(request) {
-  return privilegedAuth(request);
+  return ownerAdmin(request);
 }
 
 export async function POST(request) {
-  if (!(await auth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await auth(request);
+  if (!gate.ok) {
+    return NextResponse.json({ error: gate.error }, { status: gate.status });
   }
 
   const state = legacyKnowledgeConsumerState();

@@ -15,7 +15,7 @@
 
 import { NextResponse } from "next/server";
 import { waitUntil } from "@vercel/functions";
-import { auth, getNotion, validateSchema, unauthorized, notionUnavailable } from "../lib/notion";
+import { adminGate, getNotion, validateSchema, unauthorized, notionUnavailable } from "../lib/notion";
 import { createGoalPatchPayload, createGoalPayload } from "@osborn-pa/sdk";
 import { GOALS_REQUIRED_SCHEMA } from "../lib/repositories/notion-goals.js";
 import { createGoalService } from "../lib/runtime/composition.js";
@@ -90,7 +90,8 @@ async function resolveCanonicalId(reqId) {
 
 // ── GET ─────────────────────────────────────────────────────────────────────
 export async function GET(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
 
   if (isCanonicalEnabled()) {
     try {
@@ -128,7 +129,8 @@ export async function GET(request) {
 
 // ── POST ────────────────────────────────────────────────────────────────────
 export async function POST(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
 
   let body;
   try { body = await request.json(); } catch {
@@ -181,7 +183,8 @@ export async function POST(request) {
 
 // ── PATCH ───────────────────────────────────────────────────────────────────
 export async function PATCH(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
 
   const { searchParams } = new URL(request.url);
   const reqId = searchParams.get("id");

@@ -7,7 +7,7 @@ import { NextResponse } from "next/server";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { ownerAdmin } from "../lib/auth/integration-auth.js";
 
 const VAULT = process.env.OBSIDIAN_VAULT_PATH || resolve(process.env.HOME || "/root", "obsidian-vault");
 
@@ -21,14 +21,15 @@ const MIME_TYPES = {
 };
 
 async function auth(request) {
-  // Private INTEGRATION_TOKEN bearer or authenticated Supabase session.
+  // Private INTEGRATION_TOKEN bearer or an admin Supabase session (ownerAdmin).
   // Browser <img> requests carry the session cookies automatically.
-  return privilegedAuth(request);
+  return ownerAdmin(request);
 }
 
 export async function GET(request) {
-  if (!(await auth(request))) {
-    return new NextResponse("Unauthorized", { status: 401 });
+  const gate = await auth(request);
+  if (!gate.ok) {
+    return new NextResponse(gate.error, { status: gate.status });
   }
 
   const url = new URL(request.url);

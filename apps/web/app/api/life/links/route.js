@@ -8,7 +8,7 @@
 
 import { NextResponse } from "next/server";
 import { createLifeLinkPayload } from "@osborn-pa/sdk";
-import { auth, getNotion, validateSchema, unauthorized, notionUnavailable } from "../../lib/notion";
+import { adminGate, getNotion, validateSchema, unauthorized, notionUnavailable } from "../../lib/notion";
 import { GOALS_REQUIRED_SCHEMA } from "../../lib/repositories/notion-goals.js";
 import { SCHEDULE_REQUIRED_SCHEMA } from "../../lib/repositories/notion-schedule.js";
 import { createLifeLinkService } from "../../lib/runtime/composition.js";
@@ -52,7 +52,8 @@ async function validateLifeOsDatabases() {
 }
 
 export async function POST(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
 
   let body;
   try {
@@ -104,7 +105,8 @@ export async function POST(request) {
 }
 
 export async function DELETE(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
 
   const { searchParams } = new URL(request.url);
   const goalId = searchParams.get("goal_id");
