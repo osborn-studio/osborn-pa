@@ -9,6 +9,8 @@ import { __resetFeatureCache } from '../app/api/lib/auth/feature-grant.js';
 const OWNER = '9f250d89-20be-47bc-9e69-2d8e64ee88e9';
 const B = '22222222-2222-4222-8222-222222222222';
 const WS = '44444444-4444-4444-8444-444444444444';
+// The member being enrolled by the members route; holds the workspaces grant unless a test says otherwise.
+const M = '55555555-5555-4555-8555-555555555555';
 // Test-only values generated here; never real credentials.
 const INTEGRATION = 'synthetic-integration', INBOX = 'synthetic-inbox';
 
@@ -93,12 +95,12 @@ const ROUTES = [
   ['knowledge/workspaces GET', workspaces.GET, 'workspaces', { path: '/api/knowledge/workspaces' }],
   ['knowledge/workspaces POST', workspaces.POST, 'workspaces', { path: '/api/knowledge/workspaces', method: 'POST', body: { name: 'Team' } }],
   ['knowledge/workspaces/assign POST', assign.POST, 'workspaces', { path: '/api/knowledge/workspaces/assign', method: 'POST', body: { workspaceId: WS, contentItemId: 'ci' } }],
-  ['knowledge/workspaces/members POST', members.POST, 'workspaces', { path: '/api/knowledge/workspaces/members', method: 'POST', body: { workspaceId: WS, userId: B, role: 'reader' } }],
+  ['knowledge/workspaces/members POST', members.POST, 'workspaces', { path: '/api/knowledge/workspaces/members', method: 'POST', body: { workspaceId: WS, userId: M, role: 'reader' } }],
 ];
 
 beforeEach(() => {
   __resetFeatureCache();
-  state.session = null; state.grants = new Set(); state.touched.length = 0;
+  state.session = null; state.grants = new Set([`${M}:workspaces`]); state.touched.length = 0;
   for (const [k, v] of Object.entries({
     OWNER_USER_ID: OWNER, INTEGRATION_TOKEN: INTEGRATION, INBOX_TOKEN: INBOX, CRON_SECRET: '', LOCAL_FIRST_CANONICAL: 'enabled',
     KV_REST_API_URL: '', KV_REST_API_TOKEN: '', BRAIN_MACHINE_ENABLED: '', PA_BRIDGE_ENABLED: '',
@@ -177,5 +179,28 @@ describe('knowledge-list — the workspace view needs the workspaces grant (§3.
     state.session = B; state.grants.add(`${B}:knowledge_reader`).add(`${B}:workspaces`);
     expect((await call(list.GET, { path: `/api/knowledge-list?workspace=${WS}` })).status).toBe(200);
     expect(state.touched).toContainEqual(['workspaceSavedUrlIds', { userId: B, scopeReads: true }]);
+  });
+});
+
+describe('knowledge/workspaces/members — the enrolled member must hold the workspaces grant (DB fence 20261020110000)', () => {
+  const enrol = (userId) => call(members.POST, { path: '/api/knowledge/workspaces/members', method: 'POST', body: { workspaceId: WS, userId, role: 'reader' } });
+  it('a granted member is added', async () => {
+    state.session = B; state.grants.add(`${B}:workspaces`);
+    const res = await enrol(M);
+    expect(res.status).toBe(201);
+    expect(state.touched.map(([n]) => n)).toEqual(['addMember']);
+  });
+  it('an ungranted member → 403 member_not_granted and addMember is never called', async () => {
+    state.session = B; state.grants = new Set([`${B}:workspaces`]);
+    const res = await enrol(OWNER);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: 'member_not_granted' });
+    expect(state.touched).toEqual([]);
+  });
+  it('a malformed member id fails closed (403) without a write', async () => {
+    state.session = B; state.grants.add(`${B}:workspaces`);
+    const res = await enrol('not-a-uuid');
+    expect(res.status).toBe(403);
+    expect(state.touched).toEqual([]);
   });
 });
