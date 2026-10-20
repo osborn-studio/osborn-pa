@@ -122,3 +122,8 @@ DB 合同测试：`apps/web/scripts/test-owner-default-observe-db.mjs`（CI 步�
 - 代码回滚：回退本 PR 即可，与迁移是否已应用无关（两种默认值对显式写入都是透明的）。
 - **设计稿 §3.1 第 4 步的硬限制**：常量默认值**只允许在第二个用户存在之前**恢复。一旦有第二个账号，
   任何「补默认值」都等于把别人的数据归到 owner 名下——此时只能修复写入方，禁止运行回滚脚本。
+
+## 5. P0-h 已执行（2026-10-20）
+
+观测窗口 2026-10-09 → 2026-10-20，`owner_default_audit` 为 0 行。迁移 `20261020100000_drop_owner_defaults.sql` 对四张表 `DROP DEFAULT`（保持 NOT NULL），删除四个默认函数、`owner_default_record`、`admin_owner_default_audit_summary` 与审计表；迁移开头会在审计表仍有行时拒绝执行。本地验证脚本 `apps/web/scripts/test-owner-defaults-db.mjs`（CI 的 database-and-browser 任务也跑）。
+此后缺 `user_id` 的 INSERT 在数据库层直接失败（I2）。回滚脚本只在 `auth.users` 恰有一个账号时允许恢复常量默认值。
