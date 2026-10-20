@@ -6,8 +6,8 @@
 // in-process cache per user+feature. Every failure (bad input, RPC error, unexpected shape) is
 // `false`: access fails closed, and failures are not cached so recovery is immediate.
 //
-// Not yet wired into any route or flag check — P0-b does that. Nothing here changes today's
-// authorization behaviour.
+// Consumed through auth/feature-flag.js (featureEnabled for flags in allowlist mode, featureGranted
+// for grant-only features such as `translate` and `digest`).
 
 export const FEATURE_CACHE_TTL_MS = 60_000;
 const FEATURE_PATTERN = /^[a-z][a-z0-9_]{1,39}$/;
