@@ -4,17 +4,19 @@
 //   POST { workspaceId, url?, title?, content? }     — from the UI: resolve or
 //                                                       create the content_item
 //                                                       first, then assign.
-// Auth: owner session or private integration bearer. The store also applies
+// Auth: authenticatedUser + the workspaces grant (second-user design §3.2). The store also applies
 // explicit owner filters because it uses a server-side service client.
 
 import { NextResponse } from "next/server";
 import { assignContentToWorkspace } from "../../../lib/knowledge/workspace-store.js";
 import { resolveOrCreateContentItem } from "../../../lib/knowledge/canonical-store.js";
-import { privilegedAuth } from "../../../lib/auth/integration-auth.js";
-import { resolveAuthorizedUser, buildScope } from "../../../lib/auth/resolve-user.js";
+import { authenticatedUser, authFailure } from "../../../lib/auth/route-auth.js";
+import { buildScope } from "../../../lib/auth/resolve-user.js";
 
 export async function POST(request) {
-  if (!(await privilegedAuth(request))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const auth = await authenticatedUser(request, { feature: "workspaces" });
+  if (!auth.ok) return authFailure(auth);
+  const { userId } = auth;
   let body;
   try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }
   const { contentItemId, workspaceId, url, title, content, savedUrlId } = body || {};
@@ -26,8 +28,6 @@ export async function POST(request) {
     return NextResponse.json({ error: "Article metadata is too large" }, { status: 400 });
   }
 
-  const { userId } = await resolveAuthorizedUser(request);
-  if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const scope = buildScope({ userId });
   try {
     let ciId = contentItemId;

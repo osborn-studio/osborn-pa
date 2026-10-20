@@ -1,7 +1,9 @@
+// app/api/life/commands/route.js — structured life commands over the user's canonical data.
+// Auth: authenticatedUser + the life_completion grant (second-user design §3.2); every service call
+// is scoped to the resolved user.
 import { NextResponse } from "next/server";
 import { createLifeCommandPayload } from "@osborn-pa/sdk";
-import { privilegedAuth } from "../../lib/auth/integration-auth.js";
-import { resolveAuthorizedUser } from "../../lib/auth/resolve-user.js";
+import { authenticatedUser, authFailure } from "../../lib/auth/route-auth.js";
 import { createGoal, listGoals, updateGoal } from "../../lib/services/canonical-goals.js";
 import { createScheduleItem, listScheduleItems, updateScheduleItem } from "../../lib/services/canonical-schedule.js";
 import { createTask, listTasks, updateTask } from "../../lib/services/canonical-tasks.js";
@@ -34,9 +36,9 @@ function serviceDeps(scope) {
 }
 
 export async function POST(request) {
-  if (!(await privilegedAuth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await authenticatedUser(request, { feature: "life_completion" });
+  if (!auth.ok) return authFailure(auth);
+  const { userId } = auth;
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   let body;
   try { body = await request.json(); } catch {
@@ -45,8 +47,6 @@ export async function POST(request) {
 
   try {
     const command = createLifeCommandPayload(body);
-    const { userId } = await resolveAuthorizedUser(request);
-    if (!userId) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     const result = await executeLifeCommand(command, serviceDeps({ userId, scopeReads: true }));
     return NextResponse.json(result, { status: command.action === "create" ? 201 : 200 });
   } catch (err) {

@@ -1,22 +1,19 @@
 // app/api/knowledge-stats/route.js — Unread stats for /unread command
-// GET /api/knowledge-stats  (Authorization: Bearer INBOX_TOKEN)
+// GET /api/knowledge-stats
+// Auth: authenticatedUser + the knowledge_reader grant (second-user design §3.2): a session, the
+// private integration bearer or service_principal:owner_integration; 401/403/409, scoped by user.
 
 import { NextResponse } from "next/server";
 import { getUnreadStats } from "../lib/knowledge/supabase.js";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
-import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
-
-async function auth(request) {
-  return privilegedAuth(request);
-}
+import { authenticatedUser, authFailure } from "../lib/auth/route-auth.js";
+import { buildScope } from "../lib/auth/resolve-user.js";
 
 export async function GET(request) {
-  if (!(await auth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await authenticatedUser(request, { feature: "knowledge_reader" });
+  if (!auth.ok) return authFailure(auth);
+  const { userId } = auth;
 
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     const stats = await getUnreadStats(buildScope({ userId }));
     return NextResponse.json(stats);
   } catch (err) {
