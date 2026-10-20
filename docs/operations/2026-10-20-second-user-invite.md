@@ -42,7 +42,7 @@ Vercel 环境变量（只核对，不打印值）：`SIGNUPS_ENABLED` 不设或�
 ## 4. 被邀请人看到什么
 
 1. 收到邮件，点链接 → `/auth/callback?…&token_hash=…&type=invite` → `verifyOtp` 建立会话 → `/auth/set-password`。
-2. 设置密码（至少 8 位，两次一致）。成功后页面调用 `POST /api/invite/accept`，邀请状态变为 `accepted`（幂等；只有设密成功后才调用），然后进入应用。
+2. 设置密码（至少 8 位，两次一致）。成功后页面调用 `POST /api/invite/accept`，邀请状态变为 `accepted`（幂等；只有设密成功后才调用），然后进入应用。服务端以 `auth.users.encrypted_password` 为准：还没有密码时 RPC 返回 `PASSWORD_NOT_SET`（接口 409），状态保持 `created`，仍可重发或撤销。
 3. 链接无效或已过期：回调跳到 `/login?error=auth_failed`；直接打开 `/auth/set-password` 但没有会话时，页面提示"邀请链接无效或已过期，请联系管理员重新发送"。
 4. 之后用邮箱和密码在 `/login` 登录。`/register` 只显示"仅限邀请注册"，不提供注册表单。
 
@@ -58,7 +58,7 @@ Vercel 环境变量（只核对，不打印值）：`SIGNUPS_ENABLED` 不设或�
 
 - **已验证链接但没设密码、且已过期**：GoTrue 对已确认邮箱的用户拒绝再次邀请，重发会提示邮件发送失败。这时让对方在 `/auth/reset` 用"忘记密码"设置密码。
 - **撤销已建的账号**：账号本身还在，但没有任何功能授权，接受邀请会被拒绝（`INVITE_REVOKED`）。要彻底移除，按 `docs/operations/2026-10-12-account-deletion.md` 删除该账号。
-- **账号删除**：`auth_erased` 步骤删除 `auth.users` 时，触发器 `on_auth_user_invite_erased` 删除发往该邮箱的全部邀请行。删除完成后可以重新邀请同一邮箱（§4.3 的演练）。
+- **账号删除**：`auth_erased` 步骤删除 `auth.users` 时，触发器 `on_auth_user_invite_erased` 删除发往该邮箱的全部邀请行，以及账号创建时关联到它的全部邀请行（`linked_user_id`：创建时给该邮箱的每一行都打上，包括已过期、已撤销的旧邀请），所以用户改过邮箱后删除账号也不会留下旧地址的邀请。删除完成后可以重新邀请同一邮箱（§4.3 的演练）。
 - 账号正在删除时，重发和接受都返回 `ACCOUNT_DELETION_PENDING`。
 
 ## 6. 验证
