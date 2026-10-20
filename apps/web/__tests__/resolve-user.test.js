@@ -12,10 +12,9 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import {
   PRINCIPAL_CONFLICT,
   resolveUserId,
-  resolveUserIdOrOwner,
+  resolveUserOrReject,
   resolveAuthorizedUser,
   getOwnerUserId,
-  multiTenantReadsEnabled,
   buildScope,
 } from '../app/api/lib/auth/resolve-user.js';
 import { NO_PRINCIPAL } from '../app/api/lib/auth/principal.js';
@@ -45,7 +44,7 @@ const baseDeps = (over = {}) => ({
   inboxToken: TOKEN,
   cronSecret: CRON,
   ownerUserId: OWNER,
-  checkSession: false, // default: dark-launch, no session round-trip
+  checkSession: false, // the session branch is exercised explicitly below (default: true)
   getServiceSupabaseImpl: noNativeDb,
   observe: () => false,
   ...over,
@@ -59,6 +58,7 @@ function expectResolved(r, userId, source, principal = {}) {
   expect(r.principal.user_id).toBe(userId);
   expect(r.principal).toMatchObject(principal);
 }
+const UNAUTH = { userId: null, source: null, principal: NO_PRINCIPAL, error: { code: 'UNAUTHENTICATED', statusCode: 401 } };
 const LEGACY = {
   inbox_token: { principal_type: 'legacy', kind: 'inbox', provenance: 'legacy_inbox' },
   integration_token: { principal_type: 'legacy', kind: 'integration', provenance: 'legacy_integration' },
@@ -233,20 +233,18 @@ describe('resolveAuthorizedUser — session or private integration only', () => 
   });
 });
 
-describe('resolveUserIdOrOwner — never-null transition variant', () => {
-  it('unresolved request still maps to the owner', async () => {
-    const r = await resolveUserIdOrOwner(req(), baseDeps());
-    expectResolved(r, OWNER, 'owner_fallback', { principal_type: 'legacy', kind: null, provenance: 'owner_fallback' });
+describe('resolveUserOrReject — no owner fallback (P0-b2, I1)', () => {
+  it('an unresolved request is a 401 refusal, even with the owner configured', async () => {
+    expect(await resolveUserOrReject(req(), baseDeps())).toEqual(UNAUTH);
   });
 
   it('keeps the real source when resolved', async () => {
-    const r = await resolveUserIdOrOwner(req({ auth: `Bearer ${TOKEN}` }), baseDeps());
-    expect(r.source).toBe('inbox_token');
+    const r = await resolveUserOrReject(req({ auth: `Bearer ${TOKEN}` }), baseDeps());
+    expectResolved(r, OWNER, 'inbox_token', LEGACY.inbox_token);
   });
 
-  it('returns null only when OWNER_USER_ID is unset', async () => {
-    const r = await resolveUserIdOrOwner(req(), baseDeps({ ownerUserId: null }));
-    expect(r.userId).toBeNull();
+  it('with OWNER_USER_ID unset the legacy credentials resolve nobody: 401', async () => {
+    expect(await resolveUserOrReject(req({ auth: `Bearer ${TOKEN}` }), baseDeps({ ownerUserId: null }))).toEqual(UNAUTH);
   });
 });
 
@@ -310,7 +308,7 @@ describe('resolveUserId — personal api_tokens and service principals (plan P0-
       expectResolved(await resolveUserId(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl, principals })), null, null, NO_PRINCIPAL);
       expectResolved(await resolveAuthorizedUser(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl, principals,
         getServerSupabaseImpl: async () => ({ auth: { getUser: async () => ({ data: { user: null } }) } }) })), null, null, NO_PRINCIPAL);
-      expectResolved(await resolveUserIdOrOwner(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl, principals })), OWNER, 'owner_fallback');
+      expect(await resolveUserOrReject(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl, principals }))).toEqual(UNAUTH);
     }
     expect(getServiceSupabaseImpl).not.toHaveBeenCalled();
     expect(db.rpc).not.toHaveBeenCalled();
@@ -323,11 +321,11 @@ describe('resolveUserId — personal api_tokens and service principals (plan P0-
     const getServiceSupabaseImpl = vi.fn(() => db);
     const noSession = async () => ({ auth: { getUser: async () => ({ data: { user: null } }) } });
     expectResolved(await resolveAuthorizedUser(req({ auth: `Bearer ${sp}` }), baseDeps({ getServiceSupabaseImpl, getServerSupabaseImpl: noSession })), OWNER, 'service_principal', { kind: 'owner_integration' });
-    expectResolved(await resolveUserIdOrOwner(req({ auth: `Bearer ${sp}` }), baseDeps({ getServiceSupabaseImpl })), OWNER, 'service_principal', { kind: 'owner_integration' });
+    expectResolved(await resolveUserOrReject(req({ auth: `Bearer ${sp}` }), baseDeps({ getServiceSupabaseImpl })), OWNER, 'service_principal', { kind: 'owner_integration' });
     expect(db.rpc.mock.calls.map(([name]) => name)).toEqual(['resolve_service_principal', 'resolve_service_principal']);
     // A personal token is never a default credential: the api_tokens table is not consulted.
     expectResolved(await resolveAuthorizedUser(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl, getServerSupabaseImpl: noSession })), null, null, NO_PRINCIPAL);
-    expectResolved(await resolveUserIdOrOwner(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl })), OWNER, 'owner_fallback');
+    expect(await resolveUserOrReject(req({ auth: `Bearer ${tok}` }), baseDeps({ getServiceSupabaseImpl }))).toEqual(UNAUTH);
     expect(db.rpc.mock.calls.map(([name]) => name)).not.toContain('resolve_api_token');
     // Disabling the private bearer disables its successor too; an explicit allowlist wins.
     db.rpc.mockClear(); getServiceSupabaseImpl.mockClear();
@@ -395,15 +393,10 @@ describe('resolveUserId — session and bearer must agree (§3.2, I9)', () => {
     expect(await resolveAuthorizedUser(req({ auth: 'Bearer integ' }), baseDeps({ integrationToken: 'integ', getServerSupabaseImpl: session(B) }))).toEqual(CONFLICT);
   });
 
-  it('resolveUserIdOrOwner THROWS on a conflict — never the owner, never a null its callers would read as unscoped', async () => {
+  it('resolveUserOrReject RETURNS the conflict refusal — never the owner, never a throw', async () => {
     const observe = vi.fn(() => true);
-    await expect(resolveUserIdOrOwner(req({ auth: `Bearer ${TOKEN}` }), baseDeps({ checkSession: true, getServerSupabaseImpl: session(B), observe })))
-      .rejects.toMatchObject({ code: 'PRINCIPAL_CONFLICT', statusCode: 409 });
+    expect(await resolveUserOrReject(req({ auth: `Bearer ${TOKEN}` }), baseDeps({ checkSession: true, getServerSupabaseImpl: session(B), observe }))).toEqual(CONFLICT);
     expect(observe).not.toHaveBeenCalled();
-    // buildScope on a conflict must be unreachable: the only non-throwing answers carry a user.
-    for (const r of [await resolveUserIdOrOwner(req(), baseDeps()), await resolveUserIdOrOwner(req({ auth: `Bearer ${TOKEN}` }), baseDeps())]) {
-      expect(r.userId).toBe(OWNER);
-    }
   });
 
   it('the same user through both, or a session with an unknown bearer, resolves to the session', async () => {
@@ -419,13 +412,13 @@ describe('resolveUserId — session and bearer must agree (§3.2, I9)', () => {
 
   it('every ordinary resolution carries no error field', async () => {
     for (const r of [await resolveUserId(req(), baseDeps()), await resolveUserId(req({ auth: `Bearer ${TOKEN}` }), baseDeps()),
-      await resolveUserIdOrOwner(req(), baseDeps()), await resolveUserId(req({ auth: 'Bearer nope' }), baseDeps({ checkSession: true, getServerSupabaseImpl: session(OWNER) }))]) {
+      await resolveUserId(req({ auth: 'Bearer nope' }), baseDeps({ checkSession: true, getServerSupabaseImpl: session(OWNER) }))]) {
       expect(r).not.toHaveProperty('error');
     }
   });
 });
 
-describe('resolveUserId — observation of legacy credentials and the owner fallback (plan P0-b1 §3)', () => {
+describe('resolveUserId — observation of legacy credentials (plan P0-b1 §3)', () => {
   it('observes every legacy_* outcome with the request and provenance, and nothing else', async () => {
     const observe = vi.fn(() => true);
     const deps = baseDeps({ observe, integrationToken: 'integ' });
@@ -440,14 +433,11 @@ describe('resolveUserId — observation of legacy credentials and the owner fall
     expect(observe.mock.calls).toEqual([[inbox, 'legacy_inbox'], [integ, 'legacy_integration'], [cron, 'legacy_cron']]);
   });
 
-  it('observes owner_fallback from resolveUserIdOrOwner, but not when the owner is unset or a credential resolved', async () => {
+  it('an unresolved request is refused without any observation (the owner fallback is gone)', async () => {
     const observe = vi.fn(() => true);
-    const r = req();
-    await resolveUserIdOrOwner(r, baseDeps({ observe }));
-    expect(observe.mock.calls).toEqual([[r, 'owner_fallback']]);
-    await resolveUserIdOrOwner(req(), baseDeps({ observe, ownerUserId: null }));
-    await resolveUserIdOrOwner(req({ auth: `Bearer ${TOKEN}` }), baseDeps({ observe }));
-    expect(observe.mock.calls.map(([, p]) => p)).toEqual(['owner_fallback', 'legacy_inbox']);
+    await resolveUserOrReject(req(), baseDeps({ observe }));
+    await resolveUserOrReject(req({ auth: `Bearer ${TOKEN}` }), baseDeps({ observe }));
+    expect(observe.mock.calls.map(([, p]) => p)).toEqual(['legacy_inbox']);
   });
 
   it('never observes a session or a native credential', async () => {
@@ -462,7 +452,7 @@ describe('resolveUserId — observation of legacy credentials and the owner fall
   it('a throwing observer never affects the resolution', async () => {
     const observe = () => { throw new Error('sink exploded'); };
     expectResolved(await resolveUserId(req({ auth: `Bearer ${TOKEN}` }), baseDeps({ observe })), OWNER, 'inbox_token');
-    expectResolved(await resolveUserIdOrOwner(req(), baseDeps({ observe })), OWNER, 'owner_fallback');
+    expect(await resolveUserOrReject(req(), baseDeps({ observe }))).toEqual(UNAUTH);
   });
 
   it('uses the real observer by default (scheduled, content-free)', async () => {
@@ -471,9 +461,9 @@ describe('resolveUserId — observation of legacy credentials and the owner fall
     __setPrincipalObservationForTests({ sink, schedule: (fn) => scheduled.push(fn), now: () => 5_000_000 });
     try {
       const { observe: _omit, ...deps } = baseDeps();
-      await resolveUserIdOrOwner(req({ url: 'https://osbornpa.com/api/life/tasks?x=1', method: 'POST', cookie: 'sb=1' }), deps);
+      await resolveUserOrReject(req({ url: 'https://osbornpa.com/api/life/tasks?x=1', method: 'POST', cookie: 'sb=1', cronHeader: CRON }), deps);
       while (scheduled.length) await scheduled.shift()();
-      expect(sink).toHaveBeenCalledWith({ route: '/api/life/tasks', method: 'POST', provenance: 'owner_fallback', had_bearer: false, had_cookie: true });
+      expect(sink).toHaveBeenCalledWith({ route: '/api/life/tasks', method: 'POST', provenance: 'legacy_cron', had_bearer: false, had_cookie: true });
     } finally {
       __setPrincipalObservationForTests({ sink: async () => {}, schedule: () => {} }); // unit-test default (setup/llm-config.js)
     }
@@ -495,17 +485,7 @@ describe('env-backed helpers + buildScope', () => {
     expect(getOwnerUserId()).toBeNull();
   });
 
-  it('multiTenantReadsEnabled defaults off', () => {
-    delete process.env.MULTI_TENANT_READS;
-    expect(multiTenantReadsEnabled()).toBe(false);
-    process.env.MULTI_TENANT_READS = 'on';
-    expect(multiTenantReadsEnabled()).toBe(true);
-  });
-
-  it('buildScope: scopeReads only when flag on AND a user is present', () => {
-    delete process.env.MULTI_TENANT_READS;
-    expect(buildScope({ userId: OWNER })).toEqual({ userId: OWNER, scopeReads: false });
-    process.env.MULTI_TENANT_READS = 'on';
+  it('buildScope: scopeReads whenever a user is present (the read-scoping flag is retired)', () => {
     expect(buildScope({ userId: OWNER })).toEqual({ userId: OWNER, scopeReads: true });
     expect(buildScope({ userId: null })).toEqual({ userId: null, scopeReads: false });
   });

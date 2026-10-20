@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 const state=vi.hoisted(()=>({user:'11111111-1111-4111-8111-111111111111',rpc:vi.fn(),legacy:vi.fn(),activity:vi.fn(),auth:true}));
 vi.mock('../app/api/lib/auth/integration-auth.js',()=>({privilegedAuth:async()=>state.auth}));
-vi.mock('../app/api/lib/auth/resolve-user.js',()=>({resolveAuthorizedUser:async()=>({userId:state.user}),resolveUserIdOrOwner:async()=>({userId:state.user}),buildScope:({userId})=>({userId,scopeReads:true})}));
+vi.mock('../app/api/lib/auth/resolve-user.js',()=>({resolveAuthorizedUser:async()=>({userId:state.user}),buildScope:({userId})=>({userId,scopeReads:true})}));
 vi.mock('../app/api/lib/repositories/activity-supabase.js',()=>({createActivityRepository:()=>({append:state.activity})}));
 vi.mock('../app/api/lib/knowledge/supabase.js',()=>{
  const q={update:()=>q,eq:()=>q,select:()=>q,maybeSingle:()=>state.legacy()};

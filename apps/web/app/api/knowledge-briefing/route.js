@@ -2,19 +2,17 @@
 // GET /api/knowledge-briefing?mode=morning|evening
 // morning: 7 smartly-picked unread articles (2-min listen), ranked by user interest
 // evening: all unread articles overview
+// Auth: authenticatedUser + the knowledge_reader grant (second-user design §3.2); reads and the
+// daily cache are scoped to the resolved user.
 
 import { getSupabase, getServiceSupabase, applyReadScope } from "../lib/knowledge/supabase.js";
-import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
+import { buildScope } from "../lib/auth/resolve-user.js";
 import { getUserTimezone } from "../lib/user-settings.js";
 import { localDateISO } from "../../../lib/i18n/timezone.js";
 import { Redis } from "@upstash/redis";
 import { createHash } from "node:crypto";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { authenticatedUser, authFailure } from "../lib/auth/route-auth.js";
 import { featureEnabled } from "../lib/auth/feature-flag.js";
-
-async function auth(request) {
-  return privilegedAuth(request);
-}
 
 // Briefing sources (knowledge loop item 7): the visible Brain summary and the body the Reader
 // serves, from the service-only knowledge_briefing_sources RPC. Best-effort: on any failure the
@@ -52,9 +50,9 @@ function isChinese(text) {
 export const maxDuration = 60;
 
 export async function GET(request) {
-  if (!(await auth(request))) return Response.json({ error: "Unauthorized" }, { status: 401 });
-
-  const { userId } = await resolveUserIdOrOwner(request);
+  const auth = await authenticatedUser(request, { feature: "knowledge_reader" });
+  if (!auth.ok) return authFailure(auth);
+  const { userId } = auth;
   const scope = buildScope({ userId });
 
   const { searchParams } = new URL(request.url);
@@ -70,7 +68,7 @@ export async function GET(request) {
 
   const today = localDateISO(await getUserTimezone(userId)); // YYYY-MM-DD
   // Keyed by user — a shared key would leak one user's cached briefing
-  // to everyone else now that MULTI_TENANT_READS is on.
+  // to everyone else.
   const cacheKey = `briefing:${userId}:${mode}:${today}`;
 
   if (redis && mode === "morning") {

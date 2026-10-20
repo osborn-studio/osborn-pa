@@ -13,8 +13,8 @@ const read = (rel) => readFileSync(resolve(__dirname, "..", rel), "utf-8");
 describe("/api/knowledge/search route", () => {
   const SRC = read("app/api/knowledge/search/route.js");
 
-  it("requires the privileged owner/integration gate on GET", () => {
-    expect(SRC).toMatch(/export async function GET[\s\S]*?privilegedAuth\(request\)/);
+  it("requires an authenticated user with the knowledge_reader grant on GET", () => {
+    expect(SRC).toMatch(/export async function GET[\s\S]*?authenticatedUser\(request, \{ feature: "knowledge_reader" \}\)/);
     expect(SRC).not.toContain("INBOX_TOKEN");
     expect(SRC).not.toContain('Access-Control-Allow-Origin": "*');
   });
@@ -27,7 +27,6 @@ describe("/api/knowledge/search route", () => {
   });
 
   it("resolves and scopes by user", () => {
-    expect(SRC).toMatch(/resolveUserIdOrOwner\(request\)/);
     expect(SRC).toMatch(/buildScope\(\{ userId \}\)/);
   });
 

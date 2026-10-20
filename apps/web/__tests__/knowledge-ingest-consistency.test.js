@@ -10,8 +10,8 @@ vi.mock('../app/api/lib/knowledge/legacy-capture-adapter.js', async importOrigin
 // Keep the real consumer policy, but make this machine's marker deterministic.
 vi.mock('node:fs', async importOriginal => ({ ...await importOriginal(), lstatSync: vi.fn(() => { throw Object.assign(new Error('absent'), { code: 'ENOENT' }); }) }));
 vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ integrationBearerAuth: vi.fn(() => true), imaConnectorBearer: vi.fn(() => false), imaConnectorScopeError: vi.fn(() => null) }));
-vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveUserIdOrOwner: vi.fn(async () => ({ userId: '11111111-1111-4111-8111-111111111111' })),
-  resolveUserId: vi.fn(async () => ({ userId: null, source: null })), PRINCIPAL_CONFLICT: 'PRINCIPAL_CONFLICT', principalConflictError: () => new Error('PRINCIPAL_CONFLICT'), buildScope: value => value }));
+vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveUserOrReject: vi.fn(async () => ({ userId: '11111111-1111-4111-8111-111111111111', source: 'inbox_token' })),
+  resolveUserId: vi.fn(async () => ({ userId: null, source: null })), PRINCIPAL_CONFLICT: 'PRINCIPAL_CONFLICT', buildScope: value => value }));
 import { integrationBearerAuth } from '../app/api/lib/auth/integration-auth.js';
 import { POST } from '../app/api/knowledge-save/route.js';
 import { lstatSync } from 'node:fs';

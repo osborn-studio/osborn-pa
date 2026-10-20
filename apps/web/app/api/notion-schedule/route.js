@@ -11,7 +11,8 @@
 // POST  /api/notion-schedule
 // PATCH /api/notion-schedule?id=xxx  — id may be Supabase uuid OR Notion page id
 //
-// Auth: Bearer <INBOX_TOKEN>.
+// Auth: privilegedAuth (owner session, INTEGRATION_TOKEN, service_principal:owner_integration); the
+// canonical path acts for resolveUserOrReject's user (401 unresolved, 409 conflict; no owner fallback).
 
 import { NextResponse } from "next/server";
 import { adminGate, getNotion, validateSchema, unauthorized, notionUnavailable } from "../lib/notion";
@@ -28,7 +29,7 @@ import {
 } from "../lib/services/canonical-schedule.js";
 import { getSupabase } from "../lib/knowledge/supabase.js";
 import { isCanonicalEnabled } from "../life/_canonical-flag.js";
-import { resolveUserIdOrOwner, buildScope } from "../lib/auth/resolve-user.js";
+import { resolveUserOrReject, rejectResolution, buildScope } from "../lib/auth/resolve-user.js";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -103,8 +104,11 @@ export async function GET(request) {
   const date = searchParams.get("date");
 
   if (isCanonicalEnabled()) {
+    const caller = await resolveUserOrReject(request);
+    const refused = rejectResolution(caller, unauthorized);
+    if (refused) return refused;
+    const { userId } = caller;
     try {
-      const { userId } = await resolveUserIdOrOwner(request);
       return NextResponse.json(await listScheduleCanonical({ date, from, to }, buildScope({ userId })));
     } catch (err) {
       console.error("[notion-schedule] canonical GET error:", err.message);
@@ -151,8 +155,11 @@ export async function POST(request) {
   }
 
   if (isCanonicalEnabled()) {
+    const caller = await resolveUserOrReject(request);
+    const refused = rejectResolution(caller, unauthorized);
+    if (refused) return refused;
+    const { userId } = caller;
     try {
-      const { userId } = await resolveUserIdOrOwner(request);
       const created = await createScheduleCanonical(body, buildScope({ userId }));
       await mirrorScheduleCreate(payload, created.id);
       return NextResponse.json(created, { status: 201 });
@@ -201,12 +208,15 @@ export async function PATCH(request) {
   }
 
   if (isCanonicalEnabled()) {
+    const caller = await resolveUserOrReject(request);
+    const refused = rejectResolution(caller, unauthorized);
+    if (refused) return refused;
+    const { userId } = caller;
     try {
       const resolved = await resolveCanonicalScheduleId(reqId);
       if (!resolved) {
         return NextResponse.json({ error: "not_found", message: "日程不存在" }, { status: 404 });
       }
-      const { userId } = await resolveUserIdOrOwner(request);
       const updated = await updateScheduleCanonical(resolved.id, body, buildScope({ userId }));
       await mirrorScheduleUpdate(resolved.notion_page_id, payload);
       return NextResponse.json(updated);
@@ -244,7 +254,7 @@ export async function PATCH(request) {
 //     calendar_events, then best-effort archive the Notion mirror page.
 //   * Otherwise → archive the Notion page directly via repo.remove().
 //   * Returns 404 when the row/page is unknown.
-//   * Auth: Bearer INBOX_TOKEN (same as the rest of the route).
+//   * Auth: same as the rest of the route.
 export async function DELETE(request) {
   const gate = await adminGate(request);
   if (!gate.ok) return unauthorized(gate);
@@ -255,6 +265,10 @@ export async function DELETE(request) {
   }
 
   if (isCanonicalEnabled()) {
+    const caller = await resolveUserOrReject(request);
+    const refused = rejectResolution(caller, unauthorized);
+    if (refused) return refused;
+    const { userId } = caller;
     try {
       const resolved = await resolveCanonicalScheduleId(reqId);
       const supabaseId = resolved?.id || (UUID_RE.test(reqId) ? reqId : null);
@@ -263,7 +277,6 @@ export async function DELETE(request) {
       }
       const notionPageId = resolved?.notion_page_id
         || (UUID_RE.test(reqId) ? await getScheduleNotionPageId(supabaseId) : reqId);
-      const { userId } = await resolveUserIdOrOwner(request);
       await deleteScheduleCanonical(supabaseId, buildScope({ userId }));
       if (notionPageId) {
         await withTimeout((async () => {

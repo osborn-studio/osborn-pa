@@ -1,6 +1,8 @@
 // app/api/life/calendar/route.js
 // Phase C canonical Schedule route — Supabase-backed.
 // Uses the same canonical-schedule service as /api/notion-schedule (shim).
+// Auth: privilegedAuth, then resolveUserOrReject for the acting user — 401 unresolved, 409 on a
+// session/credential conflict, no owner fallback (P0-b2).
 
 import { NextResponse } from "next/server";
 import { adminGate, unauthorized } from "../../lib/notion";
@@ -10,7 +12,7 @@ import {
   updateScheduleItem,
 } from "../../lib/services/canonical-schedule.js";
 import { isCanonicalEnabled, canonicalDisabledResponse } from "../_canonical-flag.js";
-import { resolveUserIdOrOwner, buildScope } from "../../lib/auth/resolve-user.js";
+import { resolveUserOrReject, rejectResolution, buildScope } from "../../lib/auth/resolve-user.js";
 
 export async function GET(request) {
   const gate = await adminGate(request);
@@ -20,8 +22,11 @@ export async function GET(request) {
   const date = url.searchParams.get("date");
   const from = url.searchParams.get("from");
   const to = url.searchParams.get("to");
+  const resolved = await resolveUserOrReject(request);
+  const refused = rejectResolution(resolved, unauthorized);
+  if (refused) return refused;
+  const { userId } = resolved;
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     return NextResponse.json(await listScheduleItems({ date, from, to }, buildScope({ userId })));
   } catch (err) {
     return NextResponse.json({ error: "internal_error", message: err.message }, { status: 500 });
@@ -36,8 +41,11 @@ export async function POST(request) {
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
+  const resolved = await resolveUserOrReject(request);
+  const refused = rejectResolution(resolved, unauthorized);
+  if (refused) return refused;
+  const { userId } = resolved;
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     return NextResponse.json(await createScheduleItem(body, buildScope({ userId })), { status: 201 });
   } catch (err) {
     return NextResponse.json(
@@ -59,8 +67,11 @@ export async function PATCH(request) {
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
+  const resolved = await resolveUserOrReject(request);
+  const refused = rejectResolution(resolved, unauthorized);
+  if (refused) return refused;
+  const { userId } = resolved;
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     return NextResponse.json(await updateScheduleItem(id, body, buildScope({ userId })));
   } catch (err) {
     return NextResponse.json(

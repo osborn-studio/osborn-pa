@@ -9,9 +9,19 @@ vi.mock("../app/api/lib/knowledge/supabase.js", () => ({
   getSupabase: vi.fn(),
   applyReadScope: (query) => query,
 }));
-vi.mock("../app/api/lib/auth/integration-auth.js", () => ({
-  privilegedAuth: vi.fn(async () => true),
-}));
+// P0-b2: the list is behind authenticatedUser + knowledge_reader; the grant check is route-auth's own
+// test (route-auth.test.js), so here every resolved user holds every grant.
+vi.mock('../app/api/lib/auth/route-auth.js', async () => {
+  const { resolveAuthorizedUser } = await import('../app/api/lib/auth/resolve-user.js');
+  return {
+    authenticatedUser: async (request) => {
+      const { userId } = await resolveAuthorizedUser(request);
+      return userId ? { ok: true, userId } : { ok: false, status: 401, body: { error: 'Unauthorized' } };
+    },
+    authFailure: (result) => Response.json(result.body, { status: result.status }),
+    userHasFeature: async () => true,
+  };
+});
 vi.mock("../app/api/lib/auth/resolve-user.js", () => ({
   resolveAuthorizedUser: vi.fn(async () => ({ userId: "owner-1" })),
   buildScope: () => ({ userId: "owner-1", scopeReads: false }),

@@ -27,7 +27,7 @@ function isPublicPath(pathname) {
 // Phase 0 hardening (blueprint v2 §14.6): /register is only reachable when
 // SIGNUPS_ENABLED=true. Defense-in-depth on top of the Supabase-side
 // disable_signup toggle — a console misclick must not reopen registration
-// while RLS / MULTI_TENANT_READS are still off (design doc 37, Phase 3).
+// before the second-user isolation work is complete (design doc 37, Phase 3).
 function signupsEnabled() {
   return process.env.SIGNUPS_ENABLED === 'true';
 }

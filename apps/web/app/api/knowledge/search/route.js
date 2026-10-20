@@ -1,17 +1,20 @@
 // app/api/knowledge/search/route.js — OSBORN Knowledge API: grain search.
 // GET /api/knowledge/search?q=...&limit=...
-// Auth: owner session or private integration bearer. Returns citation-ready grain hits with source
-// provenance (stable canonical_id + grain id).
+// Auth: authenticatedUser + the knowledge_reader grant (second-user design §3.2; session, private
+// integration bearer or service_principal:owner_integration). Vector retrieval additionally needs the
+// semantic_search grant: mode=vector without it is 403, the default hybrid mode degrades to lexical.
+// Returns citation-ready grain hits with source provenance (stable canonical_id + grain id), scoped
+// to the resolved user.
 
 import { NextResponse } from "next/server";
 import { searchGrains, searchGrainsVector, searchGrainsHybrid } from "../../lib/knowledge/search.js";
-import { privilegedAuth } from "../../lib/auth/integration-auth.js";
-import { resolveUserIdOrOwner, buildScope } from "../../lib/auth/resolve-user.js";
+import { authenticatedUser, authFailure, userHasFeature } from "../../lib/auth/route-auth.js";
+import { buildScope } from "../../lib/auth/resolve-user.js";
 
 export async function GET(request) {
-  if (!(await privilegedAuth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const auth = await authenticatedUser(request, { feature: "knowledge_reader" });
+  if (!auth.ok) return authFailure(auth);
+  const { userId } = auth;
 
   const { searchParams } = new URL(request.url);
   const q = searchParams.get("q") || searchParams.get("query") || "";
@@ -22,9 +25,13 @@ export async function GET(request) {
   const limit = Number.isFinite(limitRaw) ? Math.min(Math.max(limitRaw, 1), 100) : 10;
   // hybrid (default) fuses lexical + vector, degrading to lexical when no
   // embedding key is configured. lexical / vector force one retriever.
-  const mode = ["lexical", "vector", "hybrid"].includes(searchParams.get("mode")) ? searchParams.get("mode") : "hybrid";
+  const requested = ["lexical", "vector", "hybrid"].includes(searchParams.get("mode")) ? searchParams.get("mode") : "hybrid";
+  const semantic = requested === "lexical" ? false : await userHasFeature(userId, "semantic_search");
+  if (requested === "vector" && !semantic) {
+    return NextResponse.json({ error: "Forbidden", code: "FEATURE_NOT_GRANTED" }, { status: 403 });
+  }
+  const mode = semantic ? requested : "lexical";
 
-  const { userId } = await resolveUserIdOrOwner(request);
   const scope = buildScope({ userId });
 
   try {

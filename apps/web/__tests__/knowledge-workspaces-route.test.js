@@ -12,8 +12,8 @@ const read = (rel) => readFileSync(resolve(__dirname, "..", rel), "utf-8");
 
 describe("/api/knowledge/workspaces", () => {
   const SRC = read("app/api/knowledge/workspaces/route.js");
-  it("GET requires private privileged auth, provisions the personal workspace, and lists", () => {
-    expect(SRC).toMatch(/export async function GET[\s\S]*?privilegedAuth\(request\)/);
+  it("GET requires an authenticated user with the workspaces grant, provisions the personal workspace, and lists", () => {
+    expect(SRC).toMatch(/export async function GET[\s\S]*?authenticatedUser\(request, \{ feature: "workspaces" \}\)/);
     expect(SRC).not.toContain("INBOX_TOKEN");
     expect(SRC).not.toContain('Access-Control-Allow-Origin": "*');
     expect(SRC).toMatch(/ensurePersonalWorkspace\(scope\)/);
@@ -35,7 +35,7 @@ describe("/api/knowledge/workspaces", () => {
 describe("/api/knowledge/workspaces/members", () => {
   const SRC = read("app/api/knowledge/workspaces/members/route.js");
   it("validates the role against ROLES and adds the member", () => {
-    expect(SRC).toMatch(/privilegedAuth\(request\)/);
+    expect(SRC).toMatch(/authenticatedUser\(request, \{ feature: "workspaces" \}\)/);
     expect(SRC).not.toContain("INBOX_TOKEN");
     expect(SRC).not.toContain('Access-Control-Allow-Origin": "*');
     expect(SRC).toMatch(/ROLES\.includes\(role\)/);
@@ -46,7 +46,7 @@ describe("/api/knowledge/workspaces/members", () => {
 describe("/api/knowledge/workspaces/assign", () => {
   const SRC = read("app/api/knowledge/workspaces/assign/route.js");
   it("requires a workspace and content identity before assigning", () => {
-    expect(SRC).toMatch(/privilegedAuth\(request\)/);
+    expect(SRC).toMatch(/authenticatedUser\(request, \{ feature: "workspaces" \}\)/);
     expect(SRC).not.toContain("INBOX_TOKEN");
     expect(SRC).not.toContain('Access-Control-Allow-Origin": "*');
     expect(SRC).toMatch(/workspaceId is required/);
