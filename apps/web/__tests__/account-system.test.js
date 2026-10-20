@@ -96,14 +96,14 @@ describe('login and registration account flows', () => {
   });
 
   it('wires OAuth and stable errors into login', () => {
-    const login = read('app/login/page.js');
+    const login = read('app/login/LoginForm.jsx');
     expect(login).toMatch(/OAuthProviderButtons/);
     expect(login).toMatch(/stableAuthErrorCode/);
     expect(login).not.toMatch(/error\.message\s*===/);
   });
 
   it('wires OAuth, stable errors, and confirmation resend into registration', () => {
-    const register = read('app/register/page.js');
+    const register = read('app/register/RegisterForm.jsx');
     expect(register).toMatch(/OAuthProviderButtons/);
     expect(register).toMatch(/stableAuthErrorCode/);
     expect(register).toMatch(/supabase\.auth\.resend/);
@@ -130,7 +130,7 @@ describe('login and registration account flows', () => {
 describe('session boundary redirects', () => {
   it('normalizes callback destinations and never exposes provider errors', () => {
     const callback = read('app/auth/callback/route.js');
-    const login = read('app/login/page.js');
+    const login = read('app/login/LoginForm.jsx');
     expect(callback).toMatch(/safeNextPath/);
     expect(callback).toMatch(/safeNextPath\(searchParams\.get\(['"]next['"]\), ['"]\/['"]\)/);
     expect(callback).not.toMatch(/error\.message/);
