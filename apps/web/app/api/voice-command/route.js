@@ -2,7 +2,7 @@
 // POST /api/voice-command { transcript, context? }
 
 import { NextResponse } from "next/server";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { ownerAdmin } from "../lib/auth/integration-auth.js";
 import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { complete } from "../lib/llm/client.js";
@@ -31,11 +31,12 @@ const SYSTEM_PROMPT = `你是 OSBORN，一个 JARVIS 风格的个人AI助理。�
 export async function POST(request) {
   // Voice commands mutate goals and schedules and forward the private
   // integration credential internally — the caller must be privileged.
-  if (!(await privilegedAuth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await ownerAdmin(request);
+  if (!gate.ok) {
+    return NextResponse.json({ error: gate.error }, { status: gate.status });
   }
   // Billed tenant (spend admission): the same principal the gate accepted — integration bearer
-  // maps to the owner, a session to its user. The gate itself is unchanged.
+  // maps to the owner, a session to its user. ownerAdmin admits only admins.
   const { userId } = await resolveAuthorizedUser(request);
   try {
     const { transcript } = await request.json();

@@ -15,17 +15,18 @@
 import { NextResponse } from "next/server";
 import { createInboxGoalPayload } from "@osborn-pa/sdk";
 import { createInboxService } from "../lib/runtime/composition.js";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { ownerAdmin } from "../lib/auth/integration-auth.js";
 
 async function auth(request) {
-  return privilegedAuth(request);
+  return ownerAdmin(request);
 }
 
 // POST — OpenClaw 推送一条目标
 // Alpha 0.8: 优先写 Notion，失败时降级到 Redis（兼容层）
 export async function POST(request) {
-  if (!(await auth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await auth(request);
+  if (!gate.ok) {
+    return NextResponse.json({ error: gate.error }, { status: gate.status });
   }
   const service = createInboxService();
   let body;
@@ -47,8 +48,9 @@ export async function POST(request) {
 
 // GET — 前端拉取并清空（Redis 未连接时静默返回空数组）
 export async function GET(request) {
-  if (!(await auth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await auth(request);
+  if (!gate.ok) {
+    return NextResponse.json({ error: gate.error }, { status: gate.status });
   }
   const service = createInboxService();
   return NextResponse.json(await service.pullItems());

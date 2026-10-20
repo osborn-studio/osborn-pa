@@ -6,7 +6,7 @@
 // 503 contract for clients pointing here is preserved.
 
 import { NextResponse } from "next/server";
-import { auth, unauthorized } from "../../lib/notion";
+import { adminGate, unauthorized } from "../../lib/notion";
 import {
   listGoals,
   createGoal,
@@ -16,7 +16,8 @@ import { isCanonicalEnabled, canonicalDisabledResponse } from "../_canonical-fla
 import { resolveUserIdOrOwner, buildScope } from "../../lib/auth/resolve-user.js";
 
 export async function GET(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   try {
     const { userId } = await resolveUserIdOrOwner(request);
@@ -27,7 +28,8 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   let body;
   try { body = await request.json(); } catch {
@@ -45,7 +47,8 @@ export async function POST(request) {
 }
 
 export async function PATCH(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   const id = new URL(request.url).searchParams.get("id");
   if (!id) {

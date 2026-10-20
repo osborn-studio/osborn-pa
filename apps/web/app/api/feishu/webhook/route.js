@@ -350,11 +350,14 @@ async function handleMessage(event) {
   }
 }
 
-// ── GET: debug endpoint to see recent events from Supabase (privileged) ──
+// ── GET: debug endpoint to see recent events from Supabase (owner admin only) ──
+// The POST webhook below is authenticated by Feishu's verification token, not by a user; only
+// this debug read is an owner-only surface.
 export async function GET(request) {
-  const { privilegedAuth } = await import("../../lib/auth/integration-auth.js");
-  if (!(await privilegedAuth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { ownerAdmin } = await import("../../lib/auth/integration-auth.js");
+  const gate = await ownerAdmin(request);
+  if (!gate.ok) {
+    return NextResponse.json({ error: gate.error }, { status: gate.status });
   }
   const url = new URL(request.url);
   if (url.searchParams.get("debug") !== "1") {

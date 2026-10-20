@@ -14,7 +14,7 @@
 // Auth: Bearer <INBOX_TOKEN>.
 
 import { NextResponse } from "next/server";
-import { auth, getNotion, validateSchema, unauthorized, notionUnavailable } from "../lib/notion";
+import { adminGate, getNotion, validateSchema, unauthorized, notionUnavailable } from "../lib/notion";
 import { createSchedulePatchPayload, createSchedulePayload } from "@osborn-pa/sdk";
 import { SCHEDULE_REQUIRED_SCHEMA } from "../lib/repositories/notion-schedule.js";
 import { createScheduleService } from "../lib/runtime/composition.js";
@@ -95,7 +95,8 @@ async function resolveCanonicalScheduleId(reqId) {
 
 // ── GET ─────────────────────────────────────────────────────────────────────
 export async function GET(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
   const { searchParams } = new URL(request.url);
   const from = searchParams.get("from");
   const to = searchParams.get("to");
@@ -134,7 +135,8 @@ export async function GET(request) {
 
 // ── POST ────────────────────────────────────────────────────────────────────
 export async function POST(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
 
   let body;
   try { body = await request.json(); } catch {
@@ -177,7 +179,8 @@ export async function POST(request) {
 
 // ── PATCH ───────────────────────────────────────────────────────────────────
 export async function PATCH(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
 
   const { searchParams } = new URL(request.url);
   const reqId = searchParams.get("id");
@@ -243,7 +246,8 @@ export async function PATCH(request) {
 //   * Returns 404 when the row/page is unknown.
 //   * Auth: Bearer INBOX_TOKEN (same as the rest of the route).
 export async function DELETE(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
   const { searchParams } = new URL(request.url);
   const reqId = searchParams.get("id");
   if (!reqId) {

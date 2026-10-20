@@ -1,4 +1,4 @@
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { ownerAdmin } from "../lib/auth/integration-auth.js";
 // app/api/knowledge-tts/route.js — TTS via MiniMax T2A v2
 // POST /api/knowledge-tts { text, lang?, voice?, speed? }
 // Returns audio/mpeg
@@ -10,11 +10,12 @@ const ALLOWED_VOICES = new Set([
 ]);
 
 async function auth(request) {
-  return privilegedAuth(request);
+  return ownerAdmin(request);
 }
 
 export async function POST(request) {
-  if (!(await auth(request))) return new Response("Unauthorized", { status: 401 });
+  const gate = await auth(request);
+  if (!gate.ok) return new Response(gate.error, { status: gate.status });
 
   let body;
   try { body = await request.json(); } catch { return new Response("Bad JSON", { status: 400 }); }

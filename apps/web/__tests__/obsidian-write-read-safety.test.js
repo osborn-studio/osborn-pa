@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 const state = vi.hoisted(() => ({ allowed: true, readError: null, writeError: null }));
 vi.mock("../app/api/lib/auth/integration-auth.js", () => ({
-  privilegedAuth: async () => state.allowed,
+  ownerAdmin: async () => (state.allowed ? { ok: true, status: 200 } : { ok: false, status: 401, error: "Unauthorized" }),
 }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal();
