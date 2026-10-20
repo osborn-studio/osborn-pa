@@ -8,6 +8,7 @@
 // Behaviour matrix:
 //
 //   bearer missing                              → 401 unauthorized
+//   session and bearer name different users     → 409 PRINCIPAL_CONFLICT
 //   FEATURE_PHASE_F_VAULT_REVERSE != "enabled"  → 501 not_implemented (stub-compat)
 //   invalid JSON                                → 400 invalid_json
 //   payload missing required fields             → 400 missing_fields
@@ -30,7 +31,7 @@
 
 import { NextResponse } from 'next/server';
 import { getSupabase } from '../../lib/knowledge/supabase.js';
-import { resolveUserIdOrOwner, multiTenantReadsEnabled } from '../../lib/auth/resolve-user.js';
+import { resolveUserOrReject, rejectResolution } from '../../lib/auth/resolve-user.js';
 import {
   VALID_ENTITIES,
   applyWhitelist,
@@ -84,29 +85,15 @@ export async function POST(request) {
     );
   }
 
-  // Owner/user scoping (design doc 37). While MULTI_TENANT_READS is off we
-  // keep today's single-tenant behaviour untouched: every row already
-  // belongs to the owner and the `user_id` column doesn't exist until
-  // migration 0011 (Phase 3/4), so scoping by it would be wrong. Once the
-  // flag is on we REQUIRE a resolved user and scope BOTH the read and the
-  // write by user_id, so a vault POST can never read or overwrite another
-  // tenant's row just by knowing its id (the route uses the anon key).
-  let scopeUserId = null;
-  if (multiTenantReadsEnabled()) {
-    const { userId } = await resolveUserIdOrOwner(request);
-    if (!userId) {
-      return NextResponse.json(
-        {
-          error: 'forbidden',
-          message:
-            'MULTI_TENANT_READS is on but no user could be resolved ' +
-            '(OWNER_USER_ID unset?). Refusing to write unscoped.',
-        },
-        { status: 403 },
-      );
-    }
-    scopeUserId = userId;
-  }
+  // Owner/user scoping (design doc 37, second-user design I1). A resolved user
+  // is REQUIRED and scopes BOTH the read and the write by user_id, so a vault
+  // POST can never read or overwrite another tenant's row just by knowing its
+  // id (the route uses the anon key). There is no owner fallback (P0-b2):
+  // unresolved → 401 (e.g. OWNER_USER_ID unset), session/bearer conflict → 409.
+  const resolved = await resolveUserOrReject(request);
+  const refused = rejectResolution(resolved, () => NextResponse.json({ error: 'unauthorized' }, { status: 401 }));
+  if (refused) return refused;
+  const scopeUserId = resolved.userId;
 
   let payload;
   try {
@@ -152,7 +139,7 @@ export async function POST(request) {
   const sb = getSupabase();
 
   let fetchQuery = sb.from(table).select('*').eq('id', ref_id);
-  if (scopeUserId) fetchQuery = fetchQuery.eq('user_id', scopeUserId);
+  fetchQuery = fetchQuery.eq('user_id', scopeUserId);
   const { data: existingRow, error: fetchErr } = await fetchQuery.maybeSingle();
   if (fetchErr) {
     return NextResponse.json(
@@ -212,7 +199,7 @@ export async function POST(request) {
   const writeBody = { ...mapped, updated_at: nowIso };
 
   let updateQuery = sb.from(table).update(writeBody).eq('id', ref_id);
-  if (scopeUserId) updateQuery = updateQuery.eq('user_id', scopeUserId);
+  updateQuery = updateQuery.eq('user_id', scopeUserId);
   const { data: updatedRow, error: writeErr } = await updateQuery.select('*').single();
   if (writeErr) {
     return NextResponse.json(

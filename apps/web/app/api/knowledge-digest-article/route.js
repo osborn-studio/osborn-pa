@@ -1,5 +1,5 @@
 import { resolveAuthorizedUser } from '../lib/auth/resolve-user.js';
-import { featureEnabled } from '../lib/auth/feature-flag.js';
+import { featureEnabled, featureGranted } from '../lib/auth/feature-flag.js';
 import { getServiceSupabase } from '../lib/knowledge/supabase.js';
 import { UUID, MAX_BODY, bytes, boundedJSON, digestRPC, generateDigest, fail, digestContract, digestProvenance } from '../lib/knowledge/digest-artifacts.js';
 import { resolveTask } from '../lib/llm/client.js';
@@ -8,7 +8,9 @@ const reply = (data, status = 200) => Response.json(data, { status, headers: { '
 export async function POST(request) {
   try {
     const { userId } = await resolveAuthorizedUser(request);
-    if (!userId || !UUID.test(userId) || userId !== process.env.OWNER_USER_ID) throw fail('DIGEST_UNAUTHORIZED', 401);
+    if (!userId || !UUID.test(userId)) throw fail('DIGEST_UNAUTHORIZED', 401);
+    // Second-user design §3.2: reading digests needs the `digest` grant; generating also needs KNOWLEDGE_DIGEST_V2.
+    if (!(await featureGranted('digest', userId))) throw fail('DIGEST_FORBIDDEN', 403);
     if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json') throw fail('DIGEST_JSON_REQUIRED', 415);
     const origin = request.headers.get('origin');
     if (request.headers.get('sec-fetch-site') === 'cross-site' || (origin && origin !== new URL(request.url).origin)) throw fail('DIGEST_ORIGIN_REJECTED', 403);

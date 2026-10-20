@@ -1,6 +1,12 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveAuthorizedUser: vi.fn() }));
 vi.mock('../app/api/lib/knowledge/supabase.js', () => ({ getServiceSupabase: vi.fn() }));
+// The route's access gate (the `digest` grant) is covered by owner-route-feature-gates.test.js; here
+// only the test user holds it, without a has_feature RPC in the digest RPC sequences.
+vi.mock('../app/api/lib/auth/feature-flag.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  featureGranted: vi.fn(async (feature, userId) => feature === 'digest' && userId === 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'),
+}));
 import { resolveAuthorizedUser } from '../app/api/lib/auth/resolve-user.js';
 import { getServiceSupabase } from '../app/api/lib/knowledge/supabase.js';
 import { POST } from '../app/api/knowledge-digest-article/route.js';
@@ -22,8 +28,9 @@ beforeEach(()=>{
  provider=vi.fn().mockImplementation(async()=>Response.json({model:CONTRACT.model,choices:[{finish_reason:'stop',message:{content:JSON.stringify(raw)}}]}));vi.stubGlobal('fetch',provider);
 });
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();});
-it('requires concrete owner, never owner fallback, before database or provider',async()=>{
- for(const userId of [null,'cccccccc-cccc-4ccc-8ccc-cccccccccccc','not-uuid']) {resolveAuthorizedUser.mockResolvedValue({userId});expect((await run({id})).status).toBe(401);}
+it('requires a concrete user holding the digest grant, never owner fallback, before database or provider',async()=>{
+ for(const userId of [null,'not-uuid']) {resolveAuthorizedUser.mockResolvedValue({userId});expect((await run({id})).status).toBe(401);}
+ resolveAuthorizedUser.mockResolvedValue({userId:'cccccccc-cccc-4ccc-8ccc-cccccccccccc'});expect(await run({id})).toMatchObject({status:403,error:'DIGEST_FORBIDDEN'});
  expect(getServiceSupabase).not.toHaveBeenCalled();expect(provider).not.toHaveBeenCalled();
 });
 it('rejects force, malformed UUID and oversized chunked JSON before preflight',async()=>{
@@ -33,7 +40,10 @@ it('rejects force, malformed UUID and oversized chunked JSON before preflight',a
  expect(rpc).not.toHaveBeenCalled();expect(provider).not.toHaveBeenCalled();
 });
 it('default-off gate prevents all repeated manual calls before DB; load is cache-only',async()=>{
- vi.stubEnv('KNOWLEDGE_DIGEST_V2','');for(let n=0;n<3;n++)expect((await run({id})).error).toBe('DIGEST_DISABLED');
+ // Unset/empty stays off: generation spends money (KNOWLEDGE_DIGEST_V2 has no grant_fallback).
+ vi.stubEnv('KNOWLEDGE_DIGEST_V2','');resolveAuthorizedUser.mockClear();
+ for(let n=0;n<3;n++)expect((await run({id})).error).toBe('DIGEST_DISABLED');
+ expect(resolveAuthorizedUser).toHaveBeenCalledTimes(3); // the requests really ran
  expect(rpc).not.toHaveBeenCalled();expect(provider).not.toHaveBeenCalled();
  expect((await run({id,action:'load'})).state).toBe('unavailable');expect(provider).not.toHaveBeenCalled();
 });

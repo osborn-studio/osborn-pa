@@ -15,3 +15,11 @@ it('only same-origin owner session can emergency pause without ledger configurat
 it('emergency endpoint cannot activate and never exposes backend failures',async()=>{
  resolve.mockResolvedValue({userId:owner,source:'session'});expect((await POST(request('https://pa.test','activate'))).status).not.toBe(200);expect(rpc).not.toHaveBeenCalled();rpc.mockRejectedValue(new Error('private-secret'));expect(await (await POST(request())).text()).not.toContain('private-secret');
 });
+it('Brain policy control stays owner-only (§3.2): the pause works with the control flag unset and ignores grants',async()=>{
+ vi.stubEnv('BRAIN_POLICY_CONTROL_ENABLED','');
+ resolve.mockResolvedValue({userId:owner,source:'session'});expect((await POST(request())).status).toBe(200);
+ vi.stubEnv('BRAIN_POLICY_CONTROL_ENABLED','off');expect((await POST(request())).status).toBe(200);
+ vi.stubEnv('BRAIN_POLICY_CONTROL_ENABLED','allowlist');
+ resolve.mockResolvedValue({userId:'33333333-3333-4333-8333-333333333333',source:'session'});expect((await POST(request())).status).toBe(403);
+ expect(rpc.mock.calls.map(([name])=>name)).toEqual(['brain_policy_access','brain_policy_access']);
+});

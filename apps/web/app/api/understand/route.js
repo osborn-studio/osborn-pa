@@ -9,7 +9,7 @@
 // 认证：Authorization: Bearer <INBOX_TOKEN>
 
 import { NextResponse } from "next/server";
-import { auth, shanghaiToday, unauthorized } from "../lib/notion";
+import { adminGate, shanghaiToday, unauthorized } from "../lib/notion";
 import { callLLM } from "../lib/llm";
 import { usageRecorder } from "../lib/llm/usage.js";
 import { getMemory, appendMemory } from "../lib/memory";
@@ -33,7 +33,8 @@ import {
 // ── POST handler ────────────────────────────────────────────────────────────────
 
 export async function POST(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
 
   let body;
   try { body = await request.json(); } catch {

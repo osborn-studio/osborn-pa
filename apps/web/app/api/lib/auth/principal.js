@@ -5,9 +5,11 @@
 //   { principal_type: 'session' | 'api_token' | 'service_principal' | 'legacy' | null,
 //     kind:           api_token: clipper | ima_connector | bot
 //                     service_principal: owner_integration | brain_worker | materializer_device | scheduler
-//                     legacy: inbox | integration | cron | ima_connector  (null for the owner fallback)
+//                     legacy: inbox | integration | cron | ima_connector
 //     user_id:        the resolved auth.users id, or null,
-//     provenance:     'native' | 'legacy_inbox' | 'legacy_integration' | 'legacy_cron' | 'legacy_ima' | 'owner_fallback' | null }
+//     provenance:     'native' | 'legacy_inbox' | 'legacy_integration' | 'legacy_cron' | 'legacy_ima' | null }
+// There is no owner-fallback principal (second-user design §2 I1, retired by P0-b2): a request that
+// resolves to nobody is NO_PRINCIPAL and is refused.
 //
 // Routes authorize on principal_type and kind only. provenance exists for audit and retirement
 // statistics (principal-observation.js) and never takes part in an authorization decision.
@@ -16,7 +18,7 @@
 
 export const PRINCIPAL_TYPES = Object.freeze(['session', 'api_token', 'service_principal', 'legacy']);
 export const LEGACY_KINDS = Object.freeze(['inbox', 'integration', 'cron', 'ima_connector']);
-export const PROVENANCES = Object.freeze(['native', 'legacy_inbox', 'legacy_integration', 'legacy_cron', 'legacy_ima', 'owner_fallback']);
+export const PROVENANCES = Object.freeze(['native', 'legacy_inbox', 'legacy_integration', 'legacy_cron', 'legacy_ima']);
 
 const LEGACY_PROVENANCE = Object.freeze({ inbox: 'legacy_inbox', integration: 'legacy_integration', cron: 'legacy_cron', ima_connector: 'legacy_ima' });
 const LEGACY_SOURCE = Object.freeze({ inbox: 'inbox_token', integration: 'integration_token', cron: 'cron', ima_connector: 'ima_connector' });
@@ -34,8 +36,6 @@ export function legacyPrincipal(userId, kind) {
   if (!LEGACY_PROVENANCE[kind]) throw new Error(`LEGACY_KIND_INVALID:${kind}`);
   return principal('legacy', kind, userId, LEGACY_PROVENANCE[kind]);
 }
-/** resolveUserIdOrOwner's transition fallback: nothing resolved, the owner is assumed (retired by P0-b2). */
-export const ownerFallbackPrincipal = (userId) => principal('legacy', null, userId, 'owner_fallback');
 
 /** The `source` string callers already consume, derived from the principal. */
 export function principalSource(p) {
@@ -43,7 +43,7 @@ export function principalSource(p) {
     case 'session': return 'session';
     case 'api_token': return 'api_token';
     case 'service_principal': return 'service_principal';
-    case 'legacy': return p.provenance === 'owner_fallback' ? 'owner_fallback' : LEGACY_SOURCE[p.kind] ?? null;
+    case 'legacy': return LEGACY_SOURCE[p.kind] ?? null;
     default: return null;
   }
 }

@@ -12,7 +12,7 @@ const request = (payload = body(), token, headers = {}) => new Request('http://l
 });
 beforeEach(() => {
   vi.clearAllMocks(); vi.stubEnv('OWNER_USER_ID', owner); vi.stubEnv('INTEGRATION_TOKEN', 'private');
-  vi.stubEnv('INBOX_TOKEN', 'public'); vi.stubEnv('MULTI_TENANT_READS', 'off');
+  vi.stubEnv('INBOX_TOKEN', 'public'); vi.stubEnv('MULTI_TENANT_READS', 'off'); vi.stubEnv('KNOWLEDGE_READER_V2', 'owner');
   mocks.session.mockResolvedValue({ data: { user: { id: owner } } });
   mocks.db.mockReturnValue({ rpc: mocks.rpc }); mocks.rpc.mockResolvedValue({ data: { ok: true, ...body(), canonical: { content_item_id: other } } });
 });
@@ -31,9 +31,9 @@ describe('owner legacy reader command API', () => {
     for (const token of ['public', undefined]) expect((await PATCH(request(body(), token))).status).toBe(401);
     mocks.session.mockResolvedValue({ data: { user: { id: other } } });
     expect((await PATCH(request(body(), 'private'))).status).toBe(401); // another user's session + owner bearer: PRINCIPAL_CONFLICT refusal
-    expect((await PATCH(request(body(), 'public'))).status).toBe(401);
+    expect((await PATCH(request(body(), 'public'))).status).toBe(403); // signed in, but KNOWLEDGE_READER_V2=owner does not admit them
     mocks.session.mockResolvedValue({ data: { user: { id: owner } } }); vi.stubEnv('OWNER_USER_ID', '');
-    expect((await PATCH(request())).status).toBe(401); expect(mocks.db).not.toHaveBeenCalled();
+    expect((await PATCH(request())).status).toBe(403); expect(mocks.db).not.toHaveBeenCalled();
   });
   it('accepts private integration without an optional scoping flag', async () => {
     mocks.session.mockResolvedValue({ data: { user: null } });

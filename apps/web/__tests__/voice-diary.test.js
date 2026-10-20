@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  privilegedAuth: vi.fn(),
+  ownerAdmin: vi.fn(),
   getOwnerTimezone: vi.fn(),
   getServiceSupabase: vi.fn(),
 }));
 
 vi.mock("../app/api/lib/auth/integration-auth.js", () => ({
-  privilegedAuth: mocks.privilegedAuth,
+  ownerAdmin: mocks.ownerAdmin,
 }));
 vi.mock("../app/api/lib/user-settings.js", () => ({
   getOwnerTimezone: mocks.getOwnerTimezone,
@@ -37,7 +37,7 @@ function clientWith(error = null) {
 describe("POST /api/voice-diary", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.privilegedAuth.mockResolvedValue(true);
+    mocks.ownerAdmin.mockResolvedValue({ ok: true, status: 200 });
     mocks.getOwnerTimezone.mockResolvedValue("Asia/Shanghai");
     mocks.getServiceSupabase.mockReturnValue(clientWith());
   });

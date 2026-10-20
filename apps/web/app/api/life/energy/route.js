@@ -5,10 +5,12 @@
 //
 // Greenfield 模块：无 LOCAL_FIRST_CANONICAL 门（那是 legacy 迁移的保护），
 // 私人 Life OS 数据只接受 owner session 或私有集成令牌。
+// Auth: ownerAdmin (lib/notion adminGate), then resolveUserOrReject for the acting user — 401 unresolved, 409 on a
+// session/credential conflict, no owner fallback (P0-b2).
 
 import { NextResponse } from "next/server";
-import { auth, unauthorized } from "../../lib/notion";
-import { resolveUserIdOrOwner } from "../../lib/auth/resolve-user.js";
+import { adminGate, unauthorized } from "../../lib/notion";
+import { resolveUserOrReject, rejectResolution } from "../../lib/auth/resolve-user.js";
 import { recordAudit } from "../../lib/audit.js";
 import {
   listEnergyEntries,
@@ -25,9 +27,13 @@ function errResponse(err) {
 }
 
 export async function GET(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
+  const resolved = await resolveUserOrReject(request);
+  const refused = rejectResolution(resolved, unauthorized);
+  if (refused) return refused;
+  const { userId } = resolved;
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     const { searchParams } = new URL(request.url);
     const entries = await listEnergyEntries(
       {
@@ -44,13 +50,17 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
   let body;
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
+  const resolved = await resolveUserOrReject(request);
+  const refused = rejectResolution(resolved, unauthorized);
+  if (refused) return refused;
+  const { userId } = resolved;
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     const entry = await upsertEnergyEntry(body, { userId });
     await recordAudit({ userId, event: "energy.upserted", payload: { id: entry.id, date: entry.date, kind: entry.kind } });
     return NextResponse.json(entry, { status: 201 });
@@ -60,9 +70,13 @@ export async function POST(request) {
 }
 
 export async function DELETE(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
+  const resolved = await resolveUserOrReject(request);
+  const refused = rejectResolution(resolved, unauthorized);
+  if (refused) return refused;
+  const { userId } = resolved;
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     const { searchParams } = new URL(request.url);
     const id = searchParams.get("id");
     const out = await deleteEnergyEntry(id, { userId });

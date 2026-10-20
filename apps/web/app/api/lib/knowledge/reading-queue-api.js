@@ -41,11 +41,11 @@ export function createReadingQueueHandler({
   enabled = knowledgeReaderEnabled, resolveUser = resolveAuthorizedUser, getDatabase = getServiceSupabase,
 } = {}) {
   return async request => {
-    if (!enabled()) return readerError('NOT_FOUND', 404);
+    if (!(await enabled())) return readerError('NOT_FOUND', 404);
     try {
       const { userId } = await resolveUser(request);
       if (!userId) return readerError('UNAUTHORIZED', 401);
-      if (!enabled(userId)) return readerError('NOT_FOUND', 404);
+      if (!(await enabled(userId))) return readerError('NOT_FOUND', 404);
       const params = new URL(request.url).searchParams;
       if ([...params.keys()].some(key => !['scope', 'limit', 'cursor'].includes(key) || params.getAll(key).length !== 1)) return readerError('INVALID_QUERY', 400);
       if (params.has('scope') && params.get('scope') !== 'collection') return readerError('INVALID_SCOPE', 400);

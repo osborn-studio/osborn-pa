@@ -7,7 +7,14 @@
 // definition — routes on this gate must stay unprivileged, revocable
 // capture entry points (canonical ingest only).
 //
-// Privileged tier (privilegedAuth): accepts only the private
+// Owner-admin tier (ownerAdmin, second-user design §3.2 "保持 ownerAdmin"): the owner-only
+// routes. Accepts the private INTEGRATION_TOKEN bearer, the registered
+// `service_principal:owner_integration` bearer, or a browser session — and for both resolved
+// principals the user must hold profiles.role = 'admin' (§3.1 "admin 引导": the role decides, not
+// OWNER_USER_ID). Returns { ok, status, error } so routes answer 401 (no principal) or 403
+// (a principal that is not an admin) without re-deriving either.
+//
+// Privileged tier (privilegedAuth, @deprecated): accepts only the private
 // INTEGRATION_TOKEN, its registered successor (a `service_principal` of kind
 // `owner_integration` whose tenant scope is the owner — second-user design
 // §3.2 "legacy 凭据的处置", P0-c) or an authenticated Supabase session. The
@@ -74,7 +81,66 @@ export function privilegedBearerAuth(request) {
 /** The native principal kinds the privileged gate accepts besides the owner session. */
 export const PRIVILEGED_PRINCIPALS = Object.freeze({ service_principal: Object.freeze(["owner_integration"]) });
 
+async function defaultServiceSupabase() {
+  return (await import("../knowledge/supabase.js")).getServiceSupabase();
+}
+
+/** The native principal kinds ownerAdmin accepts besides the session. */
+export const OWNER_ADMIN_PRINCIPALS = PRIVILEGED_PRINCIPALS;
+
+const allow = (via, userId = null) => ({ ok: true, status: 200, via, userId });
+const deny = (status) => ({ ok: false, status, error: status === 401 ? "Unauthorized" : "Forbidden" });
+
+/** profiles.role = 'admin' for this user, read through the service client. Every failure is false. */
+async function isAdminUser(userId, getServiceSupabaseImpl) {
+  try {
+    const db = await getServiceSupabaseImpl();
+    const { data, error } = (await db.from("profiles").select("role").eq("id", userId).maybeSingle()) ?? {};
+    return !error && data?.role === "admin";
+  } catch {
+    return false;
+  }
+}
+
 /**
+ * Owner-admin gate for the owner-only routes (inbox, Notion, vault, portal-*, voice-*, …).
+ * - private INTEGRATION_TOKEN bearer → allowed (server-to-server, no user lookup);
+ * - session or service_principal:owner_integration → allowed only when profiles.role = 'admin';
+ * - no principal (anonymous, public inbox token, cron secret, unknown bearer) → 401;
+ * - any other principal (non-admin, personal api_token, session/credential conflict) → 403.
+ * The public inbox token and CRON_SECRET are disabled in resolution, so they never name a user here.
+ * @returns {Promise<{ ok: true, status: 200, via: string, userId: string|null } | { ok: false, status: 401|403, error: string }>}
+ */
+export async function ownerAdmin(request, deps = {}) {
+  if (privilegedBearerAuth(request)) return allow("integration_token");
+  const {
+    resolveAuthorizedUserImpl = resolveAuthorizedUser,
+    getServiceSupabaseImpl = defaultServiceSupabase,
+    ...resolverDeps
+  } = deps;
+  let resolved;
+  try {
+    resolved = await resolveAuthorizedUserImpl(request, {
+      ...resolverDeps,
+      getServiceSupabaseImpl,
+      inboxToken: null,
+      integrationToken: null,
+      cronSecret: null,
+      principals: OWNER_ADMIN_PRINCIPALS,
+    });
+  } catch {
+    return deny(401);
+  }
+  if (resolved?.error) return deny(403);
+  const { userId, source } = resolved ?? {};
+  if (!userId) return deny(401);
+  if (source !== "session" && source !== "service_principal") return deny(403);
+  return (await isAdminUser(userId, getServiceSupabaseImpl)) ? allow(source, userId) : deny(403);
+}
+
+/**
+ * @deprecated Use ownerAdmin (owner-only routes) or the grant-based route-auth helper (user routes).
+ * Kept only while the grant-based user routes are converted (P0-b2-A).
  * Privileged gate: private INTEGRATION_TOKEN bearer, the registered
  * `service_principal:owner_integration` bearer (resolved through the
  * credential tables to the owner), or the configured owner Supabase session.

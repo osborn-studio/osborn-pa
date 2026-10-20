@@ -2,10 +2,12 @@
 // POST /api/knowledge-translate { id }
 // Streams progress, then returns the validated persisted artifact.
 // Auth: concrete session user or private integration principal; no owner fallback.
+// Access: the `translate` feature grant (second-user design §3.1/§3.2); the owner passes by grant.
 
 import { readTranslationStream, parseCompleteTranslations } from "../lib/knowledge/translation-stream.js";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
 import { resolveAuthorizedUser } from "../lib/auth/resolve-user.js";
+import { featureGranted } from "../lib/auth/feature-flag.js";
 import { MAX_SOURCE_BYTES, MAX_ARTIFACT_BYTES, UUID, TRANSLATION_BATCH_SIZE, translationContract, recipeForContract,
   artifactMatches, translationPromptHash, rpcFailure, byteLength, translationError, translationPreflight, readTranslationRequest } from "../lib/knowledge/translation-artifacts.js";
 import { resolveTask, complete } from "../lib/llm/client.js";
@@ -60,7 +62,8 @@ export function parseNumberedTranslations(rawTranslation, expectedCount) {
 
 export async function POST(request) {
   const { userId } = await resolveAuthorizedUser(request);
-  if (!userId || !UUID.test(userId) || !process.env.OWNER_USER_ID || userId !== process.env.OWNER_USER_ID) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (!userId || !UUID.test(userId)) return Response.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await featureGranted("translate", userId))) return Response.json({ error: "Forbidden" }, { status: 403 });
   let id, source, sb, snapshot, contract;
   try {
     id = await readTranslationRequest(request);

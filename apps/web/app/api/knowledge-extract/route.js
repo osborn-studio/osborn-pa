@@ -4,15 +4,16 @@
 // Returns: { title, content }
 
 import { NextResponse } from "next/server";
-import { privilegedAuth } from "../lib/auth/integration-auth.js";
+import { ownerAdmin } from "../lib/auth/integration-auth.js";
 
 async function auth(request) {
-  return privilegedAuth(request);
+  return ownerAdmin(request);
 }
 
 export async function POST(request) {
-  if (!(await auth(request))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const gate = await auth(request);
+  if (!gate.ok) {
+    return NextResponse.json({ error: gate.error }, { status: gate.status });
   }
 
   let body;

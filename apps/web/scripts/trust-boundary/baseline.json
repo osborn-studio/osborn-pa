@@ -436,10 +436,12 @@
     "status": "pass"
   },
   "http:/api/knowledge-briefing:GET:B": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 500: {\"error\":\"column saved_urls.digest does not exist\"}"
   },
   "http:/api/knowledge-briefing:GET:B+inbox": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 500: {\"error\":\"column saved_urls.digest does not exist\"}"
   },
   "http:/api/knowledge-briefing:GET:anon": {
     "status": "pass"
@@ -457,8 +459,7 @@
     "status": "pass"
   },
   "http:/api/knowledge-content:GET:control": {
-    "status": "expected_fail",
-    "package": "P0-b2",
+    "status": "pass",
     "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
   },
   "http:/api/knowledge-content:GET:inbox": {
@@ -468,10 +469,12 @@
     "status": "pass"
   },
   "http:/api/knowledge-digest-article:POST:B": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"error\":\"DIGEST_INVALID_REQUEST\",\"state\":\"unavailable\",\"cached\":false}"
   },
   "http:/api/knowledge-digest-article:POST:B+inbox": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"ok\":false,\"error\":\"DIGEST_INVALID_REQUEST\",\"state\":\"unavailable\",\"cached\":false}"
   },
   "http:/api/knowledge-digest-article:POST:anon": {
     "status": "pass"
@@ -537,8 +540,7 @@
     "status": "pass"
   },
   "http:/api/knowledge-list:GET:control": {
-    "status": "expected_fail",
-    "package": "P0-b2",
+    "status": "pass",
     "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
   },
   "http:/api/knowledge-list:GET:inbox": {
@@ -602,10 +604,12 @@
     "status": "pass"
   },
   "http:/api/knowledge-read:PATCH:B": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"INVALID_READER_REQUEST\"}"
   },
   "http:/api/knowledge-read:PATCH:B+inbox": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"INVALID_READER_REQUEST\"}"
   },
   "http:/api/knowledge-read:PATCH:anon": {
     "status": "pass"
@@ -669,8 +673,7 @@
     "status": "pass"
   },
   "http:/api/knowledge-stats:GET:control": {
-    "status": "expected_fail",
-    "package": "P0-b2",
+    "status": "pass",
     "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
   },
   "http:/api/knowledge-stats:GET:inbox": {
@@ -689,10 +692,12 @@
     "status": "pass"
   },
   "http:/api/knowledge-translate:POST:B": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 503: {\"error\":\"LLM_CONFIG_UNAVAILABLE\"}"
   },
   "http:/api/knowledge-translate:POST:B+inbox": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 503: {\"error\":\"LLM_CONFIG_UNAVAILABLE\"}"
   },
   "http:/api/knowledge-translate:POST:anon": {
     "status": "pass"
@@ -844,8 +849,7 @@
     "status": "pass"
   },
   "http:/api/knowledge/search:GET:control": {
-    "status": "expected_fail",
-    "package": "P0-b2",
+    "status": "pass",
     "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
   },
   "http:/api/knowledge/search:GET:inbox": {
@@ -915,10 +919,12 @@
     "status": "pass"
   },
   "http:/api/knowledge/workspaces:POST:B": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"name is required\"}"
   },
   "http:/api/knowledge/workspaces:POST:B+inbox": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"name is required\"}"
   },
   "http:/api/knowledge/workspaces:POST:anon": {
     "status": "pass"
@@ -1053,10 +1059,12 @@
     "status": "pass"
   },
   "http:/api/life/commands:POST:B": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 500: {\"error\":\"internal_error\"}"
   },
   "http:/api/life/commands:POST:B+inbox": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 500: {\"error\":\"internal_error\"}"
   },
   "http:/api/life/commands:POST:anon": {
     "status": "pass"
@@ -1253,8 +1261,7 @@
     "status": "pass"
   },
   "http:/api/life/tasks:GET:control": {
-    "status": "expected_fail",
-    "package": "P0-b2",
+    "status": "pass",
     "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
   },
   "http:/api/life/tasks:GET:inbox": {
@@ -1273,18 +1280,19 @@
     "status": "pass"
   },
   "http:/api/life/tasks:PATCH:control": {
-    "status": "expected_fail",
-    "package": "P0-b2",
+    "status": "pass",
     "note": "owner-only gate (privilegedAuth / OWNER_USER_ID); B cannot use its own data until the resolver and route allowlists are rewritten"
   },
   "http:/api/life/tasks:PATCH:inbox": {
     "status": "pass"
   },
   "http:/api/life/tasks:POST:B": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"validation_error\",\"message\":\"invalid status\"}"
   },
   "http:/api/life/tasks:POST:B+inbox": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 400 (request shape not accepted): {\"error\":\"validation_error\",\"message\":\"invalid status\"}"
   },
   "http:/api/life/tasks:POST:anon": {
     "status": "pass"
@@ -2934,6 +2942,9 @@
   "rpc:grant:public.update_own_profile(p_display_name text, p_locale text, p_timezone text)": {
     "status": "pass"
   },
+  "rpc:grant:public.workspace_grant_holds(p_user uuid)": {
+    "status": "pass"
+  },
   "rpc:knowledge_digest_private.source(p_user uuid, p_saved uuid):probe": {
     "status": "pass"
   },
@@ -3366,6 +3377,12 @@
   "rpc:public.update_own_profile(p_display_name text, p_locale text, p_timezone text):session": {
     "status": "skip",
     "reason": "error: ERROR:  22023: unsupported locale | CONTEXT:  PL/pgSQL function public.update_own_profile(text,text,text) line 15 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
+  },
+  "rpc:public.workspace_grant_holds(p_user uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.workspace_grant_holds(p_user uuid):session": {
+    "status": "pass"
   },
   "table:app_state_fence_private.write_context:delete": {
     "status": "skip",

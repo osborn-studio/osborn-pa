@@ -1,25 +1,31 @@
 // app/api/life/goals/route.js
 // Phase C canonical Goal route — Supabase-backed.
 // Uses the same canonical-goals service as /api/notion-goals (shim).
+// Auth: ownerAdmin (lib/notion adminGate), then resolveUserOrReject for the acting user — 401 unresolved, 409 on a
+// session/credential conflict, no owner fallback (P0-b2).
 //
 // Returns 503 until LOCAL_FIRST_CANONICAL=enabled, so the previous
 // 503 contract for clients pointing here is preserved.
 
 import { NextResponse } from "next/server";
-import { auth, unauthorized } from "../../lib/notion";
+import { adminGate, unauthorized } from "../../lib/notion";
 import {
   listGoals,
   createGoal,
   updateGoal,
 } from "../../lib/services/canonical-goals.js";
 import { isCanonicalEnabled, canonicalDisabledResponse } from "../_canonical-flag.js";
-import { resolveUserIdOrOwner, buildScope } from "../../lib/auth/resolve-user.js";
+import { resolveUserOrReject, rejectResolution, buildScope } from "../../lib/auth/resolve-user.js";
 
 export async function GET(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
+  const resolved = await resolveUserOrReject(request);
+  const refused = rejectResolution(resolved, unauthorized);
+  if (refused) return refused;
+  const { userId } = resolved;
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     return NextResponse.json(await listGoals(buildScope({ userId })));
   } catch (err) {
     return NextResponse.json({ error: "internal_error", message: err.message }, { status: 500 });
@@ -27,14 +33,18 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   let body;
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
+  const resolved = await resolveUserOrReject(request);
+  const refused = rejectResolution(resolved, unauthorized);
+  if (refused) return refused;
+  const { userId } = resolved;
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     return NextResponse.json(await createGoal(body, buildScope({ userId })), { status: 201 });
   } catch (err) {
     return NextResponse.json(
@@ -45,7 +55,8 @@ export async function POST(request) {
 }
 
 export async function PATCH(request) {
-  if (!(await auth(request))) return unauthorized();
+  const gate = await adminGate(request);
+  if (!gate.ok) return unauthorized(gate);
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   const id = new URL(request.url).searchParams.get("id");
   if (!id) {
@@ -55,8 +66,11 @@ export async function PATCH(request) {
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
+  const resolved = await resolveUserOrReject(request);
+  const refused = rejectResolution(resolved, unauthorized);
+  if (refused) return refused;
+  const { userId } = resolved;
   try {
-    const { userId } = await resolveUserIdOrOwner(request);
     return NextResponse.json(await updateGoal(id, body, buildScope({ userId })));
   } catch (err) {
     return NextResponse.json(

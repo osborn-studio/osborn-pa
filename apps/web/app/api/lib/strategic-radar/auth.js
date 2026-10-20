@@ -1,7 +1,8 @@
 // app/api/lib/strategic-radar/auth.js — auth helpers for the strategic radar
 // (design doc §4; gap report P4; security ruling 2026-07-11). Two distinct
-// gates, deliberately NOT the shared resolveUserIdOrOwner owner fallback —
-// and deliberately stricter than the rest of the app:
+// gates, deliberately NOT the shared resolveUserOrReject chain (which also
+// accepts the inbox token and the cron secret) — and deliberately stricter
+// than the rest of the app:
 //
 //   • sessionAuth() — for the browser routes (current/history/decisions and
 //     the browser channel of run). SESSION-ONLY: it calls resolveUserId with
