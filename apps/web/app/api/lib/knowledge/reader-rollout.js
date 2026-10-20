@@ -11,6 +11,7 @@ const canonicalId = value => typeof value === 'string' && UUID.test(value) ? val
 // Calling without an identity checks whether the route shell exists (the flag is not switched
 // off). Every private handler MUST repeat this check with the server-authenticated user.
 export async function knowledgeReaderEnabled(userId) {
+  // KNOWLEDGE_READER_V2 has grant_fallback: unset/empty keeps the shell and lets the grant decide.
   if (!flagUnset('KNOWLEDGE_READER_V2') && !flagMode('KNOWLEDGE_READER_V2')) return false;
   if (userId === undefined) return true;
   if (!canonicalId(userId)) return false;

@@ -7,14 +7,16 @@
 //                       (public.has_feature via feature-grant.js);
 //   value 'on'        → only for flags with `devOn`, and only when NODE_ENV is development/test:
 //                       every authenticated user passes (kept from knowledge/reader-rollout.js);
-//   unset or empty    → the grant decides: has_feature(userId, flag's feature). §3.1: feature_grant
-//                       is the source of truth and the env values are a compatibility layer
-//                       (production sets no KNOWLEDGE_* variables; the owner holds all 18 grants);
+//   unset or empty    → nobody passes, unless the flag opts in with `grant_fallback: true`: then
+//                       the grant decides, has_feature(userId, flag's feature) (§3.1: feature_grant
+//                       is the source of truth). Only KNOWLEDGE_READER_V2 opts in (production sets
+//                       no KNOWLEDGE_* variables and the owner must keep reading); KNOWLEDGE_DIGEST_V2
+//                       unset stays "generation off" because it spends money, and BRAIN_* unset
+//                       stays off (coordinator decision 2026-10-20);
 //   anything else     → nobody passes ('off' and typos stay a kill switch).
-// has_feature is queried only in allowlist and unset modes; with 'owner' the answers are exactly
-// what the former `process.env.<FLAG> === 'owner'` checks gave for the owner.
-// flagMode() still returns null for an unset flag: deployment-wide "is this on?" checks (crons,
-// brain-cloud/http.js) are unchanged; only the per-user featureEnabled falls back to the grant.
+// has_feature is queried only in allowlist mode and (grant_fallback flags) unset mode; with 'owner'
+// the answers are exactly what the former `process.env.<FLAG> === 'owner'` checks gave for the owner.
+// flagMode() returns null for an unset flag: deployment-wide "is this on?" checks are unchanged.
 //
 // Features with no flag (§3.1 `translate`, `digest`, ...) are checked with `featureGranted`: the
 // grant is the only authority, so the owner passes because the owner holds the grant (P0-a
@@ -36,7 +38,7 @@ export const FEATURES = Object.freeze([
 /**
  * Flag → §3.1 feature name. `on` is the value that means owner-only when it is not 'owner';
  * `allowlist` names the env UUID list when it is not `<FLAG>_ALLOWLIST`; `devOn` accepts 'on' in
- * development/test only.
+ * development/test only; `grant_fallback` lets an unset/empty value defer to the feature grant.
  */
 export const FEATURE_FLAGS = Object.freeze({
   BRAIN_MACHINE_ENABLED: { feature: 'brain_machine' },
@@ -50,7 +52,7 @@ export const FEATURE_FLAGS = Object.freeze({
   BRAIN_JEV_GRANTS_ENABLED: { feature: 'brain_jev_grants' },
   KNOWLEDGE_DIGEST_V2: { feature: 'knowledge_digest' },
   // Already owner|allowlist before P0-b (knowledge/reader-rollout.js reads the same definition).
-  KNOWLEDGE_READER_V2: { feature: 'knowledge_reader', allowlist: 'KNOWLEDGE_READER_ALLOWLIST', devOn: true },
+  KNOWLEDGE_READER_V2: { feature: 'knowledge_reader', allowlist: 'KNOWLEDGE_READER_ALLOWLIST', devOn: true, grant_fallback: true },
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -67,7 +69,7 @@ export function flagMode(flag, env = process.env) {
   return null;
 }
 
-/** True when a known flag has no value (unset or empty): the per-user decision is the grant. */
+/** True when a known flag has no value (unset or empty). */
 export function flagUnset(flag, env = process.env) {
   if (!FEATURE_FLAGS[flag]) return false;
   const value = env?.[flag];
@@ -118,7 +120,7 @@ export async function featureEnabled(flag, userId, env = process.env, deps = {})
   const def = FEATURE_FLAGS[flag];
   const id = canonical(userId);
   if (!def || !id) return false;
-  if (flagUnset(flag, env)) return lookup(id, def.feature, deps);
+  if (flagUnset(flag, env)) return def.grant_fallback === true ? lookup(id, def.feature, deps) : false;
   const mode = flagMode(flag, env);
   if (mode === 'on') return true;
   if (mode === 'owner') return id === canonical(env?.OWNER_USER_ID);
