@@ -88,6 +88,8 @@ jobs:
         run: node apps/web/scripts/test-app-state-operation-receipts-db.mjs
       - name: PostgreSQL app-state legacy writer fence
         run: node apps/web/scripts/test-app-state-write-fence-db.mjs
+      - name: Owner defaults dropped (P0-h)
+        run: node apps/web/scripts/test-owner-defaults-db.mjs
       - name: PostgreSQL unchanged receipts after writer fence migration
         env:
           PA_TEST_APP_STATE_WRITE_FENCE: "1"
