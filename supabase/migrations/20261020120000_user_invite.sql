@@ -27,10 +27,11 @@
 --                                  migration rebuilds the plan with DELETE + INSERT on every application,
 --                                  which would silently drop a plan row added here, while exclusions upsert.
 -- Business refusals return {ok:false, code}: INVITE_EXISTS, INVITE_EMAIL_EXISTS, INVITE_ACCEPTED,
--- INVITE_REVOKED, NOT_FOUND, PASSWORD_NOT_SET. Invalid input raises INVALID_INPUT (22023); authorization ACCESS_* (42501).
--- Idempotent: once the wrapper pairs exist the function block is a no-op (a plain CREATE OR REPLACE would
--- overwrite a wrapper with its implementation), except invite_mark_accepted, whose implementation behind the
--- wrapper is replaced in place so a re-application installs its current body. Rollback: supabase/rollbacks/20261020120000_user_invite.sql.
+-- INVITE_REVOKED, NOT_FOUND, PASSWORD_NOT_SET, ACCOUNT_ACTIVE (resend/revoke of a consumed invite whose
+-- account already has a password: the invite is reconciled to accepted, and grants are never stripped).
+-- admin_invite_list reconciles the same way, so acceptance does not depend on the browser. Invalid input raises INVALID_INPUT (22023); authorization ACCESS_* (42501).
+-- Idempotent: once the wrapper pairs exist a re-application replaces only the implementations behind them
+-- (account_erase_inner.*); a plain CREATE OR REPLACE in public would overwrite a wrapper with its body. Rollback: supabase/rollbacks/20261020120000_user_invite.sql.
 BEGIN;
 DO $pre$
 BEGIN
@@ -115,47 +116,11 @@ DO $m$
 DECLARE
   v_fns constant text[] := ARRAY['admin_invite_create(uuid,text,jsonb)', 'admin_invite_resend(uuid,uuid)',
     'admin_invite_revoke(uuid,uuid)', 'admin_invite_list(uuid)', 'invite_mark_accepted(uuid)'];
-  v_inner integer;
-  f text;
-  -- invite_mark_accepted, created in public on first application and replaced behind its wrapper after.
-  v_accept constant text := $f$
-    CREATE OR REPLACE FUNCTION %I.invite_mark_accepted(p_user uuid)
-    RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '2s' AS $b$
-    DECLARE
-      r public.user_invite;
-    BEGIN
-      IF p_user IS NULL THEN RAISE EXCEPTION 'INVALID_INPUT' USING errcode = '22023'; END IF;
-      SELECT * INTO r FROM public.user_invite i WHERE i.created_user_id = p_user
-       ORDER BY i.invited_at DESC, i.id LIMIT 1 FOR UPDATE;
-      IF r.id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
-      IF r.status = 'revoked' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVITE_REVOKED'); END IF;
-      IF r.status = 'accepted' THEN
-        RETURN jsonb_build_object('ok', true, 'status', r.status, 'accepted_at', r.accepted_at, 'already', true);
-      END IF;
-      -- Onboarding ends with a password, not with the invite-link session.
-      IF NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = p_user AND coalesce(u.encrypted_password, '') <> '') THEN
-        RETURN jsonb_build_object('ok', false, 'code', 'PASSWORD_NOT_SET');
-      END IF;
-      UPDATE public.user_invite SET status = 'accepted', accepted_at = now() WHERE id = r.id RETURNING * INTO r;
-      INSERT INTO public.audit_log (user_id, event, payload)
-        VALUES (p_user, 'invite.accepted', jsonb_build_object('invite_id', r.id));
-      RETURN jsonb_build_object('ok', true, 'status', r.status, 'accepted_at', r.accepted_at, 'already', false);
-    END $b$
-  $f$;
-BEGIN
-  SELECT count(*) INTO v_inner FROM unnest(v_fns) x WHERE to_regprocedure('account_erase_inner.' || x) IS NOT NULL;
-  IF v_inner = cardinality(v_fns) THEN
-    EXECUTE format(v_accept, 'account_erase_inner');
-    RAISE NOTICE 'user_invite RPCs already installed behind their deletion-hold wrappers; refreshed invite_mark_accepted only';
-    RETURN;
-  END IF;
-  IF v_inner > 0 THEN RAISE EXCEPTION 'USER_INVITE_PARTIALLY_WRAPPED'; END IF;
-  FOREACH f IN ARRAY v_fns LOOP
-    IF to_regprocedure('public.' || f) IS NOT NULL THEN RAISE EXCEPTION 'USER_INVITE_UNWRAPPED_FUNCTION_PRESENT %', f; END IF;
-  END LOOP;
-
-  EXECUTE $f$
-    CREATE FUNCTION public.admin_invite_create(p_actor uuid, p_email text, p_grants jsonb)
+  -- Implementations, in v_fns order, with %I = the schema: public on first application (then wrapped), and
+  -- account_erase_inner (behind the existing wrappers) on every re-application, so the current bodies land.
+  v_src constant text[] := ARRAY[
+    $f$
+    CREATE OR REPLACE FUNCTION %I.admin_invite_create(p_actor uuid, p_email text, p_grants jsonb)
     RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '2s' AS $b$
     DECLARE
       v_actor uuid := public.access_admin_actor(p_actor);
@@ -194,10 +159,9 @@ BEGIN
         'invited_at', r.invited_at, 'expires_at', r.expires_at, 'user_created_at', r.user_created_at,
         'accepted_at', r.accepted_at, 'grants', r.grants));
     END $b$
-  $f$;
-
-  EXECUTE $f$
-    CREATE FUNCTION public.admin_invite_resend(p_actor uuid, p_invite uuid)
+    $f$,
+    $f$
+    CREATE OR REPLACE FUNCTION %I.admin_invite_resend(p_actor uuid, p_invite uuid)
     RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '2s' AS $b$
     DECLARE
       v_actor uuid := public.access_admin_actor(p_actor);
@@ -214,6 +178,13 @@ BEGIN
       IF r.created_user_id IS NOT NULL THEN PERFORM account_erase_inner.hold(r.created_user_id); END IF;
       IF r.status = 'accepted' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVITE_ACCEPTED'); END IF;
       IF r.status = 'revoked' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVITE_REVOKED'); END IF;
+      IF r.created_user_id IS NOT NULL AND EXISTS (SELECT 1 FROM auth.users u WHERE u.id = r.created_user_id AND coalesce(u.encrypted_password, '') <> '') THEN
+        -- The account already has a password: onboarding is over even if the browser never reported it.
+        UPDATE public.user_invite SET status = 'accepted', accepted_at = now() WHERE id = r.id;
+        INSERT INTO public.audit_log (user_id, event, payload)
+          VALUES (r.created_user_id, 'invite.accepted', jsonb_build_object('invite_id', r.id, 'reconciled', true));
+        RETURN jsonb_build_object('ok', false, 'code', 'ACCOUNT_ACTIVE');
+      END IF;
       -- An account that exists without having consumed this invite never receives its grants.
       IF r.created_user_id IS NULL AND EXISTS (SELECT 1 FROM auth.users u WHERE lower(btrim(u.email)) = r.email) THEN
         RETURN jsonb_build_object('ok', false, 'code', 'INVITE_EMAIL_EXISTS');
@@ -233,10 +204,9 @@ BEGIN
         'invited_at', r.invited_at, 'expires_at', r.expires_at, 'user_created_at', r.user_created_at,
         'accepted_at', r.accepted_at, 'grants', r.grants));
     END $b$
-  $f$;
-
-  EXECUTE $f$
-    CREATE FUNCTION public.admin_invite_revoke(p_actor uuid, p_invite uuid)
+    $f$,
+    $f$
+    CREATE OR REPLACE FUNCTION %I.admin_invite_revoke(p_actor uuid, p_invite uuid)
     RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '2s' AS $b$
     DECLARE
       v_actor uuid := public.access_admin_actor(p_actor);
@@ -246,6 +216,14 @@ BEGIN
       SELECT * INTO r FROM public.user_invite i WHERE i.id = p_invite FOR UPDATE;
       IF r.id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
       IF r.status = 'accepted' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVITE_ACCEPTED'); END IF;
+      -- Safety net: never strip an onboarded account, even if its acceptance was not recorded.
+      IF r.status <> 'revoked' AND r.created_user_id IS NOT NULL AND EXISTS (SELECT 1 FROM auth.users u WHERE u.id = r.created_user_id AND coalesce(u.encrypted_password, '') <> '') THEN
+        -- The account already has a password: onboarding is over even if the browser never reported it.
+        UPDATE public.user_invite SET status = 'accepted', accepted_at = now() WHERE id = r.id;
+        INSERT INTO public.audit_log (user_id, event, payload)
+          VALUES (r.created_user_id, 'invite.accepted', jsonb_build_object('invite_id', r.id, 'reconciled', true));
+        RETURN jsonb_build_object('ok', false, 'code', 'ACCOUNT_ACTIVE');
+      END IF;
       IF r.status <> 'revoked' THEN
         -- A created-but-unaccepted account keeps existing (removal is the account-deletion flow) but loses
         -- every grant, so it can never reach a feature even if the link is still used.
@@ -261,14 +239,22 @@ BEGIN
         'invited_at', r.invited_at, 'expires_at', r.expires_at, 'user_created_at', r.user_created_at,
         'accepted_at', r.accepted_at, 'grants', r.grants));
     END $b$
-  $f$;
-
-  EXECUTE $f$
-    CREATE FUNCTION public.admin_invite_list(p_actor uuid)
+    $f$,
+    $f$
+    CREATE OR REPLACE FUNCTION %I.admin_invite_list(p_actor uuid)
     RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '2s' AS $b$
     DECLARE
       v_actor uuid := public.access_admin_actor(p_actor);
     BEGIN
+      -- Server-side reconciliation: a consumed invite whose account has a password is accepted, whatever the
+      -- browser reported (the set-password page's accept call is not the only path to a durable state).
+      WITH done AS (
+        UPDATE public.user_invite i SET status = 'accepted', accepted_at = now()
+          FROM auth.users u
+         WHERE i.status IN ('created', 'expired') AND i.created_user_id = u.id AND coalesce(u.encrypted_password, '') <> ''
+        RETURNING i.id, i.created_user_id)
+      INSERT INTO public.audit_log (user_id, event, payload)
+        SELECT d.created_user_id, 'invite.accepted', jsonb_build_object('invite_id', d.id, 'reconciled', true) FROM done d;
       UPDATE public.user_invite SET status = 'expired' WHERE status IN ('pending', 'created') AND expires_at <= now();
       RETURN jsonb_build_object('ok', true, 'invites', coalesce((
         SELECT jsonb_agg(jsonb_build_object('id', r.id, 'email', r.email, 'status', r.status,
@@ -276,9 +262,47 @@ BEGIN
                  'accepted_at', r.accepted_at, 'grants', r.grants) ORDER BY r.invited_at DESC, r.id)
           FROM (SELECT * FROM public.user_invite ORDER BY invited_at DESC, id LIMIT 200) r), '[]'::jsonb));
     END $b$
-  $f$;
-
-  EXECUTE format(v_accept, 'public');
+    $f$,
+    $f$
+    CREATE OR REPLACE FUNCTION %I.invite_mark_accepted(p_user uuid)
+    RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '2s' AS $b$
+    DECLARE
+      r public.user_invite;
+    BEGIN
+      IF p_user IS NULL THEN RAISE EXCEPTION 'INVALID_INPUT' USING errcode = '22023'; END IF;
+      SELECT * INTO r FROM public.user_invite i WHERE i.created_user_id = p_user
+       ORDER BY i.invited_at DESC, i.id LIMIT 1 FOR UPDATE;
+      IF r.id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+      IF r.status = 'revoked' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVITE_REVOKED'); END IF;
+      IF r.status = 'accepted' THEN
+        RETURN jsonb_build_object('ok', true, 'status', r.status, 'accepted_at', r.accepted_at, 'already', true);
+      END IF;
+      -- Onboarding ends with a password, not with the invite-link session.
+      IF NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = p_user AND coalesce(u.encrypted_password, '') <> '') THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'PASSWORD_NOT_SET');
+      END IF;
+      UPDATE public.user_invite SET status = 'accepted', accepted_at = now() WHERE id = r.id RETURNING * INTO r;
+      INSERT INTO public.audit_log (user_id, event, payload)
+        VALUES (p_user, 'invite.accepted', jsonb_build_object('invite_id', r.id));
+      RETURN jsonb_build_object('ok', true, 'status', r.status, 'accepted_at', r.accepted_at, 'already', false);
+    END $b$
+    $f$
+  ];
+  v_inner integer;
+  f text;
+  t text;
+BEGIN
+  SELECT count(*) INTO v_inner FROM unnest(v_fns) x WHERE to_regprocedure('account_erase_inner.' || x) IS NOT NULL;
+  IF v_inner = cardinality(v_fns) THEN
+    FOREACH t IN ARRAY v_src LOOP EXECUTE format(t, 'account_erase_inner'); END LOOP;
+    RAISE NOTICE 'user_invite RPCs already installed behind their deletion-hold wrappers; implementations refreshed';
+    RETURN;
+  END IF;
+  IF v_inner > 0 THEN RAISE EXCEPTION 'USER_INVITE_PARTIALLY_WRAPPED'; END IF;
+  FOREACH f IN ARRAY v_fns LOOP
+    IF to_regprocedure('public.' || f) IS NOT NULL THEN RAISE EXCEPTION 'USER_INVITE_UNWRAPPED_FUNCTION_PRESENT %', f; END IF;
+  END LOOP;
+  FOREACH t IN ARRAY v_src LOOP EXECUTE format(t, 'public'); END LOOP;
 
   FOREACH f IN ARRAY v_fns LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION public.%s FROM PUBLIC, anon, authenticated', f);

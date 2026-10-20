@@ -53,6 +53,34 @@ describe('set-password page', () => {
     await act(async () => host.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); await flush();
     expect(fetchMock).not.toHaveBeenCalled();
   });
+  it('a failed accept shows a retryable error, never reports success, and the retry only re-sends the accept', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: false, code: 'INVITE_UNAVAILABLE' }, { status: 503 }))
+      .mockRejectedValueOnce(new Error('offline'));
+    await render();
+    const [pw, pw2] = host.querySelectorAll('input[type="password"]');
+    await setValue(pw, 'correct horse'); await setValue(pw2, 'correct horse');
+    const submit = () => act(async () => host.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    await submit(); await flush();
+    expect(host.textContent).toContain('inviteAcceptFailed');
+    expect(host.textContent).not.toContain('setPasswordDone');
+    expect(host.querySelectorAll('input[type="password"]')).toHaveLength(0);
+    expect(host.querySelector('button[type="submit"]').textContent).toBe('inviteAcceptRetry');
+    await submit(); await flush();
+    expect(host.textContent).toContain('inviteAcceptFailed');
+    await submit(); await flush();
+    expect(auth.updateUser).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(host.textContent).toContain('setPasswordDone');
+  });
+  it('a revoked invite is reported as such', async () => {
+    fetchMock.mockResolvedValueOnce(Response.json({ ok: false, code: 'INVITE_REVOKED' }, { status: 403 }));
+    await render();
+    const [pw, pw2] = host.querySelectorAll('input[type="password"]');
+    await setValue(pw, 'correct horse'); await setValue(pw2, 'correct horse');
+    await act(async () => host.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))); await flush();
+    expect(host.textContent).toContain('inviteAcceptRevoked');
+    expect(host.textContent).not.toContain('setPasswordDone');
+  });
   it('without a session the link is reported invalid and no form is shown', async () => {
     auth.getSession.mockResolvedValue({ data: { session: null } });
     await render();

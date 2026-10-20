@@ -177,6 +177,36 @@ try {
   eq(service(`SELECT public.invite_mark_accepted(${q(r2Id)})`), { ok: false, code: 'INVITE_REVOKED' }, 'a revoked invite cannot be accepted');
   fails(() => service(`SELECT public.admin_invite_revoke(${q(plain)}, ${q(r.invite.id)})`), /ACCESS_ADMIN_REQUIRED/, 'non-admin cannot revoke');
 
+  // Acceptance is durable without the browser: an account with a password is never stripped by a revoke,
+  // never re-invited, and the admin list reconciles its invite to accepted.
+  const pwd = id => db.sql(`UPDATE auth.users SET encrypted_password = 'synthetic-hash' WHERE id = ${q(id)}`);
+  const tagK = randomUUID().slice(0, 8);
+  const k = create(OWNER, `active-${tagK}@synthetic.test`);
+  const kId = addUser(`active-${tagK}@synthetic.test`);
+  pwd(kId);   // password set, but /api/invite/accept never arrived
+  eq(service(`SELECT public.admin_invite_revoke(${q(OWNER)}, ${q(k.invite.id)})`), { ok: false, code: 'ACCOUNT_ACTIVE' }, 'revoke refused for an onboarded account');
+  eq(grantsOf(kId), PHASE1.join(','), 'its grants are untouched');
+  eq(invite(k.invite.id).status, 'accepted', 'and the invite is reconciled to accepted');
+  eq(db.sql(`SELECT count(*) FROM public.audit_log WHERE user_id = ${q(kId)} AND event = 'invite.accepted' AND payload->>'reconciled' = 'true'`), '1', 'reconciliation audited');
+  const tagK2 = randomUUID().slice(0, 8);
+  const k2 = create(OWNER, `active2-${tagK2}@synthetic.test`);
+  const k2Id = addUser(`active2-${tagK2}@synthetic.test`);
+  pwd(k2Id);
+  eq(service(`SELECT public.admin_invite_resend(${q(OWNER)}, ${q(k2.invite.id)})`), { ok: false, code: 'ACCOUNT_ACTIVE' }, 'resend refused for an onboarded account');
+  eq(invite(k2.invite.id).status, 'accepted', 'resend reconciles too');
+  const tagK3 = randomUUID().slice(0, 8);
+  const k3 = create(OWNER, `active3-${tagK3}@synthetic.test`);
+  const k3Id = addUser(`active3-${tagK3}@synthetic.test`);
+  const tagK4 = randomUUID().slice(0, 8);
+  const k4 = create(OWNER, `idle-${tagK4}@synthetic.test`);
+  addUser(`idle-${tagK4}@synthetic.test`);
+  pwd(k3Id);
+  db.sql(`UPDATE public.user_invite SET expires_at = now() - interval '1 minute' WHERE id = ${q(k3.invite.id)}`);
+  const rec = service(`SELECT public.admin_invite_list(${q(OWNER)})`).invites;
+  eq(rec.find(i => i.id === k3.invite.id)?.status, 'accepted', 'list reconciles a consumed invite with a password (even past its link expiry)');
+  eq(rec.find(i => i.id === k4.invite.id)?.status, 'created', 'an account without a password stays created');
+  eq(service(`SELECT public.invite_mark_accepted(${q(k3Id)})`).already, true, 'a later accept call is a no-op');
+
   // ── 4. a failing grant write rolls the user creation back; the invite stays pending ────────────────
   const tagF = randomUUID().slice(0, 8);
   const badId = randomUUID();
@@ -198,10 +228,12 @@ try {
   // ── 5. idempotent re-apply; rollback; re-apply after rollback ─────────────────────────────────────
   // An install that predates the password check gets it on re-application (implementation behind the wrapper).
   db.sql(`CREATE OR REPLACE FUNCTION account_erase_inner.invite_mark_accepted(p_user uuid) RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $o$ SELECT '{"ok":true,"status":"accepted"}'::jsonb $o$`);
+  db.sql(`CREATE OR REPLACE FUNCTION account_erase_inner.admin_invite_revoke(p_actor uuid, p_invite uuid) RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $o$ SELECT '{"ok":true}'::jsonb $o$`);
   db.sql(migration);
   eq(db.sql(`SELECT count(*) FROM account_erase_private.wrapped WHERE public_fn::text LIKE '%invite%'`), '5', 'second application changes nothing');
   ok(db.sql(`SELECT prosrc FROM pg_proc WHERE oid = 'account_erase_inner.invite_mark_accepted(uuid)'::regprocedure`).includes('PASSWORD_NOT_SET'), 're-application installs the current invite_mark_accepted behind its wrapper');
-  ok(db.sql(`SELECT account_erase_private.wrapped_pair_ok('public.invite_mark_accepted(uuid)'::regprocedure)`) === 't', 'and the wrapper pair stays valid');
+  ok(db.sql(`SELECT prosrc FROM pg_proc WHERE oid = 'account_erase_inner.admin_invite_revoke(uuid,uuid)'::regprocedure`).includes('ACCOUNT_ACTIVE'), 're-application installs the current admin_invite_revoke too');
+  for (const fn of RPCS) ok(db.sql(`SELECT account_erase_private.wrapped_pair_ok(${q(fn)}::regprocedure)`) === 't', `${fn}: wrapper pair still valid after re-application`);
   eq(db.sql(`SELECT count(*) FROM pg_trigger WHERE tgrelid = 'auth.users'::regclass AND tgname = 'on_auth_user_profile_invite'`), '1', 'one invite trigger');
   const rb = await createDatabase(repoRoot);
   try {
