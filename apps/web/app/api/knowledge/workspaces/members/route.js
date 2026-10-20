@@ -1,10 +1,13 @@
 // app/api/knowledge/workspaces/members/route.js — add/update a workspace member.
 // POST { workspaceId, userId, role } - restricted to the workspace owner.
-// Auth: authenticatedUser + the workspaces grant (second-user design §3.2).
+// Auth: authenticatedUser + the workspaces grant (second-user design §3.2). The member being enrolled
+// must hold the workspaces grant too: addMember writes through the service role, which bypasses the
+// database fence (20261020110000_workspace_grant_fence), so the route enforces the same invariant.
+// An ungranted member (or a failed lookup: fail closed) is 403 member_not_granted.
 
 import { NextResponse } from "next/server";
 import { addMember, ROLES } from "../../../lib/knowledge/workspace-store.js";
-import { authenticatedUser, authFailure } from "../../../lib/auth/route-auth.js";
+import { authenticatedUser, authFailure, userHasFeature } from "../../../lib/auth/route-auth.js";
 import { buildScope } from "../../../lib/auth/resolve-user.js";
 
 export async function POST(request) {
@@ -16,6 +19,9 @@ export async function POST(request) {
   const { workspaceId, userId: memberId, role } = body || {};
   if (!workspaceId || !memberId) return NextResponse.json({ error: "workspaceId and userId are required" }, { status: 400 });
   if (!ROLES.includes(role)) return NextResponse.json({ error: `role must be one of ${ROLES.join(", ")}` }, { status: 400 });
+
+  const memberGranted = await userHasFeature(memberId, "workspaces").catch(() => false) === true;
+  if (!memberGranted) return NextResponse.json({ error: "member_not_granted" }, { status: 403 });
 
   const scope = buildScope({ userId });
   try {
