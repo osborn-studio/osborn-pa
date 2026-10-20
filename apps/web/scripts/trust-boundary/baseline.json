@@ -2487,9 +2487,6 @@
   "rpc:grant:public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid)": {
     "status": "pass"
   },
-  "rpc:grant:public.admin_owner_default_audit_summary()": {
-    "status": "pass"
-  },
   "rpc:grant:public.admin_principal_observation_summary()": {
     "status": "pass"
   },
@@ -2830,21 +2827,6 @@
     "status": "pass"
   },
   "rpc:grant:public.my_writable_workspace_ids()": {
-    "status": "pass"
-  },
-  "rpc:grant:public.owner_default_app_state()": {
-    "status": "pass"
-  },
-  "rpc:grant:public.owner_default_calendar_events()": {
-    "status": "pass"
-  },
-  "rpc:grant:public.owner_default_goals()": {
-    "status": "pass"
-  },
-  "rpc:grant:public.owner_default_record(p_table text)": {
-    "status": "pass"
-  },
-  "rpc:grant:public.owner_default_saved_urls()": {
     "status": "pass"
   },
   "rpc:grant:public.pa_bridge_canonical_body(p_user uuid, p_item uuid)": {
@@ -3295,18 +3277,6 @@
     "status": "pass"
   },
   "rpc:public.my_writable_workspace_ids():session": {
-    "status": "pass"
-  },
-  "rpc:public.owner_default_app_state():session": {
-    "status": "pass"
-  },
-  "rpc:public.owner_default_calendar_events():session": {
-    "status": "pass"
-  },
-  "rpc:public.owner_default_goals():session": {
-    "status": "pass"
-  },
-  "rpc:public.owner_default_saved_urls():session": {
     "status": "pass"
   },
   "rpc:public.pa_bridge_canonical_body(p_user uuid, p_item uuid):control": {
@@ -4354,12 +4324,6 @@
   "table:public.life_completion_commands:update": {
     "status": "skip",
     "reason": "skipped: no fixture row for A: ERROR:  insert or update on table \"life_completion_commands\" violates foreign key constraint \"life_completion_commands_user_id_goal_id_fkey\" | DETAIL:  Key (user_id, goal_id)=(cb77eca4-675b-44b9-be76-f8caeaad8bde, 6d046713-bb41-4a2e-ae8a-89da7ead559a) is not present in"
-  },
-  "table:public.owner_default_audit:insert_own": {
-    "status": "pass"
-  },
-  "table:public.owner_default_audit:select": {
-    "status": "pass"
   },
   "table:public.pa_brain_cursor:delete": {
     "status": "pass"

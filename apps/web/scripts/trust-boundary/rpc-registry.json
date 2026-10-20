@@ -552,10 +552,6 @@
     "audience": "authenticated",
     "reviewed": "ownerAdmin RPC; p_actor is verified against profiles.role=admin inside the function (design §3.1 admin bootstrap)"
   },
-  "public.admin_owner_default_audit_summary()": {
-    "audience": "service",
-    "reviewed": "admin read-only summary; no per-user rows, service_role only (P0-a3/P0-b1)"
-  },
   "public.admin_principal_observation_summary()": {
     "audience": "service",
     "reviewed": "admin read-only summary; no per-user rows, service_role only (P0-a3/P0-b1)"
@@ -1013,26 +1009,6 @@
   "public.my_writable_workspace_ids()": {
     "audience": "authenticated",
     "reviewed": "session helper used inside RLS policies; reads auth.uid() only"
-  },
-  "public.owner_default_app_state()": {
-    "audience": "authenticated",
-    "reviewed": "P0-a3 recording default: returns the owner id and audits the call; removed by P0-h"
-  },
-  "public.owner_default_calendar_events()": {
-    "audience": "authenticated",
-    "reviewed": "P0-a3 recording default: returns the owner id and audits the call; removed by P0-h"
-  },
-  "public.owner_default_goals()": {
-    "audience": "authenticated",
-    "reviewed": "P0-a3 recording default: returns the owner id and audits the call; removed by P0-h"
-  },
-  "public.owner_default_record(p_table text)": {
-    "audience": "service",
-    "reviewed": "P0-a3 recording default: returns the owner id and audits the call; removed by P0-h"
-  },
-  "public.owner_default_saved_urls()": {
-    "audience": "authenticated",
-    "reviewed": "P0-a3 recording default: returns the owner id and audits the call; removed by P0-h"
   },
   "public.pa_bridge_canonical_body(p_user uuid, p_item uuid)": {
     "audience": "service",
