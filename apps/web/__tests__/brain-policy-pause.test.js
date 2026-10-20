@@ -5,7 +5,7 @@ vi.mock('../app/api/lib/knowledge/supabase.js',()=>({getServiceSupabase:()=>({rp
 import {POST} from '../app/api/brain-policy-pause/route.js';
 const owner='11111111-1111-4111-8111-111111111111';
 const request=(origin='https://pa.test',action='pause')=>new Request('https://pa.test/api/brain-policy-pause',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({action,request_id:'22222222-2222-4222-8222-222222222222',reason:'owner_emergency'})});
-beforeEach(()=>{vi.stubEnv('OWNER_USER_ID',owner);resolve.mockReset();rpc.mockReset();rpc.mockResolvedValue({data:{ok:true},error:null});});
+beforeEach(()=>{vi.stubEnv('OWNER_USER_ID',owner);vi.stubEnv('BRAIN_POLICY_CONTROL_ENABLED','owner');resolve.mockReset();rpc.mockReset();rpc.mockResolvedValue({data:{ok:true},error:null});});
 it('only same-origin owner session can emergency pause without ledger configuration',async()=>{
  resolve.mockResolvedValue({userId:owner,source:'session'});expect((await POST(request())).status).toBe(200);expect(rpc).toHaveBeenCalledWith('brain_policy_access',expect.objectContaining({p_actor:owner,p_action:'pause'}));
  expect((await POST(request('https://evil.test'))).status).toBe(403);
