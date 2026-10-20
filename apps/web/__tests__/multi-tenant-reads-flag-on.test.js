@@ -50,6 +50,8 @@ vi.mock('../app/api/lib/knowledge/supabase.js', async (importOriginal) => {
   return {
     ...actual,
     getSupabase: () => spy.sb,
+    // P0-b2: knowledge-list is behind the knowledge_reader grant; the owner holds it.
+    getServiceSupabase: () => ({ rpc: async (name) => (name === 'has_feature' ? { data: true, error: null } : { data: null, error: { message: 'unexpected' } }) }),
   };
 });
 
@@ -106,12 +108,12 @@ describe('flag-ON reaches Supabase as user_id filter', () => {
   });
 });
 
-describe('flag-OFF is a passthrough (baseline)', () => {
-  it('knowledge-list does NOT filter when MULTI_TENANT_READS is off', async () => {
+describe('the retired flag no longer turns scoping off (P0-b2)', () => {
+  it('knowledge-list still filters by user_id when MULTI_TENANT_READS is off', async () => {
     process.env.MULTI_TENANT_READS = 'off';
     const { GET } = await import('../app/api/knowledge-list/route.js');
-    await GET(bearerGet('http://localhost/api/knowledge-list?page=1&limit=5'));
-    const userIdFilters = spy.eqCalls.filter(([col]) => col === 'user_id');
-    expect(userIdFilters).toEqual([]);
+    const res = await GET(bearerGet('http://localhost/api/knowledge-list?page=1&limit=5'));
+    expect(res.status).toBe(200);
+    expect(spy.eqCalls).toContainEqual(['user_id', OWNER]);
   });
 });

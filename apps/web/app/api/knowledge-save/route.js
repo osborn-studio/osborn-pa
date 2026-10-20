@@ -11,7 +11,7 @@
 import { NextResponse } from "next/server";
 import { createKnowledgeSavePayload } from "@osborn-pa/sdk";
 import { createKnowledgeService } from "../lib/runtime/composition.js";
-import { resolveUserId, resolveUserIdOrOwner, buildScope, getOwnerUserId, PRINCIPAL_CONFLICT, principalConflictError } from "../lib/auth/resolve-user.js";
+import { resolveUserId, resolveUserOrReject, buildScope, getOwnerUserId, PRINCIPAL_CONFLICT } from "../lib/auth/resolve-user.js";
 import {
   imaConnectorBearer,
   imaConnectorScopeError,
@@ -61,27 +61,29 @@ function sameOrigin(request) {
 }
 
 /**
- * Who is calling the legacy entry, or null when nobody acceptable is. A bearer request resolves
- * through the credential tables (personal clipper token, owner_integration principal) and then the
- * legacy env bearers; a request without a bearer is a browser page (/clip) and must carry a
- * same-origin Origin header with a signed-in session — cookies alone never authorize a write.
- * Throws the resolver's PRINCIPAL_CONFLICT (409) when a session and a bearer disagree.
+ * Who is calling the legacy entry: `{ caller }`, `{ caller: null }` when nobody acceptable is (401),
+ * or `{ conflict: true }` when a session and a bearer name different users (409, I9). A bearer request
+ * resolves through the credential tables (personal clipper token, owner_integration principal) and
+ * then the legacy env bearers; a request without a bearer is a browser page (/clip) and must carry a
+ * same-origin Origin header with a signed-in session — cookies alone never authorize a write. There is
+ * no owner fallback (P0-b2).
  */
 async function resolveLegacyCaller(request) {
   if (!hasBearer(request)) {
-    // Browser page: session only (no legacy env credential, no cron secret, no owner fallback —
-    // an anonymous POST must not be observed as an owner fallback), and same-origin.
+    // Browser page: session only (no legacy env credential, no cron secret), and same-origin.
     const session = await resolveUserId(request, { checkSession: true, inboxToken: null, integrationToken: null, cronSecret: null });
-    if (session.error?.code === PRINCIPAL_CONFLICT) throw principalConflictError();
-    return session.source === "session" && sameOrigin(request) ? session : null;
+    if (session.error?.code === PRINCIPAL_CONFLICT) return { conflict: true };
+    return { caller: session.source === "session" && sameOrigin(request) ? session : null };
   }
-  // The session is always checked beside a bearer (I9), independently of the read-scoping flag: an
-  // old bookmarklet on the app's own origin sends both, and they must name the same user.
-  const resolved = await resolveUserIdOrOwner(request, { principals: LEGACY_ENTRY_PRINCIPALS, checkSession: true });
-  if (resolved.source === "api_token" || resolved.source === "service_principal") return resolved;
+  // The session is always checked beside a bearer (I9): an old bookmarklet on the app's own origin
+  // sends both, and they must name the same user.
+  const resolved = await resolveUserOrReject(request, { principals: LEGACY_ENTRY_PRINCIPALS, checkSession: true });
+  if (resolved.error?.code === PRINCIPAL_CONFLICT) return { conflict: true };
+  if (resolved.error) return { caller: null };
+  if (resolved.source === "api_token" || resolved.source === "service_principal") return { caller: resolved };
   // Session first (resolver step 1) with an accepted legacy bearer on the same request: unchanged.
-  if (resolved.source === "session") return auth(request) || sameOrigin(request) ? resolved : null;
-  return auth(request) ? resolved : null;
+  if (resolved.source === "session") return { caller: auth(request) || sameOrigin(request) ? resolved : null };
+  return { caller: auth(request) ? resolved : null };
 }
 
 export async function OPTIONS() {
@@ -103,14 +105,11 @@ export async function POST(request) {
   if (imaConnector) observePrincipal(request, "legacy_ima");
   let caller = null;
   if (!imaConnector) {
-    try {
-      caller = await resolveLegacyCaller(request);
-    } catch (err) {
-      if (err?.code === PRINCIPAL_CONFLICT) {
-        return withCors(NextResponse.json({ error: "Principal conflict", code: PRINCIPAL_CONFLICT }, { status: 409 }));
-      }
-      throw err;
+    const legacy = await resolveLegacyCaller(request);
+    if (legacy.conflict) {
+      return withCors(NextResponse.json({ error: "Principal conflict", code: PRINCIPAL_CONFLICT }, { status: 409 }));
     }
+    caller = legacy.caller;
     if (!caller) return withCors(NextResponse.json({ error: "Unauthorized" }, { status: 401 }));
   }
 
@@ -140,8 +139,7 @@ export async function POST(request) {
     return withCors(NextResponse.json({ error: err.message }, { status: 400 }));
   }
 
-  // Phase 3 scoping：解析请求身份 → 写入 stamp user_id；
-  // MULTI_TENANT_READS 打开前读仍全局（buildScope.scopeReads=false）
+  // Phase 3 scoping：解析请求身份 → 写入 stamp user_id，读按该用户过滤（buildScope）。
   // The scoped connector token always acts as the owner and fails closed without one. Every other
   // caller was resolved above; a non-owner user is forced onto the canonical path by the service.
   const { userId } = imaConnector ? { userId: getOwnerUserId() } : caller;

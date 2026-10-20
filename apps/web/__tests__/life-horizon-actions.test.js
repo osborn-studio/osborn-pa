@@ -49,8 +49,7 @@ function mockSession(userId) {
   vi.doMock("../app/api/lib/auth/resolve-user.js", () => ({
     resolveUserId: async () => (userId ? { userId, source: "session" } : { userId: null, source: null }),
     getOwnerUserId: () => OWNER,
-    multiTenantReadsEnabled: () => false,
-    buildScope: ({ userId: u }) => ({ userId: u || null, scopeReads: false }),
+    buildScope: ({ userId: u }) => ({ userId: u || null, scopeReads: !!u }),
   }));
 }
 

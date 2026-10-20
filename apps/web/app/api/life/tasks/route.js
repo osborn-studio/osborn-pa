@@ -1,13 +1,15 @@
+// app/api/life/tasks/route.js — canonical tasks.
+// Auth: authenticatedUser + the life_completion grant (second-user design §3.2; session, private
+// integration bearer or service_principal:owner_integration); every read and write is scoped to the
+// resolved user. 401 anonymous, 403 without the grant, 409 on a session/credential conflict.
 import { NextResponse } from "next/server";
-import { privilegedAuth } from "../../lib/auth/integration-auth.js";
-import { resolveAuthorizedUser } from "../../lib/auth/resolve-user.js";
+import { authenticatedUser, authFailure } from "../../lib/auth/route-auth.js";
 import { createTask, listTasks, updateTask } from "../../lib/services/canonical-tasks.js";
 import { isCanonicalEnabled, canonicalDisabledResponse } from "../_canonical-flag.js";
 
-async function ownerScope(request) {
-  if (!(await privilegedAuth(request))) return null;
-  const { userId } = await resolveAuthorizedUser(request);
-  return userId ? { userId, scopeReads: true } : null;
+async function userScope(request) {
+  const auth = await authenticatedUser(request, { feature: "life_completion" });
+  return auth.ok ? { scope: { userId: auth.userId, scopeReads: true } } : { refused: authFailure(auth) };
 }
 
 function failure(err) {
@@ -19,8 +21,8 @@ function failure(err) {
 }
 
 export async function GET(request) {
-  const scope = await ownerScope(request);
-  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { scope, refused } = await userScope(request);
+  if (refused) return refused;
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   const url = new URL(request.url);
   try {
@@ -33,8 +35,8 @@ export async function GET(request) {
 }
 
 export async function POST(request) {
-  const scope = await ownerScope(request);
-  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { scope, refused } = await userScope(request);
+  if (refused) return refused;
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   let body;
   try { body = await request.json(); } catch { return NextResponse.json({ error: "invalid_json" }, { status: 400 }); }
@@ -42,8 +44,8 @@ export async function POST(request) {
 }
 
 export async function PATCH(request) {
-  const scope = await ownerScope(request);
-  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { scope, refused } = await userScope(request);
+  if (refused) return refused;
   if (!isCanonicalEnabled()) return canonicalDisabledResponse();
   const id = new URL(request.url).searchParams.get("id");
   let body;

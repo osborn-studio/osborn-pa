@@ -58,7 +58,7 @@ describe('legacy entry principals', () => {
     const res = await POST(request({ Authorization: `Bearer ${clipperToken}` }));
     expect(res.status).toBe(200);
     expect(save).toHaveBeenCalledWith(expect.objectContaining({ type: 'text' }), expect.objectContaining({ userId: other }));
-    expect(createKnowledgeService).toHaveBeenCalledWith({ userId: other, scopeReads: false });
+    expect(createKnowledgeService).toHaveBeenCalledWith({ userId: other, scopeReads: true });
     expect(observePrincipal).not.toHaveBeenCalled();
   });
   it('a personal token of another kind (bot) is not a credential for the legacy entry', async () => {

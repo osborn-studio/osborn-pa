@@ -1,7 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Ranked search RPC not deployed here: the title-match path (and its count cache) is under test.
 vi.mock('../app/api/lib/knowledge/supabase.js', () => ({ getSupabase: vi.fn(), getServiceSupabase: () => ({ rpc: async () => ({ data: null, error: { code: 'PGRST202' } }) }), applyReadScope: (q,s) => s.scopeReads ? q.eq('user_id', s.userId) : q }));
-vi.mock('../app/api/lib/auth/integration-auth.js', () => ({ privilegedAuth: async () => true }));
+// P0-b2: the list is behind authenticatedUser + knowledge_reader; the grant check is route-auth's own
+// test (route-auth.test.js), so here every resolved user holds every grant.
+vi.mock('../app/api/lib/auth/route-auth.js', async () => {
+  const { resolveAuthorizedUser } = await import('../app/api/lib/auth/resolve-user.js');
+  return {
+    authenticatedUser: async (request) => {
+      const { userId } = await resolveAuthorizedUser(request);
+      return userId ? { ok: true, userId } : { ok: false, status: 401, body: { error: 'Unauthorized' } };
+    },
+    authFailure: (result) => Response.json(result.body, { status: result.status }),
+    userHasFeature: async () => true,
+  };
+});
 vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveAuthorizedUser: vi.fn(), buildScope: ({userId}) => ({ userId, scopeReads: true }) }));
 vi.mock('../app/api/lib/knowledge/workspace-store.js', () => ({ workspaceSavedUrlIds: vi.fn() }));
 import { getSupabase } from '../app/api/lib/knowledge/supabase.js';
