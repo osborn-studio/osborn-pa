@@ -1,5 +1,6 @@
-// Second-user design §3.2 (last bullet): the six user routes that compared the caller with
-// OWNER_USER_ID now ask featureEnabled / the feature grant instead. For every converted route:
+// Second-user design §3.2 (last bullet): the user routes that compared the caller with
+// OWNER_USER_ID now ask featureEnabled / the feature grant instead (brain-policy-pause stays
+// owner-only: Brain policy control is ownerAdmin in §3.2). For every converted route:
 // anonymous → 401; signed in without the grant → 403; the owner passes because the owner holds the
 // grant (or, in a flag's 'owner' mode, because the flag says so); a second user with the grant passes.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,7 +17,6 @@ import { POST as translate } from '../app/api/knowledge-translate/route.js';
 import { PATCH as readStatus } from '../app/api/knowledge-read/route.js';
 import { GET as content } from '../app/api/knowledge-content/route.js';
 import { POST as digestArticle } from '../app/api/knowledge-digest-article/route.js';
-import { POST as policyPause } from '../app/api/brain-policy-pause/route.js';
 
 const OWNER = '9f250d89-20be-47bc-9e69-2d8e64ee88e9';
 const B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -36,7 +36,6 @@ beforeEach(() => {
   m.rpc.mockImplementation(async (name, args) => {
     if (name === 'has_feature') return { data: m.grants.some(([u, f]) => u === args.p_user && f === args.p_feature), error: null };
     if (name === 'knowledge_legacy_reader_status') return { data: { ok: true }, error: null };
-    if (name === 'brain_policy_access') return { data: { ok: true }, error: null };
     return { data: null, error: { message: 'unexpected' } };
   });
   const chain = { select: () => chain, eq: () => chain, single: async () => ({ data: null, error: { message: 'missing' } }) };
@@ -50,7 +49,6 @@ const ROUTES = {
   read: { call: () => readStatus(json('/api/knowledge-read', 'PATCH', { id: ID, status: 'read', event_uuid: EVENT })), passed: 200 },
   content: { call: () => content(new Request(`${ORIGIN}/api/knowledge-content?id=${ID}`)), passed: 404 },
   digestLoad: { call: () => digestArticle(json('/api/knowledge-digest-article', 'POST', { id: ID, action: 'load' })), passed: 503 },
-  pause: { call: () => policyPause(json('/api/brain-policy-pause', 'POST', { action: 'pause', request_id: EVENT, reason: 'owner_emergency' })), passed: 200 },
 };
 const status = async (name) => (await ROUTES[name].call()).status;
 
@@ -91,9 +89,8 @@ describe('digest generation keeps KNOWLEDGE_DIGEST_V2 → knowledge_digest on to
   });
 });
 
-describe('flagged routes: knowledge-read / knowledge-content → KNOWLEDGE_READER_V2, brain-policy-pause → BRAIN_POLICY_CONTROL_ENABLED', () => {
-  const CASES = [['read', 'KNOWLEDGE_READER_V2', 'knowledge_reader'], ['content', 'KNOWLEDGE_READER_V2', 'knowledge_reader'],
-    ['pause', 'BRAIN_POLICY_CONTROL_ENABLED', 'brain_policy_control']];
+describe('flagged routes: knowledge-read / knowledge-content → KNOWLEDGE_READER_V2 (knowledge_reader)', () => {
+  const CASES = [['read', 'KNOWLEDGE_READER_V2', 'knowledge_reader'], ['content', 'KNOWLEDGE_READER_V2', 'knowledge_reader']];
   for (const [name, flag, feature] of CASES) {
     it(`${name}: value owner admits only the owner`, async () => {
       vi.stubEnv(flag, 'owner');
@@ -111,13 +108,25 @@ describe('flagged routes: knowledge-read / knowledge-content → KNOWLEDGE_READE
       as(C); expect(await status(name)).toBe(403);
       as(null); expect(await status(name)).toBe(401);
     });
-    it(`${name}: an unset or unknown flag value refuses even the owner`, async () => {
-      grant([OWNER, feature]);
-      for (const value of ['', 'off', 'Owner']) {
+    it(`${name}: unset or empty flag → the grant decides (production sets no KNOWLEDGE_* variables)`, async () => {
+      grant([OWNER, feature], [B, feature], [C, 'translate']);
+      for (const value of [undefined, '']) {
+        if (value === undefined) delete process.env[flag]; else vi.stubEnv(flag, value);
+        __resetFeatureCache();
+        as(OWNER); expect(await status(name)).toBe(ROUTES[name].passed);
+        as(B); expect(await status(name)).toBe(ROUTES[name].passed);
+        as(C); expect(await status(name)).toBe(403);
+        as(null); expect(await status(name)).toBe(401);
+      }
+    });
+    it(`${name}: any other flag value refuses even grant holders`, async () => {
+      grant([OWNER, feature], [B, feature]);
+      for (const value of ['off', 'Owner', 'true']) {
         vi.stubEnv(flag, value);
         as(OWNER); expect(await status(name)).toBe(403);
+        as(B); expect(await status(name)).toBe(403);
       }
-      expect(downstream()).toEqual([]); expect(m.from).not.toHaveBeenCalled();
+      expect(m.rpc).not.toHaveBeenCalled(); expect(m.from).not.toHaveBeenCalled();
     });
   }
   it('knowledge-read and knowledge-content scope downstream work to the granted caller', async () => {
@@ -129,15 +138,5 @@ describe('flagged routes: knowledge-read / knowledge-content → KNOWLEDGE_READE
     vi.stubEnv('KNOWLEDGE_READER_V2', 'allowlist'); vi.stubEnv('KNOWLEDGE_READER_ALLOWLIST', B);
     as(B); expect(await status('content')).toBe(404);
     expect(m.rpc.mock.calls.filter(([n]) => n === 'has_feature')).toEqual([]);
-  });
-  it('brain-policy-pause keeps its session-only requirement for grant holders', async () => {
-    vi.stubEnv('BRAIN_POLICY_CONTROL_ENABLED', 'allowlist'); grant([OWNER, 'brain_policy_control'], [B, 'brain_policy_control']);
-    for (const source of ['integration_token', 'api_token', 'service_principal']) {
-      as(OWNER, source); expect(await status('pause')).toBe(403);
-      as(B, source); expect(await status('pause')).toBe(403);
-    }
-    expect(downstream()).toEqual([]);
-    as(B); expect(await status('pause')).toBe(200);
-    expect(m.rpc).toHaveBeenCalledWith('brain_policy_access', expect.objectContaining({ p_actor: B, p_action: 'pause' }));
   });
 });

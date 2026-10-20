@@ -8,11 +8,11 @@ import {
 import { isCalendarDate } from "../../lib/knowledge/calendar-date.js";
 export const runtime = "nodejs";
 export async function GET(request) {
-  if (!knowledgeReaderEnabled()) return readerError("NOT_FOUND", 404);
+  if (!(await knowledgeReaderEnabled())) return readerError("NOT_FOUND", 404);
   try {
     const { userId } = await resolveAuthorizedUser(request);
     if (!userId) return readerError("UNAUTHORIZED", 401);
-    if (!knowledgeReaderEnabled(userId)) return readerError("NOT_FOUND", 404);
+    if (!(await knowledgeReaderEnabled(userId))) return readerError("NOT_FOUND", 404);
     const params = new URL(request.url).searchParams,
       from = params.get("from"),
       to = params.get("to");
