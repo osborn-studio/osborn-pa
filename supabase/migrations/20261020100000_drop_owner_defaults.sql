@@ -11,6 +11,9 @@
 -- Idempotent. Rollback: supabase/rollbacks/20261020100000_drop_owner_defaults.sql restores the CONSTANT
 -- owner default — allowed only while no second user exists (§3.1 step 4; the rollback asserts it).
 BEGIN;
+-- Block writers first so the audit check and the cutover are one atomic step: an omitted-user_id INSERT
+-- cannot slip in between the count and the ALTER (Codex review r1).
+LOCK TABLE public.saved_urls, public.goals, public.calendar_events, public.app_state IN SHARE ROW EXCLUSIVE MODE;
 DO $$
 DECLARE v_rows bigint;
 BEGIN

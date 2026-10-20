@@ -56,8 +56,13 @@ try {
   sql(file(rollback));
   assert.ok(defaults().every(d => new RegExp(`='${OWNER}'::uuid/NO$`).test(d)), 'rollback restored constant defaults: ' + defaults());
   sql(file(drop));
-  sql(`INSERT INTO auth.users VALUES ('${randomUUID()}')`);
-  fails(file(rollback), /rollback refused: 2 auth users exist/);
+  const second = randomUUID();
+  sql(`INSERT INTO auth.users VALUES ('${second}')`);
+  fails(file(rollback), /rollback refused: 2 auth users \(owner present: 1\)/);
+  assert.deepEqual(defaults(), TABLES.slice().sort().map(t => `${t}=<none>/NO`));
+  // After an erasure the sole remaining account may not be the owner: still refused.
+  sql(`DELETE FROM public.saved_urls; DELETE FROM auth.users WHERE id = '${OWNER}'`);
+  fails(file(rollback), /rollback refused: 1 auth users \(owner present: 0\)/);
   assert.deepEqual(defaults(), TABLES.slice().sort().map(t => `${t}=<none>/NO`));
   console.log('test-owner-defaults-db: ok');
 } finally {
