@@ -8,23 +8,29 @@
 --                                  is. It matches the new user's email to a pending, unexpired invite, writes
 --                                  feature_grant rows from invite.grants (granted_by = the inviting admin),
 --                                  writes the §9 user_spend_limit rows (llm_text 2 CNY/day, embedding 1
---                                  CNY/day, brain_analysis 50 CNY total), and sets status = created. It has no
+--                                  CNY/day, brain_analysis 50 CNY total), and sets status = created. It also
+--                                  stamps linked_user_id on every invite row for that email (consumed or not),
+--                                  so erasure follows the account after an email change. It has no
 --                                  exception handler: a failed grant write fails the auth.users insert, so
 --                                  the account is not created and the invite stays pending.
 --   * admin_invite_create / _resend / _revoke / _list (p_actor: an admin, checked by access_admin_actor)
---     and invite_mark_accepted(p_user) — service_role only. Every one takes a uuid user argument, so each is
+--     and invite_mark_accepted(p_user) — service_role only. invite_mark_accepted refuses PASSWORD_NOT_SET
+--     until auth.users.encrypted_password is non-empty (GoTrue sets it on updateUser({password})), so the
+--     invite-link session alone never ends onboarding. Every one takes a uuid user argument, so each is
 --     moved behind the P6-a deletion-hold wrapper (account_erase_private.wrap), as the account-deletion
 --     migration requires of every new service function that takes a user.
 --   * on_auth_user_invite_erased — AFTER DELETE on auth.users removes every invite to the deleted account's
---                                  email (and the one it consumed), so the account-deletion auth_erased step
+--                                  email, the one it consumed and every row linked to it (linked_user_id,
+--                                  which also cascades), so the account-deletion auth_erased step
 --                                  leaves no invite row behind. user_invite is therefore registered as a
 --                                  reviewed exclusion of the P6-a plan rather than a plan row: the P6-a
 --                                  migration rebuilds the plan with DELETE + INSERT on every application,
 --                                  which would silently drop a plan row added here, while exclusions upsert.
 -- Business refusals return {ok:false, code}: INVITE_EXISTS, INVITE_EMAIL_EXISTS, INVITE_ACCEPTED,
--- INVITE_REVOKED, NOT_FOUND. Invalid input raises INVALID_INPUT (22023); authorization ACCESS_* (42501).
+-- INVITE_REVOKED, NOT_FOUND, PASSWORD_NOT_SET. Invalid input raises INVALID_INPUT (22023); authorization ACCESS_* (42501).
 -- Idempotent: once the wrapper pairs exist the function block is a no-op (a plain CREATE OR REPLACE would
--- overwrite a wrapper with its implementation). Rollback: supabase/rollbacks/20261020120000_user_invite.sql.
+-- overwrite a wrapper with its implementation), except invite_mark_accepted, whose implementation behind the
+-- wrapper is replaced in place so a re-application installs its current body. Rollback: supabase/rollbacks/20261020120000_user_invite.sql.
 BEGIN;
 DO $pre$
 BEGIN
@@ -45,6 +51,9 @@ CREATE TABLE IF NOT EXISTS public.user_invite (
   expires_at timestamptz NOT NULL DEFAULT now() + interval '24 hours',
   user_created_at timestamptz,
   created_user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
+  -- The account that held this email when it was created (set on every row for the email, consumed or not):
+  -- erasure link only. created_user_id alone means "this invite was consumed by that account".
+  linked_user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE,
   accepted_at timestamptz,
   grants jsonb NOT NULL CHECK (jsonb_typeof(grants) = 'array'),
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'created', 'accepted', 'expired', 'revoked')),
@@ -52,6 +61,12 @@ CREATE TABLE IF NOT EXISTS public.user_invite (
   CHECK (status NOT IN ('created', 'accepted') OR user_created_at IS NOT NULL)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS user_invite_one_active_per_email ON public.user_invite (email) WHERE status IN ('pending', 'created');
+ALTER TABLE public.user_invite ADD COLUMN IF NOT EXISTS linked_user_id uuid REFERENCES auth.users(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS idx_user_invite_linked_user ON public.user_invite (linked_user_id) WHERE linked_user_id IS NOT NULL;
+-- Re-application backfill (no-op on a fresh table): link rows to the account that consumed them or holds the email.
+UPDATE public.user_invite SET linked_user_id = created_user_id WHERE linked_user_id IS NULL AND created_user_id IS NOT NULL;
+UPDATE public.user_invite i SET linked_user_id = u.id FROM auth.users u
+ WHERE i.linked_user_id IS NULL AND u.email IS NOT NULL AND lower(btrim(u.email)) = i.email;
 CREATE INDEX IF NOT EXISTS idx_user_invite_created_user ON public.user_invite (created_user_id) WHERE created_user_id IS NOT NULL;
 ALTER TABLE public.user_invite ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.user_invite FROM PUBLIC, anon, authenticated, service_role;
@@ -64,6 +79,7 @@ DECLARE
   v_inv public.user_invite;
 BEGIN
   IF v_email = '' THEN RETURN NEW; END IF;
+  UPDATE public.user_invite SET linked_user_id = NEW.id WHERE email = v_email AND linked_user_id IS NULL;
   SELECT * INTO v_inv FROM public.user_invite i
    WHERE i.email = v_email AND i.status = 'pending' AND i.expires_at > now()
    ORDER BY i.invited_at DESC LIMIT 1
@@ -101,10 +117,36 @@ DECLARE
     'admin_invite_revoke(uuid,uuid)', 'admin_invite_list(uuid)', 'invite_mark_accepted(uuid)'];
   v_inner integer;
   f text;
+  -- invite_mark_accepted, created in public on first application and replaced behind its wrapper after.
+  v_accept constant text := $f$
+    CREATE OR REPLACE FUNCTION %I.invite_mark_accepted(p_user uuid)
+    RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '2s' AS $b$
+    DECLARE
+      r public.user_invite;
+    BEGIN
+      IF p_user IS NULL THEN RAISE EXCEPTION 'INVALID_INPUT' USING errcode = '22023'; END IF;
+      SELECT * INTO r FROM public.user_invite i WHERE i.created_user_id = p_user
+       ORDER BY i.invited_at DESC, i.id LIMIT 1 FOR UPDATE;
+      IF r.id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+      IF r.status = 'revoked' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVITE_REVOKED'); END IF;
+      IF r.status = 'accepted' THEN
+        RETURN jsonb_build_object('ok', true, 'status', r.status, 'accepted_at', r.accepted_at, 'already', true);
+      END IF;
+      -- Onboarding ends with a password, not with the invite-link session.
+      IF NOT EXISTS (SELECT 1 FROM auth.users u WHERE u.id = p_user AND coalesce(u.encrypted_password, '') <> '') THEN
+        RETURN jsonb_build_object('ok', false, 'code', 'PASSWORD_NOT_SET');
+      END IF;
+      UPDATE public.user_invite SET status = 'accepted', accepted_at = now() WHERE id = r.id RETURNING * INTO r;
+      INSERT INTO public.audit_log (user_id, event, payload)
+        VALUES (p_user, 'invite.accepted', jsonb_build_object('invite_id', r.id));
+      RETURN jsonb_build_object('ok', true, 'status', r.status, 'accepted_at', r.accepted_at, 'already', false);
+    END $b$
+  $f$;
 BEGIN
   SELECT count(*) INTO v_inner FROM unnest(v_fns) x WHERE to_regprocedure('account_erase_inner.' || x) IS NOT NULL;
   IF v_inner = cardinality(v_fns) THEN
-    RAISE NOTICE 'user_invite RPCs already installed behind their deletion-hold wrappers; nothing to do';
+    EXECUTE format(v_accept, 'account_erase_inner');
+    RAISE NOTICE 'user_invite RPCs already installed behind their deletion-hold wrappers; refreshed invite_mark_accepted only';
     RETURN;
   END IF;
   IF v_inner > 0 THEN RAISE EXCEPTION 'USER_INVITE_PARTIALLY_WRAPPED'; END IF;
@@ -236,26 +278,7 @@ BEGIN
     END $b$
   $f$;
 
-  EXECUTE $f$
-    CREATE FUNCTION public.invite_mark_accepted(p_user uuid)
-    RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '2s' AS $b$
-    DECLARE
-      r public.user_invite;
-    BEGIN
-      IF p_user IS NULL THEN RAISE EXCEPTION 'INVALID_INPUT' USING errcode = '22023'; END IF;
-      SELECT * INTO r FROM public.user_invite i WHERE i.created_user_id = p_user
-       ORDER BY i.invited_at DESC, i.id LIMIT 1 FOR UPDATE;
-      IF r.id IS NULL THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
-      IF r.status = 'revoked' THEN RETURN jsonb_build_object('ok', false, 'code', 'INVITE_REVOKED'); END IF;
-      IF r.status = 'accepted' THEN
-        RETURN jsonb_build_object('ok', true, 'status', r.status, 'accepted_at', r.accepted_at, 'already', true);
-      END IF;
-      UPDATE public.user_invite SET status = 'accepted', accepted_at = now() WHERE id = r.id RETURNING * INTO r;
-      INSERT INTO public.audit_log (user_id, event, payload)
-        VALUES (p_user, 'invite.accepted', jsonb_build_object('invite_id', r.id));
-      RETURN jsonb_build_object('ok', true, 'status', r.status, 'accepted_at', r.accepted_at, 'already', false);
-    END $b$
-  $f$;
+  EXECUTE format(v_accept, 'public');
 
   FOREACH f IN ARRAY v_fns LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION public.%s FROM PUBLIC, anon, authenticated', f);
@@ -270,7 +293,7 @@ CREATE OR REPLACE FUNCTION public.handle_deleted_user_invite()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
 BEGIN
   DELETE FROM public.user_invite i
-   WHERE i.created_user_id = OLD.id OR (OLD.email IS NOT NULL AND i.email = lower(btrim(OLD.email)));
+   WHERE i.created_user_id = OLD.id OR i.linked_user_id = OLD.id OR (OLD.email IS NOT NULL AND i.email = lower(btrim(OLD.email)));
   RETURN OLD;
 END $$;
 REVOKE ALL ON FUNCTION public.handle_deleted_user_invite() FROM PUBLIC, anon, authenticated, service_role;

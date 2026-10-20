@@ -25,6 +25,12 @@ describe('/api/invite/accept', () => {
     rpc.mockResolvedValueOnce({ data: { ok: false, code: 'NOT_FOUND' }, error: null });
     expect(await (await handler(post())).json()).toEqual({ ok: true, status: 'none', already: false });
   });
+  it('refuses with 409 PASSWORD_NOT_SET while the account has no password (the database decides)', async () => {
+    rpc.mockResolvedValueOnce({ data: { ok: false, code: 'PASSWORD_NOT_SET' }, error: null });
+    const res = await handler(post());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ ok: false, code: 'PASSWORD_NOT_SET' });
+  });
   it('a revoked invite is refused; database failures are 503 without detail', async () => {
     rpc.mockResolvedValueOnce({ data: { ok: false, code: 'INVITE_REVOKED' }, error: null });
     expect((await handler(post())).status).toBe(403);

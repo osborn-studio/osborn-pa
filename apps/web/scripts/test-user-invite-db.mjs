@@ -84,6 +84,14 @@ try {
   eq(service(`SELECT public.admin_invite_resend(${q(OWNER)}, ${q(b.invite.id)})`).ok, true, 'a created (not yet accepted) invite can be resent');
   eq(invite(b.invite.id).status, 'created', 'resend keeps created');
 
+  // Accept only once a password exists (GoTrue sets encrypted_password on updateUser({password})); the
+  // invite-link session alone must not end onboarding.
+  eq(service(`SELECT public.invite_mark_accepted(${q(bId)})`), { ok: false, code: 'PASSWORD_NOT_SET' }, 'accept refused before a password is set');
+  eq(invite(b.invite.id).status, 'created', 'status stays created without a password');
+  db.sql(`UPDATE auth.users SET encrypted_password = '' WHERE id = ${q(bId)}`);
+  eq(service(`SELECT public.invite_mark_accepted(${q(bId)})`), { ok: false, code: 'PASSWORD_NOT_SET' }, 'an empty encrypted_password is not a password');
+  eq(invite(b.invite.id).status, 'created', 'status still created');
+  db.sql(`UPDATE auth.users SET encrypted_password = '$2a$10$syntheticsyntheticsyntheticsyntheticsyntheticsynthe' WHERE id = ${q(bId)}`);
   const acc = service(`SELECT public.invite_mark_accepted(${q(bId)})`);
   eq([acc.ok, acc.status, acc.already], [true, 'accepted', false], 'accepted on first password login');
   const again = service(`SELECT public.invite_mark_accepted(${q(bId)})`);
@@ -134,6 +142,25 @@ try {
   db.sql(`DELETE FROM public.audit_log WHERE user_id = ${q(sId)}; DELETE FROM auth.users WHERE id = ${q(sId)}`);
   eq(db.sql(`SELECT count(*) FROM public.user_invite WHERE email = 'again-${tagS}@synthetic.test'`), '0', 'auth.users delete erases the consumed and the superseded invite');
 
+  // Erasure follows the account, not only its current email: an expired invite A and the accepted
+  // replacement B for the original address are both removed after the user changed their email.
+  const tagE = randomUUID().slice(0, 8);
+  const eMail = `moved-${tagE}@synthetic.test`, eMail2 = `renamed-${tagE}@synthetic.test`;
+  const eA = create(OWNER, eMail);
+  db.sql(`UPDATE public.user_invite SET invited_at = now() - interval '2 days', expires_at = now() - interval '1 day' WHERE id = ${q(eA.invite.id)}`);
+  const eB = create(OWNER, eMail);
+  eq([eB.ok, invite(eA.invite.id).status], [true, 'expired'], 'replacement invite B supersedes expired A');
+  const eId = addUser(eMail);
+  eq([invite(eA.invite.id).linked_user_id, invite(eB.invite.id).linked_user_id], [eId, eId], 'account creation links every invite row for its email');
+  eq([invite(eA.invite.id).status, invite(eA.invite.id).created_user_id], ['expired', null], 'the superseded invite stays unconsumed');
+  db.sql(`UPDATE auth.users SET encrypted_password = 'synthetic-hash' WHERE id = ${q(eId)}`);
+  eq(service(`SELECT public.invite_mark_accepted(${q(eId)})`).status, 'accepted', 'B accepted');
+  eq(service(`SELECT public.admin_invite_revoke(${q(OWNER)}, ${q(eA.invite.id)})`).invite.status, 'revoked', 'the old invite can still be revoked');
+  eq(grantsOf(eId), PHASE1.join(','), 'revoking the superseded invite leaves the live account’s grants alone');
+  db.sql(`UPDATE auth.users SET email = ${q(eMail2)} WHERE id = ${q(eId)}`);
+  db.sql(`DELETE FROM public.audit_log WHERE user_id = ${q(eId)}; DELETE FROM auth.users WHERE id = ${q(eId)}`);
+  eq(db.sql(`SELECT count(*) FROM public.user_invite WHERE email IN (${q(eMail)}, ${q(eMail2)})`), '0', 'after an email change, deletion still erases every invite for either address');
+
   // ── 3. revoke ──────────────────────────────────────────────────────────────────────────────────────
   const tagR = randomUUID().slice(0, 8);
   const r = create(OWNER, `revoked-${tagR}@synthetic.test`);
@@ -169,8 +196,12 @@ try {
   fails(() => service(`SELECT public.invite_mark_accepted(${q(dId)})`), /ACCOUNT_DELETION_PENDING/, 'accept refused while the account is being erased');
 
   // ── 5. idempotent re-apply; rollback; re-apply after rollback ─────────────────────────────────────
+  // An install that predates the password check gets it on re-application (implementation behind the wrapper).
+  db.sql(`CREATE OR REPLACE FUNCTION account_erase_inner.invite_mark_accepted(p_user uuid) RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $o$ SELECT '{"ok":true,"status":"accepted"}'::jsonb $o$`);
   db.sql(migration);
   eq(db.sql(`SELECT count(*) FROM account_erase_private.wrapped WHERE public_fn::text LIKE '%invite%'`), '5', 'second application changes nothing');
+  ok(db.sql(`SELECT prosrc FROM pg_proc WHERE oid = 'account_erase_inner.invite_mark_accepted(uuid)'::regprocedure`).includes('PASSWORD_NOT_SET'), 're-application installs the current invite_mark_accepted behind its wrapper');
+  ok(db.sql(`SELECT account_erase_private.wrapped_pair_ok('public.invite_mark_accepted(uuid)'::regprocedure)`) === 't', 'and the wrapper pair stays valid');
   eq(db.sql(`SELECT count(*) FROM pg_trigger WHERE tgrelid = 'auth.users'::regclass AND tgname = 'on_auth_user_profile_invite'`), '1', 'one invite trigger');
   const rb = await createDatabase(repoRoot);
   try {
