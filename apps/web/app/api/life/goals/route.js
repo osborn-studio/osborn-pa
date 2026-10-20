@@ -1,7 +1,7 @@
 // app/api/life/goals/route.js
 // Phase C canonical Goal route — Supabase-backed.
 // Uses the same canonical-goals service as /api/notion-goals (shim).
-// Auth: privilegedAuth, then resolveUserOrReject for the acting user — 401 unresolved, 409 on a
+// Auth: ownerAdmin (lib/notion adminGate), then resolveUserOrReject for the acting user — 401 unresolved, 409 on a
 // session/credential conflict, no owner fallback (P0-b2).
 //
 // Returns 503 until LOCAL_FIRST_CANONICAL=enabled, so the previous

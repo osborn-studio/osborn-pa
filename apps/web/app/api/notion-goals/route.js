@@ -11,7 +11,7 @@
 // PATCH /api/notion-goals?id=xxx   — partial update (id may be Supabase
 //                                    uuid OR notion page id)
 //
-// Auth: privilegedAuth (owner session, INTEGRATION_TOKEN, service_principal:owner_integration); the
+// Auth: ownerAdmin (admin session, INTEGRATION_TOKEN, service_principal:owner_integration with admin role); the
 // canonical path acts for resolveUserOrReject's user (401 unresolved, 409 conflict; no owner fallback).
 
 import { NextResponse } from "next/server";

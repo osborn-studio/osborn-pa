@@ -1,7 +1,7 @@
 // app/api/life/calendar/route.js
 // Phase C canonical Schedule route — Supabase-backed.
 // Uses the same canonical-schedule service as /api/notion-schedule (shim).
-// Auth: privilegedAuth, then resolveUserOrReject for the acting user — 401 unresolved, 409 on a
+// Auth: ownerAdmin (lib/notion adminGate), then resolveUserOrReject for the acting user — 401 unresolved, 409 on a
 // session/credential conflict, no owner fallback (P0-b2).
 
 import { NextResponse } from "next/server";
