@@ -1,6 +1,7 @@
 // /api/knowledge-list?q= ranked search path (knowledge loop item 5).
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 const search = vi.hoisted(() => ({ rpc: null, noService: false }));
+const grants = vi.hoisted(() => ({ check: null }));
 vi.mock('../app/api/lib/knowledge/supabase.js', () => ({ getSupabase: vi.fn(), getServiceSupabase: () => { if (search.noService) throw new Error('SUPABASE_SERVICE_ROLE_KEY missing'); return { rpc: (...args) => search.rpc(...args), from: () => { throw new Error('no badges here'); } }; }, applyReadScope: (q,s) => s.scopeReads ? q.eq('user_id', s.userId) : q }));
 vi.mock('../app/api/lib/brain-cloud/list-badges.js', () => ({ attachMachineBadges: async rows => rows }));
 // P0-b2: the list is behind authenticatedUser + knowledge_reader; the grant check is route-auth's own
@@ -13,7 +14,7 @@ vi.mock('../app/api/lib/auth/route-auth.js', async () => {
       return userId ? { ok: true, userId } : { ok: false, status: 401, body: { error: 'Unauthorized' } };
     },
     authFailure: (result) => Response.json(result.body, { status: result.status }),
-    userHasFeature: async () => true,
+    userHasFeature: (...args) => grants.check(...args),
   };
 });
 vi.mock('../app/api/lib/auth/resolve-user.js', () => ({ resolveAuthorizedUser: vi.fn(), buildScope: ({userId}) => ({ userId, scopeReads: true }) }));
@@ -44,6 +45,7 @@ function db() {
 const request = (qs='') => GET(new Request(`http://localhost/api/knowledge-list?${qs}`));
 beforeEach(async () => {
   vi.resetModules(); calls = []; failCount = false;
+  grants.check = vi.fn(async () => true); semanticHits.mockClear();
   rows = [{ id:'a', user_id:'alice', tags:['private-a'], obsidian_path:'a/n.md', action_state:'pending' },
     { id:'b', user_id:'bob', tags:['private-b'], obsidian_path:'b/n.md', action_state:'pending' }];
   resolveAuthorizedUser.mockResolvedValue({ userId:'alice' });
@@ -103,5 +105,39 @@ describe('ranked search through the list', () => {
   it('a workspace view keeps the title match', async () => {
     await request('q=x&workspace=w1');
     expect(search.rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('semantic half of the list search needs the semantic_search grant (second-user design §3.2)', () => {
+  beforeEach(() => {
+    rows.push({ id:'c', user_id:'alice', tags:[], obsidian_path:'a/c.md', action_state:'pending' });
+    search.rpc = vi.fn(async () => ({ data: [{ saved_id:'c', rank:3, fields:['title'], snippet:null }], error: null }));
+    semanticHits.mockResolvedValue([{ saved_id:'a', rank:0.5, fields:['semantic'], snippet:null }]);
+  });
+  it('a user holding semantic_search gets keyword + semantic hits', async () => {
+    grants.check = vi.fn(async () => true);
+    const body = await (await request('q=x')).json();
+    expect(grants.check).toHaveBeenCalledWith('alice', 'semantic_search');
+    expect(semanticHits).toHaveBeenCalledTimes(1);
+    expect(body.articles.map(a => a.id)).toEqual(['c', 'a']);
+  });
+  it('a knowledge_reader-only user never reaches semantic retrieval (no embedding spend) and keeps the keyword hits', async () => {
+    grants.check = vi.fn(async (_user, feature) => feature !== 'semantic_search');
+    const body = await (await request('q=x')).json();
+    expect(grants.check).toHaveBeenCalledWith('alice', 'semantic_search');
+    expect(semanticHits).not.toHaveBeenCalled();
+    expect(body.articles.map(a => a.id)).toEqual(['c']);
+    expect(body.search).toEqual({ ranked: true, matched: 1 });
+  });
+  it('a grant lookup failure fails closed to keyword-only results', async () => {
+    grants.check = vi.fn(async (_user, feature) => { if (feature === 'semantic_search') throw new Error('rpc down'); return true; });
+    const res = await request('q=x');
+    expect(res.status).toBe(200);
+    expect(semanticHits).not.toHaveBeenCalled();
+    expect((await res.json()).articles.map(a => a.id)).toEqual(['c']);
+  });
+  it('a list request without a query never looks the grant up', async () => {
+    await request('');
+    expect(grants.check).not.toHaveBeenCalledWith('alice', 'semantic_search');
   });
 });
