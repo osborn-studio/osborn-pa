@@ -1,4 +1,5 @@
-// /api/admin/invite (second-user design §4.1). Admin browser session only (requireAdmin), same origin.
+// /api/admin/invite (second-user design §4.1). Admin browser session only (inviteAdminGate over
+// ownerAdmin), same origin.
 //   GET                          → the invite rows (admin_invite_list) + grant catalogue + Phase-1 defaults
 //   POST {email, grants?}        → admin_invite_create, then Supabase Auth Admin inviteUserByEmail with
 //                                  redirectTo <origin>/auth/callback?next=/auth/set-password
@@ -8,6 +9,7 @@
 // Responses carry invite rows only: never the action link, provider error text or other users' data.
 import { authCallbackUrl } from '../../../../lib/auth/redirects.js';
 import { FEATURE_CATALOGUE, PHASE1_INVITE_GRANTS, normalizeInviteGrants } from './grants.js';
+import { ownerAdmin } from '../auth/integration-auth.js';
 import { assertSameOrigin, fail, failure, readJson, reply } from './http.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -39,9 +41,24 @@ async function sendInvite(sb, request, invite) {
   return reply({ ok: false, code: 'INVITE_EMAIL_FAILED', invite }, 502);
 }
 
-export function createAdminInviteHandlers({ requireAdmin, supabase }) {
+/**
+ * The invite routes' admin gate: ownerAdmin (profiles.role = 'admin', fail closed) narrowed to a browser
+ * session. ownerAdmin's 401 (no principal) stays 401; its 403 stays 403. The server-to-server credentials
+ * ownerAdmin also admits (INTEGRATION_TOKEN, service_principal:owner_integration) are refused with 403:
+ * an invite is issued by a person, and every invite RPC records that admin as p_actor.
+ * @returns {Promise<{ ok: true, userId: string } | { ok: false, status: 401|403, code: string }>}
+ */
+export async function inviteAdminGate(request, { ownerAdminImpl = ownerAdmin, ...deps } = {}) {
+  let gate;
+  try { gate = await ownerAdminImpl(request, deps); } catch { gate = { ok: false, status: 401 }; }
+  if (!gate?.ok) return gate?.status === 401 ? { ok: false, status: 401, code: 'SESSION_REQUIRED' } : { ok: false, status: 403, code: 'ADMIN_REQUIRED' };
+  if (gate.via !== 'session' || !UUID.test(gate.userId || '')) return { ok: false, status: 403, code: 'ADMIN_REQUIRED' };
+  return { ok: true, userId: gate.userId };
+}
+
+export function createAdminInviteHandlers({ adminGate = inviteAdminGate, supabase }) {
   const admin = async request => {
-    const gate = await requireAdmin(request);
+    const gate = await adminGate(request);
     if (!gate?.ok) throw fail(gate?.code || 'ADMIN_REQUIRED', gate?.status === 401 ? 401 : 403);
     return gate.userId;
   };
