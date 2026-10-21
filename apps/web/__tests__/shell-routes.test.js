@@ -22,7 +22,7 @@ describe('source-grounded navigation inventory', () => {
     const hrefs = leaves.flatMap(leaf => [leaf.href, ...(leaf.aliases || [])]);
     for (const href of hrefs) expect(pages).toContain(new URL(href, 'https://local.test').pathname);
     expect(pages.filter(p => !hrefs.some(href => new URL(href, 'https://local.test').pathname === p)).sort())
-      .toEqual(['/auth/reset', '/auth/set-password', '/login', '/register']);
+      .toEqual(['/auth/invite-expired', '/auth/reset', '/auth/set-password', '/login', '/register']);
     for (const path of ['components/AppHeaderNav.jsx', 'components/BottomNav.jsx']) {
       const links = [...source(path).matchAll(/href(?:=|:)\s*["'](\/[^"']*)["']/g)].map(m => m[1]);
       expect(links.length).toBeGreaterThan(0);
