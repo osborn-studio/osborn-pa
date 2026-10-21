@@ -210,4 +210,22 @@ describe("Today push and callbacks are per user", () => {
     expect((await run("short", message(CARD_A, {}, "k-s"))).status).toBe(401);           // malformed token never reaches the database
     expect(rpcCalls.every(([name, len]) => name === "resolve_service_principal" && len === 64)).toBe(true);
   });
+
+  it("a delivery the owner-only mailbox reserved before the upgrade still blocks a duplicate send", async () => {
+    const redis = new FakeRedis();
+    state.mailbox = createBrainTodayMailbox({ redis, now: () => "2026-10-22T01:00:00.000Z" });
+    const { createHash } = await import("node:crypto");
+    const key = "brain-today:2026-10-21:legacy";
+    const legacyKey = `osborn:brain:today:delivery:v1:${createHash("sha256").update(key).digest("hex")}`;
+    // Ambiguous send before the upgrade: pending. Completed delivery before the upgrade: delivered.
+    await redis.set(legacyKey, JSON.stringify({ status: "pending" }));
+    const sent = [];
+    const pending = await post(message(CARD_A, {}, key), true, sent);
+    expect([pending.status, (await pending.json()).error]).toEqual([409, "delivery_in_progress"]);
+    await redis.set(legacyKey, JSON.stringify({ status: "delivered", message_id: "77" }));
+    expect(await (await post(message(CARD_A, {}, key), true, sent)).json()).toEqual({ ok: true, status: "duplicate", message_id: "77" });
+    expect(sent).toEqual([]);
+    // B has no legacy record: the same key is a fresh delivery for B only.
+    expect((await (await post(message(CARD_B, { user_id: B }, key), scheduler, sent)).json()).status).toBe("delivered");
+  });
 });
