@@ -475,6 +475,8 @@ begin
    return jsonb_build_object('ok',false,'code','BRAIN_PUBLICATION_CONFLICT'); end if;
   if r.job_id is null then
    v_digest:=p_input->>'usage_digest';
+   -- Without usage (protocol 1, owner only, during the cutover) nothing can be settled: the reservation
+   -- stays outstanding and Brain's protocol-2 usage_report settles it later (it accepts published jobs).
    if p_input ? 'usage' then
     if coalesce(v_digest,'') !~ '^[a-f0-9]{64}$' or not brain_machine_private.usage_ok(p_input->'usage',j.bound_version) then return jsonb_build_object('ok',false,'code','USAGE_INVALID'); end if;
     if exists(select 1 from brain_machine_private.usage x where x.job_id=j.id and x.attempt=j.attempt) then return jsonb_build_object('ok',false,'code','USAGE_CONFLICT'); end if;

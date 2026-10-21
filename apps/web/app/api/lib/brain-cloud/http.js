@@ -76,6 +76,9 @@ function withUsageDigest(item) {
  * removed, the flag switched off and the worker principal revoked. Authority is only "this bearer is a
  * brain_worker principal" (revoked allowed); the operation itself is limited by the database to that
  * principal's own erase ops, and a receipt additionally needs a ledger-verified tombstone.
+ * The database side (brain_erase_pending / brain_erase_receipt) and the ledger's verifyTombstone are the
+ * deletion-ledger package's (P3-d / spec §5); until they are merged these operations answer
+ * machine_unavailable rather than guessing.
  */
 async function eraseChannel({request,body,action,protocol,config,supabase,ledger}) {
  if(protocol!==2)fail('protocol_required');
