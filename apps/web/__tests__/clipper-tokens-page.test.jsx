@@ -83,6 +83,39 @@ describe('ClipperTokens two states', () => {
   });
 });
 
+describe('ClipperTokens kind=ima_connector', () => {
+  const imaExisting = { ...existing, kind: 'ima_connector', label: 'Mac mini' };
+  async function mountIma(request) {
+    host = document.createElement('div'); document.body.append(host); root = createRoot(host);
+    await act(async () => root.render(<ClipperTokens principal={user} appUrl="https://osbornpa.com" kind="ima_connector" request={request} />));
+  }
+  it('lists with ?kind=ima_connector and revokes', async () => {
+    const request = vi.fn().mockResolvedValueOnce(listing([imaExisting])).mockResolvedValueOnce({ ok: true, principal: user, revoked: { id: tokenId } }).mockResolvedValueOnce(listing([]));
+    await mountIma(request);
+    expect(request.mock.calls[0][0]).toBe('/api/settings/clipper-tokens?kind=ima_connector');
+    expect(host.textContent).toContain('Mac mini');
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === '吊销').click());
+    expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ id: tokenId });
+    expect(host.textContent).toContain('还没有 IMA 连接器令牌');
+  });
+  it('issues with kind in the body; shows the token once with no bookmarklet', async () => {
+    const request = vi.fn().mockResolvedValueOnce(listing([]))
+      .mockResolvedValueOnce({ ok: true, principal: user, app_url: 'https://osbornpa.com', issued: { ...imaExisting, token: plaintext } })
+      .mockResolvedValueOnce(listing([imaExisting]));
+    await mountIma(request); await submit();
+    expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({ label: null, kind: 'ima_connector' });
+    expect(host.textContent).toContain('只显示这一次');
+    expect(host.querySelector('input[aria-label="IMA 连接器令牌"]').value).toBe(plaintext);
+    expect(host.querySelector('a[data-bookmarklet]')).toBeNull();
+    expect(host.querySelector('textarea[aria-label="书签 URL"]')).toBeNull();
+  });
+  it('TOKEN_LIMIT uses the IMA wording', async () => {
+    const request = vi.fn().mockResolvedValueOnce(listing([])).mockRejectedValueOnce(Object.assign(new Error('TOKEN_LIMIT'), { status: 409 }));
+    await mountIma(request); await submit();
+    expect(host.querySelector('[role=alert]').textContent).toContain('IMA 连接器令牌已达上限');
+  });
+});
+
 describe('buildBookmarklet', () => {
   it('loads /clipper.js from the app origin with the token', () => {
     const url = buildBookmarklet('https://osbornpa.com/', plaintext);
@@ -119,5 +152,9 @@ describe('server page gate', () => {
     expect(html).toContain('t:hubTitle › t:groupConnect');
     expect(html).toMatch(/<h1[^>]*>t:rowClipper<\/h1>/);
     expect(html).not.toMatch(/font-family:system-ui/);
+    // Two sections (phase 2 §3.2): clipper tokens, then IMA connector tokens, one component each.
+    expect(html).toContain('剪藏令牌'); expect(html).toContain('IMA 连接器令牌');
+    expect(html.indexOf('剪藏令牌')).toBeLessThan(html.indexOf('IMA 连接器令牌'));
+    expect(component).toContain('"kind":"clipper"'); expect(component).toContain('"kind":"ima_connector"');
   });
 });
