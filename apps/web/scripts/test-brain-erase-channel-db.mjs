@@ -147,7 +147,7 @@ try {
 
   // ── 1. usage structure check ────────────────────────────────────────────────────
   for (const [bad, why] of [[{ calls: [], total_micro_cny: 5, basis_version: 'v' }, 'sum mismatch'], [{ calls: [{ cost_micro_cny: -1 }], total_micro_cny: -1, basis_version: 'v' }, 'negative'],
-    [{ calls: [{ cost_micro_cny: 1.5 }], total_micro_cny: 1.5, basis_version: 'v' }, 'fractional'], [{ calls: [], total_micro_cny: 0 }, 'no basis_version'], [{ total_micro_cny: 0, basis_version: 'v' }, 'no calls']]) {
+    [{ calls: [{ cost_micro_cny: 1.5 }], total_micro_cny: 1.5, basis_version: 'v' }, 'fractional'], [{ calls: [{ input_tokens: -1, output_tokens: 1, cost_micro_cny: 1 }], total_micro_cny: 1, basis_version: 'v' }, 'negative input_tokens'], [{ calls: [{ input_tokens: 1, output_tokens: 1.5, cost_micro_cny: 1 }], total_micro_cny: 1, basis_version: 'v' }, 'fractional output_tokens'], [{ calls: [{ input_tokens: 1, cost_micro_cny: 1 }], total_micro_cny: 1, basis_version: 'v' }, 'missing output_tokens'], [{ calls: [{ input_tokens: '1', output_tokens: 1, cost_micro_cny: 1 }], total_micro_cny: 1, basis_version: 'v' }, 'string token count'], [{ calls: [], total_micro_cny: 0 }, 'no basis_version'], [{ total_micro_cny: 0, basis_version: 'v' }, 'no calls']]) {
     eq(db.sql(`SELECT account_erase_private.usage_valid(${qj(bad)})`), 'f', `usage_valid rejects ${why}`);
   }
   eq(db.sql(`SELECT account_erase_private.usage_valid(${qj(usageOf(7))})`), 't', 'usage_valid accepts a consistent usage');
