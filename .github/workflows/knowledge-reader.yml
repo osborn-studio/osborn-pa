@@ -276,6 +276,8 @@ jobs:
         run: node apps/web/scripts/test-channel-binding-db.mjs
       - name: Second-user invite flow PostgreSQL gates
         run: node apps/web/scripts/test-user-invite-db.mjs
+      - name: Brain erase channel PostgreSQL gates
+        run: node apps/web/scripts/test-brain-erase-channel-db.mjs
       - name: Review source states in browser
         run: node apps/web/scripts/test-review-source-browser.mjs
       - name: Life Horizon CLI compatibility
