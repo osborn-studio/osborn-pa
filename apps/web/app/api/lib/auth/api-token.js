@@ -81,3 +81,27 @@ export async function issueApiToken(db, kind, label = null) {
   }
   return { ok: true, id: data.id, token: data.token, kind: data.kind, label: data.label ?? null, createdAt: data.created_at };
 }
+
+/**
+ * A brain_worker principal by token, revoked ones included: the erase channel must still accept the
+ * principal whose last tenant was just deleted. Not a credential check for any other use.
+ * @returns {Promise<{ok:true,id:string,revoked:boolean}|{ok:false,code:string}>}
+ */
+export async function lookupBrainWorkerPrincipal(db, token) {
+  if (!isTokenShape(token)) return { ok: false, code: 'TOKEN_SHAPE' };
+  const data = await callRpc(db, 'brain_worker_principal_lookup', { p_hash: hashToken(token) }, 'TOKEN_RESOLVE_FAILED');
+  if (data.ok !== true) return { ok: false, code: typeof data.code === 'string' ? data.code : 'TOKEN_RESOLVE_FAILED' };
+  if (!isUuid(data.id) || data.kind !== 'brain_worker' || typeof data.revoked !== 'boolean') return { ok: false, code: 'TOKEN_RESOLVE_FAILED' };
+  return { ok: true, id: data.id, revoked: data.revoked };
+}
+
+/**
+ * Has any brain_worker principal ever been registered (revoked included)? Errors are `{ok:false}`:
+ * the caller must treat an unknown answer as "yes" for the purpose of the legacy-token cutoff.
+ * @returns {Promise<{ok:true,registered:boolean}|{ok:false,code:string}>}
+ */
+export async function brainWorkerPrincipalsRegistered(db) {
+  const data = await callRpc(db, 'brain_worker_principal_count', {}, 'TOKEN_RESOLVE_FAILED');
+  if (data.ok !== true || !Number.isSafeInteger(Number(data.count)) || Number(data.count) < 0) return { ok: false, code: 'TOKEN_RESOLVE_FAILED' };
+  return { ok: true, registered: Number(data.count) > 0 };
+}
