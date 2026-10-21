@@ -268,7 +268,7 @@ returns jsonb language plpgsql security definer set search_path=pg_catalog set t
 declare auth_request brain_machine_private.authorization_request; s jsonb; j brain_machine_private.job; r brain_machine_private.result; f brain_machine_private.feedback;
  cl brain_machine_private.claim; u brain_machine_private.usage; rm brain_machine_private.runtime_model;
  v_request_id uuid; v_job_id uuid; epoch bigint; v_revision bigint; ev uuid; result jsonb; existing_receipt uuid;
- v_attempt integer; v_new_id uuid; v_res jsonb; v_limit bigint; v_bound bigint; v_version text; v_code text; v_digest text; v_total bigint; n integer;
+ v_attempt integer; v_fresh boolean:=false; v_with_usage boolean; v_now timestamptz; v_new_id uuid; v_res jsonb; v_limit bigint; v_bound bigint; v_version text; v_code text; v_digest text; v_total bigint; n integer;
 begin
  if p_user is null or jsonb_typeof(p_input) is distinct from 'object' or p_action is null then return jsonb_build_object('ok',false,'code','BRAIN_INVALID_INPUT'); end if;
  -- Protocol 2 names the tenant in the request; the HTTP layer authorizes it against the worker's tenant
@@ -328,6 +328,7 @@ begin
    if v_job_id is not null then
     insert into brain_machine_private.claim(user_id,request_id,job_id,attempt,bound_micro_cny,bound_version) values(p_user,v_request_id,v_job_id,j.attempt,j.bound_micro_cny,j.bound_version) returning * into cl;
     update brain_machine_private.job set state='claimed',claimed_at=clock_timestamp() where id=v_job_id;
+    v_fresh:=true;
    end if;
   else
    v_job_id:=cl.job_id;
@@ -396,8 +397,11 @@ begin
  if p_action='publish' and r.job_id is not null then
   if r.payload is distinct from p_input->'analysis' or r.digest is distinct from p_input->>'digest' then
    return jsonb_build_object('ok',false,'code','BRAIN_PUBLICATION_CONFLICT'); end if;
-  select x.usage_digest into v_digest from brain_machine_private.usage x where x.job_id=j.id and x.attempt=j.attempt;
-  if v_digest is distinct from p_input->>'usage_digest' then return jsonb_build_object('ok',false,'code','BRAIN_IMMUTABLE'); end if;
+  -- A publication made with usage (protocol 2) stored its usage in the same instant as the result and must
+  -- be replayed with the same usage. One made without (protocol 1) may get its usage later from usage_report;
+  -- its plain replay stays valid.
+  select x.usage_digest,x.created_at=r.created_at into v_digest,v_with_usage from brain_machine_private.usage x where x.job_id=j.id and x.attempt=j.attempt;
+  if (v_with_usage is true or p_input ? 'usage_digest') and v_digest is distinct from p_input->>'usage_digest' then return jsonb_build_object('ok',false,'code','BRAIN_IMMUTABLE'); end if;
   return jsonb_build_object('ok',true,'job_id',j.id,'receipt_id',r.receipt_id,'digest',r.digest);
  end if;
  if p_action='report' then
@@ -440,7 +444,9 @@ begin
  s:=brain_machine_private.source(p_user,j.saved_id);
  if not (s->>'ok')::boolean or s->'pins' is distinct from j.pins then
   update brain_machine_private.job set state='held' where id=j.id and state in ('pending','claimed');
-  if j.state='pending' and j.claimed_at is null and j.spend_reservation_id is not null then perform public.spend_release(j.spend_reservation_id); end if;
+  -- Unclaimed work, or a claim made in this very call (its response is this refusal, so no source was
+  -- delivered), never reached the provider: release.
+  if ((j.state='pending' and j.claimed_at is null) or v_fresh) and j.spend_reservation_id is not null then perform public.spend_release(j.spend_reservation_id); end if;
   return jsonb_build_object('ok',false,'code','BRAIN_SOURCE_OR_GRANT_HELD','job_id',j.id);
  end if;
  if p_action in ('load','enqueue') and (j.revoked_at is not null or j.state in ('held','failed','revoked')) then
@@ -448,7 +454,7 @@ begin
  end if;
  if j.revoked_at is not null or j.state in ('held','failed','revoked') or (p_action in ('claim','job','start','publish') and j.expires_at<=clock_timestamp()) then
   update brain_machine_private.job set state='held' where id=j.id and state in ('pending','claimed');
-  if j.state='pending' and j.claimed_at is null and j.spend_reservation_id is not null then perform public.spend_release(j.spend_reservation_id); end if;
+  if ((j.state='pending' and j.claimed_at is null) or v_fresh) and j.spend_reservation_id is not null then perform public.spend_release(j.spend_reservation_id); end if;
   return jsonb_build_object('ok',false,'code','BRAIN_SOURCE_OR_GRANT_HELD','job_id',j.id);
  end if;
  if p_action in ('claim','job') then
@@ -475,6 +481,7 @@ begin
    return jsonb_build_object('ok',false,'code','BRAIN_PUBLICATION_CONFLICT'); end if;
   if r.job_id is null then
    v_digest:=p_input->>'usage_digest';
+   v_now:=clock_timestamp();
    -- Without usage (protocol 1, owner only, during the cutover) nothing can be settled: the reservation
    -- stays outstanding and Brain's protocol-2 usage_report settles it later (it accepts published jobs).
    if p_input ? 'usage' then
@@ -485,11 +492,11 @@ begin
      v_res:=public.spend_settle(j.spend_reservation_id,(p_input#>>'{usage,total_micro_cny}')::bigint);
      if v_res->>'ok' is distinct from 'true' then return jsonb_build_object('ok',false,'code','USAGE_CONFLICT'); end if;
     end if;
-    insert into brain_machine_private.usage(job_id,attempt,usage,usage_digest) values(j.id,j.attempt,p_input->'usage',v_digest);
+    insert into brain_machine_private.usage(job_id,attempt,usage,usage_digest,created_at) values(j.id,j.attempt,p_input->'usage',v_digest,v_now);
    elsif v_digest is not null then
     return jsonb_build_object('ok',false,'code','USAGE_INVALID');
    end if;
-   insert into brain_machine_private.result(job_id,payload,digest) values(j.id,p_input->'analysis',p_input->>'digest') returning * into r;
+   insert into brain_machine_private.result(job_id,payload,digest,created_at) values(j.id,p_input->'analysis',p_input->>'digest',v_now) returning * into r;
    update brain_machine_private.job set state='published' where id=j.id;
   end if;
   return jsonb_build_object('ok',true,'job_id',j.id,'receipt_id',r.receipt_id,'digest',r.digest);
