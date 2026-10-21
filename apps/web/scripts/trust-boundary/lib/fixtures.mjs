@@ -123,13 +123,17 @@ function tableColumns(db, t) {
  * insertable columns). `forgedBy` only changes the synthetic nonce so a forged row never collides
  * with the owner's real fixture row on unique keys.
  */
+/** Nullable columns a table's CHECK constraint still requires (exactly one of several): fill them like a NOT NULL column. */
+const REQUIRED_NULLABLE = { 'brain_reading_private.policy_operation': ['actor_user'] };
+
 export function genericInsertStatement(db, t, owner, { forgedBy = null } = {}) {
   const rel = `"${t.schema}"."${t.table}"`;
   const u = forgedBy ? { ...owner, nonce: `${forgedBy.nonce}f`, tag: `${owner.tag}forged` } : owner;
   const values = [];
+  const required = REQUIRED_NULLABLE[`${t.schema}.${t.table}`] || [];
   for (const c of tableColumns(db, t)) {
     if (c.name === t.owner_column) { values.push([c.name, `${q(owner.id)}::uuid`]); continue; }
-    if (!c.notnull || c.has_default) continue;
+    if (!required.includes(c.name) && (!c.notnull || c.has_default)) continue;
     values.push([c.name, syntheticValue(c, u)]);
   }
   if (!values.length) return null;
