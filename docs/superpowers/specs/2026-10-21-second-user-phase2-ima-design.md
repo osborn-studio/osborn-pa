@@ -1,7 +1,7 @@
 # 第 2 阶段：第二位用户的 IMA 导入 —— 实施规格
 
 2026-10-21。上位设计 `docs/superpowers/specs/2026-10-09-second-user-design.md` §5、§9（决定 3：她的 IMA 凭据与连接器 token 放在 A 的 Mac、同一 macOS 账号；决定 5：第 1 阶段已开通评分与语义搜索）。前置：第 1 阶段已上线（#143–#146），两位受邀用户已建账号。
-审计：Codex gpt-6-astra r1 → 4 P1（capture-v2 旁路导入边界；同用户 cookie + 令牌时解析返回会话、令牌种类丢失；profile 没有与租户/来源绑定，拷错目录会把 A 的文章上传成 B 的；显式 profile 仍可回落到 A 的凭据与默认路径）+ 6 P2（A 的迁移顺序；首次运行命令选错 profile；空台账引导语义；备份排除漏掉真正的凭据目录；失败日志会带上游内容；验收依赖不存在的遥测），全部并入下文。r2 → 4 P2（KB 名校验要用元数据接口 `get_knowledge_base`；A 迁移前必须先签发并安装个人令牌；回滚方案要还原脚本/台账/旧凭据；验收计数要按结果分类而不是对台账新增数），已并入 §5、§6。r4 → 3 P2（首次配置与无回落互相死锁；安装脚本自动 bootstrap 破坏 §6 顺序；回滚共享脚本会连带破坏 B），已并入 §4、§5、§6。r5 → 2 P2（whoami 未校验 `kind`；launchd 模板固定 03 点与 A 的 02/11/18 小时门冲突），已并入 §4、§5。r6 → 1 P2（发布物清单漏传递依赖，包装脚本仍固定共享 bin 路径），已并入 §6 第 0.c/0.d 步。r7 → 1 P2（回滚方案两种表述不等价），§6 回滚段改为唯一方案：原目录保留为旧运行环境。r8 → 1 P2（`ima_api.cjs` 仍默认走共享 Hermes 路径，且其运行时读同目录 `meta.json`），已并入 §5。r3 → 4 P2（`--kb-*`/旧默认值仍留回落口；旧状态文件缺 `profile` 头部无迁移规则；回滚清单漏 IMA 流水线脚本且凭据删除条件自相矛盾；同步目录示例写成 KB id 而实际按清洗后的 KB 名），已并入 §5、§6。
+审计：Codex gpt-6-astra r1 → 4 P1（capture-v2 旁路导入边界；同用户 cookie + 令牌时解析返回会话、令牌种类丢失；profile 没有与租户/来源绑定，拷错目录会把 A 的文章上传成 B 的；显式 profile 仍可回落到 A 的凭据与默认路径）+ 6 P2（A 的迁移顺序；首次运行命令选错 profile；空台账引导语义；备份排除漏掉真正的凭据目录；失败日志会带上游内容；验收依赖不存在的遥测），全部并入下文。r2 → 4 P2（KB 名校验要用元数据接口 `get_knowledge_base`；A 迁移前必须先签发并安装个人令牌；回滚方案要还原脚本/台账/旧凭据；验收计数要按结果分类而不是对台账新增数），已并入 §5、§6。r4 → 3 P2（首次配置与无回落互相死锁；安装脚本自动 bootstrap 破坏 §6 顺序；回滚共享脚本会连带破坏 B），已并入 §4、§5、§6。r5 → 2 P2（whoami 未校验 `kind`；launchd 模板固定 03 点与 A 的 02/11/18 小时门冲突），已并入 §4、§5。r6 → 1 P2（发布物清单漏传递依赖，包装脚本仍固定共享 bin 路径），已并入 §6 第 0.c/0.d 步。r7 → 1 P2（回滚方案两种表述不等价），§6 回滚段改为唯一方案：原目录保留为旧运行环境。r8 → 1 P2（`ima_api.cjs` 仍默认走共享 Hermes 路径，且其运行时读同目录 `meta.json`），已并入 §5。r9 → 1 P2（个人令牌分支漏掉导入后的自动分析触发），已并入 §3.1 第 4 项。r3 → 4 P2（`--kb-*`/旧默认值仍留回落口；旧状态文件缺 `profile` 头部无迁移规则；回滚清单漏 IMA 流水线脚本且凭据删除条件自相矛盾；同步目录示例写成 KB id 而实际按清洗后的 KB 名），已并入 §5、§6。
 
 ## 0. 现状（2026-10-21 代码地图）
 
@@ -33,7 +33,7 @@ P2-a 与 P2-b/P2-c 可并行（不同仓/文件）；P2-d 最后。
   1. 若同时带会话 cookie 且会话用户 ≠ 令牌用户 → 409 `PRINCIPAL_CONFLICT`；会话用户 = 令牌用户时**仍按令牌处理**（令牌种类决定处理器，不被 `resolveUserId` 的"同用户返回会话主体"规则抹掉，r1 P1-2）。
   2. 请求带 `X-PA-Capture-Protocol` 头 → 400 `IMA_LEGACY_ONLY`（`ima_connector` 令牌永远不进 capture-v2，r1 P1-1）。
   3. 载荷必须 `channel='ima'` 且 `external.id` 非空，否则 400 `IMA_PAYLOAD_REQUIRED`；令牌用户必须持有 `knowledge_capture`，否则 403。
-  4. 走 `importImaArticle(payload, { db, userId: 令牌用户 })` → `knowledge_ima_import(p_user=令牌用户)`，载荷契约与 env 令牌路径相同（`buildImaPayload` 不变）。
+  4. 走 `importImaArticle(payload, { db, userId: 令牌用户 })` → `knowledge_ima_import(p_user=令牌用户)`，载荷契约与 env 令牌路径相同（`buildImaPayload` 不变）。**导入后的处理两种令牌共用**（r9 P2-1）：把现有 `if (imaConnector) { autoAnalysisEnabled … autoAnalyzeSaved }` 抽成 `afterImaImport(result, userId)`，个人令牌与 legacy 分支都调用；条件 = 导入结果为新增且 `status === 'queued'` ∧ `featureEnabled('BRAIN_AUTO_ANALYSIS', userId)`（按令牌用户，不是 owner）→ 触发分析；重复导入（`duplicate`）不触发。测试：A 切到个人令牌后文章仍进入分析队列；B 无 `brain_auto_analysis` 授权 → 入库但不入队；同一篇重复导入只触发一次。
 - 这一步放在现有 capture-v2 分发（`route.js:98-100`）**之前**，所以 `KNOWLEDGE_CAPTURE_V2` 的任何值都不影响 IMA 导入。
 - `IMA_CONNECTOR_TOKEN` 环境变量路径保留到 P2-d 第 6 步验证完成；命中时记 `principal_observation(provenance='legacy_ima')`（已有）。验证后删除 env 与 `imaConnectorBearer()`；此后只有个人令牌。
 - clipper 令牌发 IMA 载荷（`channel='ima'`）→ 400 `IMA_TOKEN_REQUIRED`：IMA 导入只接受 `ima_connector` 种类。
