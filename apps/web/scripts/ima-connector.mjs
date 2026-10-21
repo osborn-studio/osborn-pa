@@ -25,7 +25,7 @@
 // The token file holds the connector token (0600): PA accepts an ima_connector token only for channel
 // "ima" items with an IMA media id, as the token's own user. It never belongs in a plist or the repository.
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -701,7 +701,17 @@ export function refusalCode(error) {
   return LOGGABLE.has(error?.message) ? error.message : "internal_error";
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// Node resolves symlinks in import.meta.url but not in argv[1]; a release reached through a symlinked
+// path (e.g. ~/Developer, /var -> /private/var) must still run main instead of exiting silently.
+const isMain = (() => {
+  try {
+    return Boolean(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+  } catch {
+    return false;
+  }
+})();
+
+if (isMain) {
   main().catch((error) => {
     const refusal = { status: "refused", error: refusalCode(error) };
     if (error instanceof ConnectorError && error.code === "usage") refusal.detail = error.detail;
