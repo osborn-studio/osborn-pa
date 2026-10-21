@@ -406,3 +406,21 @@ import { statSync } from "node:fs";
 function statSyncMode(p) {
   return statSync(p).mode & 0o777;
 }
+
+describe("entry point", () => {
+  it("runs when started through a symlinked path", async () => {
+    const { symlinkSync } = await import("node:fs");
+    const pa = await startPa();
+    try {
+      const f = setup();
+      const link = join(f.home, "linked-scripts");
+      symlinkSync(fileURLToPath(new URL(".", import.meta.url)), link);
+      const out = await new Promise((resolve) =>
+        execFile(process.execPath, [join(link, "ima-connector.mjs"), "whoami", "--token-file", f.tokenFile],
+          { env: { PATH: process.env.PATH, HOME: f.home, OSBORN_PA_URL: pa.url } }, (e, so) => resolve(so)));
+      assert.equal(lastJson(out).kind, "ima_connector");
+    } finally {
+      await pa.close();
+    }
+  });
+});
