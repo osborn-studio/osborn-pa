@@ -217,7 +217,7 @@ describe("runConnector", () => {
     const fetchImpl = vi.fn(async () => ({ status: 200, ok: true, json: async () => { throw new TypeError("terminated"); } }));
     const summary = await run(f, fetchImpl);
     expect(summary).toMatchObject({ retry: 1, review: 0 });
-    expect(ledger(f).wechatarticle_a).toMatchObject({ status: "retry", attempts: 1, last_error: "terminated" });
+    expect(ledger(f).wechatarticle_a).toMatchObject({ status: "retry", attempts: 1, last_error: "network" });
   });
 
   it("gives up after the maximum attempts", async () => {
@@ -238,7 +238,7 @@ describe("runConnector", () => {
     const f = fixture([{ id: "wechatarticle_a" }]);
     const summary = await run(f, vi.fn(async () => { throw new Error("ECONNRESET"); }));
     expect(summary.retry).toBe(1);
-    expect(ledger(f).wechatarticle_a.last_error).toContain("ECONNRESET");
+    expect(ledger(f).wechatarticle_a.last_error).toBe("network");
   });
 
   it("dry run posts nothing and writes no ledger", async () => {
