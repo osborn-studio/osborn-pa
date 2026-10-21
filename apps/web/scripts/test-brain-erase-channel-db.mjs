@@ -123,6 +123,7 @@ try {
 
   // ── 0. Shape, grants, registry ─────────────────────────────────────────────────────────────────
   const RPCS = ['public.brain_erase_pending(uuid)', 'public.brain_erase_receipt(uuid,uuid,uuid,bigint,text,text,jsonb)'];
+  eq(db.sql(`SELECT count(*) FROM account_erase_private.wrapped WHERE public_fn = 'public.admin_brain_erase_resolve(uuid,uuid,uuid)'::regprocedure`), '0', 'admin_brain_erase_resolve is not hold-wrapped');
   for (const fn of RPCS) {
     eq(db.sql(`SELECT has_function_privilege('service_role', ${q(fn)}, 'EXECUTE')::text || has_function_privilege('authenticated', ${q(fn)}, 'EXECUTE')::text || has_function_privilege('anon', ${q(fn)}, 'EXECUTE')::text`), 'truefalsefalse', `${fn}: service_role only`);
     eq(db.sql(`SELECT count(*) FROM account_erase_private.wrapped WHERE public_fn = ${q(fn)}::regprocedure`), '0', `${fn}: NOT hold-wrapped`);
@@ -212,6 +213,14 @@ try {
   registerWorker([solo], 'solo-a'); registerWorker([solo], 'solo-b');
   begin(solo); step(solo, 'drained');
   eq(step(solo, 'brain_cleared').code, 'BRAIN_ERASE_AMBIGUOUS', 'automatic fence revocation does not resolve the ambiguity');
+  const soloDisplaced = db.json(`SELECT to_jsonb(displaced_principals) FROM public.brain_enrollment WHERE user_id = ${q(solo)}`);
+  eq(soloDisplaced.length, 1, 'one displaced worker recorded');
+  const plainAdminless = newUser('notadmin');
+  fails(() => db.asUser(plainAdminless, 'authenticated', `SELECT public.admin_brain_erase_resolve(${q(solo)}, ${q(soloDisplaced[0])})`), /ACCESS_ADMIN_REQUIRED/, 'only an admin can resolve');
+  eq(service(`SELECT public.admin_brain_erase_resolve(${q(solo)}, ${q(randomUUID())}, ${q(OWNER)})`), { ok: false, code: 'NOT_FOUND' }, 'unknown principal: NOT_FOUND');
+  eq(service(`SELECT public.admin_brain_erase_resolve(${q(solo)}, ${q(soloDisplaced[0])}, ${q(OWNER)})`), { ok: true }, 'admin attests the displaced worker is covered');
+  eq(count(`SELECT count(*) FROM public.audit_log WHERE event = 'brain.erase_ambiguity_resolved'`), 1, 'audited');
+  eq(step(solo, 'brain_cleared').code, 'BRAIN_ERASE_PENDING', 'the ambiguity is resolved through a supported RPC and the op opens');
 
   // ── 4. state machine: never enrolled, evidence without enrollment, erased is final ───────────────
   const plain = newUser('plain');

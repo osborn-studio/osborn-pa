@@ -572,6 +572,10 @@
       "p_external_id": "123456789"
     }
   },
+  "public.admin_brain_erase_resolve(p_user uuid, p_principal_id uuid, p_actor uuid)": {
+    "audience": "authenticated",
+    "reviewed": "P3-d ownerAdmin RPC: access_admin_actor verifies profiles.role=admin; removes a displaced Brain worker from a tenant's enrollment so the erase can proceed. Deliberately not behind the deletion hold (must work while the user is fenced; service_exception)"
+  },
   "public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid)": {
     "audience": "authenticated",
     "reviewed": "ownerAdmin RPC; p_actor is verified against profiles.role=admin inside the function (design §3.1 admin bootstrap)"

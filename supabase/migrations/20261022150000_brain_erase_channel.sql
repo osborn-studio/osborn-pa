@@ -282,7 +282,7 @@ BEGIN
         IF v_enrollment.user_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.service_principal s
               WHERE s.id = ANY (v_enrollment.displaced_principals)
                  AND (s.revoked_at IS NULL OR s.revoked_at = v_row.requested_at)) THEN   -- revoked_at = requested_at: begin's automatic revocation of an emptied principal, not a rotation
-          -- Two live workers claimed this tenant: one receipt cannot prove both erased. Revoke the displaced one explicitly (before or after begin) first.
+          -- Two live workers claimed this tenant: one receipt cannot prove both erased. Revoke the displaced one before begin, or resolve it with admin_brain_erase_resolve.
           RETURN public.account_erase_status_row(v_row) || jsonb_build_object('ok', false, 'code', 'BRAIN_ERASE_AMBIGUOUS');
         END IF;
         IF v_enrollment.user_id IS NOT NULL THEN
@@ -522,10 +522,28 @@ REVOKE ALL ON FUNCTION public.brain_erase_receipt(uuid, uuid, uuid, bigint, text
 GRANT EXECUTE ON FUNCTION public.brain_erase_pending(uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.brain_erase_receipt(uuid, uuid, uuid, bigint, text, text, jsonb) TO service_role;
 
+-- Admin attestation for the ambiguity gate above: "this displaced worker's data is covered" (e.g. both credentials
+-- front one Brain, or the displaced worker was auto-revoked by begin). Removes it from displaced_principals; audited.
+CREATE OR REPLACE FUNCTION public.admin_brain_erase_resolve(p_user uuid, p_principal_id uuid, p_actor uuid DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '10s' AS $$
+DECLARE v_actor uuid := public.access_admin_actor(p_actor); n integer;
+BEGIN
+  IF p_user IS NULL OR p_principal_id IS NULL THEN RAISE EXCEPTION 'INVALID_INPUT' USING errcode = '22023'; END IF;
+  PERFORM pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('account-erase:' || p_user::text, 0));
+  UPDATE public.brain_enrollment e SET displaced_principals = pg_catalog.array_remove(e.displaced_principals, p_principal_id)
+   WHERE e.user_id = p_user AND p_principal_id = ANY (e.displaced_principals);
+  GET DIAGNOSTICS n = ROW_COUNT;
+  IF n = 0 THEN RETURN jsonb_build_object('ok', false, 'code', 'NOT_FOUND'); END IF;
+  INSERT INTO public.audit_log (user_id, event, payload) VALUES (v_actor, 'brain.erase_ambiguity_resolved', jsonb_build_object('principal_id', p_principal_id));
+  RETURN jsonb_build_object('ok', true);
+END $$;
+REVOKE ALL ON FUNCTION public.admin_brain_erase_resolve(uuid, uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.admin_brain_erase_resolve(uuid, uuid, uuid) TO authenticated, service_role;
+
 -- Part of the deletion flow itself (like account_erase_*): never hold-wrapped.
 INSERT INTO account_erase_private.service_exception (fn, reason)
 SELECT f::regprocedure, 'the Brain erase channel (P3-d): answers an erase the deletion flow itself started; must work while the user is fenced'
-  FROM (VALUES ('public.brain_erase_pending(uuid)'), ('public.brain_erase_receipt(uuid,uuid,uuid,bigint,text,text,jsonb)')) v(f)
+  FROM (VALUES ('public.brain_erase_pending(uuid)'), ('public.brain_erase_receipt(uuid,uuid,uuid,bigint,text,text,jsonb)'), ('public.admin_brain_erase_resolve(uuid,uuid,uuid)')) v(f)
 ON CONFLICT (fn) DO UPDATE SET reason = excluded.reason;
 
 -- The direct-write fence (20261012100000) covers authenticated-writable tables only; the new tables grant
