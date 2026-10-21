@@ -1,6 +1,7 @@
 import "./globals.css";
 import { knowledgeSourceSettingsEnabled } from "./api/lib/knowledge/source-policy-rollout.js";
 import { isOwnerUser } from "./api/lib/auth/owner-integration.js";
+import { knowledgeReaderEnabled } from "./api/lib/knowledge/reader-rollout.js";
 import { Suspense } from "react";
 import AppShell from "../components/shell/AppShell";
 import { getServerSupabase } from "../lib/supabase/server";
@@ -51,6 +52,20 @@ export default async function RootLayout({ children }) {
       shellEnabled = false;
     }
   }
+  // Server-decided navigation capabilities (booleans only). knowledgeReaderEnabled is async and honours
+  // the knowledge_reader grant when KNOWLEDGE_READER_V2 is unset; 今日阅读 follows /api/brain-reading,
+  // which admits only the owner.
+  let capabilities;
+  if (shellEnabled) {
+    let readerEnabled = false;
+    try { readerEnabled = (await knowledgeReaderEnabled(shellIdentity)) === true; } catch { readerEnabled = false; }
+    capabilities = {
+      'knowledge-source-settings': knowledgeSourceSettingsEnabled(shellIdentity),
+      'llm-settings': isOwnerUser(shellIdentity),
+      'knowledge-reader-v2': readerEnabled,
+      'brain-reading': isOwnerUser(shellIdentity),
+    };
+  }
   const controls = <><OsbornMoneyEntry /><BottomNav /><VoiceCommandFAB /><SyncStatus /></>;
   const legacy = <>{children}{controls}</>;
   return (
@@ -65,7 +80,7 @@ export default async function RootLayout({ children }) {
         <NextIntlClientProvider locale={locale} messages={messages}>
           {shellEnabled ? (
             <Suspense fallback={legacy}>
-              <AppShell enabled={shellEnabled} serverIdentity={shellIdentity} capabilities={{ 'knowledge-source-settings': knowledgeSourceSettingsEnabled(shellIdentity), 'llm-settings': isOwnerUser(shellIdentity) }} controls={controls}>{children}</AppShell>
+              <AppShell enabled={shellEnabled} serverIdentity={shellIdentity} capabilities={capabilities} controls={controls}>{children}</AppShell>
             </Suspense>
           ) : legacy}
           <SwRegister />
