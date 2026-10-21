@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 const mockFetch = vi.fn();
 vi.stubGlobal("fetch", mockFetch);
 
-const brainTodayMocks = vi.hoisted(() => ({ enqueueReceipt: vi.fn() }));
+const brainTodayMocks = vi.hoisted(() => ({ enqueueReceipt: vi.fn(), userForSender: vi.fn(), cardOwnership: vi.fn() }));
 const db = vi.hoisted(() => ({ rpc: vi.fn() }));
 
 vi.mock("../app/api/lib/brain-today.js", () => ({
@@ -18,7 +18,7 @@ vi.mock("../app/api/lib/brain-today.js", () => ({
       action: query.data.split(":")[1],
     };
   },
-  getBrainTodayMailbox: async () => ({ enqueueReceipt: brainTodayMocks.enqueueReceipt }),
+  getBrainTodayMailbox: async () => ({ enqueueReceipt: brainTodayMocks.enqueueReceipt, userForSender: brainTodayMocks.userForSender, cardOwnership: brainTodayMocks.cardOwnership }),
 }));
 
 // Mock stt module
@@ -78,6 +78,9 @@ describe("POST /api/webhook", () => {
     db.rpc.mockReset();
     brainTodayMocks.enqueueReceipt.mockReset();
     brainTodayMocks.enqueueReceipt.mockResolvedValue({ status: "stored" });
+    // No per-user history for the sender (cards sent before the upgrade): the owner path, card 'unknown' is the owner's.
+    brainTodayMocks.userForSender.mockReset(); brainTodayMocks.userForSender.mockResolvedValue(null);
+    brainTodayMocks.cardOwnership.mockReset(); brainTodayMocks.cardOwnership.mockResolvedValue("unknown");
     vi.stubEnv("TELEGRAM_WEBHOOK_SECRET", "test-webhook-secret");
     vi.stubEnv("TELEGRAM_BOT_TOKEN", "123456:ABC");
     vi.stubEnv("OWNER_USER_ID", OWNER);
@@ -171,7 +174,7 @@ describe("POST /api/webhook", () => {
         receipt_id: "tgcb_01J50000000000000000000001",
         card_id: "card_6fa91ccc562fb8262eb5db45c99c306a",
         action: "a",
-      });
+      }, OWNER);
       expect(mockFetch).toHaveBeenCalledTimes(1);
       expect(mockFetch.mock.calls[0][0]).toContain("/answerCallbackQuery");
     });

@@ -2,7 +2,7 @@ import {validateAction} from './actions.js';
 import {validateLoopInput} from './daily.js';
 import {parseStrict} from '../bridge/json.js';
 import {exact,uuid,fail,validateEvent} from './state.js';
-import {featureEnabled} from '../auth/feature-flag.js';
+import {featureEnabled,featureGranted} from '../auth/feature-flag.js';
 const reply=(body,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'private, no-store',Vary:'Cookie, Authorization'}});
 export async function readInput(request){
  if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')fail('JSON_REQUIRED',415);
@@ -12,20 +12,24 @@ export async function readInput(request){
  try {for(;;){const {done,value}=await Promise.race([reader.read(),deadline]);if(done)break;length+=value.length;if(length>16384)fail('INPUT_LIMIT',413);parts.push(Buffer.from(value));}return parseStrict(Buffer.concat(parts));}
  finally{clearTimeout(timer);reader.cancel().catch(()=>{});try{reader.releaseLock();}catch{}}
 }
-export function createHandler({env,authenticate,service,machineBadges}) {
+export function createHandler({env,authenticate,service,machineBadges,hasFeature}) {
  return async request=>{
   try {
    const config=env();
    if(request.headers.get('sec-fetch-site')==='cross-site'||(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin))fail('ORIGIN_REJECTED',403);
    const identity=await authenticate(request);
    // No session at all is a real 401 (the page asks the user to log in). A signed-in account that is not
-   // admitted (the reading runtime and its ledger are the owner's; BRAIN_READING_ENABLED decides only
-   // whether the owner's reading is on) is 403 FEATURE_UNAVAILABLE, so the page never asks an
-   // authenticated invitee to log in again. Non-session credentials stay SESSION_REQUIRED 403.
+   // admitted to the reading runtime is 403 FEATURE_UNAVAILABLE, so the page never asks an authenticated
+   // invitee to log in again. Non-session credentials stay SESSION_REQUIRED 403.
+   // Admission is per user (second-user design section 3.1): BRAIN_READING_ENABLED for this user decides whether
+   // their reading is on; a user who holds the brain_reading grant but is switched off still reaches `state`
+   // and `clear` (honest setup status, and erasure stays available). Everyone else is not admitted.
    if(!identity?.userId)fail('SESSION_REQUIRED',401);
    if(!uuid(identity.userId)||identity.source!=='session')fail('SESSION_REQUIRED',403);
-   if(identity.userId!==config.OWNER_USER_ID)fail('FEATURE_UNAVAILABLE',403);
-   const readingOn=await featureEnabled('BRAIN_READING_ENABLED',identity.userId,config),dailyLoopOn=await featureEnabled('BRAIN_DAILY_LOOP_ENABLED',identity.userId,config);
+   const deps=hasFeature?{hasFeature}:{};
+   const readingOn=await featureEnabled('BRAIN_READING_ENABLED',identity.userId,config,deps);
+   if(!readingOn&&!(await featureGranted('brain_reading',identity.userId,deps)))fail('FEATURE_UNAVAILABLE',403);
+   const dailyLoopOn=await featureEnabled('BRAIN_DAILY_LOOP_ENABLED',identity.userId,config,deps);
    const v=await readInput(request);
    const loopAction=['daily','loop_state','action_create','action_complete'].includes(v?.action);
    if(loopAction&&!dailyLoopOn)fail('DAILY_LOOP_DISABLED',503);if(!readingOn&&!['state','clear'].includes(v?.action))fail('READING_DISABLED',503);let fields;
