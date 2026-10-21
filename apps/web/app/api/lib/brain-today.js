@@ -1,7 +1,15 @@
 import { createHash } from "node:crypto";
 
+// Per-user keys (second-user design section 6): every Redis key that carries a card, a delivery or a receipt
+// names the user it belongs to, so one user's card can never be delivered to, acknowledged by, or read back for
+// another. `v1:${user}:${card}` is the card ownership record; the legacy owner-only keys (no user segment) are
+// still read for the owner so cards and receipts in flight at the upgrade are not lost.
 const DELIVERY_PREFIX = "osborn:brain:today:delivery:v1:";
-const RECEIPT_LIST_KEY = "osborn:brain:today:receipts:v1";
+const CARD_PREFIX = "osborn:brain:today:card:v1:";
+const CARD_SEEN_PREFIX = "osborn:brain:today:cardseen:v1:";
+const CHAT_PREFIX = "osborn:brain:today:chat:v1:";
+const RECEIPT_LIST_PREFIX = "osborn:brain:today:receipts:v1:";
+const LEGACY_RECEIPT_LIST_KEY = "osborn:brain:today:receipts:v1";
 const RECEIPT_DEDUP_PREFIX = "osborn:brain:today:receipt:v1:";
 const DELIVERY_RESULT_SECONDS = 3 * 24 * 60 * 60;
 const DELIVERY_PENDING_SECONDS = DELIVERY_RESULT_SECONDS;
@@ -10,18 +18,24 @@ const MAX_RECEIPTS = 500;
 const callbackPattern = /^ob1:([oasdu]):(card_[0-9a-f]{32})$/;
 const callbackIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const idempotencyPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/;
+const userPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const cardPattern = /^card_[0-9a-f]{32}$/;
+const chatPattern = /^-?\d{1,20}$/;
 
 let cachedRedis;
 
-export function createBrainTodayMailbox({ redis, now = () => new Date().toISOString() }) {
+export function createBrainTodayMailbox({ redis, now = () => new Date().toISOString(), ownerUserId = () => process.env.OWNER_USER_ID }) {
   if (!redis || typeof redis.get !== "function" || typeof redis.set !== "function") {
     throw new Error("brain_today_mailbox_unavailable");
   }
+  const isOwnerUser = (user) => {
+    const owner = ownerUserId();
+    return typeof owner === "string" && owner.trim().toLowerCase() === user;
+  };
 
   return {
-    async reserveDelivery(idempotencyKey) {
-      validateIdempotencyKey(idempotencyKey);
-      const key = deliveryKey(idempotencyKey);
+    async reserveDelivery(user, idempotencyKey) {
+      const key = deliveryKey(validUser(user), idempotencyKey);
       const existing = parseDeliveryState(await redis.get(key));
       if (existing) return existingDelivery(existing);
       const pending = JSON.stringify({ status: "pending" });
@@ -34,34 +48,65 @@ export function createBrainTodayMailbox({ redis, now = () => new Date().toISOStr
       return raced ? existingDelivery(raced) : { status: "in_progress" };
     },
 
-    async completeDelivery(idempotencyKey, messageId) {
-      validateIdempotencyKey(idempotencyKey);
+    async completeDelivery(user, idempotencyKey, messageId) {
+      const key = deliveryKey(validUser(user), idempotencyKey);
       if (typeof messageId !== "string" || messageId.length < 1 || messageId.length > 64) {
         throw new Error("invalid_brain_today_message_id");
       }
-      await redis.set(
-        deliveryKey(idempotencyKey),
-        JSON.stringify({ status: "delivered", message_id: messageId }),
-        { ex: DELIVERY_RESULT_SECONDS },
-      );
+      await redis.set(key, JSON.stringify({ status: "delivered", message_id: messageId }), {
+        ex: DELIVERY_RESULT_SECONDS,
+      });
     },
 
-    async releaseDelivery(idempotencyKey) {
-      validateIdempotencyKey(idempotencyKey);
-      await redis.del(deliveryKey(idempotencyKey));
+    async releaseDelivery(user, idempotencyKey) {
+      await redis.del(deliveryKey(validUser(user), idempotencyKey));
     },
 
-    async enqueueReceipt(parsed) {
+    // Called before the message is sent, so a fast callback finds its card. `chatId` is the verified
+    // destination of this user: it maps a callback sender back to the user the card was rendered for.
+    async recordCards(user, chatId, cardIds) {
+      const owner = validUser(user);
+      for (const card of cardIds) {
+        if (!cardPattern.test(card)) throw new Error("invalid_brain_today_card");
+        await redis.set(`${CARD_PREFIX}${owner}:${card}`, "1", { ex: RECEIPT_SECONDS });
+        await redis.set(`${CARD_SEEN_PREFIX}${card}`, "1", { ex: RECEIPT_SECONDS });
+      }
+      // Telegram callback senders are numeric ids; a destination that is not numeric can never be a sender.
+      if (typeof chatId === "string" && chatPattern.test(chatId)) {
+        await redis.set(`${CHAT_PREFIX}${chatId}`, owner, { ex: RECEIPT_SECONDS });
+      }
+    },
+
+    // The user a Today card was last delivered to for this Telegram sender (private chat: sender id = chat id), or null.
+    async userForSender(senderId) {
+      if (typeof senderId !== "string" || !chatPattern.test(senderId)) return null;
+      const value = await redis.get(`${CHAT_PREFIX}${senderId}`);
+      return typeof value === "string" && userPattern.test(value) ? value : null;
+    },
+
+    // 'own' = rendered for this user; 'foreign' = rendered for someone else; 'unknown' = never seen by the
+    // per-user mailbox (a card delivered before the upgrade: only the owner may acknowledge those).
+    async cardOwnership(user, card) {
+      const owner = validUser(user);
+      if (!cardPattern.test(card)) return "foreign";
+      if ((await redis.get(`${CARD_PREFIX}${owner}:${card}`)) != null) return "own";
+      if ((await redis.get(`${CARD_SEEN_PREFIX}${card}`)) != null) return "foreign";
+      return isOwnerUser(owner) ? "unknown" : "foreign";
+    },
+
+    async enqueueReceipt(parsed, user) {
+      const owner = validUser(user);
       const occurredAt = now();
       if (!Number.isFinite(Date.parse(occurredAt))) throw new Error("invalid_brain_today_clock");
       const receipt = { ...parsed, occurred_at: new Date(occurredAt).toISOString() };
-      const dedupKey = `${RECEIPT_DEDUP_PREFIX}${receipt.receipt_id}`;
+      const dedupKey = `${RECEIPT_DEDUP_PREFIX}${owner}:${receipt.receipt_id}`;
       const reserved = await redis.set(dedupKey, "1", { nx: true, ex: RECEIPT_SECONDS });
       if (!reserved) return { status: "duplicate", receipt };
+      const listKey = `${RECEIPT_LIST_PREFIX}${owner}`;
       try {
-        await redis.lpush(RECEIPT_LIST_KEY, JSON.stringify(receipt));
-        await redis.ltrim(RECEIPT_LIST_KEY, 0, MAX_RECEIPTS - 1);
-        await redis.expire(RECEIPT_LIST_KEY, RECEIPT_SECONDS);
+        await redis.lpush(listKey, JSON.stringify(receipt));
+        await redis.ltrim(listKey, 0, MAX_RECEIPTS - 1);
+        await redis.expire(listKey, RECEIPT_SECONDS);
       } catch (error) {
         await redis.del(dedupKey).catch(() => undefined);
         throw error;
@@ -69,9 +114,20 @@ export function createBrainTodayMailbox({ redis, now = () => new Date().toISOStr
       return { status: "stored", receipt };
     },
 
-    async listReceipts() {
-      const raw = await redis.lrange(RECEIPT_LIST_KEY, 0, MAX_RECEIPTS - 1);
-      return raw.map(parseStoredReceipt).sort((left, right) =>
+    async listReceipts(user) {
+      const owner = validUser(user);
+      const raw = await redis.lrange(`${RECEIPT_LIST_PREFIX}${owner}`, 0, MAX_RECEIPTS - 1);
+      // Receipts queued before the upgrade sit in the owner-only list.
+      const legacy = isOwnerUser(owner) ? await redis.lrange(LEGACY_RECEIPT_LIST_KEY, 0, MAX_RECEIPTS - 1) : [];
+      const seen = new Set();
+      const receipts = [];
+      for (const item of [...raw, ...legacy]) {
+        const receipt = parseStoredReceipt(item);
+        if (seen.has(receipt.receipt_id)) continue;
+        seen.add(receipt.receipt_id);
+        receipts.push(receipt);
+      }
+      return receipts.sort((left, right) =>
         `${left.occurred_at}\u0000${left.receipt_id}`.localeCompare(
           `${right.occurred_at}\u0000${right.receipt_id}`,
         ),
@@ -181,8 +237,15 @@ function existingDelivery(existing) {
     : { status: "in_progress" };
 }
 
-function deliveryKey(idempotencyKey) {
-  return `${DELIVERY_PREFIX}${createHash("sha256").update(idempotencyKey).digest("hex")}`;
+function deliveryKey(user, idempotencyKey) {
+  validateIdempotencyKey(idempotencyKey);
+  return `${DELIVERY_PREFIX}${user}:${createHash("sha256").update(idempotencyKey).digest("hex")}`;
+}
+
+function validUser(user) {
+  const canonical = typeof user === "string" ? user.trim().toLowerCase() : "";
+  if (!userPattern.test(canonical)) throw new Error("invalid_brain_today_user");
+  return canonical;
 }
 
 function validateIdempotencyKey(value) {
