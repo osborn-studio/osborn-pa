@@ -184,6 +184,20 @@ try {
   setScope(p1, [e2]);
   eq(enr(e1).unenrolled_at, null, 'the old principal losing the user does not unenroll the new attribution');
 
+  // overlapping live workers: the erase cannot tell which one holds the data
+  const ov = newUser('overlap'); limit(ov);
+  const ovOld = registerWorker([ov, newUser('anchor1')], 'old'), ovNew = registerWorker([ov, newUser('anchor2')], 'new');
+  eq(db.json(`SELECT to_jsonb(e) - 'enrolled_at' - 'unenrolled_at' FROM public.brain_enrollment e WHERE user_id = ${q(ov)}`), { user_id: ov, principal_id: ovNew, displaced_principals: [ovOld] }, 'the displaced worker is remembered');
+  begin(ov); step(ov, 'drained');
+  eq(step(ov, 'brain_cleared').code, 'BRAIN_ERASE_AMBIGUOUS', 'two live workers claiming the tenant: no op, deletion stops');
+  eq(count(`SELECT count(*) FROM public.brain_erase_op WHERE user_id = ${q(ov)}`), 0, 'no op was created');
+  service(`SELECT public.admin_revoke_service_principal(${q(ovOld)}, ${q(OWNER)})`);
+  eq(step(ov, 'brain_cleared').code, 'BRAIN_ERASE_PENDING', 'revoking the displaced worker resolves it (credential rotation)');
+  eq(pending(ovNew).ops.length, 1, 'the op belongs to the latest worker');
+  const shrink = newUser('shrink'); const shOld = registerWorker([shrink], 'o2'); const shNew = registerWorker([shrink], 'n2');
+  setScope(shOld, []);
+  eq(db.json(`SELECT to_jsonb(displaced_principals) FROM public.brain_enrollment WHERE user_id = ${q(shrink)}`), [], 'a displaced worker that dropped the tenant is no longer ambiguous');
+
   // ── 4. state machine: never enrolled, evidence without enrollment, erased is final ───────────────
   const plain = newUser('plain');
   begin(plain);
@@ -322,6 +336,19 @@ try {
   eq([jobRow(replaced.job).state, jobRow(replaced.job).attempt, ledgerRow(replaced.reservation).state], ['pending', 2, 'released'], 'replaced attempt: job and current attempt untouched, its reservation released by the scan');
   eq(usageRows(replaced.job).map(r => r.attempt), [1], 'usage stored for the replaced attempt (job, attempt 1)');
   eq(lastSpend(), { settled_count: 0, settled_micro_cny: 0, released_count: 1, released_reserved_micro_cny: 2_000_000 }, 'aggregate for the replaced-attempt case');
+
+  // usage on a current attempt whose reservation is already closed is still recorded / compared
+  const s2b = pendingUser('spend2b');
+  const closed = mkJob(s2b.user, { state: 'failed', claims: 1, bound: 500_000 });
+  service(`SELECT public.spend_release(${q(closed.reservation)})`);
+  const closedSettled = mkJob(s2b.user, { state: 'held', claims: 1, bound: 500_000 });
+  service(`SELECT public.spend_settle(${q(closedSettled.reservation)}, 100000)`);
+  db.sql(`INSERT INTO brain_machine_private.usage(job_id,attempt,usage,usage_digest) VALUES (${q(closedSettled.job)},1,${qj(usageOf(100_000))},${q(sha256(canon(usageOf(100_000))))})`);
+  reachPending(s2b);
+  eq(receipt(s2b.principal, s2b.op, s2b.user, [{ job_id: closedSettled.job, attempt: 1, usage: usageOf(100_001) }]), { ok: false, code: 'USAGE_CONFLICT' }, 'closed reservation: usage that conflicts with the stored row is refused');
+  eq(receipt(s2b.principal, s2b.op, s2b.user, [{ job_id: closed.job, attempt: 1, usage: usageOf(42) }, { job_id: closedSettled.job, attempt: 1, usage: usageOf(100_000) }]), { ok: true, replayed: false }, 'closed reservations accept usage');
+  eq(usageRows(closed.job).map(r => r.digest), [sha256(canon(usageOf(42)))], 'usage for a released reservation is recorded');
+  eq([ledgerRow(closed.reservation).state, ledgerRow(closedSettled.reservation).settled_micro_cny], ['released', 100_000], 'closed reservations keep their books');
 
   const s3 = pendingUser('spend3');
   const rep3 = mkJob(s3.user, { state: 'claimed', attempt: 2, claims: 2, bound: 800_000 });

@@ -133,8 +133,12 @@ CREATE TABLE IF NOT EXISTS public.brain_enrollment (
   user_id uuid PRIMARY KEY,                       -- no FK: the record outlives auth.users (like user_deletion)
   principal_id uuid NOT NULL,
   enrolled_at timestamptz NOT NULL DEFAULT now(),
-  unenrolled_at timestamptz
+  unenrolled_at timestamptz,
+  -- Worker principals that held this tenant when another principal enrolled it. While one of them is still not
+  -- revoked the erase cannot tell which worker holds the data (BRAIN_ERASE_AMBIGUOUS): rotate by revoking first.
+  displaced_principals uuid[] NOT NULL DEFAULT '{}'
 );
+ALTER TABLE public.brain_enrollment ADD COLUMN IF NOT EXISTS displaced_principals uuid[] NOT NULL DEFAULT '{}';
 ALTER TABLE public.brain_enrollment ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.brain_enrollment FROM PUBLIC, anon, authenticated, service_role;
 
@@ -154,10 +158,17 @@ BEGIN
   v_users := account_erase_private.scope_users(NEW.tenant_scope);
   UPDATE public.brain_enrollment e SET unenrolled_at = pg_catalog.now()
    WHERE e.principal_id = NEW.id AND e.unenrolled_at IS NULL AND NOT (e.user_id = ANY (v_users));
-  INSERT INTO public.brain_enrollment (user_id, principal_id)
+  -- a principal that voluntarily stops listing the user is no longer a displaced holder
+  UPDATE public.brain_enrollment e SET displaced_principals = pg_catalog.array_remove(e.displaced_principals, NEW.id)
+   WHERE NEW.id = ANY (e.displaced_principals) AND NOT (e.user_id = ANY (v_users))
+     AND NOT EXISTS (SELECT 1 FROM public.user_deletion d WHERE d.user_id = e.user_id);   -- begin shrinks every scope: that is not a release
+  INSERT INTO public.brain_enrollment AS en (user_id, principal_id)
     SELECT u, NEW.id FROM pg_catalog.unnest(v_users) u
      WHERE NOT EXISTS (SELECT 1 FROM public.brain_enrollment e WHERE e.user_id = u AND e.principal_id = NEW.id AND e.unenrolled_at IS NULL)
-  ON CONFLICT (user_id) DO UPDATE SET principal_id = EXCLUDED.principal_id, enrolled_at = pg_catalog.now(), unenrolled_at = NULL;
+  ON CONFLICT (user_id) DO UPDATE SET principal_id = EXCLUDED.principal_id, enrolled_at = pg_catalog.now(), unenrolled_at = NULL,
+    displaced_principals = (SELECT coalesce(pg_catalog.array_agg(DISTINCT d), '{}'::uuid[])
+        FROM pg_catalog.unnest(en.displaced_principals || CASE WHEN en.unenrolled_at IS NULL AND en.principal_id <> EXCLUDED.principal_id THEN ARRAY[en.principal_id] ELSE '{}'::uuid[] END) d
+       WHERE d <> EXCLUDED.principal_id);
   RETURN NEW;
 END $$;
 DROP TRIGGER IF EXISTS brain_enrollment_track ON public.service_principal;
@@ -299,6 +310,11 @@ BEGIN
          OR EXISTS (SELECT 1 FROM jsonb_array_elements_text(coalesce(v_row.detail -> 'grants_at_begin', '[]'::jsonb)) f WHERE f LIKE 'brain\_%')
          OR EXISTS (SELECT 1 FROM public.audit_log a WHERE a.event = 'access.feature_granted'
                       AND a.payload ->> 'user_id' = p_user::text AND a.payload ->> 'feature' LIKE 'brain\_%') THEN
+        IF v_enrollment.user_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.service_principal s
+              WHERE s.id = ANY (v_enrollment.displaced_principals) AND s.revoked_at IS NULL) THEN
+          -- Two live workers claimed this tenant: one receipt cannot prove both erased. Revoke the displaced one first.
+          RETURN public.account_erase_status_row(v_row) || jsonb_build_object('ok', false, 'code', 'BRAIN_ERASE_AMBIGUOUS');
+        END IF;
         IF v_enrollment.user_id IS NOT NULL THEN
           -- A Brain worker held this tenant: open the persistent erase operation the worker will answer.
           INSERT INTO public.brain_erase_op (user_id, principal_id, challenge)
@@ -474,6 +490,13 @@ BEGIN
       IF v_job.state IN ('pending', 'claimed') THEN
         UPDATE brain_machine_private.job SET state = 'failed', error_code = 'tenant_erasing' WHERE id = v_job.id;
       END IF;   -- failed / held / revoked keep their state
+      -- supplied usage is recorded (or compared with the stored row) whatever state its reservation is in
+      IF v_usage IS NOT NULL THEN
+        SELECT u.usage_digest INTO v_have FROM brain_machine_private.usage u WHERE u.job_id = v_job.id AND u.attempt = v_job.attempt;
+        IF NOT FOUND THEN
+          INSERT INTO brain_machine_private.usage (job_id, attempt, usage, usage_digest) VALUES (v_job.id, v_job.attempt, v_usage, v_digest);
+        ELSIF v_have <> v_digest THEN RAISE EXCEPTION 'ERASE_REJECT:USAGE_CONFLICT' USING errcode = 'P0001'; END IF;
+      END IF;
       IF v_job.spend_reservation_id IS NOT NULL THEN
         SELECT * INTO v_led FROM public.user_spend_ledger g WHERE g.reservation_id = v_job.spend_reservation_id FOR UPDATE;
         IF FOUND AND (v_led.user_id <> p_user_id OR v_led.meter <> 'brain_analysis') THEN
@@ -481,10 +504,6 @@ BEGIN
         END IF;
         IF FOUND AND v_led.state = 'reserved' THEN
           IF v_usage IS NOT NULL THEN
-            SELECT u.usage_digest INTO v_have FROM brain_machine_private.usage u WHERE u.job_id = v_job.id AND u.attempt = v_job.attempt;
-            IF NOT FOUND THEN
-              INSERT INTO brain_machine_private.usage (job_id, attempt, usage, usage_digest) VALUES (v_job.id, v_job.attempt, v_usage, v_digest);
-            ELSIF v_have <> v_digest THEN RAISE EXCEPTION 'ERASE_REJECT:USAGE_CONFLICT' USING errcode = 'P0001'; END IF;
             v_res := public.spend_settle(v_led.reservation_id, (v_usage ->> 'total_micro_cny')::bigint);
             IF v_res ->> 'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'ERASE_REJECT:SETTLE_FAILED' USING errcode = 'P0001'; END IF;
             v_sc := v_sc + 1; v_sm := v_sm + (v_usage ->> 'total_micro_cny')::bigint;
@@ -493,7 +512,7 @@ BEGIN
             IF v_res ->> 'ok' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'ERASE_REJECT:SETTLE_FAILED' USING errcode = 'P0001'; END IF;
             v_rc := v_rc + 1; v_rm := v_rm + v_led.reserved_micro_cny;
           END IF;
-        END IF;   -- an already settled / released reservation is ignored
+        END IF;   -- an already settled / released reservation keeps its books
       END IF;
     END LOOP;
 
