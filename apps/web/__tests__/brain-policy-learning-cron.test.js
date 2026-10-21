@@ -62,3 +62,12 @@ it('the control callbacks name the principal as p_actor and the user as p_user',
  expect(mocks.rpc).toHaveBeenCalledWith('brain_learning_access',{p_actor:'20000000-0000-4000-8000-0000000000aa',p_user:owner,p_action:'evaluate',p_input:{x:1}});
  expect(mocks.rpc).toHaveBeenCalledWith('brain_learning_access',{p_actor:owner,p_user:owner,p_action:'status',p_input:{}});
 });
+
+it('BRAIN_LEARNING_AUTOMATION is the master switch only: who is evaluated follows the per-user control flag and grant (spec section 6 drops the owner-only filter)',async()=>{
+ vi.stubEnv('BRAIN_LEARNING_AUTOMATION','owner');vi.stubEnv('BRAIN_POLICY_CONTROL_ENABLED','allowlist');vi.stubEnv('BRAIN_POLICY_CONTROL_ENABLED_ALLOWLIST',`${owner},${second}`);
+ await GET(req());
+ expect(mocks.service.mock.calls.filter(c=>c[1].action==='learning_evaluate').map(c=>c[0])).toEqual([owner,second]);
+ mocks.service.mockClear();vi.stubEnv('BRAIN_POLICY_CONTROL_ENABLED_ALLOWLIST',`${owner}`);
+ await GET(req());
+ expect(mocks.service.mock.calls.filter(c=>c[1].action==='learning_evaluate').map(c=>c[0])).toEqual([owner]);
+});

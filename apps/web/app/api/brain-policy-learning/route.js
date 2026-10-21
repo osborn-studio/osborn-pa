@@ -8,9 +8,11 @@ import {grantedUsers} from '../lib/channel-binding.js';
 export const maxDuration=60;
 const headers={'Cache-Control':'no-store'};
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-// Per authorized user (second-user design section 3.4, I6): brain_policy_control grant holders that pass
-// BRAIN_POLICY_CONTROL_ENABLED for themselves; BRAIN_LEARNING_AUTOMATION ('owner' | 'allowlist') stays the master
-// switch. The evaluator is a registered scheduler principal with the `evaluate` capability
+// Per authorized user (second-user design section 3.4, I6; Phase 3 spec section 6 removes the owner-only filter):
+// brain_policy_control grant holders that pass BRAIN_POLICY_CONTROL_ENABLED for themselves. BRAIN_LEARNING_AUTOMATION
+// ('owner' | 'allowlist') stays the on/off master switch; WHO may be evaluated is decided by the per-user flag, the
+// grant, the evaluator principal's tenant_scope and the user's own learning_config (off by default), not by a
+// hard-coded owner check. The evaluator is a registered scheduler principal with the `evaluate` capability
 // (BRAIN_LEARNING_PRINCIPAL_ID) acting on each user in its tenant_scope; without it the user acts as itself,
 // which the database accepts only for an admin (the owner today). One user's failure is counted and never
 // stops the others; logs carry counts only.
