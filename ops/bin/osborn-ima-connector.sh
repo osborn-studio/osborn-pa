@@ -9,7 +9,8 @@
 #
 # Behaviour:
 #   - Missing/unsafe profile argument or env, missing key → message on stderr, exit 2.
-#   - Sync folder state file absent (SSD unplugged, first sync pending) → one log line, exit 0.
+#   - Sync folder state file absent (SSD unplugged, first sync pending) → one log line, exit 0
+#     (exit 4 when OSBORN_IMA_STRICT=1, used by the installer's --self-check).
 #   - Token file missing → one log line, exit 1 (not provisioned).
 #   - Otherwise runs the connector; its JSON report is appended to LOG. Exit 3 = binding refused or 401/403.
 # Extra arguments are passed through (--dry-run, init --empty, --seed-ledger <file>, whoami …).
@@ -65,6 +66,8 @@ fi
 if [ ! -f "$SYNC_DIR/_ima-kb-sync.json" ]; then
   echo "[$(ts)] [$PROFILE] IMA sync folder not available — skipping" >> "$LOG"
   echo "IMA sync folder not available — skipping" >&2
+  # OSBORN_IMA_STRICT=1 (installer --self-check) turns a skip into a failure: nothing was verified.
+  [ "${OSBORN_IMA_STRICT:-}" = "1" ] && exit 4
   exit 0
 fi
 

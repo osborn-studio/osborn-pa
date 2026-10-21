@@ -152,7 +152,7 @@ def load_index(paths: Paths) -> dict:
 
 def resolve_release(paths: Paths, version, release_dir) -> Path:
     if release_dir:
-        release = Path(release_dir)
+        release = Path(os.path.abspath(release_dir))  # launchd does not run from our cwd
     elif version:
         if not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$", version):
             raise InstallError("invalid release version", 2)
@@ -285,7 +285,8 @@ def cmd_install(argv) -> int:
         print("  note: the sync dir does not exist yet; it appears after the first IMA sync")
 
     if a.self_check:
-        env = dict(os.environ, HOME=str(paths.home), OSBORN_PA_URL=a.pa_url)
+        # STRICT: a skipped run (sync folder or state file absent) is a failure here, not a success.
+        env = dict(os.environ, HOME=str(paths.home), OSBORN_PA_URL=a.pa_url, OSBORN_IMA_STRICT="1")
         check = subprocess.run(["/bin/bash", str(release / "osborn-ima-connector.sh"), profile, "--dry-run"],
                                capture_output=True, text=True, env=env, timeout=300)
         if check.returncode != 0:

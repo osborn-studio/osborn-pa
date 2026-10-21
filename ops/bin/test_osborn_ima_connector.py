@@ -186,3 +186,10 @@ def test_connector_exit_status_is_propagated(tmp_path, pa):
     r = run(w, ["bee"], pa.url)  # no ledger yet → ledger_not_seeded
     assert r.returncode == 2
     assert "ledger_not_seeded" in w["log"].read_text()
+
+
+def test_strict_mode_turns_a_skipped_run_into_a_failure(tmp_path):
+    w = make_world(tmp_path, with_state=False)
+    env = {"PATH": os.environ["PATH"], "HOME": str(w["home"]), "OSBORN_PA_URL": "http://127.0.0.1:1", "OSBORN_IMA_STRICT": "1"}
+    r = subprocess.run(["/bin/bash", str(w["release"] / "osborn-ima-connector.sh"), "bee", "--dry-run"], env=env, capture_output=True, text=True)
+    assert r.returncode == 4

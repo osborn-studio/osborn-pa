@@ -214,6 +214,24 @@ def test_self_check_runs_one_dry_run_and_never_bootstraps(w):
     assert w.launchctl_calls() == []
 
 
+def test_self_check_runs_in_strict_mode_so_a_skipped_run_cannot_pass(w):
+    w.release.joinpath("osborn-ima-connector.sh").write_text('#!/bin/bash\necho "$OSBORN_IMA_STRICT" > "%s/strict"\n' % w.tmp)
+    manifest = json.loads((w.release / "MANIFEST.json").read_text())
+    manifest["files"]["osborn-ima-connector.sh"]["sha256"] = sha((w.release / "osborn-ima-connector.sh").read_bytes())
+    (w.release / "MANIFEST.json").write_text(json.dumps(manifest))
+    assert inst.main(w.args("--self-check")) == 0
+    assert (w.tmp / "strict").read_text().strip() == "1"
+
+
+def test_relative_release_dir_is_written_to_the_plist_as_an_absolute_path(w, monkeypatch):
+    monkeypatch.chdir(w.release.parent)
+    argv = w.args()
+    i = argv.index("--release-version")
+    argv[i:i + 2] = ["--release-dir", "v1"]
+    assert inst.main(argv) == 0
+    assert plistlib.loads(w.plist.read_bytes())["ProgramArguments"][1] == str(w.release / "osborn-ima-connector.sh")
+
+
 def test_failed_self_check_fails_the_install_command(w, monkeypatch):
     monkeypatch.setenv("SELF_CHECK_RC", "3")
     assert inst.main(w.args("--self-check")) == 1

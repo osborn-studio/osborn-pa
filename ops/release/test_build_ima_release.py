@@ -203,3 +203,12 @@ def test_cli_returns_nonzero_on_error_and_prints_the_release_dir_on_success(tmp_
     assert bir.main(args) == 0
     assert capsys.readouterr().out.strip() == str(tmp_path / "releases" / "v1")
     assert bir.main(args) == 1
+
+
+def test_verify_manifest_rejects_symlinks_that_are_not_in_the_manifest(tmp_path):
+    pa, ima, api = make_checkouts(tmp_path)
+    out = build(tmp_path, pa, ima, api)
+    (out / "node_modules" / "evil").symlink_to("/tmp")
+    (out / "shadow.mjs").symlink_to(out / "naming.mjs")
+    problems = " ".join(bir.verify_manifest(out))
+    assert "unexpected symlink: node_modules/evil" in problems and "unexpected symlink: shadow.mjs" in problems
