@@ -39,9 +39,9 @@
     "audience": "internal",
     "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.brain_jev_access; no API role may execute it"
   },
-  "account_erase_inner.brain_learning_access(p_actor uuid, p_action text, p_input jsonb)": {
+  "account_erase_inner.brain_learning_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb)": {
     "audience": "internal",
-    "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.brain_learning_access; no API role may execute it"
+    "reviewed": "P3-e: implementation behind the deletion-hold wrapper public.brain_learning_access (holds p_actor and p_user); no API role may execute it"
   },
   "account_erase_inner.brain_machine_access(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "internal",
@@ -63,13 +63,17 @@
     "audience": "internal",
     "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.brain_machine_model; no API role may execute it"
   },
-  "account_erase_inner.brain_policy_access(p_actor uuid, p_action text, p_input jsonb)": {
+  "account_erase_inner.brain_policy_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb)": {
     "audience": "internal",
-    "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.brain_policy_access; no API role may execute it"
+    "reviewed": "P3-e: implementation behind the deletion-hold wrapper public.brain_policy_access (holds p_actor and p_user); no API role may execute it"
   },
   "account_erase_inner.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "internal",
     "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.brain_reading_access; no API role may execute it"
+  },
+  "account_erase_inner.brain_tenant_init(p_user uuid)": {
+    "audience": "internal",
+    "reviewed": "P3-e: implementation behind the deletion-hold wrapper public.brain_tenant_init (holds p_actor and p_user); no API role may execute it"
   },
   "account_erase_inner.channel_binding_for(p_user uuid, p_channel text)": {
     "audience": "internal",
@@ -389,11 +393,31 @@
     "audience": "internal",
     "reviewed": "private-schema helper; no API role has USAGE on the schema"
   },
+  "brain_reading_private.actor_kind(p_actor uuid)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.audit_policy(p_auth jsonb, p_user uuid, p_action text, p_request uuid)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.authorize(p_actor uuid, p_user uuid, p_op text)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.brain_principal_can(p_actor uuid, p_cap text, p_user uuid)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
   "brain_reading_private.clear_actions()": {
     "audience": "internal",
     "reviewed": "trigger function; fires only inside row changes"
   },
   "brain_reading_private.empty_state(e bigint)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.ensure_tenant(p_user uuid)": {
     "audience": "internal",
     "reviewed": "private-schema helper; no API role has USAGE on the schema"
   },
@@ -426,6 +450,10 @@
     "reviewed": "private-schema helper; no API role has USAGE on the schema"
   },
   "brain_reading_private.sources(u uuid)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.tenant_init(p_user uuid)": {
     "audience": "internal",
     "reviewed": "private-schema helper; no API role has USAGE on the schema"
   },
@@ -599,8 +627,9 @@
   "public.brain_jev_access(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "service"
   },
-  "public.brain_learning_access(p_actor uuid, p_action text, p_input jsonb)": {
-    "audience": "service"
+  "public.brain_learning_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "service",
+    "reviewed": "p_user is the target tenant and p_actor the server-resolved caller (session user or scheduler principal id); brain_reading_private.authorize applies the spec 6 matrix (self-service, admin independent of actor = user, scheduler by capability) and returns FORBIDDEN otherwise"
   },
   "public.brain_learning_prune()": {
     "audience": "service",
@@ -625,11 +654,16 @@
   "public.brain_machine_model(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "service"
   },
-  "public.brain_policy_access(p_actor uuid, p_action text, p_input jsonb)": {
-    "audience": "service"
+  "public.brain_policy_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "service",
+    "reviewed": "p_user is the target tenant and p_actor the server-resolved caller (session user or scheduler principal id); brain_reading_private.authorize applies the spec 6 matrix (self-service, admin independent of actor = user, scheduler by capability) and returns FORBIDDEN otherwise"
   },
   "public.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "service"
+  },
+  "public.brain_tenant_init(p_user uuid)": {
+    "audience": "service",
+    "reviewed": "idempotent policy + learning_config defaults for one existing account (nothing enabled); service_role only, never reachable from a browser session"
   },
   "public.channel_binding_for(p_user uuid, p_channel text)": {
     "audience": "service",
