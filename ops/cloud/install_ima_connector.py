@@ -268,8 +268,8 @@ def cmd_install(argv) -> int:
         values["LIMIT"] = str(a.limit)
     lines += ["%s=%s" % (k, shlex.quote(v)) for k, v in values.items()]
     template = Path(a.template).read_text()
-    rendered = render_plist(template, profile=profile, release_dir=release, log_dir=paths.logs, pa_url=a.pa_url,
-                            node=a.node if a.node and a.node.startswith("/") else None)
+    plist_node = a.node if a.node and a.node.startswith("/") else None
+    rendered = render_plist(template, profile=profile, release_dir=release, log_dir=paths.logs, pa_url=a.pa_url, node=plist_node)
     ensure_dir(paths.logs, 0o755)
     atomic_write(paths.env_file(profile), "\n".join(lines) + "\n", 0o600)
     paths.agents.mkdir(parents=True, exist_ok=True)
@@ -287,6 +287,8 @@ def cmd_install(argv) -> int:
     if a.self_check:
         # STRICT: a skipped run (sync folder or state file absent) is a failure here, not a success.
         env = dict(os.environ, HOME=str(paths.home), OSBORN_PA_URL=a.pa_url, OSBORN_IMA_STRICT="1")
+        if plist_node:  # check against the same runtime the launchd job will use
+            env["NODE"] = plist_node
         check = subprocess.run(["/bin/bash", str(release / "osborn-ima-connector.sh"), profile, "--dry-run"],
                                capture_output=True, text=True, env=env, timeout=300)
         if check.returncode != 0:
