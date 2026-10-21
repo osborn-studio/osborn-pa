@@ -278,8 +278,9 @@ BEGIN
          OR EXISTS (SELECT 1 FROM public.audit_log a WHERE a.event = 'access.feature_granted'
                       AND a.payload ->> 'user_id' = p_user::text AND a.payload ->> 'feature' LIKE 'brain\_%') THEN
         IF v_enrollment.user_id IS NOT NULL AND EXISTS (SELECT 1 FROM public.service_principal s
-              WHERE s.id = ANY (v_enrollment.displaced_principals) AND s.revoked_at IS NULL) THEN
-          -- Two live workers claimed this tenant: one receipt cannot prove both erased. Revoke the displaced one first.
+              WHERE s.id = ANY (v_enrollment.displaced_principals)
+                 AND (s.revoked_at IS NULL OR s.revoked_at = v_row.requested_at)) THEN   -- revoked_at = requested_at: begin's automatic revocation of an emptied principal, not a rotation
+          -- Two live workers claimed this tenant: one receipt cannot prove both erased. Revoke the displaced one explicitly (before or after begin) first.
           RETURN public.account_erase_status_row(v_row) || jsonb_build_object('ok', false, 'code', 'BRAIN_ERASE_AMBIGUOUS');
         END IF;
         IF v_enrollment.user_id IS NOT NULL THEN
