@@ -181,9 +181,13 @@ def verify_manifest(release_dir) -> list:
     for rel in actual:
         if rel not in expected:
             problems.append("unexpected: " + rel)
-    for rel, target in manifest.get("symlinks", {}).items():
+    expected_links = manifest.get("symlinks", {})
+    for rel, target in expected_links.items():
         if links.get(rel) != target:
             problems.append("symlink changed: " + rel)
+    for rel in links:
+        if rel not in expected_links:
+            problems.append("unexpected symlink: " + rel)
     return problems
 
 
