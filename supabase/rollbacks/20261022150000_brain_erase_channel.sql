@@ -10,9 +10,10 @@ BEGIN
   END IF;
 END $g$;
 DELETE FROM account_erase_private.service_exception WHERE fn IN (
-  SELECT to_regprocedure(x) FROM (VALUES ('public.brain_erase_pending(uuid)'), ('public.brain_erase_receipt(uuid,uuid,uuid,bigint,text,text,jsonb)')) v(x) WHERE to_regprocedure(x) IS NOT NULL);
+  SELECT to_regprocedure(x) FROM (VALUES ('public.admin_brain_erase_resolve(uuid,uuid,uuid)'), ('public.brain_erase_pending(uuid)'), ('public.brain_erase_receipt(uuid,uuid,uuid,bigint,text,text,jsonb)')) v(x) WHERE to_regprocedure(x) IS NOT NULL);
 DROP FUNCTION IF EXISTS public.brain_erase_receipt(uuid, uuid, uuid, bigint, text, text, jsonb);
 DROP FUNCTION IF EXISTS public.brain_erase_pending(uuid);
+DROP FUNCTION IF EXISTS public.admin_brain_erase_resolve(uuid, uuid, uuid);
 DELETE FROM account_erase_private.exclusion WHERE relation IN ('public.brain_enrollment'::regclass, 'public.brain_erase_op'::regclass);
 DROP TRIGGER IF EXISTS brain_enrollment_track ON public.service_principal;
 DROP TRIGGER IF EXISTS brain_state_no_downgrade ON public.user_deletion;
