@@ -119,10 +119,6 @@ function session(sql) {
 }
 
 try {
-  // Stand-in for 20261022130000's job_delete_usage (usage rows leave with their job inside the erase sweep); absent in this checkout.
-  db.sql(`DO $s$ BEGIN IF to_regprocedure('brain_machine_private.job_delete_usage()') IS NULL THEN
-    CREATE FUNCTION brain_machine_private.job_delete_usage() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN DELETE FROM brain_machine_private.usage WHERE job_id = OLD.id; RETURN OLD; END $f$;
-    CREATE TRIGGER job_delete_usage BEFORE DELETE ON brain_machine_private.job FOR EACH ROW EXECUTE FUNCTION brain_machine_private.job_delete_usage(); END IF; END $s$`);
   db.sql(`UPDATE account_erase_private.settings SET drain_floor = interval '0'`);
 
   // ── 0. Shape, grants, registry ─────────────────────────────────────────────────────────────────
@@ -141,7 +137,7 @@ try {
   fails(() => db.asUser(OWNER, 'authenticated', `SELECT public.brain_erase_pending(${q(randomUUID())})`), /permission denied/, 'authenticated cannot call pending');
   fails(() => db.asUser(null, 'anon', `SELECT public.brain_erase_receipt(${q(randomUUID())},${q(randomUUID())},${q(randomUUID())},1,${q(HEX('a'))},'r','[]'::jsonb)`), /permission denied/, 'anon cannot call receipt');
   const inventory = db.json(FUNCTION_INVENTORY_SQL);
-  eq(checkRegistry(inventory, registry).filter(x => !x.includes('job_delete_usage')), [], 'rpc-registry.json covers every function (new RPCs, helpers, trigger functions)');
+  eq(checkRegistry(inventory, registry), [], 'rpc-registry.json covers every function (new RPCs, helpers, trigger functions)');
   for (const prefix of ['public.brain_erase_pending(', 'public.brain_erase_receipt(']) {
     const sig = inventory.find(f => f.signature.startsWith(prefix))?.signature;
     eq(registry[sig]?.audience, 'service', `${prefix}…): registered with audience service`);
@@ -430,7 +426,7 @@ try {
 
   // ── 11. rollback refuses while operations exist ────────────────────────────────────────────────
   fails(() => db.sql(rollback), /P3D_ROLLBACK_REFUSED/, 'rollback refuses once Brain erase operations exist');
-  eq(checkRegistry(db.json(FUNCTION_INVENTORY_SQL), registry).filter(x => !x.includes('job_delete_usage')), [], 'registry still complete at the end');
+  eq(checkRegistry(db.json(FUNCTION_INVENTORY_SQL), registry), [], 'registry still complete at the end');
 
   console.log(`PASS test-brain-erase-channel-db: ${passed} assertions`);
 }
