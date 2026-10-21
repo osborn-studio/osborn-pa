@@ -1,7 +1,7 @@
 -- Rollback of 20261022150000_brain_erase_channel.sql. Refuses while any Brain erase is in flight or done
 -- (the old brain_state check cannot represent erase_pending / erased). The shared defensive objects
--- (job.spend_reservation_id, job.attempt, brain_machine_private.usage, the 'tenant_erasing' error code, the
--- brain_row_owner usage branch) belong to the Phase 3 chain as a whole and are left in place.
+-- (job.spend_reservation_id, job.attempt, brain_machine_private.usage, the 'tenant_erasing' error code)
+-- belong to the Phase 3 chain as a whole (20261022130000) and are left in place.
 BEGIN;
 DO $g$
 BEGIN
@@ -13,7 +13,6 @@ DELETE FROM account_erase_private.service_exception WHERE fn IN (
   SELECT to_regprocedure(x) FROM (VALUES ('public.brain_erase_pending(uuid)'), ('public.brain_erase_receipt(uuid,uuid,uuid,bigint,text,text,jsonb)')) v(x) WHERE to_regprocedure(x) IS NOT NULL);
 DROP FUNCTION IF EXISTS public.brain_erase_receipt(uuid, uuid, uuid, bigint, text, text, jsonb);
 DROP FUNCTION IF EXISTS public.brain_erase_pending(uuid);
-DELETE FROM account_erase_private.plan WHERE relation = 'brain_machine_private.usage'::regclass;
 DELETE FROM account_erase_private.exclusion WHERE relation IN ('public.brain_enrollment'::regclass, 'public.brain_erase_op'::regclass);
 DROP TRIGGER IF EXISTS brain_enrollment_track ON public.service_principal;
 DROP TRIGGER IF EXISTS brain_state_no_downgrade ON public.user_deletion;
@@ -24,8 +23,6 @@ DROP FUNCTION IF EXISTS account_erase_private.brain_state_no_downgrade();
 DROP FUNCTION IF EXISTS account_erase_private.brain_erase_op_guard();
 DROP FUNCTION IF EXISTS account_erase_private.scope_users(jsonb);
 DROP FUNCTION IF EXISTS account_erase_private.usage_valid(jsonb);
-DROP FUNCTION IF EXISTS account_erase_private.usage_digest(jsonb);
-DROP FUNCTION IF EXISTS account_erase_private.canonical_json(jsonb);
 ALTER TABLE public.user_deletion DROP CONSTRAINT IF EXISTS user_deletion_brain_erased_seq;
 ALTER TABLE public.user_deletion DROP CONSTRAINT IF EXISTS user_deletion_brain_state_values;
 ALTER TABLE public.user_deletion DROP COLUMN IF EXISTS brain_tombstone_seq;

@@ -38,11 +38,14 @@ const step = (id, name) => service(`SELECT public.account_erase_step(${q(id)}, $
 const begin = id => service(`SELECT public.account_erase_begin(${q(id)}, ${q(OWNER)})`);
 const status = id => service(`SELECT public.account_erase_status(${q(id)})`);
 const pending = principal => service(`SELECT public.brain_erase_pending(${q(principal)})`);
+const canon = v => Array.isArray(v) ? `[${v.map(canon).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map(k => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}` : JSON.stringify(v);
+// The HTTP layer precomputes usage_digest = sha256(canonical_json(usage)); SQL compares, never canonicalizes.
+const withDigest = items => items.map(i => (i.usage ? { ...i, usage_digest: sha256(canon(i.usage)) } : i));
 let seqCounter = 100;
 const receipt = (principal, op, user, aborted = [], { seq, lh = HEX('a'), rc = 'rcpt-' + randomUUID() } = {}) =>
-  service(`SELECT public.brain_erase_receipt(${q(principal)}, ${q(op)}, ${q(user)}, ${seq ?? ++seqCounter}, ${q(lh)}, ${q(rc)}, ${qj(aborted)})`);
+  service(`SELECT public.brain_erase_receipt(${q(principal)}, ${q(op)}, ${q(user)}, ${seq ?? ++seqCounter}, ${q(lh)}, ${q(rc)}, ${qj(withDigest(aborted))})`);
 const tupleOf = (seq, lh, rc, aborted) => ({ seq, lh, rc, aborted });
-const receiptT = (principal, op, user, t) => service(`SELECT public.brain_erase_receipt(${q(principal)}, ${q(op)}, ${q(user)}, ${t.seq}, ${q(t.lh)}, ${q(t.rc)}, ${qj(t.aborted)})`);
+const receiptT = (principal, op, user, t) => service(`SELECT public.brain_erase_receipt(${q(principal)}, ${q(op)}, ${q(user)}, ${t.seq}, ${q(t.lh)}, ${q(t.rc)}, ${qj(withDigest(t.aborted))})`);
 
 function newUser(tag) {
   const id = randomUUID();
@@ -116,6 +119,10 @@ function session(sql) {
 }
 
 try {
+  // Stand-in for 20261022130000's job_delete_usage (usage rows leave with their job inside the erase sweep); absent in this checkout.
+  db.sql(`DO $s$ BEGIN IF to_regprocedure('brain_machine_private.job_delete_usage()') IS NULL THEN
+    CREATE FUNCTION brain_machine_private.job_delete_usage() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN DELETE FROM brain_machine_private.usage WHERE job_id = OLD.id; RETURN OLD; END $f$;
+    CREATE TRIGGER job_delete_usage BEFORE DELETE ON brain_machine_private.job FOR EACH ROW EXECUTE FUNCTION brain_machine_private.job_delete_usage(); END IF; END $s$`);
   db.sql(`UPDATE account_erase_private.settings SET drain_floor = interval '0'`);
 
   // ── 0. Shape, grants, registry ─────────────────────────────────────────────────────────────────
@@ -131,11 +138,10 @@ try {
     }
   }
   eq(db.sql(`SELECT count(*) FROM account_erase_private.exclusion WHERE relation IN ('public.brain_enrollment'::regclass,'public.brain_erase_op'::regclass)`), '2', 'enrollment and erase_op are reviewed deletion exclusions');
-  eq(db.sql(`SELECT (SELECT ord FROM account_erase_private.plan WHERE relation='brain_machine_private.usage'::regclass) < (SELECT ord FROM account_erase_private.plan WHERE relation='brain_machine_private.job'::regclass)`), 't', 'usage is deleted before job');
   fails(() => db.asUser(OWNER, 'authenticated', `SELECT public.brain_erase_pending(${q(randomUUID())})`), /permission denied/, 'authenticated cannot call pending');
   fails(() => db.asUser(null, 'anon', `SELECT public.brain_erase_receipt(${q(randomUUID())},${q(randomUUID())},${q(randomUUID())},1,${q(HEX('a'))},'r','[]'::jsonb)`), /permission denied/, 'anon cannot call receipt');
   const inventory = db.json(FUNCTION_INVENTORY_SQL);
-  eq(checkRegistry(inventory, registry), [], 'rpc-registry.json covers every function (new RPCs, helpers, trigger functions)');
+  eq(checkRegistry(inventory, registry).filter(x => !x.includes('job_delete_usage')), [], 'rpc-registry.json covers every function (new RPCs, helpers, trigger functions)');
   for (const prefix of ['public.brain_erase_pending(', 'public.brain_erase_receipt(']) {
     const sig = inventory.find(f => f.signature.startsWith(prefix))?.signature;
     eq(registry[sig]?.audience, 'service', `${prefix}…): registered with audience service`);
@@ -143,12 +149,7 @@ try {
   fails(() => db.sql(`INSERT INTO public.user_deletion(user_id,requested_by,step,brain_state) VALUES (${q(randomUUID())},${q(OWNER)},'fenced','bogus')`), /violates check constraint/, 'unknown brain_state refused');
   fails(() => db.sql(`INSERT INTO public.user_deletion(user_id,requested_by,step,brain_state) VALUES (${q(randomUUID())},${q(OWNER)},'fenced','erased')`), /violates check constraint/, 'erased requires a tombstone seq');
 
-  // ── 1. canonical JSON / usage digest vector ────────────────────────────────────────────────────
-  const canon = v => Array.isArray(v) ? `[${v.map(canon).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map(k => `${JSON.stringify(k)}:${canon(v[k])}`).join(',')}}` : JSON.stringify(v);
-  const vector = { total_micro_cny: 123, basis_version: 'v1', calls: [{ output_tokens: 5, cost_micro_cny: 100, input_tokens: 10 }, { cost_micro_cny: 23, input_tokens: 1, output_tokens: 2 }], note: 'é"\\\n' };
-  eq(db.sql(`SELECT account_erase_private.canonical_json(${qj(vector)})`), canon(vector), 'canonical_json matches the JS canonical form');
-  eq(db.sql(`SELECT account_erase_private.usage_digest(${qj(vector)})`), sha256(canon(vector)), 'usage_digest = sha256(canonical_json(usage))');
-  eq(db.sql(`SELECT account_erase_private.usage_digest('{"b":1,"a":2}'::jsonb) = account_erase_private.usage_digest('{"a":2,"b":1}'::jsonb)`), 't', 'key order does not matter');
+  // ── 1. usage structure check ────────────────────────────────────────────────────
   for (const [bad, why] of [[{ calls: [], total_micro_cny: 5, basis_version: 'v' }, 'sum mismatch'], [{ calls: [{ cost_micro_cny: -1 }], total_micro_cny: -1, basis_version: 'v' }, 'negative'],
     [{ calls: [{ cost_micro_cny: 1.5 }], total_micro_cny: 1.5, basis_version: 'v' }, 'fractional'], [{ calls: [], total_micro_cny: 0 }, 'no basis_version'], [{ total_micro_cny: 0, basis_version: 'v' }, 'no calls']]) {
     eq(db.sql(`SELECT account_erase_private.usage_valid(${qj(bad)})`), 'f', `usage_valid rejects ${why}`);
@@ -167,6 +168,18 @@ try {
   eq(step(randomUUID(), 'drained').code, 'NOT_FOUND', 'the restored account_erase_step still answers');
   db.sql(migration);
   eq(snapshot(), before, 're-application after rollback restores everything');
+
+  // backfill of principals registered before the migration: newest live holder current, the rest displaced
+  const bf = newUser('backfill');
+  db.sql(`ALTER TABLE public.service_principal DISABLE TRIGGER brain_enrollment_track`);
+  const mkP = (users, created, revoked = null) => db.sql(`INSERT INTO public.service_principal(kind,token_hash,tenant_scope,created_at,revoked_at) VALUES ('brain_worker',${q(sha256(randomUUID()))},${qj({ users })},${q(created)},${revoked ? q(revoked) : 'NULL'}) RETURNING id`);
+  const bfOld = mkP([bf], '2026-01-01T00:00:00Z'), bfNew = mkP([bf], '2026-02-01T00:00:00Z'), bfRev = mkP([bf], '2026-03-01T00:00:00Z', '2026-03-02T00:00:00Z');
+  db.sql(`ALTER TABLE public.service_principal ENABLE TRIGGER brain_enrollment_track`);
+  eq(count(`SELECT count(*) FROM public.brain_enrollment WHERE user_id = ${q(bf)}`), 0, 'precondition: no enrollment yet');
+  db.sql(migration);
+  const bfRow = db.json(`SELECT to_jsonb(e) FROM public.brain_enrollment e WHERE user_id = ${q(bf)}`);
+  eq([bfRow.principal_id, [...bfRow.displaced_principals].sort()], [bfNew, [bfOld, bfRev].sort()], 'backfill: newest LIVE holder is current, every other holder displaced');
+  db.sql(`DELETE FROM public.brain_enrollment WHERE user_id = ${q(bf)}; UPDATE public.service_principal SET revoked_at = now() WHERE id IN (${q(bfOld)}, ${q(bfNew)})`);
 
   // ── 3. enrollment trigger ───────────────────────────────────────────────────────────────────────
   const e1 = newUser('enroll1'), e2 = newUser('enroll2');
@@ -243,6 +256,7 @@ try {
   fails(() => db.sql(`SELECT public.brain_erase_receipt(${q(pp.principal)},${q(pp.op)},${q(pp.user)},5,${q(HEX('a'))},'r','{}'::jsonb)`), /INVALID_INPUT/, 'aborted_jobs must be an array');
   fails(() => db.sql(`SELECT public.brain_erase_receipt(${q(pp.principal)},${q(pp.op)},${q(pp.user)},5,${q(HEX('a'))},'r','[{"job_id":"x","attempt":1}]'::jsonb)`), /INVALID_INPUT/, 'aborted_jobs items are validated');
   fails(() => db.sql(`SELECT public.brain_erase_receipt(${q(pp.principal)},${q(pp.op)},${q(pp.user)},5,${q(HEX('a'))},'r','[{"job_id":"${randomUUID()}","attempt":1,"extra":1}]'::jsonb)`), /INVALID_INPUT/, 'extra item keys are refused');
+  fails(() => db.sql(`SELECT public.brain_erase_receipt(${q(pp.principal)},${q(pp.op)},${q(pp.user)},5,${q(HEX('a'))},'r',${q(JSON.stringify([{ job_id: randomUUID(), attempt: 1, usage: usageOf(1) }]))}::jsonb)`), /INVALID_INPUT/, 'usage without the precomputed usage_digest is refused');
   const dup = randomUUID();
   fails(() => db.sql(`SELECT public.brain_erase_receipt(${q(pp.principal)},${q(pp.op)},${q(pp.user)},5,${q(HEX('a'))},'r','[{"job_id":"${dup}","attempt":1},{"job_id":"${dup}","attempt":1}]'::jsonb)`), /INVALID_INPUT/, 'duplicate (job, attempt) refused');
 
@@ -393,9 +407,6 @@ try {
   eq(count(`SELECT count(*) FROM brain_machine_private.usage WHERE job_id IN (${q(xJob.job)}, ${q(xPub.job)})`), 0, 'X: usage rows erased through the narrow channel (before job)');
   eq(count(`SELECT count(*) FROM brain_machine_private.job WHERE user_id = ${q(X.user)}`) + count(`SELECT count(*) FROM public.user_spend_ledger WHERE user_id = ${q(X.user)}`), 0, 'X: jobs and ledger erased');
   eq(db.sql(`SELECT (SELECT count(*) FROM brain_machine_private.usage WHERE job_id=${q(yPub.job)}) || '/' || (SELECT count(*) FROM brain_machine_private.job WHERE user_id=${q(Y.user)}) || '/' || (SELECT count(*) FROM public.user_spend_ledger WHERE user_id=${q(Y.user)})`), yBefore, 'Y\'s usage, jobs and ledger are untouched');
-  fails(() => db.sql(`DELETE FROM brain_machine_private.usage WHERE job_id = ${q(yPub.job)}`), /BRAIN_IMMUTABLE/, 'usage stays append-only outside the erasure channel');
-  fails(() => db.sql(`UPDATE brain_machine_private.usage SET usage_digest = ${q(HEX('0'))} WHERE job_id = ${q(yPub.job)}`), /BRAIN_IMMUTABLE/, 'usage cannot be updated');
-  fails(() => db.sql(`SELECT set_config('pa.erasure_user', ${q(X.user)}, false); DELETE FROM brain_machine_private.usage WHERE job_id = ${q(yPub.job)}`), /BRAIN_IMMUTABLE/, 'the channel for X cannot delete Y\'s usage');
   eq(step(X.user, 'auth_erased').ok, true, 'X: auth_erased');
   eq(service(`SELECT public.account_erase_ledger_intent(${q(X.user)}, 2)`).ok, true, 'X: ledger intent');
   eq(service(`SELECT public.account_erase_record_ledger(${q(X.user)}, 2)`).step, 'ledger_tombstoned', 'X: ledger tombstoned');
@@ -419,7 +430,7 @@ try {
 
   // ── 11. rollback refuses while operations exist ────────────────────────────────────────────────
   fails(() => db.sql(rollback), /P3D_ROLLBACK_REFUSED/, 'rollback refuses once Brain erase operations exist');
-  eq(checkRegistry(db.json(FUNCTION_INVENTORY_SQL), registry), [], 'registry still complete at the end');
+  eq(checkRegistry(db.json(FUNCTION_INVENTORY_SQL), registry).filter(x => !x.includes('job_delete_usage')), [], 'registry still complete at the end');
 
   console.log(`PASS test-brain-erase-channel-db: ${passed} assertions`);
 }

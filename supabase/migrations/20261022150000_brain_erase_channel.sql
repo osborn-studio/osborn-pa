@@ -14,10 +14,8 @@
 --                                   deletion flow, so NOT wrapped by the deletion hold (service_exception).
 --                                   brain_erase_receipt finalizes spend for the user's Brain reservations in
 --                                   the receipt transaction and writes one redacted brain.erase_spend event.
---   * brain_machine_private.usage — append-only per-attempt usage (defensive: 20261022130000 creates the same
---                                   objects; every statement here is IF NOT EXISTS), registered in the deletion
---                                   plan before job, with a brain_row_owner branch and the narrow erasure DELETE
---                                   branch of brain_machine_private.immutable() (already generic).
+--   * brain_machine_private.usage — created IF NOT EXISTS (20261022130000 owns its triggers and its delete-with-job
+--                                   cleanup, which is how the erase sweep empties it).
 --   * job.error_code              — 'tenant_erasing' appended to the existing check list (read from the catalog,
 --                                   so a list extended by 20261022130000 is preserved).
 -- Idempotent (safe to apply twice); rollback: supabase/rollbacks/20261022150000_brain_erase_channel.sql.
@@ -43,14 +41,8 @@ CREATE TABLE IF NOT EXISTS brain_machine_private.usage (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (job_id, attempt)
 );
-ALTER TABLE brain_machine_private.usage ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON brain_machine_private.usage FROM PUBLIC, anon, authenticated, service_role;
-DROP TRIGGER IF EXISTS immutable_usage ON brain_machine_private.usage;
-CREATE TRIGGER immutable_usage BEFORE UPDATE OR DELETE ON brain_machine_private.usage
-  FOR EACH ROW EXECUTE FUNCTION brain_machine_private.immutable();
-DROP TRIGGER IF EXISTS immutable_usage_truncate ON brain_machine_private.usage;
-CREATE TRIGGER immutable_usage_truncate BEFORE TRUNCATE ON brain_machine_private.usage
-  FOR EACH STATEMENT EXECUTE FUNCTION brain_machine_private.immutable();
+-- Append-only triggers and the delete-with-job cleanup of usage belong to 20261022130000
+-- (usage_immutable, job_delete_usage); this migration adds neither and does not touch the deletion plan.
 
 -- job.error_code: append 'tenant_erasing' to the current IN list (whatever 20261022130000 made of it).
 DO $ec$
@@ -67,29 +59,6 @@ BEGIN
                    (SELECT string_agg(quote_literal(x), ', ') FROM unnest(v_vals || 'tenant_erasing'::text) x));
   END LOOP;
 END $ec$;
-
--- brain_row_owner: usage resolves its owner through the job (same as result / execution). Patched only when
--- the current body lacks the branch, so a later-or-earlier identical branch is not duplicated or lost.
-DO $bro$
-BEGIN
-  IF (SELECT strpos(p.prosrc, '''usage''') FROM pg_proc p WHERE p.oid = 'account_erase_private.brain_row_owner(text,jsonb)'::regprocedure) = 0 THEN
-    CREATE OR REPLACE FUNCTION account_erase_private.brain_row_owner(p_table text, p_row jsonb)
-    RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = '' AS $f$
-    BEGIN
-      CASE p_table
-      WHEN 'job', 'claim', 'authorization_request', 'feedback', 'jev_grant' THEN RETURN (p_row ->> 'user_id')::uuid;
-      WHEN 'result', 'execution', 'usage' THEN
-        RETURN (SELECT j.user_id FROM brain_machine_private.job j WHERE j.id = (p_row ->> 'job_id')::uuid);
-      WHEN 'feedback_receipt' THEN
-        RETURN (SELECT f.user_id FROM brain_machine_private.feedback f WHERE f.event_id = (p_row ->> 'event_id')::uuid);
-      WHEN 'jev_revocation' THEN
-        RETURN (SELECT g.user_id FROM brain_machine_private.jev_grant g WHERE g.id = (p_row ->> 'grant_id')::uuid);
-      ELSE RETURN NULL;
-      END CASE;
-    END $f$;
-    REVOKE ALL ON FUNCTION account_erase_private.brain_row_owner(text, jsonb) FROM PUBLIC, anon, authenticated, service_role;
-  END IF;
-END $bro$;
 
 -- ── user_deletion: brain_state values + the ledger chain position ────────────────────────────────
 DO $chk$
@@ -174,11 +143,17 @@ END $$;
 DROP TRIGGER IF EXISTS brain_enrollment_track ON public.service_principal;
 CREATE TRIGGER brain_enrollment_track AFTER INSERT OR UPDATE OF tenant_scope ON public.service_principal
   FOR EACH ROW EXECUTE FUNCTION account_erase_private.brain_enrollment_track();
--- Principals registered before this migration.
-INSERT INTO public.brain_enrollment (user_id, principal_id, enrolled_at, unenrolled_at)
-  SELECT u, s.id, s.created_at, s.revoked_at
+-- Principals registered before this migration: the newest live holder is the current principal, every other
+-- holder is displaced (same outcome as registering them one after another through the trigger).
+WITH h AS (
+  SELECT u, s.id, s.created_at,
+         row_number() OVER (PARTITION BY u ORDER BY (s.revoked_at IS NULL) DESC, s.created_at DESC, s.id DESC) AS rn
     FROM public.service_principal s CROSS JOIN LATERAL pg_catalog.unnest(account_erase_private.scope_users(s.tenant_scope)) u
-   WHERE s.kind = 'brain_worker'
+   WHERE s.kind = 'brain_worker')
+INSERT INTO public.brain_enrollment (user_id, principal_id, enrolled_at, displaced_principals)
+  SELECT u, (array_agg(id) FILTER (WHERE rn = 1))[1], (array_agg(created_at) FILTER (WHERE rn = 1))[1],
+         coalesce(array_agg(id) FILTER (WHERE rn > 1), '{}'::uuid[])
+    FROM h GROUP BY u
 ON CONFLICT (user_id) DO NOTHING;
 
 -- ── brain_erase_op ───────────────────────────────────────────────────────────────────────────────
@@ -212,27 +187,10 @@ CREATE TRIGGER brain_erase_op_guard BEFORE UPDATE OR DELETE ON public.brain_eras
 -- Deletion registration: both tables are kept forever, like user_deletion (no content).
 INSERT INTO account_erase_private.exclusion (relation, reason) VALUES
   ('public.brain_enrollment'::regclass, 'enrollment history that must outlive the account (decides whether a Brain erase is required); ids only'),
-  ('public.brain_erase_op'::regclass, 'the persistent Brain erase operation and its receipt tuple; kept forever like user_deletion; ids and hashes only')
+  ('public.brain_erase_op'::regclass, 'the persistent Brain erase operation and its receipt tuple; kept forever like user_deletion; ids and hashes only'),
+  ('brain_machine_private.usage'::regclass, 'rows leave with their job (BEFORE DELETE trigger job_delete_usage, 20261022130000) inside the erase sweep; owner via job')
 ON CONFLICT (relation) DO UPDATE SET reason = excluded.reason;
--- usage is deleted before job (it references it); owner via the job. 175 sits between result (170) and job (180).
-INSERT INTO account_erase_private.plan (ord, relation, predicate) VALUES
-  (175, 'brain_machine_private.usage'::regclass, 'job_id IN (SELECT j.id FROM brain_machine_private.job j WHERE j.user_id = $1)')
-ON CONFLICT (relation) DO UPDATE SET ord = excluded.ord, predicate = excluded.predicate;
 
--- ── canonical JSON + usage digest (sha256 of canonical_json(usage), spec §4) ─────────────────────
-CREATE OR REPLACE FUNCTION account_erase_private.canonical_json(p jsonb)
-RETURNS text LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
-  SELECT CASE pg_catalog.jsonb_typeof(p)
-    WHEN 'object' THEN '{' || coalesce((SELECT pg_catalog.string_agg(pg_catalog.to_jsonb(k.key)::text || ':' || account_erase_private.canonical_json(k.value), ',' ORDER BY k.key COLLATE "C")
-                                           FROM pg_catalog.jsonb_each(p) k), '') || '}'
-    WHEN 'array' THEN '[' || coalesce((SELECT pg_catalog.string_agg(account_erase_private.canonical_json(e.value), ',' ORDER BY e.ord)
-                                         FROM pg_catalog.jsonb_array_elements(p) WITH ORDINALITY e(value, ord)), '') || ']'
-    ELSE p::text END
-$$;
-CREATE OR REPLACE FUNCTION account_erase_private.usage_digest(p_usage jsonb)
-RETURNS text LANGUAGE sql IMMUTABLE SET search_path = '' AS $$
-  SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(account_erase_private.canonical_json(p_usage), 'UTF8')), 'hex')
-$$;
 -- usage = { calls: [{ input_tokens, output_tokens, cost_micro_cny }], total_micro_cny, basis_version }:
 -- non-negative integers, total = sum of the call costs.
 CREATE OR REPLACE FUNCTION account_erase_private.usage_valid(p_usage jsonb)
@@ -262,8 +220,6 @@ REVOKE ALL ON FUNCTION account_erase_private.scope_users(jsonb) FROM PUBLIC, ano
 REVOKE ALL ON FUNCTION account_erase_private.brain_enrollment_track() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION account_erase_private.brain_state_no_downgrade() FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION account_erase_private.brain_erase_op_guard() FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION account_erase_private.canonical_json(jsonb) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION account_erase_private.usage_digest(jsonb) FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION account_erase_private.usage_valid(jsonb) FROM PUBLIC, anon, authenticated, service_role;
 
 -- ── account_erase_step: brain_cleared / pa_erased rewritten; the other branches are verbatim ─────
@@ -410,18 +366,20 @@ BEGIN
     RAISE EXCEPTION 'INVALID_INPUT' USING errcode = '22023';
   END IF;
   FOR e IN SELECT x FROM jsonb_array_elements(p_aborted_jobs) x LOOP
-    IF jsonb_typeof(e) <> 'object' OR EXISTS (SELECT 1 FROM jsonb_object_keys(e) k WHERE k NOT IN ('job_id', 'attempt', 'usage'))
+    IF jsonb_typeof(e) <> 'object' OR EXISTS (SELECT 1 FROM jsonb_object_keys(e) k WHERE k NOT IN ('job_id', 'attempt', 'usage', 'usage_digest'))
        OR jsonb_typeof(e -> 'job_id') IS DISTINCT FROM 'string'
        OR (e ->> 'job_id') !~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
        OR jsonb_typeof(e -> 'attempt') IS DISTINCT FROM 'number' OR (e ->> 'attempt') !~ '^[1-9][0-9]{0,8}$'
-       OR (e ? 'usage' AND jsonb_typeof(e -> 'usage') NOT IN ('object', 'null')) THEN
+       OR (e ? 'usage' AND jsonb_typeof(e -> 'usage') NOT IN ('object', 'null'))
+       OR (jsonb_typeof(e -> 'usage') = 'object' AND (jsonb_typeof(e -> 'usage_digest') IS DISTINCT FROM 'string' OR (e ->> 'usage_digest') !~ '^[a-f0-9]{64}$'))
+       OR (jsonb_typeof(e -> 'usage') IS DISTINCT FROM 'object' AND e ? 'usage_digest' AND jsonb_typeof(e -> 'usage_digest') <> 'null') THEN
       RAISE EXCEPTION 'INVALID_INPUT' USING errcode = '22023';
     END IF;
   END LOOP;
   -- Normalised, order-independent form (also the replay comparison form); a JSON null usage is "no usage".
   SELECT coalesce(jsonb_agg(n ORDER BY n ->> 'job_id', (n ->> 'attempt')::integer), '[]'::jsonb) INTO v_items FROM (
     SELECT jsonb_build_object('job_id', lower(x ->> 'job_id'), 'attempt', (x ->> 'attempt')::integer)
-           || CASE WHEN jsonb_typeof(x -> 'usage') = 'object' THEN jsonb_build_object('usage', x -> 'usage') ELSE '{}'::jsonb END AS n
+           || CASE WHEN jsonb_typeof(x -> 'usage') = 'object' THEN jsonb_build_object('usage', x -> 'usage', 'usage_digest', x ->> 'usage_digest') ELSE '{}'::jsonb END AS n
       FROM jsonb_array_elements(p_aborted_jobs) x) s;
   IF (SELECT count(DISTINCT (n ->> 'job_id', n ->> 'attempt')) FROM jsonb_array_elements(v_items) n) <> jsonb_array_length(v_items) THEN
     RAISE EXCEPTION 'INVALID_INPUT' USING errcode = '22023';
@@ -465,7 +423,7 @@ BEGIN
         IF v_basis IS NOT NULL AND jsonb_typeof(v_basis) <> 'null' AND (v_usage -> 'basis_version') IS DISTINCT FROM v_basis THEN
           RAISE EXCEPTION 'ERASE_REJECT:USAGE_INVALID' USING errcode = 'P0001';
         END IF;
-        v_digest := account_erase_private.usage_digest(v_usage);
+        v_digest := e ->> 'usage_digest';   -- precomputed by the HTTP layer; SQL never canonicalizes JSON
       END IF;
 
       IF (e ->> 'attempt')::integer < v_job.attempt THEN
