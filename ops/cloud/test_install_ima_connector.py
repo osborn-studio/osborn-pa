@@ -4,6 +4,7 @@ import json
 import os
 import plistlib
 import shlex
+import shutil
 import stat
 import sys
 from pathlib import Path
@@ -230,6 +231,19 @@ def test_relative_release_dir_is_written_to_the_plist_as_an_absolute_path(w, mon
     argv[i:i + 2] = ["--release-dir", "v1"]
     assert inst.main(argv) == 0
     assert plistlib.loads(w.plist.read_bytes())["ProgramArguments"][1] == str(w.release / "osborn-ima-connector.sh")
+
+
+def test_self_check_uses_the_same_node_as_the_rendered_job(w, tmp_path):
+    node = shutil.which("node")
+    w.release.joinpath("osborn-ima-connector.sh").write_text('#!/bin/bash\necho "$NODE" > "%s/node-used"\n' % w.tmp)
+    manifest = json.loads((w.release / "MANIFEST.json").read_text())
+    manifest["files"]["osborn-ima-connector.sh"]["sha256"] = sha((w.release / "osborn-ima-connector.sh").read_bytes())
+    (w.release / "MANIFEST.json").write_text(json.dumps(manifest))
+    argv = w.args("--self-check")
+    argv[argv.index("--node") + 1] = node
+    assert inst.main(argv) == 0
+    assert (w.tmp / "node-used").read_text().strip() == node
+    assert plistlib.loads(w.plist.read_bytes())["EnvironmentVariables"]["NODE"] == node
 
 
 def test_failed_self_check_fails_the_install_command(w, monkeypatch):
