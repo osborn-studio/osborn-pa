@@ -203,10 +203,10 @@ INSERT INTO account_erase_private.exclusion (relation, reason) VALUES
 ON CONFLICT (relation) DO UPDATE SET reason = excluded.reason;
 
 -- usage = { calls: [{ input_tokens, output_tokens, cost_micro_cny }], total_micro_cny, basis_version }:
--- non-negative integers, total = sum of the call costs.
+-- every count a non-negative integer, total = sum of the call costs.
 CREATE OR REPLACE FUNCTION account_erase_private.usage_valid(p_usage jsonb)
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE SET search_path = '' AS $$
-DECLARE c jsonb; v_sum numeric := 0;
+DECLARE c jsonb; f text; v_sum numeric := 0;
 BEGIN
   IF pg_catalog.jsonb_typeof(p_usage) IS DISTINCT FROM 'object'
      OR pg_catalog.jsonb_typeof(p_usage -> 'calls') IS DISTINCT FROM 'array'
@@ -217,12 +217,14 @@ BEGIN
     RETURN false;
   END IF;
   FOR c IN SELECT e FROM pg_catalog.jsonb_array_elements(p_usage -> 'calls') e LOOP
-    IF pg_catalog.jsonb_typeof(c) <> 'object'
-       OR pg_catalog.jsonb_typeof(c -> 'cost_micro_cny') IS DISTINCT FROM 'number'
-       OR (c ->> 'cost_micro_cny')::numeric <> pg_catalog.trunc((c ->> 'cost_micro_cny')::numeric)
-       OR (c ->> 'cost_micro_cny')::numeric < 0 OR (c ->> 'cost_micro_cny')::numeric > 9000000000000000 THEN
-      RETURN false;
-    END IF;
+    IF pg_catalog.jsonb_typeof(c) <> 'object' THEN RETURN false; END IF;
+    FOREACH f IN ARRAY ARRAY['input_tokens', 'output_tokens', 'cost_micro_cny'] LOOP
+      IF pg_catalog.jsonb_typeof(c -> f) IS DISTINCT FROM 'number'
+         OR (c ->> f)::numeric <> pg_catalog.trunc((c ->> f)::numeric)
+         OR (c ->> f)::numeric < 0 OR (c ->> f)::numeric > 9000000000000000 THEN
+        RETURN false;
+      END IF;
+    END LOOP;
     v_sum := v_sum + (c ->> 'cost_micro_cny')::numeric;
   END LOOP;
   RETURN v_sum = (p_usage ->> 'total_micro_cny')::numeric;
