@@ -333,13 +333,13 @@ try {
   eq(access('start', { job_id: q11.id, attempt: 1, execution_id: randomUUID() }, A).code, 'ATTEMPT_MISMATCH', 'the old attempt cannot act on the new one');
   eq(access('report', { job_id: q11.id, attempt: 1, error_code: 'quota' }, A).code, 'ATTEMPT_MISMATCH', 'nor can an old non-bound report');
   eq(jobRow(q11.id).state, 'pending', 'the new attempt is untouched by late old-attempt calls');
-  eq(access('claim', { request_id: reqOld }, A).code, 'BRAIN_NOT_CLAIMED', 'the old claim request does not re-lease the job');
+  eq(access('claim', { request_id: reqOld }, A), { ok: false, code: 'ATTEMPT_MISMATCH' }, 'the superseded claim request is stale: it does not re-lease the job');
   const reqNew = randomUUID();
   const cl11b = access('claim', { request_id: reqNew }, A);
   eq([cl11b.job_id, cl11b.attempt, cl11b.bound_micro_cny, cl11b.bound_version], [q11.id, 2, 2 * M, 'bv2'], 'a new claim leases attempt 2 under the new bound');
   eq(db.sql(`SELECT string_agg(attempt || ':' || bound_micro_cny || ':' || bound_version, ',' ORDER BY attempt) FROM brain_machine_private.claim WHERE job_id = ${q(q11.id)}`), `1:${M}:bv1,2:${2 * M}:bv2`, 'both attempts keep their own claim row and bound');
-  eq(access('claim', { request_id: reqOld }, A).attempt, 1, 'the old claim request replays attempt 1 and its original bound');
-  eq(access('claim', { request_id: reqOld }, A).bound_micro_cny, M, '…and its original bound');
+  eq(access('claim', { request_id: reqOld }, A).code, 'ATTEMPT_MISMATCH', 'and stays stale once attempt 2 is claimed (no mixture of attempt 1 and 2 metadata)');
+  eq(access('claim', { request_id: reqNew }, A), cl11b, 'while the live claim replays exactly');
   eq(access('report', exceeded(), A), raised, 'a late old-attempt report still replays after the re-claim');
   eq(access('start', { job_id: q11.id, attempt: 2, execution_id: randomUUID() }, A).ok, true, 'attempt 2 starts');
   eq(access('publish', publishInput(q11.id, a11, 2, usageOf(900, 'bv1')), A).code, 'USAGE_INVALID', 'usage priced under the old basis is refused (basis = the current job bound_version)');

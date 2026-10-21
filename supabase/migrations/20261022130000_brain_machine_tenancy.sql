@@ -335,6 +335,9 @@ begin
   end if;
   if v_job_id is null then return jsonb_build_object('ok',true,'job',null); end if;
   select * into j from brain_machine_private.job where id=v_job_id and user_id=p_user for update;
+  -- A claim whose attempt was since replaced (bound_exceeded) is stale: it never answers with a mixture of
+  -- the old claim and the new attempt; the worker claims again with a new request_id.
+  if not v_fresh and j.attempt>cl.attempt then return jsonb_build_object('ok',false,'code','ATTEMPT_MISMATCH'); end if;
  else
   select * into j from brain_machine_private.job where id=(p_input->>'job_id')::uuid and user_id=p_user for update;
   if j.id is null then return jsonb_build_object('ok',false,'code','BRAIN_NOT_FOUND'); end if;
