@@ -275,7 +275,8 @@ try {
   eq(ledger(r5c).state, 'reserved', 'the reservation stays outstanding');
   eq(ur(s5c.job.id, 1, usageOf(77, 'bv1')).replayed, false, 'usage_report on the published job supplies the evidence');
   eq([ledger(r5c).state, ledger(r5c).settled_micro_cny], ['settled', 77], 'and settles it');
-  eq(access('publish', { job_id: s5c.job.id, analysis: plain, digest: analysisDigest(plain) }, A).ok, false, 'a protocol-1 replay after the usage exists is no longer the same publication');
+  eq(access('publish', { job_id: s5c.job.id, analysis: plain, digest: analysisDigest(plain) }, A).ok, true, 'the original protocol-1 publication still replays after usage_report added its usage');
+  eq(access('publish', { job_id: s5c.job.id, attempt: 1, analysis: plain, digest: analysisDigest(plain), usage: usageOf(78, 'bv1'), usage_digest: usageDigest(usageOf(78, 'bv1')) }, A).code, 'BRAIN_IMMUTABLE', 'but another usage cannot be attached to it');
 
   // ── 6. unclaimed work never reached the provider: expiry, revoke and source drift release ────────────
   const a6 = article(A), a7 = article(A), a8 = article(A);
@@ -299,6 +300,14 @@ try {
   eq([jobRow(s10.job.id).state, ledger(r10).state], ['held', 'reserved'], 'held claimed job keeps the reservation');
   eq(ur(s10.job.id, 1, usageOf(5, 'bv1')).ok, true, 'a held job still accepts Brain usage evidence');
   eq(ledger(r10).state, 'settled', 'and settles');
+
+  // source drift discovered by the first claim: the worker never got the source, so the reservation is returned
+  const a10b = article(A);
+  clearPending(A);
+  const q10b = enqueue(A, a10b).job, r10b = jobRow(q10b.id).spend_reservation_id;
+  db.sql(`UPDATE saved_urls SET content = 'Changed before the first claim' WHERE id = ${q(a10b.saved)}`);
+  eq(access('claim', { request_id: randomUUID() }, A).code, 'BRAIN_SOURCE_OR_GRANT_HELD', 'the first claim finds the drift');
+  eq([jobRow(q10b.id).state, ledger(r10b).state], ['held', 'released'], 'a claim that delivered nothing releases the reservation');
 
   // ── 7. bound_exceeded ──────────────────────────────────────────────────────────────────────────────
   limit(A, 20 * M);
