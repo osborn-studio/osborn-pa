@@ -266,6 +266,17 @@ try {
   eq(ur(s5b.job.id, 1, zero).ok, true, 'no calls were made');
   eq([ledger(jobRow(s5b.job.id).spend_reservation_id).state, ledger(jobRow(s5b.job.id).spend_reservation_id).settled_micro_cny], ['settled', 0], 'settled at zero: the reservation is returned');
 
+  // a protocol-1 publication carries no usage: it cannot settle, so the reservation stays outstanding (never silently
+  // dropped) until Brain's protocol-2 usage_report supplies the evidence
+  const a5c = article(A), s5c = started(A, a5c), r5c = jobRow(s5c.job.id).spend_reservation_id;
+  const plain = analysisFor(s5c.job.id, a5c);
+  eq(access('publish', { job_id: s5c.job.id, analysis: plain, digest: analysisDigest(plain) }, A).ok, true, 'protocol-1 publish (no attempt, no usage)');
+  eq(db.sql(`SELECT count(*) FROM brain_machine_private.usage WHERE job_id = ${q(s5c.job.id)}`), '0', 'no usage row');
+  eq(ledger(r5c).state, 'reserved', 'the reservation stays outstanding');
+  eq(ur(s5c.job.id, 1, usageOf(77, 'bv1')).replayed, false, 'usage_report on the published job supplies the evidence');
+  eq([ledger(r5c).state, ledger(r5c).settled_micro_cny], ['settled', 77], 'and settles it');
+  eq(access('publish', { job_id: s5c.job.id, analysis: plain, digest: analysisDigest(plain) }, A).ok, false, 'a protocol-1 replay after the usage exists is no longer the same publication');
+
   // ── 6. unclaimed work never reached the provider: expiry, revoke and source drift release ────────────
   const a6 = article(A), a7 = article(A), a8 = article(A);
   const q6 = enqueue(A, a6).job, q7 = enqueue(A, a7).job, q8 = enqueue(A, a8).job;
