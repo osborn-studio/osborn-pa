@@ -182,6 +182,21 @@ const sourcePolicyModule = { exports: {} };
 new Function('require', 'module', 'exports', compile('../app/api/lib/knowledge/source-policy-rollout.js'))(() => ({}), sourcePolicyModule, sourcePolicyModule.exports);
 const ownerModule = { exports: {} };
 new Function('require', 'module', 'exports', compile('../app/api/lib/auth/owner-integration.js'))(() => ({}), ownerModule, ownerModule.exports);
+// The real reader rollout + feature-flag chain; only the has_feature lookup is a double (injected
+// through featureEnabled's documented `deps.hasFeature`, so no database client is created).
+const grants = new Set();
+const flagModule = { exports: {} };
+new Function('require', 'module', 'exports', compile('../app/api/lib/auth/feature-flag.js'))(name => {
+  if (name === './feature-grant.js') return { featureEnabled: async () => { throw new Error('no database in unit tests'); } };
+  throw new Error(`unexpected require ${name}`);
+}, flagModule, flagModule.exports);
+const hasFeature = async (userId, feature) => grants.has(`${userId}:${feature}`);
+const flagWithGrants = { ...flagModule.exports, featureEnabled: (flag, userId, env, deps) => flagModule.exports.featureEnabled(flag, userId, env, { hasFeature, ...deps }) };
+const readerModule = { exports: {} };
+new Function('require', 'module', 'exports', compile('../app/api/lib/knowledge/reader-rollout.js'))(name => {
+  if (name === '../auth/feature-flag.js') return flagWithGrants;
+  throw new Error(`unexpected require ${name}`);
+}, readerModule, readerModule.exports);
 const serverAuth = { getUser: vi.fn() };
 const getServerSupabase = vi.fn(async () => ({ auth: serverAuth }));
 const moduleExports = { exports: {} };
@@ -191,6 +206,7 @@ const requireLayout = name => {
   if (name === 'react/jsx-runtime') return { jsx: (type, props, key) => h(type, { ...props, key }), jsxs: (type, props, key) => h(type, { ...props, key }), Fragment: React.Fragment };
   if (name === './api/lib/knowledge/source-policy-rollout.js') return sourcePolicyModule.exports;
   if (name === './api/lib/auth/owner-integration.js') return ownerModule.exports;
+  if (name === './api/lib/knowledge/reader-rollout.js') return readerModule.exports;
   if (name === '../lib/shell/rollout') return { paShellEnabled };
   if (name === '../lib/supabase/server') return { getServerSupabase };
   if (name === 'next-intl/server') return { getLocale: async () => 'zh', getMessages: async () => ({}) };
@@ -206,7 +222,7 @@ function findShell(node) {
   if (node.type === serverComponents.get('../components/shell/AppShell')) return node;
   return React.Children.toArray(node.props.children).map(findShell).find(Boolean);
 }
-afterEach(() => { vi.unstubAllEnvs(); getServerSupabase.mockClear(); serverAuth.getUser.mockReset(); });
+afterEach(() => { vi.unstubAllEnvs(); getServerSupabase.mockClear(); serverAuth.getUser.mockReset(); grants.clear(); });
 
 it('does not resolve identity when the server shell flag is unconfigured', async () => {
   vi.stubEnv('PA_SHELL_V3', '');
@@ -222,7 +238,7 @@ it('sends only the approved boolean, opaque server identity and React slots', as
     if (enabled) {
       expect(Object.keys(shellNode.props).sort()).toEqual(['capabilities', 'children', 'controls', 'enabled', 'serverIdentity']);
       expect(shellNode.props.enabled).toBe(true);
-      expect(shellNode.props.capabilities).toEqual({ 'knowledge-source-settings': false, 'llm-settings': true });
+      expect(shellNode.props.capabilities).toEqual({ 'knowledge-source-settings': false, 'llm-settings': true, 'knowledge-reader-v2': false, 'brain-reading': true });
       expect(shellNode.props.serverIdentity).toBe(id);
     }
   }
@@ -457,7 +473,40 @@ it('derives source-settings navigation capability from the verified server ident
   vi.stubEnv('PA_SHELL_V3', 'owner'); vi.stubEnv('OWNER_USER_ID', OWNER);
   vi.stubEnv('KNOWLEDGE_SOURCE_SETTINGS', 'allowlist'); vi.stubEnv('KNOWLEDGE_SOURCE_SETTINGS_ALLOWLIST', OWNER);
   serverAuth.getUser.mockResolvedValue({ data: { user: { id: OWNER } }, error: null });
-  expect(findShell(await RootLayout({ children: '内容' })).props.capabilities).toEqual({ 'knowledge-source-settings': true, 'llm-settings': true });
+  expect(findShell(await RootLayout({ children: '内容' })).props.capabilities).toEqual({ 'knowledge-source-settings': true, 'llm-settings': true, 'knowledge-reader-v2': false, 'brain-reading': true });
   vi.stubEnv('KNOWLEDGE_SOURCE_SETTINGS_ALLOWLIST', OTHER);
-  expect(findShell(await RootLayout({ children: '内容' })).props.capabilities).toEqual({ 'knowledge-source-settings': false, 'llm-settings': true });
+  expect(findShell(await RootLayout({ children: '内容' })).props.capabilities).toEqual({ 'knowledge-source-settings': false, 'llm-settings': true, 'knowledge-reader-v2': false, 'brain-reading': true });
+});
+
+// Invitee first-session trace: the Reader entry follows the knowledge_reader grant (KNOWLEDGE_READER_V2
+// unset defers to the grant), and 今日阅读 is shown only to the account its API admits (the owner).
+it('gives the Reader capability to a granted user with KNOWLEDGE_READER_V2 unset, and not to one without the grant', async () => {
+  vi.stubEnv('PA_SHELL_V3', 'on'); vi.stubEnv('OWNER_USER_ID', OWNER); vi.stubEnv('KNOWLEDGE_READER_V2', '');
+  grants.add(`${OTHER}:knowledge_reader`);
+  serverAuth.getUser.mockResolvedValue({ data: { user: { id: OTHER } }, error: null });
+  let caps = findShell(await RootLayout({ children: '内容' })).props.capabilities;
+  expect(caps['knowledge-reader-v2']).toBe(true);
+  expect(caps['brain-reading']).toBe(false);
+  expect(caps['llm-settings']).toBe(false);
+  grants.clear();
+  caps = findShell(await RootLayout({ children: '内容' })).props.capabilities;
+  expect(caps['knowledge-reader-v2']).toBe(false);
+  // The owner holds the bootstrap grant: Reader and 今日阅读 both appear.
+  grants.add(`${OWNER}:knowledge_reader`);
+  serverAuth.getUser.mockResolvedValue({ data: { user: { id: OWNER } }, error: null });
+  caps = findShell(await RootLayout({ children: '内容' })).props.capabilities;
+  expect(caps).toEqual({ 'knowledge-source-settings': false, 'llm-settings': true, 'knowledge-reader-v2': true, 'brain-reading': true });
+  // 'off' stays a kill switch even with the grant.
+  vi.stubEnv('KNOWLEDGE_READER_V2', 'off');
+  expect(findShell(await RootLayout({ children: '内容' })).props.capabilities['knowledge-reader-v2']).toBe(false);
+});
+it('renders the Reader and 今日阅读 entries only with their capabilities', async () => {
+  await render(shell()); await act(async () => resize(1024));
+  expect(host.querySelector('a[href="/knowledge/today"]')).toBeNull();
+  expect(host.querySelector('a[href="/knowledge/reader"]')).toBeNull();
+  await render(shell({ capabilities: { 'brain-reading': true, 'knowledge-reader-v2': true } }));
+  expect(host.querySelector('a[href="/knowledge/today"]')).not.toBeNull();
+  expect(host.querySelector('a[href="/knowledge/reader"]')).not.toBeNull();
+  await render(shell({ capabilities: { 'brain-reading': false, 'knowledge-reader-v2': true } }));
+  expect(host.querySelector('a[href="/knowledge/today"]')).toBeNull();
 });

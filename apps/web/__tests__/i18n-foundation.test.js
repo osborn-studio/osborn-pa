@@ -65,6 +65,8 @@ const MIGRATED = [
   "app/register/RegisterForm.jsx",
   "app/register/InviteOnly.jsx",
   "app/auth/set-password/page.js",
+  "app/auth/invite-expired/page.js",
+  "app/auth/invite-expired/InviteExpired.jsx",
 ];
 
 // Strings that legitimately stay hardcoded (a language's own native name

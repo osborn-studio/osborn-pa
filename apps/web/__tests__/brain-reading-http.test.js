@@ -84,3 +84,16 @@ it('plan responses show each selected article\'s Brain verdict (display only, kn
  const broken=await (await handler({service:()=>({plan}),machineBadges:async()=>{throw new Error('down');}})(req(body))).json();
  expect(broken).toEqual(planned);
 });
+it('an authenticated non-owner gets FEATURE_UNAVAILABLE, not a login prompt; no session is a real 401',async()=>{
+ state.mockClear();
+ for(const env of [{BRAIN_READING_ENABLED:'owner',OWNER_USER_ID:owner},{OWNER_USER_ID:owner},{BRAIN_READING_ENABLED:'allowlist',OWNER_USER_ID:owner}]){
+  const r=await handler({env:()=>env,authenticate:async()=>({userId:randomUUID(),source:'session'})})(req({action:'state'}));
+  expect(r.status).toBe(403);expect(await r.json()).toEqual({ok:false,code:'FEATURE_UNAVAILABLE'});
+ }
+ const anon=await handler({authenticate:async()=>({userId:null,source:null,error:{code:'UNAUTHENTICATED',statusCode:401}})})(req({action:'state'}));
+ expect(anon.status).toBe(401);expect(await anon.json()).toEqual({ok:false,code:'SESSION_REQUIRED'});
+ const token=await handler({authenticate:async()=>({userId:owner,source:'integration_token'})})(req({action:'state'}));
+ expect(token.status).toBe(403);expect(await token.json()).toEqual({ok:false,code:'SESSION_REQUIRED'});
+ expect(state).not.toHaveBeenCalled();
+ expect((await handler()(req({action:'state'}))).status).toBe(200);
+});

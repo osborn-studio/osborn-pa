@@ -18,7 +18,13 @@ export function createHandler({env,authenticate,service,machineBadges}) {
    const config=env();
    if(request.headers.get('sec-fetch-site')==='cross-site'||(request.headers.get('origin')&&request.headers.get('origin')!==new URL(request.url).origin))fail('ORIGIN_REJECTED',403);
    const identity=await authenticate(request);
-   if(!uuid(identity.userId)||identity.source!=='session'||identity.userId!==config.OWNER_USER_ID)fail('SESSION_REQUIRED',403);
+   // No session at all is a real 401 (the page asks the user to log in). A signed-in account that is not
+   // admitted (the reading runtime and its ledger are the owner's; BRAIN_READING_ENABLED decides only
+   // whether the owner's reading is on) is 403 FEATURE_UNAVAILABLE, so the page never asks an
+   // authenticated invitee to log in again. Non-session credentials stay SESSION_REQUIRED 403.
+   if(!identity?.userId)fail('SESSION_REQUIRED',401);
+   if(!uuid(identity.userId)||identity.source!=='session')fail('SESSION_REQUIRED',403);
+   if(identity.userId!==config.OWNER_USER_ID)fail('FEATURE_UNAVAILABLE',403);
    const readingOn=await featureEnabled('BRAIN_READING_ENABLED',identity.userId,config),dailyLoopOn=await featureEnabled('BRAIN_DAILY_LOOP_ENABLED',identity.userId,config);
    const v=await readInput(request);
    const loopAction=['daily','loop_state','action_create','action_complete'].includes(v?.action);

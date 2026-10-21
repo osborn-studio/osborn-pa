@@ -24,9 +24,20 @@ describe('auth callback', () => {
     expect(await call('?token_hash=h&type=sms')).toBe('https://pa.example/login?error=auth_failed');
     expect(auth.verifyOtp).not.toHaveBeenCalled();
   });
-  it('a failed or expired invite verification goes to login with a stable error', async () => {
-    auth.verifyOtp.mockResolvedValueOnce({ error: { message: 'Email link is invalid or has expired', code: 'otp_expired' } });
-    expect(await call('?token_hash=old&type=invite')).toBe('https://pa.example/login?error=auth_failed');
+  it('a failed, expired, used or malformed invite verification goes to the invite recovery page', async () => {
+    for (const code of ['otp_expired', 'otp_disabled', 'validation_failed']) {
+      auth.verifyOtp.mockResolvedValueOnce({ error: { message: 'Email link is invalid or has expired', code } });
+      expect(await call('?token_hash=old&type=invite')).toBe('https://pa.example/auth/invite-expired');
+    }
+  });
+  it('a failed verification of another email OTP type still goes to login with a stable error', async () => {
+    auth.verifyOtp.mockResolvedValueOnce({ error: { message: 'expired', code: 'otp_expired' } });
+    expect(await call('?token_hash=old&type=recovery&next=%2Fauth%2Freset%3Fstage%3Dset')).toBe('https://pa.example/login?error=auth_failed');
+  });
+  it('a failed PKCE exchange for the invite landing goes to the invite recovery page; others go to login', async () => {
+    auth.exchangeCodeForSession.mockResolvedValue({ error: { message: 'invalid', code: 'bad_code_verifier' } });
+    expect(await call('?code=c1&next=%2Fauth%2Fset-password')).toBe('https://pa.example/auth/invite-expired');
+    expect(await call('?code=c1&next=%2Fgoal')).toBe('https://pa.example/login?error=auth_failed');
   });
   it('keeps the PKCE code exchange and the bare bounce', async () => {
     expect(await call('?code=c1&next=%2Fgoal')).toBe('https://pa.example/goal');

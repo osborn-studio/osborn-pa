@@ -72,7 +72,12 @@
     "inviteLinkInvalid": "This invitation link is invalid or has expired. Ask the administrator to resend the invitation.",
     "inviteAcceptFailed": "Your password is set, but the invitation could not be confirmed. Try again.",
     "inviteAcceptRetry": "Try again",
-    "inviteAcceptRevoked": "This invitation was revoked. Ask the administrator for a new one."
+    "inviteAcceptRevoked": "This invitation was revoked. Ask the administrator for a new one.",
+    "inviteExpiredTitle": "Invitation link no longer valid",
+    "inviteExpiredSubtitle": "INVITATION",
+    "inviteExpiredBody": "This invitation link is invalid or has expired (each link works only once). Ask the administrator to resend the invitation from Settings → Users.",
+    "inviteExpiredSignedInBody": "This invitation link was already used, but you are still signed in, so you can continue setting your password.",
+    "inviteContinueSetPassword": "Continue setting your password"
   },
   "nav": {
     "mainNav": "Main navigation",
