@@ -1,7 +1,7 @@
 # 第 3 阶段：第二位用户的 Brain（方案 A）—— 实施规格
 
 2026-10-21。上位设计：`docs/superpowers/specs/2026-10-09-second-user-design.md` §6（Brain）、§7（每日精选与学习）、§3.5（准入）、§9 决定（方案 A、A 付 B 记账、B 的 Brain 累计 50 元、针对 B 的学习建议只有 A 可见）。前置已完成：P0-a…P0-h、P6-a、第 1 阶段邀请（#143–#146，2026-10-20/21 已上线）。本文把 §6/§7 落到可执行的工作包，按 PA 仓与 Brain 仓分开。
-审计：Codex gpt-6-astra r1 → 10 P1（今日推送会把 A 的卡片发给 B；新 RPC 签名绕过删除保持包装；PA 的删除状态机不接受 Brain 回执；加密漏掉 artifacts 与中间文件；存量明文无法靠"以后加密"擦除；擦除没有持久化意图；tombstone 序号非全局唯一；预留未与任务原子绑定；上界与核销未定；legacy 回退可撤销吊销）+ 6 P2（运营者/租户矩阵自相矛盾；单例迁移缺租户初始化与清理；空 claim 破坏轮转；反馈回放越过异租户事件；预算记录只部分按用户、journal 容量未提前判定；备份清单与恢复水位设计与现有 backup.ts 冲突、每次启动都要水位会让普通重启失败）+ 1 P3（"本月"措辞）。全部并入 §3–§8。
+审计：Codex gpt-6-astra r1 → 10 P1（今日推送会把 A 的卡片发给 B；新 RPC 签名绕过删除保持包装；PA 的删除状态机不接受 Brain 回执；加密漏掉 artifacts 与中间文件；存量明文无法靠"以后加密"擦除；擦除没有持久化意图；tombstone 序号非全局唯一；预留未与任务原子绑定；上界与核销未定；legacy 回退可撤销吊销）+ 6 P2（运营者/租户矩阵自相矛盾；单例迁移缺租户初始化与清理；空 claim 破坏轮转；反馈回放越过异租户事件；预算记录只部分按用户、journal 容量未提前判定；备份清单与恢复水位设计与现有 backup.ts 冲突、每次启动都要水位会让普通重启失败）+ 1 P3（"本月"措辞）。全部并入 §3–§8。r2 → 4 P1（`enrolled` 写进 `user_deletion` 会把活跃用户当作删除中；删除围栏挡住擦除回执；A 的 tombstone 能冒充 B 的回执；存量迁移漏掉文件系统明文）+ 3 P2（上界未钉在任务上；矩阵禁止 A 管理自己的 Brain；"无主体"缓存会延长 legacy 接受），已并入 §3.1、§4、§5、§6、§7.4。
 
 ## 0. 现状（2026-10-21 代码地图，PA 仓 `apps/web`）
 
@@ -43,9 +43,9 @@ P3-a/P3-b/P3-d/P3-e 可并行（文件集互不重叠，见 §9）；P3-c 等 P3
 
 ### 3.1 身份
 - `authorizeWorker(request, deps)` 改为：从 bearer 解析 `service_principal(kind='brain_worker')`（`api-token.js resolveServicePrincipal`），返回 `{ principalId, users: tenant_scope.users }`。
-- **legacy 回退的精确条件**（r1 P1-10）：只有当 `BRAIN_MACHINE_WORKER_TOKEN` 已设置**且**数据库中从未注册过任何 `brain_worker` 主体（`select count(*) from service_principal where kind='brain_worker'` 含已撤销的 = 0，结果缓存 60 s）时，bearer 与 env 相等才视为 `{ users: [OWNER_USER_ID] }`，并记 `principal_observation(provenance='legacy_brain_worker')`。一旦注册过主体，回退永久关闭：撤销、查库失败、未命中都返回 `scope_denied`，绝不回落。P3-g 第 4 步注册主体后删除 env。测试：注册后撤销主体而 env 仍在 → 拒绝；数据库不可用 → 拒绝。
+- **legacy 回退的精确条件**（r1 P1-10）：只有当 `BRAIN_MACHINE_WORKER_TOKEN` 已设置**且**数据库中从未注册过任何 `brain_worker` 主体（`select count(*) from service_principal where kind='brain_worker'` 含已撤销的 = 0，**每次接受 legacy 前都实时查**，不缓存；只有"已永久关闭"这个结果可以缓存为粘性 true）时，bearer 与 env 相等才视为 `{ users: [OWNER_USER_ID] }`，并记 `principal_observation(provenance='legacy_brain_worker')`。一旦注册过主体，回退永久关闭：撤销、查库失败、未命中都返回 `scope_denied`，绝不回落。P3-g 第 4 步注册主体后删除 env。测试：注册后撤销主体而 env 仍在 → 拒绝；数据库不可用 → 拒绝。
 - `resolve-user.js:143` 的"多租户拒绝"保留给用户路由；新增 `resolveWorkerPrincipal()`（只在 brain-cloud 使用）允许 `users.length ≥ 1`。用户路由的解析链不变。
-- 删除期间（`account_erase` 持有）该用户从 `tenant_scope` 消失（已有行为），worker 对该用户的任何操作返回 `scope_denied`。
+- 删除期间（`account_erase` 持有）该用户从 `tenant_scope` 消失（已有行为），worker 对该用户的**普通**操作返回 `scope_denied`；唯一例外是擦除通道（§5：`erase_pending`/`erase_receipt`），它按 `erase_op` 授权而不按 `tenant_scope`。
 
 ### 3.2 协议 2
 - 请求头 `X-PA-Machine-Protocol: 2`。无头或 `1` = 协议 1。
@@ -67,6 +67,7 @@ P3-a/P3-b/P3-d/P3-e 可并行（文件集互不重叠，见 §9）；P3-c 等 P3
 
 - **原子绑定**（r1 P1-8）：预留在 `brain_machine_access(action='enqueue')` 的 SQL 事务内进行：去重判定之后、创建任务之前调用 `spend_reserve(p_user, 'brain_analysis', p_bound, p_request_id := job.id, p_attempt_no := 1)`，预留 id 写入 `job.spend_reservation_id`；去重命中已存在任务 → 不新建预留；`SPEND_LIMIT` → 事务回滚、返回 `{ok:false, code:'SPEND_LIMIT'}`，不创建任务。任务过期（`expires_at` 未 claim）与 `report(error_code)` 的释放/保留在同一 RPC 内按 `job.spend_reservation_id` 执行，与 claim 用同一行锁串行。
 - **上界**（r1 P1-9）：Brain 的 `canStart` 为一篇预留**两次**调用的最坏值；PA 的上界 = `2 × per_call_ceiling_micro_cny`，由 Brain 预算文件导出 `per_article_bound_micro_cny`（= 2 × 单次调用上限，按该预算的 tariff 与 `MAX_REPORTED_OUTPUT_TOKENS` 计算，带 `bound_version`），通过 `claim` 响应/`brain_machine_model` 上报写入 PA 的 `runtime_model`（按用户）；PA 没有该值时**拒绝入队**（`BRAIN_BOUND_MISSING`），不用 env 默认值。
+- **上界钉在任务上**（r2 P2-5）：`job.bound_micro_cny` 与 `job.bound_version` 在入队事务内与预留一起写入；Brain `claim` 响应携带二者，worker 执行前比较自己当前 `2 × per_call_ceiling`：若大于任务上界 → `report(error_code='bound_exceeded')`，PA 在同一事务内 `spend_reserve` 增补到新上界（按新 basis）并把任务放回 `pending`（最多一次），否则保留。预算迁移必须在硬暂停、无 pending 任务时进行（已是迁移前置）。
 - **核销**：协议 2 的 `publish` 体带 `usage: { calls: [{ input_tokens, output_tokens, cost_micro_cny }], total_micro_cny, basis_version }`；它进入 `result` 的摘要哈希（`result.digest` 覆盖 usage），所以重试不能改数；PA 在 `publish` 事务内 `spend_settle(reservation, total)`，并把 `usage` 存入 `execution`。`report(error_code)` → 保留预留；对账任务（新 cron `brain-spend-reconcile`，按用户）读取 Brain 的 `machine_budget_call` 证据（协议 2 新操作 `usage_report`，幂等）核销或释放。未知结果永远保留。
 - `SPEND_LIMIT` 的用户文案："Brain 分析额度已用完（累计 50 元）"——累计，不自动重置（r1 P3-17）；`brain-cloud/http.js` 对 `SPEND_*` 不再压成 `machine_unavailable`，单独透传码。
 - A 的 `brain_analysis` 行从"记账"改为生效限额；数值建议 300 元累计，与 Brain 预算文件一致，由 A 在审阅本文时确认。
@@ -76,7 +77,10 @@ P3-a/P3-b/P3-d/P3-e 可并行（文件集互不重叠，见 §9）；P3-c 等 P3
 
 - **全局 tombstone 链**（r1 P1-7）：新表 `brain_tombstone(seq bigint primary key, subject hex64, prev_head_hash, log_head_hash, created_at, receipt)`，`seq` 由账本在 namespace 内分配、全局唯一单调；写入动作 `tombstone_append { subject, expected_prev_head_hash, log_head_hash }`：CAS——`expected_prev_head_hash` 必须等于当前链头，否则 `LEDGER_CONFLICT`；重放（同 subject、同 `log_head_hash`、同前驱）返回相同回执；不同内容的重放 → `LEDGER_CONFLICT`。读取 `tombstone_head → { max_seq, log_head_hash }` 与 `tombstone_chain { since_seq } → [...]`（恢复手册验证整条连续链）。
 - PA `ledger.js` 加 `appendTombstone(user, prevHeadHash, logHeadHash)` 与 `tombstoneHead()`；回执持久化。
-- **PA 删除状态机**（r1 P1-3）：`user_deletion.brain_state` 现只允许 `unknown/never_enrolled/erase_required`。扩展为 `never_enrolled → enrolled(at) → erase_required → erase_pending(op_id) → erased(seq, receipt)`；新 RPC `brain_erase_receipt(p_op_id, p_user, p_seq, p_log_head_hash, p_receipt)` 由 Brain 以 `brain_worker` 主体调用（协议 2 操作 `erase_receipt`），幂等，校验 `op_id` 与 `erase_pending` 匹配且账本 `tombstone_chain` 含该 seq；成功后 PA 的账号删除才能从 `erase_pending` 继续。登记历史：用户进入 `tenant_scope` 时写 `enrolled`。
+- **登记历史独立于删除表**（r2 P1-1）：新表 `brain_enrollment(user_id pk, principal_id, enrolled_at, unenrolled_at)`，用户进入/离开 `tenant_scope` 时写；`user_deletion` **只在**擦除开始时才出现该用户的行（现有围栏语义不变）。
+- **PA 删除状态机**（r1 P1-3）：`user_deletion.brain_state` 扩展为 `never_enrolled | erase_required → erase_pending(op_id) → erased(seq, receipt)`；`erase_required` 由删除流程在 `brain_enrollment` 有行时置位；进入 `erase_pending` 时 PA 生成 `op_id`、写 `brain_erase_op(op_id, user_id, principal_id, created_at, challenge)`。
+- **擦除通道**（r2 P1-2）：两个协议 2 操作，**不经过** `tenant_scope` 准入，也**不经过**删除保持包装（它们就是删除流程的一部分，与 `account_erase_*` 同类，在注册表单独标注）：`erase_pending {}` → 返回该 worker 主体名下所有 `erase_pending` 的 `{op_id, user_id, challenge}`；`erase_receipt {op_id, user_id, seq, log_head_hash, receipt}`。授权：bearer 必须是 `brain_erase_op.principal_id` 对应的主体（撤销后的主体也允许提交回执，直到该 op 完成）。
+- **回执验证元组**（r2 P1-3）：PA 自己计算 `subject = HMAC(user)`（`ledger.js` 同一算法），从账本读 `tombstone_chain` 中 `seq` 那一条，要求 `entry.subject == subject && entry.op_id == op_id && entry.log_head_hash == log_head_hash && entry.receipt == receipt`（账本记录体含 `op_id`），且 `brain_erase_op.op_id` 处于 `erase_pending`；任一不符 → 拒绝并告警。幂等：同元组重放返回同结果。测试：用 A 的 seq/receipt 提交 B 的 op → 拒绝。
 - 测试：账本仓——CAS 冲突、重放、链验证、并发追加串行；PA——状态机每条边、非法边拒绝、回执幂等、回执 seq 不在链上 → 拒绝。
 
 ## 6. P3-e：阅读循环与策略多租户（PA，§7）
@@ -84,15 +88,16 @@ P3-a/P3-b/P3-d/P3-e 可并行（文件集互不重叠，见 §9）；P3-c 等 P3
 - 迁移 `brain_reading_private.policy`：`singleton` → `user_id uuid primary key`，现有行归 A；`learning_config` 同；`policy_operation` 加 `user_id`（回填 `= actor`），主键 `(actor, user_id, runtime_generation, id)`；删除注册表改按 `user_id` 擦除回执。
 - RPC：`brain_policy_access / brain_learning_access / brain_learning_recommend*` 加 `p_user`（目标租户），`p_actor` 由**服务端**从会话/主体解析（路由不信任请求体里的 actor）。授权矩阵（r1 P2-11）：
 
-| 动作 | 自助（`p_actor = p_user`） | 运营者（admin 且 `≠ p_user`） |
-|---|---|---|
-| pause / resume 自己的推荐 | 允许 | 允许，写 `audit_log` |
-| 标注、看自己的报告 | 允许 | 允许（只读），写 `audit_log` |
-| 策略包激活 / 回滚 | 拒绝 | 允许，写 `audit_log` |
-| 学习建议查看 / 应用 | **拒绝**（§9.4：针对 B 的建议只有 A 可见；SQL 层按 `p_actor` 为 admin 过滤，不是前端隐藏） | 允许，写 `audit_log` |
-| 修改 `learning_config` | 拒绝 | 允许，写 `audit_log` |
+| 动作 | 自助（非 admin，`p_actor = p_user`） | admin（任何目标，含自己） | `scheduler` 主体 |
+|---|---|---|---|
+| pause / resume 推荐 | 允许 | 允许，写 `audit_log` | 允许（紧急），写 `audit_log` |
+| 标注、看自己的报告 | 允许 | 允许，写 `audit_log` | 拒绝 |
+| 策略包激活 / 回滚 | 拒绝 | 允许，写 `audit_log` | 拒绝 |
+| 学习建议查看 / 应用 | 拒绝（§9.4：SQL 层按 admin 过滤） | 允许，写 `audit_log` | 拒绝 |
+| 修改 `learning_config` | 拒绝 | 允许，写 `audit_log` | 拒绝 |
+| 运行评估、写入学习建议 | 拒绝 | 允许 | 允许（`evaluate` 权限，目标 `user_id ∈ scope`） |
 
-其他组合 `FORBIDDEN`。`operator_id` 概念废弃。调度主体（控制 bearer）登记为 `service_principal(kind='scheduler', tenant_scope={users:[A,B,…]})`，目标 `user_id ∈ scope`，只允许 pause/resume 一类紧急动作。
+admin 的权限**不取决于** `p_actor = p_user`（r2 P2-6）：A 作为 admin 管理自己的 Brain 走 admin 列。评估器身份：`brain-policy-learning` cron 以 `scheduler` 主体运行，`p_actor = 主体 id`、`p_user = 目标`，不再把目标当 actor。其他组合 `FORBIDDEN`。`operator_id` 概念废弃。调度主体（控制 bearer）登记为 `service_principal(kind='scheduler', tenant_scope={users:[A,B,…]})`，目标 `user_id ∈ scope`，只允许 pause/resume 一类紧急动作。
 - **租户初始化**（r1 P2-12）：新 RPC `brain_tenant_init(p_user)`（幂等）为用户创建 `policy`（默认 `enabled=false`，generation 0）与 `learning_config` 默认行；由邀请触发器在授予 `brain_reading` 时调用，并在 P3-g 为现有两位用户补跑；A 的现有行原样归 A。`purge_learning()` 与所有回执/受众谓词改按目标 `user_id`；`policy / learning_config / policy_operation` 登记进删除注册表按 `user_id` 擦除（原"全局策略豁免"删除）。测试：有存量数据的升级、B 首次使用、A 的状态不变。
 - 入口 9–12：`brain-reading/http.js:27` 改为 `featureEnabled('BRAIN_READING_ENABLED', identity.userId)`（P0-b2 已对非 owner 返回 `FEATURE_UNAVAILABLE`，保留该码）；`control.js` 控制 bearer 登记为 `service_principal(kind='scheduler', tenant_scope={users:[A]})`，目标用户来自请求体 `user_id ∈ scope`；`brain-policy-pause` 允许任何有 `brain_policy_control` 授权的会话对**自己**操作；`brain-policy-learning` 去掉 `isOwner` 过滤，按授权用户迭代。
 - `brain_daily_health(p_user)` 读该用户的 policy 行；所有 `policy where singleton` 锁改 `where user_id = p_user`。
@@ -133,7 +138,7 @@ P3-a/P3-b/P3-d/P3-e 可并行（文件集互不重叠，见 §9）；P3-c 等 P3
 - **加密面清单**（r1 P1-4，实施前先用脚本枚举并写进文档，CI 用哨兵验证）：`versions.snapshot_json`、`state/sources/<key>` 快照文件、`receipts.output/raw_receipt`、`results.output`、`events` 中 `publication/feedback/source_access` 载荷的内容字段、`artifacts/*/artifact.json`（提供方输出、策展结果、引文）、`wiki_revisions`/`owner_judgments` 的文本列、所有临时中间文件。中间文件（`processor.ts:31-39` 的明文 intake）改为：从 PA 收到的正文直接加密写入 `state/intake/<job>.enc`，处理时在内存解密；启动时清理 `state/intake/` 残留。元数据（id、状态、时间、`user_id`、哈希）明文。
 - **加密格式**：AES-256-GCM，每条记录随机 nonce，AAD = `{table, row_id, user_id, key_version}`；密文记录头 `{v:1, user_id, key_version}`，便于清单与恢复判定。
 - **密钥与托管**：主机 `/var/lib/osborn-brain/user-keys/<user>/<key_version>.key`（0600）；目录排除出 `backup_export.py` 的 tar、`runtime.ts:513-524` 的内部备份清单与 `HOST-REBUILD` 的任何归档；Mac 托管副本 `~/.osborn/brain-cloud-backup/user-keys/<user>/<key_version>.key.cms`（owner 备份证书加密，`tmutil addexclusion`，目录内 README）。密钥创建、托管同步、恢复导入、擦除都是**串行化的操作记录**（见下）。
-- **存量明文迁移**（r1 P1-5，P3-c 的第一步，硬暂停下执行）：不能改写只追加表，所以建**新存储** `brain.v2.sqlite`：逻辑复制（保持所有 id、顺序、哈希链语义；事件按原序重放写入，内容字段加密）→ 校验（行数、每条逻辑记录的明文哈希与原库一致）→ 切换 → 旧库、所有内部备份、所有 `.cms` 导出、配置回滚副本**销毁**并记录（之后不可回滚到明文时代，文档写明）。A 的擦除保证从这一刻起成立。
+- **存量明文迁移**（r1 P1-5、r2 P1-4，P3-c 的第一步，硬暂停下执行）：不能改写只追加表，所以建**新存储** `brain.v2.sqlite` + **新文件树** `state.v2/`：逻辑复制（保持所有 id、顺序、哈希链语义；事件按原序重放写入，内容字段加密；`state/sources/*` 快照、`artifacts/*/artifact.json`、任何 intake 残留逐个加密写入 `state.v2/`，保持相同逻辑路径）→ 校验（行数、每条逻辑记录与每个文件的明文哈希与原件一致）→ 切换 → 旧库、旧 `state/`、`artifacts/`、所有内部备份、所有 `.cms` 导出、配置回滚副本**销毁**并记录 → 对幸存文件系统与首份新备份做哨兵扫描（CI 与现场各一次）。之后不可回滚到明文时代（文档写明）。A 的擦除保证从这一刻起成立。
 - **tombstone 日志**：`/var/lib/osborn-brain/tombstones.log`，每行 `{seq, op_id, user, key_version, at, prev_hash, hash}`（`seq` 为账本分配的全局序号，本地先用 `pending` 记录再回填）；Mac 副本随 `backup_pull.py pull` 同步。
 - **擦除操作**（r1 P1-6）：`erase <user>` 先持久化 `erase_op {op_id, user, key_version, challenge, steps:[]}`（主机 + Mac 各一份），再按步推进，每步幂等可重入：
   1. 主机销毁密钥（覆写 + unlink），记步；

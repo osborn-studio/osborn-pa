@@ -1,7 +1,7 @@
 # 第 2 阶段：第二位用户的 IMA 导入 —— 实施规格
 
 2026-10-21。上位设计 `docs/superpowers/specs/2026-10-09-second-user-design.md` §5、§9（决定 3：她的 IMA 凭据与连接器 token 放在 A 的 Mac、同一 macOS 账号；决定 5：第 1 阶段已开通评分与语义搜索）。前置：第 1 阶段已上线（#143–#146），两位受邀用户已建账号。
-审计：Codex gpt-6-astra r1 → 4 P1（capture-v2 旁路导入边界；同用户 cookie + 令牌时解析返回会话、令牌种类丢失；profile 没有与租户/来源绑定，拷错目录会把 A 的文章上传成 B 的；显式 profile 仍可回落到 A 的凭据与默认路径）+ 6 P2（A 的迁移顺序；首次运行命令选错 profile；空台账引导语义；备份排除漏掉真正的凭据目录；失败日志会带上游内容；验收依赖不存在的遥测），全部并入下文。
+审计：Codex gpt-6-astra r1 → 4 P1（capture-v2 旁路导入边界；同用户 cookie + 令牌时解析返回会话、令牌种类丢失；profile 没有与租户/来源绑定，拷错目录会把 A 的文章上传成 B 的；显式 profile 仍可回落到 A 的凭据与默认路径）+ 6 P2（A 的迁移顺序；首次运行命令选错 profile；空台账引导语义；备份排除漏掉真正的凭据目录；失败日志会带上游内容；验收依赖不存在的遥测），全部并入下文。r2 → 4 P2（KB 名校验要用元数据接口 `get_knowledge_base`；A 迁移前必须先签发并安装个人令牌；回滚方案要还原脚本/台账/旧凭据；验收计数要按结果分类而不是对台账新增数），已并入 §5、§6。
 
 ## 0. 现状（2026-10-21 代码地图）
 
@@ -63,7 +63,7 @@ P2-a 与 P2-b/P2-c 可并行（不同仓/文件）；P2-d 最后。
 
 - `knowledge-scrape/profile.py`（新，Python）与 `profile.sh`（新，bash）：读 `~/.config/ima-profiles/<name>.env`，键：`IMA_KB_ID`、`IMA_KB_NAME`、`IMA_VAULT_ROOT`、`IMA_LOG_PREFIX`（如 `ima-kb-sync.<name>`）、`IMA_SYNC_HOURS`（如 `03`）。凭据目录**固定**为 `~/.config/ima-profiles/<name>/`（`client_id`、`api_key` 两个 0600 文件），不可配置（r1 P2-8）。
 - **无回落**（r1 P1-4）：`IMA_PROFILE` 未设 → 所有脚本立即退出 2（"profile required"）；P2-d 为 A 生成 `owner` profile 并把 launchd 改为显式 `IMA_PROFILE=owner`。显式 profile 的每个键都必填，凭据文件必须存在且非空；`run-sync.py` 只在校验通过后把 `IMA_CLIENT_ID/IMA_API_KEY` 注入子进程环境（值非空，`ima_api.cjs` 因而不会回落到 `~/.config/ima/`）；`scrape.mjs` 直接调用时同样要求 `IMA_PROFILE` 且 `IMA_CLIENT_ID/IMA_API_KEY` 非空，否则退出 2。`~/.config/ima/` 旧目录在 P2-d 第 6 步后删除。
-- **KB 绑定**：`scrape.mjs` 启动时调 `get_knowledge_list` 校验 `IMA_KB_ID` 存在且名称 = `IMA_KB_NAME`，不符退出 3；状态文件 `_ima-kb-sync.json` 增加头部 `{ kb_id, kb_name, profile }`，与 profile 不符则拒绝写入（供连接器比对，§4）。
+- **KB 绑定**：`scrape.mjs` 启动时调元数据接口 `get_knowledge_base`（`ids:[IMA_KB_ID]` → `infos[0].name`）校验 KB 存在且名称 = `IMA_KB_NAME`，不符退出 3（空 KB 也能通过，因为不依赖内容列表）；状态文件 `_ima-kb-sync.json` 增加头部 `{ kb_id, kb_name, profile }`，与 profile 不符则拒绝写入（供连接器比对，§4）。
 - `daily-sync.sh`：`LOG_FILE=~/Library/Logs/${IMA_LOG_PREFIX}.log`；小时门用 `IMA_SYNC_HOURS`；`--now` 不变。
 - `run-sync.py`：`STATUS=~/Library/Logs/${IMA_LOG_PREFIX}-status.json`；锁 `~/Library/Logs/${IMA_LOG_PREFIX}.lock`（**每 profile 一把**）；状态 JSON 路径由 `IMA_VAULT_ROOT/IMA-KB-<name>/_ima-kb-sync.json`；状态笔记写到该 profile 的 vault（`000_System/Automation/IMA同步运行状态.md`），文本用 profile 的 KB 名与日志名；凭据检查改为 `IMA_CREDENTIAL_DIR/{client_id,api_key}`，并在调用 `scrape.mjs` 时把两者作为 `IMA_CLIENT_ID/IMA_API_KEY` 注入子进程环境（不落盘、不打印）。
 - `scrape.mjs`：`VAULT_ROOT = process.env.IMA_VAULT_ROOT ?? 现值`；默认 KB 由 `IMA_KB_ID/IMA_KB_NAME` 覆盖（`--kb-*` 仍优先）；`ima_api.cjs` 路径可由 `IMA_API_CJS` 覆盖（默认不变）。
@@ -74,12 +74,18 @@ P2-a 与 P2-b/P2-c 可并行（不同仓/文件）；P2-d 最后。
 
 ## 6. P2-d：运维顺序（含 A 的迁移与回滚，r1 P2-5/P2-6）
 
-0. **A 先迁移**：生成 `owner` profile（IMA：`~/.config/ima-profiles/owner.env` 指向现有 KB/vault/日志名；把 `~/.config/ima/{client_id,api_key}` 复制到 `~/.config/ima-profiles/owner/`；连接器：`profiles/owner.env` 指向现有 `SYNC_DIR/state/token`，`EXPECTED_USER_ID = A`）→ `launchctl bootout` 旧标签 `com.osborn.ima-kb-sync` 与 `com.osborn.ima-connector` → 部署固定版本的脚本到 `~/.osborn/ima-connector/bin`（安装脚本校验 sha256）→ 给 A 的台账补 v2 头部 → `--self-check`（dry-run）→ bootstrap 新标签 `*.owner`。回滚：重新 bootstrap 旧 plist（保留在 `~/Library/LaunchAgents/_retired/`），旧脚本副本保留 7 天。
+0. **A 先迁移**（顺序严格）：
+   a. A 在 `/settings/clipper` 签发自己的 `IMA 连接器令牌`，写入 `~/.config/osborn-pa/ima-connector.owner.token`（0600）；`ima-connector.mjs whoami --token-file …` 断言 `user_id = A、kind = ima_connector`。
+   b. 生成 `owner` profile：IMA `~/.config/ima-profiles/owner.env`（现有 KB/vault/日志名）+ 把 `~/.config/ima/{client_id,api_key}` 复制到 `~/.config/ima-profiles/owner/`；连接器 `profiles/owner.env` 指向现有 `SYNC_DIR/state`，`TOKEN_FILE` = 上一步的个人令牌，`EXPECTED_USER_ID = A`。
+   c. `launchctl bootout` 旧标签 `com.osborn.ima-kb-sync`、`com.osborn.ima-connector`；旧 plist 移到 `~/Library/LaunchAgents/_retired/`；旧脚本副本保留到 `~/.osborn/ima-connector/rollback/<date>/`（含旧 `osborn-ima-connector.sh`、旧 `ima-connector.mjs`）；台账先复制一份 `ledger.v1.json` 再补 v2 头部。
+   d. 部署固定版本脚本（sha256 校验）→ `install_ima_connector.py --profile owner … --self-check`（dry-run）→ `IMA_PROFILE=owner daily-sync.sh --now --dry-run` → bootstrap `*.owner` 两个标签。
+   e. 验证一轮真实运行（A 的新文章只以个人令牌进入；Vercel 日志无 `legacy_ima` 观测）。
+   **回滚（7 天窗口内）**：bootout `*.owner` 标签 → 把 `rollback/<date>/` 的旧脚本复制回部署路径 → `ledger.v1.json` 复制回 `ledger.json` → bootstrap `_retired/` 里的旧 plist。窗口内保留 Vercel `IMA_CONNECTOR_TOKEN` 与 `~/.config/ima/`，窗口结束（第 6 步）才删除。
 1. 第二位用户在 ima.qq.com 生成 Client ID/API Key，交给 A；A 先建 profile：`install_ima_profile.py --profile <name> --kb-id <她的KB> --kb-name <名> --vault-root "/Volumes/AIMATE_WORK/<name> knowledge"`（创建 vault 根目录、profile env、凭据目录 0700），再 `configure-auth.py --profile <name>`（校验用 profile 的 KB id，写入 profile 凭据目录）。
 2. 她在 PA `/settings/clipper` 签发 `IMA 连接器令牌`，交给 A；A `install_ima_connector.py --profile <name> --sync-dir "/Volumes/AIMATE_WORK/<name> knowledge/IMA-KB-<她的KB>" --token-file ~/.config/osborn-pa/ima-connector.<name>.token --expected-user-id <她的uuid> --expected-kb-id <她的KB>`（令牌文件 0600）。
 3. 首次：`IMA_PROFILE=<name> daily-sync.sh --now`（落盘并写状态头部）→ `osborn-ima-connector.sh <name>` 前先 `ima-connector.mjs init --empty`（显式 profile 路径）→ 包装脚本 `--dry-run` → 实跑。
 4. 装两个 launchd：`com.osborn.ima-kb-sync.<name>`（北京 03:00）、`com.osborn.ima-connector.<name>`（每小时）。
-5. 验收 §1：她的资料库只多她的文章（`saved_urls/content_item` 中 `user_id = 她` 且 `channel='ima'`，计数 = 台账新增数）；A 的库、vault、Notion、Telegram 无变化（前后计数相同）；两个 launchd 日志各自独立；她的令牌 `api_tokens.last_used_at` 更新。**不**用 `principal_observation`（它只记 legacy 凭据，r1 P2-10）。
+5. 验收 §1：连接器每次运行输出结果报告 `{inserted:[ids], duplicate:[ids], failed:[codes]}`（台账条目也记录结果类别）；断言 `inserted` 的每个 id 在 PA 中 `user_id = 她` 且 `channel='ima'`（只读 SQL 按 id 查），`duplicate` 不新增行；A 的库、vault、Notion、Telegram 前后计数相同；两个 launchd 日志各自独立。`last_used_at` 与 `principal_observation` 都不作为证据（前者被 `whoami` 更新，后者只记 legacy）。
 6. A 的 `owner` profile 已在第 0 步切到个人令牌；验证一轮后删除 Vercel 的 `IMA_CONNECTOR_TOKEN`、本机 `~/.config/ima/`。
 
 ## 7. 安全
