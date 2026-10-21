@@ -41,8 +41,19 @@ CREATE TABLE IF NOT EXISTS brain_machine_private.usage (
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (job_id, attempt)
 );
--- Append-only triggers and the delete-with-job cleanup of usage belong to 20261022130000
--- (usage_immutable, job_delete_usage); this migration adds neither and does not touch the deletion plan.
+-- Append-only triggers and the delete-with-job cleanup of usage belong to 20261022130000 (usage_immutable,
+-- job_delete_usage); this migration does not touch the deletion plan. Only when that cleanup is absent (this
+-- migration applied without 130000) the same-named cleanup is installed here, so a usage row can never block the
+-- erase sweep of its job; 130000 applied first leaves it untouched.
+DO $cleanup$
+BEGIN
+  IF to_regprocedure('brain_machine_private.job_delete_usage()') IS NULL THEN
+    CREATE FUNCTION brain_machine_private.job_delete_usage() RETURNS trigger LANGUAGE plpgsql SET search_path = '' AS $f$
+    BEGIN DELETE FROM brain_machine_private.usage WHERE job_id = OLD.id; RETURN OLD; END $f$;
+    REVOKE ALL ON FUNCTION brain_machine_private.job_delete_usage() FROM PUBLIC, anon, authenticated, service_role;
+    CREATE TRIGGER job_delete_usage BEFORE DELETE ON brain_machine_private.job FOR EACH ROW EXECUTE FUNCTION brain_machine_private.job_delete_usage();
+  END IF;
+END $cleanup$;
 
 -- job.error_code: append 'tenant_erasing' to the current IN list (whatever 20261022130000 made of it).
 DO $ec$

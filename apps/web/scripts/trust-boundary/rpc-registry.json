@@ -393,6 +393,10 @@
     "audience": "internal",
     "reviewed": "trigger function; fires only inside row changes"
   },
+  "brain_machine_private.job_delete_usage()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes (usage rows leave with their job in the erase sweep)"
+  },
   "brain_machine_private.quote_ok(v jsonb, body text)": {
     "audience": "internal",
     "reviewed": "private-schema helper; no API role has USAGE on the schema"
