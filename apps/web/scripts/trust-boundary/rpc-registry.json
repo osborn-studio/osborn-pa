@@ -341,10 +341,6 @@
     "audience": "internal",
     "reviewed": "P3-d trigger function: user_deletion.brain_state can never leave erased; no API role may execute it"
   },
-  "account_erase_private.canonical_json(p jsonb)": {
-    "audience": "internal",
-    "reviewed": "P3-d pure helper (sorted-key canonical JSON for usage_digest); no API role may execute it"
-  },
   "account_erase_private.permits(p_owner uuid)": {
     "audience": "internal",
     "reviewed": "P6-a deletion machinery in a private schema; no API role may execute it"
@@ -364,10 +360,6 @@
   "account_erase_private.sweep(p_user uuid)": {
     "audience": "internal",
     "reviewed": "P6-a deletion machinery in a private schema; no API role may execute it"
-  },
-  "account_erase_private.usage_digest(p_usage jsonb)": {
-    "audience": "internal",
-    "reviewed": "P3-d pure helper: sha256(canonical_json(usage)); no API role may execute it"
   },
   "account_erase_private.usage_valid(p_usage jsonb)": {
     "audience": "internal",
