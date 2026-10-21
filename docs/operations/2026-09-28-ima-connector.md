@@ -1,5 +1,12 @@
 # IMA → PA 连接器（迁云 M5）
 
+> **已被取代（2026-10-21，第二位用户第 2 阶段 P2-b）**：本文 §安装 描述的是单用户旧部署（共享 `~/.osborn/ima-connector/bin/`、
+> 无参数的包装脚本、`com.osborn.ima-connector.plist`）。新的 `ops/bin/osborn-ima-connector.sh` **必须带 profile 参数**，
+> 不能再用 `cp` 覆盖旧部署目录或沿用旧 plist，否则每次计划运行都会以状态 2 退出。新流程：
+> `ops/release/build_ima_release.py` 构建版本目录 → `ops/cloud/install_ima_connector.py`（默认只写配置，`activate` 才启动）。
+> 旧部署目录与旧 plist 在 A 迁移窗口内必须原样保留作回滚（第二位用户设计 §6）。
+
+
 依据：owner 确认的 Brain 迁云方案（Osborn-brain-studio PR #41）第 M5 步；M6 补上专用 IMA 入库（§2a）。
 M5 只交付代码、测试和安装材料，不改生产；启用在 M6。
 
