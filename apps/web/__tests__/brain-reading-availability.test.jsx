@@ -20,3 +20,12 @@ it('failed startup remains retryable and never claims zero matching articles',as
  fetcher.mockResolvedValue(Response.json({ok:true,state:null,availability:'not_enabled',policy_enabled:false}));
  await act(async()=>[...host.querySelectorAll('button')].find(b=>b.textContent==='重新检查阅读服务').click());expect(host.textContent).toContain('今日阅读尚未开放');
 });
+it('an authenticated account without the feature is told so, not asked to log in; a real 401 still asks to log in',async()=>{
+ fetcher.mockResolvedValue(Response.json({ok:false,code:'FEATURE_UNAVAILABLE'},{status:403}));
+ await act(async()=>root.render(<BrainReadingToday/>));
+ expect(host.textContent).toContain('该功能尚未对你的账号开放');expect(host.textContent).not.toContain('请先登录');
+ await act(async()=>root.unmount());root=createRoot(host);
+ fetcher.mockResolvedValue(Response.json({ok:false,code:'SESSION_REQUIRED'},{status:401}));
+ await act(async()=>root.render(<BrainReadingToday/>));
+ expect(host.textContent).toContain('请先登录你的 PA 账号');
+});

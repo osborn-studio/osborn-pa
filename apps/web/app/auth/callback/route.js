@@ -10,6 +10,9 @@
 //   - confirmation → / (default)
 //   - recovery     → /auth/reset?stage=set  (to type the new password)
 //   - invite       → /auth/set-password      (fixed)
+// A failed invite link (expired, already used, malformed — verifyOtp type=invite, or a PKCE exchange
+// headed for /auth/set-password) lands on /auth/invite-expired, which explains how to get a new link;
+// the generic /login?error=auth_failed is useless to an invitee who has no password yet.
 
 import { NextResponse } from 'next/server';
 import { safeNextPath } from '../../../lib/auth/redirects';
@@ -17,6 +20,7 @@ import { getServerSupabase } from '../../../lib/supabase/server';
 
 const EMAIL_OTP_TYPES = new Set(['invite', 'recovery', 'email', 'signup', 'magiclink', 'email_change']);
 const INVITE_LANDING = '/auth/set-password';
+const INVITE_FAILED = '/auth/invite-expired';
 
 export async function GET(request) {
   const { searchParams, origin } = new URL(request.url);
@@ -31,14 +35,14 @@ export async function GET(request) {
     if (!error) {
       return NextResponse.redirect(`${origin}${next}`);
     }
-    return NextResponse.redirect(`${origin}/login?error=auth_failed`);
+    return NextResponse.redirect(`${origin}${next === INVITE_LANDING ? INVITE_FAILED : '/login?error=auth_failed'}`);
   }
 
   if (tokenHash) {
     if (!EMAIL_OTP_TYPES.has(type)) return NextResponse.redirect(`${origin}/login?error=auth_failed`);
     const supabase = await getServerSupabase();
     const { error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
-    if (error) return NextResponse.redirect(`${origin}/login?error=auth_failed`);
+    if (error) return NextResponse.redirect(`${origin}${type === 'invite' ? INVITE_FAILED : '/login?error=auth_failed'}`);
     return NextResponse.redirect(`${origin}${type === 'invite' ? INVITE_LANDING : next}`);
   }
 
