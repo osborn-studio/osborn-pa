@@ -704,7 +704,7 @@ begin
   if auth->>'kind'='service' then
    return jsonb_build_object('ok',true,'generation',pol.generation,'runtime_generation',pol.runtime_generation,'learning_enabled',coalesce(acct.clearing is null and acct.runtime_generation=pol.runtime_generation and (p_input->>'runtime_generation')::bigint=pol.runtime_generation and cfg and pol.enabled and pol.traffic_class='personal' and acct.state#>>'{profile,personalization_enabled}'='true',false));
   end if;
-  return jsonb_build_object('ok',true,'learning_recommendation',case when (auth->>'admin')::boolean and acct.clearing is null and acct.runtime_generation=pol.runtime_generation then (
+  return jsonb_build_object('ok',true,'generation',pol.generation,'runtime_generation',pol.runtime_generation,'learning_recommendation',case when (auth->>'admin')::boolean and acct.clearing is null and acct.runtime_generation=pol.runtime_generation then (
     select case when r.receipt->>'decision' in ('promote','rollback') and r.receipt->>'active'=pol.artifact
      then jsonb_build_object('decision',r.receipt->>'decision','from',r.receipt->>'active','target',r.receipt->>'recommended','request_id',r.id,'created_at',r.created_at) end
     from brain_reading_private.policy_operation r

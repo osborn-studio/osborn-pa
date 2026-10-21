@@ -265,6 +265,7 @@ try {
   eq(seenByB.learning_recommendation, null, "B's own view carries no recommendation");
   eq('learning_recommendation' in learningAccess(ev, B, 'status', { runtime_generation: rgOf(B) }), false, 'nor does the evaluation principal get it');
   eq(learningAccess(A, A, 'status', { runtime_generation: 3 }).learning_recommendation ?? null, null, "A's own status is unaffected by B's recommendation");
+  eq([seenByA.generation, seenByA.runtime_generation, seenByB.generation, seenByB.runtime_generation], [gen(B), rgOf(B), gen(B), rgOf(B)], 'every learning status carries the generation hints the evaluation needs (admin cron fallback included)');
 
   // ── 7. per-user runtime generation, epoch reset, daily health ───────────────────────────────────────
   eq(reading(B, 'restore', { epoch: 1, runtime_generation: 2 }).ok, true, 'B restores at runtime generation 2');

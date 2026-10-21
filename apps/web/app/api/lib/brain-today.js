@@ -36,6 +36,12 @@ export function createBrainTodayMailbox({ redis, now = () => new Date().toISOStr
   return {
     async reserveDelivery(user, idempotencyKey) {
       const key = deliveryKey(validUser(user), idempotencyKey);
+      // A delivery reserved or completed by the owner-only mailbox before the upgrade (key without a user segment,
+      // 3-day lifetime) still counts: a retry must not send the same message twice.
+      if (isOwnerUser(user.trim().toLowerCase())) {
+        const legacy = parseDeliveryState(await redis.get(legacyDeliveryKey(idempotencyKey)));
+        if (legacy) return existingDelivery(legacy);
+      }
       const existing = parseDeliveryState(await redis.get(key));
       if (existing) return existingDelivery(existing);
       const pending = JSON.stringify({ status: "pending" });
@@ -240,6 +246,11 @@ function existingDelivery(existing) {
 function deliveryKey(user, idempotencyKey) {
   validateIdempotencyKey(idempotencyKey);
   return `${DELIVERY_PREFIX}${user}:${createHash("sha256").update(idempotencyKey).digest("hex")}`;
+}
+
+function legacyDeliveryKey(idempotencyKey) {
+  validateIdempotencyKey(idempotencyKey);
+  return `${DELIVERY_PREFIX}${createHash("sha256").update(idempotencyKey).digest("hex")}`;
 }
 
 function validUser(user) {
