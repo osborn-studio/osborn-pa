@@ -39,6 +39,18 @@
   "http:/api/admin/invite:POST:inbox": {
     "status": "pass"
   },
+  "http:/api/api-token/whoami:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/api-token/whoami:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/api-token/whoami:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/api-token/whoami:GET:inbox": {
+    "status": "pass"
+  },
   "http:/api/app-state:GET:B": {
     "status": "pass"
   },
