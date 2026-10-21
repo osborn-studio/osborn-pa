@@ -325,9 +325,25 @@
     },
     "control_expect": "$B.secret"
   },
+  "account_erase_private.brain_enrollment_track()": {
+    "audience": "internal",
+    "reviewed": "P3-d trigger function on service_principal.tenant_scope (brain_worker): records Brain enrollment; no API role may execute it"
+  },
+  "account_erase_private.brain_erase_op_guard()": {
+    "audience": "internal",
+    "reviewed": "P3-d trigger function: brain_erase_op rows are immutable once erased and never deleted; no API role may execute it"
+  },
   "account_erase_private.brain_row_owner(p_table text, p_row jsonb)": {
     "audience": "internal",
     "reviewed": "P6-a deletion machinery in a private schema; no API role may execute it"
+  },
+  "account_erase_private.brain_state_no_downgrade()": {
+    "audience": "internal",
+    "reviewed": "P3-d trigger function: user_deletion.brain_state can never leave erased; no API role may execute it"
+  },
+  "account_erase_private.canonical_json(p jsonb)": {
+    "audience": "internal",
+    "reviewed": "P3-d pure helper (sorted-key canonical JSON for usage_digest); no API role may execute it"
   },
   "account_erase_private.permits(p_owner uuid)": {
     "audience": "internal",
@@ -341,9 +357,21 @@
     "audience": "internal",
     "reviewed": "P6-a deletion machinery in a private schema; no API role may execute it"
   },
+  "account_erase_private.scope_users(p_scope jsonb)": {
+    "audience": "internal",
+    "reviewed": "P3-d pure helper: uuids listed in a tenant_scope; no API role may execute it"
+  },
   "account_erase_private.sweep(p_user uuid)": {
     "audience": "internal",
     "reviewed": "P6-a deletion machinery in a private schema; no API role may execute it"
+  },
+  "account_erase_private.usage_digest(p_usage jsonb)": {
+    "audience": "internal",
+    "reviewed": "P3-d pure helper: sha256(canonical_json(usage)); no API role may execute it"
+  },
+  "account_erase_private.usage_valid(p_usage jsonb)": {
+    "audience": "internal",
+    "reviewed": "P3-d pure helper: usage structure and sum check; no API role may execute it"
   },
   "account_erase_private.wrap(p_fn regprocedure, p_hold_kind text, p_job_table regclass)": {
     "audience": "internal",
@@ -595,6 +623,14 @@
   },
   "public.brain_daily_health(p_user uuid)": {
     "audience": "service"
+  },
+  "public.brain_erase_pending(p_principal_id uuid)": {
+    "audience": "service",
+    "reviewed": "P3-d Brain erase channel, service_role only: lists the pending erase ops of one worker principal (the caller authenticates the bearer by token hash, revoked principals included). Part of the deletion flow, deliberately not behind the deletion hold (service_exception)"
+  },
+  "public.brain_erase_receipt(p_principal_id uuid, p_op_id uuid, p_user_id uuid, p_seq bigint, p_log_head_hash text, p_receipt text, p_aborted_jobs jsonb)": {
+    "audience": "service",
+    "reviewed": "P3-d Brain erase channel, service_role only: principal/op/user binding, exact-tuple replay, aborted-job spend finalization, brain_state=erased. The ledger chain tuple is verified by the caller (ledger.js verifyTombstone) first. Part of the deletion flow, deliberately not behind the deletion hold (service_exception)"
   },
   "public.brain_jev_access(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "service"
