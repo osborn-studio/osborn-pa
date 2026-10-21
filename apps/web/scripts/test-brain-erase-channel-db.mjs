@@ -207,6 +207,12 @@ try {
   setScope(shOld, []);
   eq(db.json(`SELECT to_jsonb(displaced_principals) FROM public.brain_enrollment WHERE user_id = ${q(shrink)}`), [], 'a displaced worker that dropped the tenant is no longer ambiguous');
 
+  // two workers scoped ONLY to the deleting user: begin auto-revokes both, which must not hide the ambiguity
+  const solo = newUser('solo'); limit(solo);
+  registerWorker([solo], 'solo-a'); registerWorker([solo], 'solo-b');
+  begin(solo); step(solo, 'drained');
+  eq(step(solo, 'brain_cleared').code, 'BRAIN_ERASE_AMBIGUOUS', 'automatic fence revocation does not resolve the ambiguity');
+
   // ── 4. state machine: never enrolled, evidence without enrollment, erased is final ───────────────
   const plain = newUser('plain');
   begin(plain);
