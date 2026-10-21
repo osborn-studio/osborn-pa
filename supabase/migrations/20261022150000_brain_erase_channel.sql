@@ -200,7 +200,7 @@ INSERT INTO account_erase_private.exclusion (relation, reason) VALUES
   ('public.brain_enrollment'::regclass, 'enrollment history that must outlive the account (decides whether a Brain erase is required); ids only'),
   ('public.brain_erase_op'::regclass, 'the persistent Brain erase operation and its receipt tuple; kept forever like user_deletion; ids and hashes only'),
   ('brain_machine_private.usage'::regclass, 'rows leave with their job (BEFORE DELETE trigger job_delete_usage, 20261022130000) inside the erase sweep; owner via job')
-ON CONFLICT (relation) DO UPDATE SET reason = excluded.reason;
+ON CONFLICT (relation) DO NOTHING; -- 20261022130000 owns the usage exclusion wording; never rewrite an existing row
 
 -- usage = { calls: [{ input_tokens, output_tokens, cost_micro_cny }], total_micro_cny, basis_version }:
 -- every count a non-negative integer, total = sum of the call costs.

@@ -340,7 +340,8 @@ try {
   // ── 8. claim history (attempt column) + replaced attempts ──────────────────────────────────────
   db.sql(`ALTER TABLE brain_machine_private.claim DROP CONSTRAINT IF EXISTS claim_job_id_key;
     ALTER TABLE brain_machine_private.claim ADD COLUMN IF NOT EXISTS attempt integer NOT NULL DEFAULT 1;
-    ALTER TABLE brain_machine_private.claim ADD CONSTRAINT claim_job_attempt_key UNIQUE (job_id, attempt);`);   // what 20261022130000 does
+    DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'claim_job_attempt_key' AND conrelid = 'brain_machine_private.claim'::regclass)
+      THEN ALTER TABLE brain_machine_private.claim ADD CONSTRAINT claim_job_attempt_key UNIQUE (job_id, attempt); END IF; END $$;`);   // what 20261022130000 does (no-op once it is in the chain)
   claimShape.attempt = true;
   const s2 = pendingUser('spend2');
   const replaced = mkJob(s2.user, { state: 'pending', attempt: 2, claims: 2, bound: 2_000_000 });  // bound_exceeded raised it once
