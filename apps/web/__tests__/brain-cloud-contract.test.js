@@ -1,6 +1,7 @@
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,vi,beforeEach} from 'vitest';
 import {createHash} from 'node:crypto';
-import {validateAnalysis,analysisDigest,DIMENSIONS,authorizeWorker} from '../app/api/lib/brain-cloud/contract.js';
+import {validateAnalysis,analysisDigest,usageDigest,validateUsage,DIMENSIONS,authorizeWorker,authorizeEraseChannel,RECIPE,TRANSPORT_VERSIONS,__resetWorkerAuthForTests} from '../app/api/lib/brain-cloud/contract.js';
+import {canonicalize} from '../app/api/lib/bridge/json.js';
 const id='11111111-1111-4111-8111-111111111111', other='22222222-2222-4222-8222-222222222222';
 const body='Synthetic original.\r\nEvidence 😀 retained.\n';
 const hash=s=>createHash('sha256').update(s).digest('hex');
@@ -34,9 +35,62 @@ describe('cloud machine analysis boundary',()=>{
  it('canonical digest is key-order independent but changes with result bytes',()=>{
   const a=fixture(),b=Object.fromEntries(Object.entries(a).reverse());expect(analysisDigest(a)).toBe(analysisDigest(b));b.summary='different';expect(analysisDigest(a)).not.toBe(analysisDigest(b));
  });
- it('accepts only a separate sufficiently strong worker credential',()=>{
+ it('the legacy environment token is only the owner credential and only while no worker principal was ever registered',async()=>{
   const key='synthetic-worker-key-'.repeat(3);const req=new Request('https://pa.test',{headers:{Authorization:'Bearer '+key}});
-  expect(authorizeWorker(req,{token:key,owner:id,inbox:'public',integration:'private'})).toBe(id);
-  for(const config of [{token:'',owner:id},{token:key,owner:null},{token:key,owner:id,inbox:key},{token:key,owner:id,integration:key},{token:'different'.repeat(6),owner:id}])expect(()=>authorizeWorker(req,config)).toThrow();
+  const registered=async()=>false;
+  expect(await authorizeWorker(req,{token:key,owner:id,inbox:'public',integration:'private',registered})).toEqual({principalId:null,users:[id],legacy:true});
+  for(const config of [{token:'',owner:id},{token:key,owner:null},{token:key,owner:id,inbox:key},{token:key,owner:id,integration:key},{token:'different'.repeat(6),owner:id}])await expect(authorizeWorker(req,{...config,registered})).rejects.toThrow();
+ });
+});
+describe('protocol 2 digests and usage',()=>{
+ const usage={calls:[{input_tokens:10,output_tokens:5,cost_micro_cny:300},{input_tokens:1,output_tokens:1,cost_micro_cny:20}],total_micro_cny:320,basis_version:'v1'};
+ it('protocol 1 keeps sha256(analysis); protocol 2 binds {analysis, usage}',()=>{
+  const a=fixture();
+  expect(analysisDigest(a)).toBe(hash(canonicalize(a)));
+  expect(analysisDigest(a,usage)).toBe(hash(canonicalize({analysis:a,usage})));
+  expect(analysisDigest(a,usage)).not.toBe(analysisDigest(a));
+  expect(analysisDigest(a,{...usage,total_micro_cny:321})).not.toBe(analysisDigest(a,usage));
+  expect(usageDigest(usage)).toBe(hash(canonicalize(usage)));
+  expect(usageDigest(usage)).toBe(usageDigest(Object.fromEntries(Object.entries(usage).reverse())));
+ });
+ it('accepts a consistent usage and refuses every inconsistent one with USAGE_INVALID',()=>{
+  expect(validateUsage(usage,'v1')).toEqual(usage);
+  expect(validateUsage({calls:[],total_micro_cny:0,basis_version:'v1'},null).total_micro_cny).toBe(0);
+  const bad=[u=>u.total_micro_cny=321,u=>u.basis_version='v2',u=>u.calls[0].cost_micro_cny=-1,u=>u.calls[0].cost_micro_cny=1.5,u=>u.calls[0].extra=1,u=>delete u.calls[0].input_tokens,u=>u.extra=1,u=>u.calls='x',u=>u.total_micro_cny='320',u=>u.basis_version=''];
+  for(const change of bad){const u=structuredClone(usage);change(u);expect(()=>validateUsage(u,'v1')).toThrow('USAGE_INVALID');}
+ });
+ it('splits the recipe from the transport versions',()=>{expect(RECIPE).toBe('pa-brain-machine/1');expect(TRANSPORT_VERSIONS).toEqual([1,2]);});
+});
+describe('worker principal authorization',()=>{
+ const token='a'.repeat(43),req=new Request('https://pa.test',{headers:{Authorization:'Bearer '+token}});
+ const key='synthetic-worker-key-'.repeat(3),legacy=new Request('https://pa.test',{headers:{Authorization:'Bearer '+key}});
+ const envToken={token:key,owner:id,inbox:'public',integration:'private'};
+ beforeEach(()=>__resetWorkerAuthForTests());
+ it('returns a registered principal with its whole tenant scope',async()=>{
+  const resolvePrincipal=async()=>({ok:true,principalId:other,users:[id,other]});
+  expect(await authorizeWorker(req,{resolvePrincipal})).toEqual({principalId:other,users:[id,other],legacy:false});
+ });
+ it('an unknown or revoked principal falls through to the legacy check, which a registration closes for good',async()=>{
+  const resolvePrincipal=async()=>({ok:false,code:'NOT_FOUND'});
+  await expect(authorizeWorker(req,{resolvePrincipal,...envToken,registered:async()=>false})).rejects.toMatchObject({code:'scope_denied'});
+  // legacy bearer, registered principal exists (revoked or not): refused, and the answer is sticky
+  let count=0;const registered=async()=>count>0;
+  expect((await authorizeWorker(legacy,{...envToken,registered})).legacy).toBe(true);
+  count=1;await expect(authorizeWorker(legacy,{...envToken,registered})).rejects.toMatchObject({code:'scope_denied'});
+  count=0;await expect(authorizeWorker(legacy,{...envToken,registered})).rejects.toMatchObject({code:'scope_denied'});
+ });
+ it('never falls back on a failed lookup, a failed registration check, a wrong kind or an unusable scope',async()=>{
+  for(const code of ['TOKEN_RESOLVE_FAILED','WRONG_KIND','SCOPE_INVALID'])await expect(authorizeWorker(req,{resolvePrincipal:async()=>({ok:false,code}),...envToken,registered:async()=>false})).rejects.toMatchObject({code:'scope_denied'});
+  await expect(authorizeWorker(legacy,{...envToken,registered:async()=>{throw new Error('db down');}})).rejects.toMatchObject({code:'scope_denied'});
+  await expect(authorizeWorker(legacy,{...envToken,registered:async()=>undefined})).rejects.toMatchObject({code:'scope_denied'});
+ });
+ it('observes every accepted legacy token use',async()=>{
+  const observe=vi.fn();await authorizeWorker(legacy,{...envToken,registered:async()=>false,observe});expect(observe).toHaveBeenCalledTimes(1);
+ });
+ it('the erase channel finds the principal by token hash even when it is revoked, and only then',async()=>{
+  expect(await authorizeEraseChannel(req,{lookup:async()=>({ok:true,id:other,revoked:true})})).toEqual({principalId:other});
+  await expect(authorizeEraseChannel(req,{lookup:async()=>({ok:false,code:'NOT_FOUND'})})).rejects.toMatchObject({code:'scope_denied'});
+  await expect(authorizeEraseChannel(req,{lookup:async()=>{throw new Error('x');}})).rejects.toMatchObject({code:'scope_denied'});
+  await expect(authorizeEraseChannel(legacy,{lookup:async()=>({ok:true,id:other})})).rejects.toMatchObject({code:'scope_denied'});
  });
 });
