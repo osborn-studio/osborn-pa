@@ -1,3 +1,4 @@
+import { todayIso } from './template.mjs';
 // Two synthetic users A (the owner) and B, with rows in every owned table. A's rows carry
 // markers (titles, URLs, body text, email, token hash) that must never appear in anything B gets.
 import { createHash, randomUUID } from 'node:crypto';
@@ -70,14 +71,14 @@ export function seedUsers(db) {
         VALUES (${q(u.id)},'llm_text',${q(u.request)},1,1000,900,'settled',current_date,now());
       INSERT INTO public.goals(id,user_id,title) VALUES (${q(u.goal)},${q(u.id)},${q(u.goalTitle)});
       INSERT INTO public.tasks(id,user_id,title) VALUES (${q(u.task)},${q(u.id)},${q(u.taskTitle)});
-      INSERT INTO public.calendar_events(id,user_id,title,date) VALUES (${q(u.event)},${q(u.id)},${q(u.eventTitle)},current_date);
+      INSERT INTO public.calendar_events(id,user_id,title,date) VALUES (${q(u.event)},${q(u.id)},${q(u.eventTitle)},${q(todayIso())});
       INSERT INTO public.app_state(user_id,key,value) VALUES (${q(u.id)},'project-priority-v2',${qj({ marker: u.stateMarker })});
-      INSERT INTO public.journal_entries(user_id,entry_date,narrative) VALUES (${q(u.id)},current_date,${q(u.journal)});
+      INSERT INTO public.journal_entries(user_id,entry_date,narrative) VALUES (${q(u.id)},${q(todayIso())},${q(u.journal)});
       INSERT INTO public.user_settings(user_id,key,value) VALUES (${q(u.id)},'timezone',${qj({ marker: u.settingMarker })});
       INSERT INTO public.api_tokens(id,user_id,name,token_hash,kind,label) VALUES (${q(u.apiToken)},${q(u.id)},'clipper',${q(sha256(u.token))},'clipper','synthetic');
       INSERT INTO public.channel_identities(user_id,channel,external_id) VALUES (${q(u.id)},'telegram',${q(u.channelId)});
       INSERT INTO public.workspace(id,owner_id,name) VALUES (${q(u.workspace)},${q(u.id)},${q(u.workspaceName)});
-      INSERT INTO public.energy_entries(id,user_id,date,kind,value,note) VALUES (${q(u.energy)},${q(u.id)},current_date,'energy',5,${q(`${secretOf(u)} energy note`)});
+      INSERT INTO public.energy_entries(id,user_id,date,kind,value,note) VALUES (${q(u.energy)},${q(u.id)},${q(todayIso())},'energy',5,${q(`${secretOf(u)} energy note`)});
       INSERT INTO public.workspace_member(workspace_id,user_id,role) VALUES (${q(u.workspace)},${q(u.id)},'admin');
       INSERT INTO pa_materializer_private.device_grant(token_hash,user_id,device_id,capture_epoch,not_before,expires_at)
         VALUES (${q(sha256(`device-${u.tag}`))},${q(u.id)},${q(u.device)},1,now()-interval '1 hour',now()+interval '30 days');`);

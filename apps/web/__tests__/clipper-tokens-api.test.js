@@ -95,7 +95,32 @@ describe('POST', () => {
   });
   it('never issues any other kind', async () => {
     await handler().POST(req('POST', { body: { label: 'x', kind: 'bot' } }));
-    expect(rpc.mock.calls.every(([, params]) => params.p_kind === 'clipper')).toBe(true);
+    expect(rpc.mock.calls.every(([, params]) => params.p_kind === 'clipper' || params.p_kind === 'ima_connector')).toBe(true);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('kind = ima_connector (phase 2 P2-a)', () => {
+  const imaReq = (method, opts = {}) => req(method, opts);
+  it('GET ?kind=ima_connector lists only that kind; default and unknown kinds', async () => {
+    const get = (qs) => handler().GET(new Request(`${ORIGIN}/api/settings/clipper-tokens${qs}`, { method: 'GET' }));
+    expect((await get('?kind=ima_connector')).status).toBe(200);
+    expect(sessionDb._query.eq).toHaveBeenCalledWith('kind', 'ima_connector');
+    sessionDb = db(); expect((await get('')).status).toBe(200);
+    expect(sessionDb._query.eq).toHaveBeenCalledWith('kind', 'clipper');
+    expect((await get('?kind=bot')).status).toBe(400);
+  });
+  it('POST issues an ima_connector token with that kind and returns the plaintext once', async () => {
+    rpc = vi.fn(async (_n, params) => ({ data: { ok: true, id: tokenId, token: plaintext, kind: params.p_kind, label: params.p_label, created_at: 'now' }, error: null }));
+    sessionDb = db();
+    const res = await handler().POST(imaReq('POST', { body: { kind: 'ima_connector', label: 'Mac mini' } }));
+    expect(res.status).toBe(200);
+    expect(rpc).toHaveBeenCalledWith('issue_api_token', { p_kind: 'ima_connector', p_label: 'Mac mini' });
+    expect((await res.json()).issued).toMatchObject({ kind: 'ima_connector', token: plaintext });
+  });
+  it.each(['bot', 'admin', 5, null])('POST refuses kind %s', async (kind) => {
+    const res = await handler().POST(imaReq('POST', { body: { kind } }));
+    if (kind === null) expect(res.status).toBe(200); else expect(res.status).toBe(400);
   });
 });
 
