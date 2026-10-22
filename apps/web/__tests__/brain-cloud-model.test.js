@@ -11,7 +11,8 @@ const config={BRAIN_MACHINE_ENABLED:'owner',OWNER_USER_ID:owner,BRAIN_MACHINE_WO
 const pins={saved_id:saved,item_id:randomUUID(),revision_id:randomUUID(),body_hash:'a'.repeat(64),capture_epoch:1,workspace_id:null};
 function setup({worker=false,replies={}}={}){
  const rpc=vi.fn(async(name,{p_action})=>{const r=replies[`${name}:${p_action}`];if(r instanceof Error)return {data:null,error:{message:'x'}};return {data:r??{ok:true}};});
- const handler=createHandler({worker,env:()=>config,authenticate:async()=>({userId:owner,source:'session'}),supabase:()=>({rpc})});
+ const client={rpc:async(name,args)=>name==='brain_worker_principal_count'?{data:{ok:true,count:0}}:rpc(name,args)};
+ const handler=createHandler({worker,env:()=>config,authenticate:async()=>({userId:owner,source:'session'}),supabase:()=>client});
  return {rpc,send:body=>handler(new Request('https://pa.test/api/test',{method:'POST',headers:{'content-type':'application/json',...(worker?{authorization:`Bearer ${token}`}:{})},body:JSON.stringify(body)}))};
 }
 

@@ -16,7 +16,7 @@
 import { after } from 'next/server.js';
 
 export const OBSERVATION_THROTTLE_MS = 60_000;
-export const OBSERVED_PROVENANCES = Object.freeze(['legacy_inbox', 'legacy_integration', 'legacy_cron', 'legacy_ima']);
+export const OBSERVED_PROVENANCES = Object.freeze(['legacy_inbox', 'legacy_integration', 'legacy_cron', 'legacy_ima', 'legacy_brain_worker']);
 const METHOD = /^[A-Z]{3,10}$/;
 const MAX_ROUTE = 256;
 
