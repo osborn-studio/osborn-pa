@@ -17,7 +17,11 @@ import { startLocalSupabase } from './trust-boundary/lib/supabase-local.mjs';
 const repoRoot = new URL('../../../', import.meta.url).pathname;
 const migration = readFileSync(new URL('../../../supabase/migrations/20261012100000_account_deletion.sql', import.meta.url), 'utf8');
 const rollback = readFileSync(new URL('../../../supabase/rollbacks/20261012100000_account_deletion.sql', import.meta.url), 'utf8');
-const tenancyMigration = readFileSync(new URL('../../../supabase/migrations/20261022140000_brain_reading_tenancy.sql', import.meta.url), 'utf8');
+// Later migrations that patch objects this one (re)creates (plan, account_erase_step): re-applied in chain order after
+// every re-application of the base migration so the harness keeps testing the current chain.
+const LATER = ['20261022140000_brain_reading_tenancy.sql', '20261022150000_brain_erase_channel.sql'];
+const laterMigrations = LATER.map(f => readFileSync(new URL(`../../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
+const laterRollbacks = LATER.map(f => readFileSync(new URL(`../../../supabase/rollbacks/${f}`, import.meta.url), 'utf8')).reverse();
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 let passed = 0;
 const ok = (cond, message) => { assert.ok(cond, message); passed += 1; };
@@ -87,9 +91,8 @@ try {
   // ── 0. structure: idempotent migration, registries, coverage gates ────────────────────────────
   const before = db.sql(`SELECT count(*) || '/' || (SELECT count(*) FROM account_erase_private.plan) || '/' || (SELECT count(*) FROM pg_policies WHERE policyname='account_deletion_fence') FROM account_erase_private.wrapped`);
   db.sql(migration);
-  // The deletion migration rebuilds the plan (DELETE + INSERT); later migrations that edit plan rows re-assert them
-  // when applied, so re-apply the P3-e one (policy / policy_operation / learning_config by user_id) after it.
-  db.sql(tenancyMigration);
+  // The deletion migration rebuilds the plan (DELETE + INSERT); later migrations that edit plan rows re-assert them.
+  for (const later of laterMigrations) db.sql(later);
   eq(db.sql(`SELECT count(*) || '/' || (SELECT count(*) FROM account_erase_private.plan) || '/' || (SELECT count(*) FROM pg_policies WHERE policyname='account_deletion_fence') FROM account_erase_private.wrapped`), before, 'second application changes nothing');
   eq(count(`SELECT count(*) FROM account_erase_private.wrapped w WHERE NOT account_erase_private.wrapped_pair_ok(w.public_fn)`), 0, 'every wrapper pair validates');
 
@@ -312,7 +315,7 @@ try {
   // ── 7. B (Brain) and E (granted then revoked) stop at BRAIN_ERASE_REQUIRED ────────────────────
   eq(asUser(A, `SELECT public.account_erase_begin(${q(B.id)}) -> 'ok'`), true, 'B is fenced');
   eq(step(B, 'drained').ok, true, 'B drains');
-  eq(step(B, 'brain_cleared').code, 'BRAIN_ERASE_REQUIRED', 'B stops: Brain enrollment needs P6-b');
+  eq(step(B, 'brain_cleared').code, 'BRAIN_ERASE_REQUIRED', 'B stops: Brain use without a worker enrollment stays required (the enrolled path: test-brain-erase-channel-db.mjs)');
   ok(count(`SELECT count(*) FROM public.saved_urls WHERE user_id=${q(B.id)}`) > 0 && count(`SELECT count(*) FROM brain_machine_private.job WHERE user_id=${q(B.id)}`) > 0, 'B\'s content is untouched');
   fails(() => service(`SELECT public.brain_machine_health(${q(B.id)})`), /ACCOUNT_DELETION_PENDING/, 'Brain service paths are held for B');
   eq(asUser(A, `SELECT public.admin_grant_feature(${q(E.id)}, 'brain_machine') -> 'ok'`), true, 'E granted brain_machine');
@@ -397,12 +400,14 @@ try {
   // ── 10. rollback restores everything (separate database) ──────────────────────────────────────
   const rb = await createDatabase(repoRoot);
   try {
+    for (const later of laterRollbacks) rb.sql(later);
     rb.sql(rollback);
     eq(rb.sql(`SELECT count(*) FROM pg_namespace WHERE nspname IN ('account_erase_private','account_erase_inner')`), '0', 'rollback removes the schemas');
     eq(rb.sql(`SELECT count(*) FROM pg_policies WHERE policyname='account_deletion_fence'`), '0', 'rollback removes the fence policies');
     ok(rb.sql(`SELECT prosrc FROM pg_proc WHERE oid='public.brain_machine_health(uuid)'::regprocedure`).indexOf('account_erase_inner') === -1, 'wrapped functions are back in public');
     ok(rb.sql(`SELECT has_function_privilege('service_role','public.brain_machine_health(uuid)','EXECUTE')`) === 't', 'with their grants');
     rb.sql(migration);
+    for (const later of laterMigrations) rb.sql(later);
     eq(rb.sql(`SELECT count(*) FROM account_erase_private.wrapped`), db.sql(`SELECT count(*) FROM account_erase_private.wrapped`), 're-applying after rollback restores the same wrappers');
     fails(() => { rb.sql(`INSERT INTO public.user_deletion(user_id,requested_by,step) VALUES (gen_random_uuid(), gen_random_uuid(), 'fenced')`); rb.sql(rollback); }, /P6A_ROLLBACK_REFUSED/, 'rollback refuses while a deletion record exists');
   } finally { rb.drop(); }

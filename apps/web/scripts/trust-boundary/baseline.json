@@ -2429,7 +2429,16 @@
   "rpc:grant:account_erase_inner.search_grains_vector(p_user_id uuid, p_embedding text, p_limit integer)": {
     "status": "pass"
   },
+  "rpc:grant:account_erase_private.brain_enrollment_track()": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_private.brain_erase_op_guard()": {
+    "status": "pass"
+  },
   "rpc:grant:account_erase_private.brain_row_owner(p_table text, p_row jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_private.brain_state_no_downgrade()": {
     "status": "pass"
   },
   "rpc:grant:account_erase_private.permits(p_owner uuid)": {
@@ -2441,7 +2450,13 @@
   "rpc:grant:account_erase_private.remaining(p_user uuid)": {
     "status": "pass"
   },
+  "rpc:grant:account_erase_private.scope_users(p_scope jsonb)": {
+    "status": "pass"
+  },
   "rpc:grant:account_erase_private.sweep(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_private.usage_valid(p_usage jsonb)": {
     "status": "pass"
   },
   "rpc:grant:account_erase_private.wrap(p_fn regprocedure, p_hold_kind text, p_job_table regclass)": {
@@ -2621,6 +2636,9 @@
   "rpc:grant:public.admin_bind_channel(p_user uuid, p_channel text, p_external_id text, p_actor uuid)": {
     "status": "pass"
   },
+  "rpc:grant:public.admin_brain_erase_resolve(p_user uuid, p_principal_id uuid, p_actor uuid)": {
+    "status": "pass"
+  },
   "rpc:grant:public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid)": {
     "status": "pass"
   },
@@ -2670,6 +2688,12 @@
     "status": "pass"
   },
   "rpc:grant:public.brain_daily_health(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_erase_pending(p_principal_id uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_erase_receipt(p_principal_id uuid, p_op_id uuid, p_user_id uuid, p_seq bigint, p_log_head_hash text, p_receipt text, p_aborted_jobs jsonb)": {
     "status": "pass"
   },
   "rpc:grant:public.brain_jev_access(p_user uuid, p_action text, p_input jsonb)": {
@@ -3162,6 +3186,12 @@
   "rpc:public.admin_bind_channel(p_user uuid, p_channel text, p_external_id text, p_actor uuid):session": {
     "status": "pass"
   },
+  "rpc:public.admin_brain_erase_resolve(p_user uuid, p_principal_id uuid, p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_brain_erase_resolve(p_user uuid, p_principal_id uuid, p_actor uuid):session": {
+    "status": "pass"
+  },
   "rpc:public.admin_grant_feature(p_user uuid, p_feature text, p_actor uuid):probe": {
     "status": "pass"
   },
@@ -3217,6 +3247,10 @@
   },
   "rpc:public.brain_daily_health(p_user uuid):probe": {
     "status": "pass"
+  },
+  "rpc:public.brain_erase_receipt(p_principal_id uuid, p_op_id uuid, p_user_id uuid, p_seq bigint, p_log_head_hash text, p_receipt text, p_aborted_jobs jsonb):probe": {
+    "status": "skip",
+    "reason": "error: ERROR:  22023: INVALID_INPUT | CONTEXT:  PL/pgSQL function public.brain_erase_receipt(uuid,uuid,uuid,bigint,text,text,jsonb) line 13 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
   },
   "rpc:public.brain_jev_access(p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "skip",
@@ -4026,6 +4060,38 @@
   },
   "table:public.audit_log:update": {
     "status": "pass"
+  },
+  "table:public.brain_enrollment:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by the service_principal.tenant_scope trigger"
+  },
+  "table:public.brain_enrollment:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by the service_principal.tenant_scope trigger"
+  },
+  "table:public.brain_enrollment:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by the service_principal.tenant_scope trigger"
+  },
+  "table:public.brain_enrollment:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by the service_principal.tenant_scope trigger"
+  },
+  "table:public.brain_erase_op:delete": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by account_erase_step(brain_cleared)"
+  },
+  "table:public.brain_erase_op:insert_as_A": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by account_erase_step(brain_cleared)"
+  },
+  "table:public.brain_erase_op:select": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by account_erase_step(brain_cleared)"
+  },
+  "table:public.brain_erase_op:update": {
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by account_erase_step(brain_cleared)"
   },
   "table:public.calendar_events:delete": {
     "status": "pass"
