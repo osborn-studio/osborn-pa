@@ -16,7 +16,7 @@ it('accepts explicit actions only, strict bounded text, pinned identities and CA
 });
 it('actions require owner session, same origin and enabled reading',async()=>{
  let source='session',enabled='owner',called=0,seen;
- const handler=createHandler({env:()=>({OWNER_USER_ID:owner,BRAIN_READING_ENABLED:enabled}),authenticate:async()=>({userId:owner,source}),service:()=>({actions:async(user,value)=>{called++;seen={user,value};return {ok:true,revision:1};}})});
+ const handler=createHandler({env:()=>({OWNER_USER_ID:owner,BRAIN_READING_ENABLED:enabled}),authenticate:async()=>({userId:owner,source}),hasFeature:async()=>true,service:()=>({actions:async(user,value)=>{called++;seen={user,value};return {ok:true,revision:1};}})});
  const body={action:'actions',input:input()};
  const req=(origin='https://pa.test')=>new Request('https://pa.test/api/brain-reading',{method:'POST',headers:{'Content-Type':'application/json',Origin:origin},body:JSON.stringify(body)});
  expect((await handler(req())).status).toBe(200);expect(seen).toEqual({user:owner,value:body.input});

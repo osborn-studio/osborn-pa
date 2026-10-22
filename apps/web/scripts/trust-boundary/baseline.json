@@ -190,10 +190,12 @@
     "status": "pass"
   },
   "http:/api/brain-policy-pause:POST:B": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 422 (request shape not accepted): {\"ok\":false,\"code\":\"INVALID_INPUT\"}"
   },
   "http:/api/brain-policy-pause:POST:B+inbox": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 422 (request shape not accepted): {\"ok\":false,\"code\":\"INVALID_INPUT\"}"
   },
   "http:/api/brain-policy-pause:POST:anon": {
     "status": "pass"
@@ -214,10 +216,12 @@
     "status": "pass"
   },
   "http:/api/brain-reading:POST:B": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 422 (request shape not accepted): {\"ok\":false,\"code\":\"INVALID_INPUT\"}"
   },
   "http:/api/brain-reading:POST:B+inbox": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "error: 422 (request shape not accepted): {\"ok\":false,\"code\":\"INVALID_INPUT\"}"
   },
   "http:/api/brain-reading:POST:anon": {
     "status": "pass"
@@ -1903,7 +1907,7 @@
   "rpc:account_erase_inner.brain_jev_access(p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "pass"
   },
-  "rpc:account_erase_inner.brain_learning_access(p_actor uuid, p_action text, p_input jsonb):probe": {
+  "rpc:account_erase_inner.brain_learning_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "pass"
   },
   "rpc:account_erase_inner.brain_machine_access(p_user uuid, p_action text, p_input jsonb):probe": {
@@ -1921,10 +1925,13 @@
   "rpc:account_erase_inner.brain_machine_model(p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "pass"
   },
-  "rpc:account_erase_inner.brain_policy_access(p_actor uuid, p_action text, p_input jsonb):probe": {
+  "rpc:account_erase_inner.brain_policy_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "pass"
   },
   "rpc:account_erase_inner.brain_reading_access(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.brain_tenant_init(p_user uuid):probe": {
     "status": "pass"
   },
   "rpc:account_erase_inner.channel_binding_for(p_user uuid, p_channel text):probe": {
@@ -2134,6 +2141,21 @@
   "rpc:brain_machine_private.source(p_user uuid, p_saved uuid):probe": {
     "status": "pass"
   },
+  "rpc:brain_reading_private.actor_kind(p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:brain_reading_private.audit_policy(p_auth jsonb, p_user uuid, p_action text, p_request uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:brain_reading_private.authorize(p_actor uuid, p_user uuid, p_op text):probe": {
+    "status": "pass"
+  },
+  "rpc:brain_reading_private.brain_principal_can(p_actor uuid, p_cap text, p_user uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:brain_reading_private.ensure_tenant(p_user uuid):probe": {
+    "status": "pass"
+  },
   "rpc:brain_reading_private.reading_access_v1(p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "pass"
   },
@@ -2141,6 +2163,9 @@
     "status": "pass"
   },
   "rpc:brain_reading_private.reading_access_v3(p_user uuid, p_action text, p_input jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:brain_reading_private.tenant_init(p_user uuid):probe": {
     "status": "pass"
   },
   "rpc:cross-user-grain": {
@@ -2191,7 +2216,7 @@
   "rpc:grant:account_erase_inner.brain_jev_access(p_user uuid, p_action text, p_input jsonb)": {
     "status": "pass"
   },
-  "rpc:grant:account_erase_inner.brain_learning_access(p_actor uuid, p_action text, p_input jsonb)": {
+  "rpc:grant:account_erase_inner.brain_learning_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb)": {
     "status": "pass"
   },
   "rpc:grant:account_erase_inner.brain_machine_access(p_user uuid, p_action text, p_input jsonb)": {
@@ -2209,10 +2234,13 @@
   "rpc:grant:account_erase_inner.brain_machine_model(p_user uuid, p_action text, p_input jsonb)": {
     "status": "pass"
   },
-  "rpc:grant:account_erase_inner.brain_policy_access(p_actor uuid, p_action text, p_input jsonb)": {
+  "rpc:grant:account_erase_inner.brain_policy_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb)": {
     "status": "pass"
   },
   "rpc:grant:account_erase_inner.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.brain_tenant_init(p_user uuid)": {
     "status": "pass"
   },
   "rpc:grant:account_erase_inner.channel_binding_for(p_user uuid, p_channel text)": {
@@ -2458,10 +2486,25 @@
   "rpc:grant:brain_machine_private.valid_result(v jsonb, j brain_machine_private.job, body text)": {
     "status": "pass"
   },
+  "rpc:grant:brain_reading_private.actor_kind(p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.audit_policy(p_auth jsonb, p_user uuid, p_action text, p_request uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.authorize(p_actor uuid, p_user uuid, p_op text)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.brain_principal_can(p_actor uuid, p_cap text, p_user uuid)": {
+    "status": "pass"
+  },
   "rpc:grant:brain_reading_private.clear_actions()": {
     "status": "pass"
   },
   "rpc:grant:brain_reading_private.empty_state(e bigint)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.ensure_tenant(p_user uuid)": {
     "status": "pass"
   },
   "rpc:grant:brain_reading_private.purge_daily_actions()": {
@@ -2486,6 +2529,9 @@
     "status": "pass"
   },
   "rpc:grant:brain_reading_private.sources(u uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_reading_private.tenant_init(p_user uuid)": {
     "status": "pass"
   },
   "rpc:grant:brain_reading_private.wilson(k numeric, n numeric, z numeric)": {
@@ -2629,7 +2675,7 @@
   "rpc:grant:public.brain_jev_access(p_user uuid, p_action text, p_input jsonb)": {
     "status": "pass"
   },
-  "rpc:grant:public.brain_learning_access(p_actor uuid, p_action text, p_input jsonb)": {
+  "rpc:grant:public.brain_learning_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb)": {
     "status": "pass"
   },
   "rpc:grant:public.brain_learning_prune()": {
@@ -2650,10 +2696,13 @@
   "rpc:grant:public.brain_machine_model(p_user uuid, p_action text, p_input jsonb)": {
     "status": "pass"
   },
-  "rpc:grant:public.brain_policy_access(p_actor uuid, p_action text, p_input jsonb)": {
+  "rpc:grant:public.brain_policy_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb)": {
     "status": "pass"
   },
   "rpc:grant:public.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_tenant_init(p_user uuid)": {
     "status": "pass"
   },
   "rpc:grant:public.brain_worker_principal_count()": {
@@ -3173,9 +3222,9 @@
     "status": "skip",
     "reason": "error: ok:false BRAIN_INVALID_INPUT"
   },
-  "rpc:public.brain_learning_access(p_actor uuid, p_action text, p_input jsonb):probe": {
+  "rpc:public.brain_learning_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "skip",
-    "reason": "error: ok:false OPERATOR_REQUIRED"
+    "reason": "error: ok:false INVALID_INPUT"
   },
   "rpc:public.brain_machine_access(p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "pass"
@@ -3197,13 +3246,16 @@
     "status": "skip",
     "reason": "error: ok:false BRAIN_INVALID_INPUT"
   },
-  "rpc:public.brain_policy_access(p_actor uuid, p_action text, p_input jsonb):probe": {
+  "rpc:public.brain_policy_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "skip",
-    "reason": "error: ok:false OPERATOR_REQUIRED"
+    "reason": "error: ok:false INVALID_INPUT"
   },
   "rpc:public.brain_reading_access(p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "skip",
     "reason": "error: ok:false INVALID_INPUT"
+  },
+  "rpc:public.brain_tenant_init(p_user uuid):probe": {
+    "status": "pass"
   },
   "rpc:public.channel_binding_for(p_user uuid, p_channel text):probe": {
     "status": "pass"
@@ -3688,6 +3740,18 @@
   "table:brain_reading_private.exposure:update": {
     "status": "pass"
   },
+  "table:brain_reading_private.learning_config:delete": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.learning_config:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.learning_config:select": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.learning_config:update": {
+    "status": "pass"
+  },
   "table:brain_reading_private.plan:delete": {
     "status": "pass"
   },
@@ -3698,6 +3762,30 @@
     "status": "pass"
   },
   "table:brain_reading_private.plan:update": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.policy:delete": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.policy:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.policy:select": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.policy:update": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.policy_operation:delete": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.policy_operation:insert_as_A": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.policy_operation:select": {
+    "status": "pass"
+  },
+  "table:brain_reading_private.policy_operation:update": {
     "status": "pass"
   },
   "table:brain_reading_private.policy_shadow:delete": {

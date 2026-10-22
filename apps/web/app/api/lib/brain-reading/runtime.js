@@ -9,7 +9,9 @@ import {getServiceSupabase} from '../knowledge/supabase.js';
 const READING_RPC_TIMEOUT_MS=10000;
 export function readingRuntime(env=process.env,{rpcTimeoutMs=READING_RPC_TIMEOUT_MS}={}){
  const call=async(name,args)=>{const {data,error}=await getServiceSupabase().rpc(name,args).abortSignal(AbortSignal.timeout(rpcTimeoutMs));if(error)throw Object.assign(new Error('READING_UNAVAILABLE'),{code:'READING_UNAVAILABLE',status:503});return data;};
- const reading=createService({ledger:deletionLedger(env),learning:(user,action,input)=>call('brain_learning_access',{p_actor:user,p_action:action,p_input:input}),rpc:(user,action,input)=>call('brain_reading_access',{p_user:user,p_action:action,p_input:input})});
+ // The reading runtime acts for the signed-in user on their own tenant: p_actor = p_user = the session user
+ // (self-service); operator actions go through the policy control routes instead.
+ const reading=createService({ledger:deletionLedger(env),learning:(user,action,input,ctx)=>call('brain_learning_access',{p_actor:ctx?.actor??user,p_user:user,p_action:action,p_input:input}),rpc:(user,action,input)=>call('brain_reading_access',{p_user:user,p_action:action,p_input:input})});
  return {...reading,...createDailyLoop({reading,rpc:(user,action,input)=>call('brain_daily_access',{p_user:user,p_action:action,p_input:input})})};
 }
 readingRuntime.defaults=Object.freeze({READING_RPC_TIMEOUT_MS});

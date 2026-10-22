@@ -26,7 +26,7 @@ import {createHandler} from '../app/api/lib/brain-reading/http.js';
 const request=(body,origin)=>new Request('https://pa.test/api/brain-reading',{method:'POST',headers:{'Content-Type':'application/json',...(origin?{origin}:{})},body:JSON.stringify(body)});
 it('new commands require both flags, owner session, same origin and exact input',async()=>{
  const action_create=vi.fn(async()=>({ok:true})),body={action:'action_create',epoch:1,runtime_generation:1,draft_id:id,request_id:id,expected_revision:2,confirmed:true};
- const h=(env={},identity={userId:user,source:'session'})=>createHandler({env:()=>({OWNER_USER_ID:user,BRAIN_READING_ENABLED:'owner',BRAIN_DAILY_LOOP_ENABLED:'owner',...env}),authenticate:async()=>identity,service:()=>({action_create})});
+ const h=(env={},identity={userId:user,source:'session'})=>createHandler({env:()=>({OWNER_USER_ID:user,BRAIN_READING_ENABLED:'owner',BRAIN_DAILY_LOOP_ENABLED:'owner',...env}),authenticate:async()=>identity,service:()=>({action_create}),hasFeature:async()=>true});
  expect((await h()(request(body))).status).toBe(200);
  expect((await h({BRAIN_DAILY_LOOP_ENABLED:''})(request(body))).status).toBe(503);
  expect((await h({BRAIN_READING_ENABLED:''})(request(body))).status).toBe(503);
