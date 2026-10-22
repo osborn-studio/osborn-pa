@@ -9,6 +9,11 @@
   The token lives in ~/.config/osborn-pa/ima-connector.token (0600), never in this plist.
 
   Install and rollback: docs/operations/2026-09-28-ima-connector.md.
+
+  LEGACY (single-user, pre-profile): this plist calls the wrapper without a profile argument, which the
+  current ops/bin/osborn-ima-connector.sh refuses (exit 2). It is kept only as the rollback reference for
+  the deployed ~/.osborn/ima-connector/bin copy. New installs use com.osborn.ima-connector.PROFILE.plist.tmpl
+  through ops/cloud/install_ima_connector.py.
 -->
 <plist version="1.0">
 <dict>
