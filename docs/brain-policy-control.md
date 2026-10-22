@@ -101,3 +101,31 @@ Automatic learning is still disabled: `learning_config.enabled=false` and `BRAIN
 
 **Rollback**
 `supabase/rollbacks/20261008140000_brain_learning_recommend.sql` restores the previous learner definition. Keep learning disabled if you use it.
+
+## P3-e: per-user policy and scheduler principals (2026-10-22)
+
+Migration `20261022140000_brain_reading_tenancy.sql` replaces the singleton: `brain_reading_private.policy` and
+`learning_config` have one row per user (the owner's row carried over unchanged, `operator_id` retired);
+`policy_operation` records the actor (`actor_user` xor `actor_principal`) and the target `user_id`.
+`brain_policy_access` / `brain_learning_access` take `(p_actor, p_user, p_action, p_input)`: `p_actor` is the
+server-resolved caller, `p_user` the target tenant, and `brain_reading_private.authorize` applies the matrix
+(self-service pause / status; admin independent of actor = user, audited when it mutates or reads another
+tenant; `scheduler` principals only by capability).
+
+- Control bearer (`/api/brain-policy-control`): register a `scheduler` service principal with capability
+  `policy_control` and `tenant_scope.users` = the users it may pause (`admin_register_service_principal`, then set
+  `capabilities`). The Brain-side secret must be a 43-character base64url token. The body names `user_id`; the
+  route no longer reads `BRAIN_POLICY_CONTROL_TOKEN_SHA256`. Through this bearer only `pause` (and, with
+  `evaluate`, learning evaluation) are authorized; status / activate / rollback / shadow / learning_configure are
+  admin operations and are refused with `FORBIDDEN`.
+- Learning cron (`/api/brain-policy-learning`): register a second `scheduler` principal with capability
+  `evaluate`, scope = the evaluated users, and set `BRAIN_LEARNING_PRINCIPAL_ID` to its id. Without it the cron acts
+  as each user, which the database accepts only for admins.
+- `/api/brain-policy-pause`: any same-origin session holding the `brain_policy_control` grant (the owner always)
+  pauses its own recommendations.
+- New tenants: `brain_tenant_init(p_user)` (idempotent; called by the invite trigger when `brain_reading` is
+  granted, back-filled by the migration, and lazily by the access RPCs). Defaults: policy disabled, learning off;
+  `traffic_class` still has to be set by the operator before shadow / learning.
+- Today pushes: `POST /api/brain-today` accepts `user_id` from a `scheduler` principal (user in scope) and sends
+  only to that user's verified Telegram binding; callbacks are accepted only from that binding for that user's
+  own cards. Redis keys are `...:v1:${user}:${card}`.

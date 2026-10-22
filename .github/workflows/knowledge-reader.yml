@@ -278,6 +278,8 @@ jobs:
         run: node apps/web/scripts/test-user-invite-db.mjs
       - name: Brain machine tenancy PostgreSQL gates
         run: node apps/web/scripts/test-brain-machine-tenancy-db.mjs
+      - name: Brain reading tenancy PostgreSQL gates
+        run: node apps/web/scripts/test-brain-reading-tenancy-db.mjs
       - name: Brain erase channel PostgreSQL gates
         run: node apps/web/scripts/test-brain-erase-channel-db.mjs
       - name: Review source states in browser

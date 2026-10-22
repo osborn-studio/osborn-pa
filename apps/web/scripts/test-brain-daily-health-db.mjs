@@ -35,8 +35,12 @@ try {
   let h = health(user);
   assert.deepEqual([h.last_run_day, h.last_run_at, h.last_status, h.runs_7d, h.policy_enabled, h.clearing], [null, null, null, 0, false, false]);
   // Pause and clearing mirror what /api/brain-reading-daily skips on; both are read without the ledger.
-  db.sql(`UPDATE brain_reading_private.policy SET enabled=true`);
+  // P3-e: the policy row is per user (a user without one reads as paused); each user follows only its own.
+  assert.equal(health(user).policy_enabled, false, 'no policy row: not enabled');
+  db.sql(`SELECT brain_reading_private.tenant_init(${q(user)}::uuid), brain_reading_private.tenant_init(${q(other)}::uuid)`);
+  db.sql(`UPDATE brain_reading_private.policy SET enabled=true WHERE user_id=${q(user)}`);
   assert.equal(health(user).policy_enabled, true);
+  assert.equal(health(other).policy_enabled, false, "another user's policy row is not this user's");
   db.sql(`INSERT INTO brain_reading_private.account(user_id,epoch,write_revision,runtime_generation,clearing,state) VALUES (${q(user)},1,0,1,gen_random_uuid(),'{}'::jsonb)`);
   assert.equal(health(user).clearing, true); assert.equal(health(other).clearing, false);
   db.sql(`UPDATE brain_reading_private.account SET clearing=NULL WHERE user_id=${q(user)}`);
