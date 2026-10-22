@@ -1,5 +1,6 @@
 import { normalizeCaptureUrl } from './capture-contract.js';
 import { isInternalUrl } from './extract.js';
+import { autoAnalysisEnabled, autoAnalyzeSaved } from '../brain-cloud/auto-analysis.js';
 
 // IMA connector import (Brain cloud migration M6). The scoped IMA connector token lands each
 // article through the service-only knowledge_ima_import RPC: one transaction creates the legacy
@@ -60,4 +61,17 @@ export async function importImaArticle(payload, { db, userId }) {
     return { result: { ...base, status: 'duplicate', duplicate_reason: data.reason, canonical: { id: data.canonical_id ?? null, item_id: data.item_id ?? null } } };
   }
   return refusal('CAPTURE_UNAVAILABLE', 503);
+}
+
+/**
+ * Standing authorization: a newly imported (queued, not duplicate) IMA article is analyzed without a
+ * Reader click when autoAnalysisEnabled(userId) — BRAIN_AUTO_ANALYSIS=ima and the user's
+ * `brain_auto_analysis` grant. The import has committed; the outcome is additive (`result.analysis`)
+ * and never changes it. Shared by the env connector token and personal `ima_connector` tokens.
+ */
+export async function afterImaImport(result, { db, userId }) {
+  if (result?.status === 'queued' && (await autoAnalysisEnabled(userId))) {
+    result.analysis = await autoAnalyzeSaved({ db, userId, savedId: result.id });
+  }
+  return result;
 }
