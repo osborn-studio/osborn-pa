@@ -14,7 +14,7 @@ const OWNER = '9f250d89-20be-47bc-9e69-2d8e64ee88e9';
 it('fixes the vocabulary; every observed provenance is one that resolve-user can produce', () => {
   expect(PRINCIPAL_TYPES).toEqual(['session', 'api_token', 'service_principal', 'legacy']);
   expect(LEGACY_KINDS).toEqual(['inbox', 'integration', 'cron', 'ima_connector']);
-  expect(PROVENANCES).toEqual(['native', 'legacy_inbox', 'legacy_integration', 'legacy_cron', 'legacy_ima']);
+  expect(PROVENANCES).toEqual(['native', 'legacy_inbox', 'legacy_integration', 'legacy_cron', 'legacy_ima', 'legacy_brain_worker']);
   expect(PROVENANCES.filter((p) => p !== 'native')).toEqual([...OBSERVED_PROVENANCES]);
   expect(NO_PRINCIPAL).toEqual({ principal_type: null, kind: null, user_id: null, provenance: null });
   expect(Object.isFrozen(NO_PRINCIPAL)).toBe(true);

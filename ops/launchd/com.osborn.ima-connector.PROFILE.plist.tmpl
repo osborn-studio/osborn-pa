@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  com.osborn.ima-connector.<profile>.plist — IMA → PA connector for one profile (second-user phase 2, P2-b).
+  Rendered by ops/cloud/install_ima_connector.py; do not hand-edit the rendered copy.
+
+  Hourly, with no clock-hour gate: the connector only posts what the IMA sync of the same profile has
+  already written, so hourly runs let files settle and retries fall due without colliding with another
+  profile's sync window. The job runs a fixed, versioned release directory (~/.osborn/releases/<version>/),
+  never a shared bin path, and takes everything else from ~/.osborn/ima-connector/profiles/<profile>.env.
+  Runs through /bin/bash (Full Disk Access) so it can read the vault on the external SSD.
+  The token lives in ~/.config/osborn-pa/ (0600), never in this plist.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>{{LABEL}}</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>{{RELEASE_DIR}}/osborn-ima-connector.sh</string>
+        <string>{{PROFILE}}</string>
+    </array>
+
+    <key>StartInterval</key>
+    <integer>3600</integer>
+
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>StandardOutPath</key>
+    <string>{{LOG_DIR}}/osborn-ima-connector.{{PROFILE}}.launchd.out</string>
+    <key>StandardErrorPath</key>
+    <string>{{LOG_DIR}}/osborn-ima-connector.{{PROFILE}}.launchd.err</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>OSBORN_PA_URL</key>
+        <string>{{PA_URL}}</string>{{EXTRA_ENV}}
+    </dict>
+</dict>
+</plist>

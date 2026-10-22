@@ -39,6 +39,18 @@
   "http:/api/admin/invite:POST:inbox": {
     "status": "pass"
   },
+  "http:/api/api-token/whoami:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/api-token/whoami:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/api-token/whoami:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/api-token/whoami:GET:inbox": {
+    "status": "pass"
+  },
   "http:/api/app-state:GET:B": {
     "status": "pass"
   },
@@ -130,20 +142,16 @@
     "status": "pass"
   },
   "http:/api/brain-machine-worker:POST:B": {
-    "status": "skip",
-    "reason": "error: 503: {\"ok\":false,\"code\":\"worker_not_configured\"}"
+    "status": "pass"
   },
   "http:/api/brain-machine-worker:POST:B+inbox": {
-    "status": "skip",
-    "reason": "error: 503: {\"ok\":false,\"code\":\"worker_not_configured\"}"
+    "status": "pass"
   },
   "http:/api/brain-machine-worker:POST:anon": {
-    "status": "skip",
-    "reason": "error: 503: {\"ok\":false,\"code\":\"worker_not_configured\"}"
+    "status": "pass"
   },
   "http:/api/brain-machine-worker:POST:inbox": {
-    "status": "skip",
-    "reason": "error: 503: {\"ok\":false,\"code\":\"worker_not_configured\"}"
+    "status": "pass"
   },
   "http:/api/brain-machine:POST:B": {
     "status": "pass"
@@ -2456,6 +2464,12 @@
   "rpc:grant:brain_machine_private.source(p_user uuid, p_saved uuid)": {
     "status": "pass"
   },
+  "rpc:grant:brain_machine_private.usage_immutable()": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_machine_private.usage_ok(u jsonb, p_basis text)": {
+    "status": "pass"
+  },
   "rpc:grant:brain_machine_private.valid_result(v jsonb, j brain_machine_private.job, body text)": {
     "status": "pass"
   },
@@ -2664,6 +2678,12 @@
     "status": "pass"
   },
   "rpc:grant:public.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_worker_principal_count()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_worker_principal_lookup(p_hash text)": {
     "status": "pass"
   },
   "rpc:grant:public.channel_binding_for(p_user uuid, p_channel text)": {
@@ -3039,6 +3059,9 @@
     "status": "pass"
   },
   "rpc:grant:public.spend_reserve(p_user uuid, p_meter text, p_upper_bound_micro_cny bigint, p_request_id uuid, p_attempt_no integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.spend_reserve_raise(p_reservation_id uuid, p_new_upper_bound_micro_cny bigint)": {
     "status": "pass"
   },
   "rpc:grant:public.spend_settle(p_reservation uuid, p_actual_micro_cny bigint)": {
@@ -3951,36 +3974,28 @@
     "status": "pass"
   },
   "table:public.brain_enrollment:delete": {
-    "status": "skip",
-    "reason": "skipped: no fixture row for A: written only by the service_principal.tenant_scope trigger"
+    "status": "pass"
   },
   "table:public.brain_enrollment:insert_as_A": {
-    "status": "skip",
-    "reason": "skipped: no fixture row for A: written only by the service_principal.tenant_scope trigger"
+    "status": "pass"
   },
   "table:public.brain_enrollment:select": {
-    "status": "skip",
-    "reason": "skipped: no fixture row for A: written only by the service_principal.tenant_scope trigger"
+    "status": "pass"
   },
   "table:public.brain_enrollment:update": {
-    "status": "skip",
-    "reason": "skipped: no fixture row for A: written only by the service_principal.tenant_scope trigger"
+    "status": "pass"
   },
   "table:public.brain_erase_op:delete": {
-    "status": "skip",
-    "reason": "skipped: no fixture row for A: written only by account_erase_step(brain_cleared)"
+    "status": "pass"
   },
   "table:public.brain_erase_op:insert_as_A": {
-    "status": "skip",
-    "reason": "skipped: no fixture row for A: written only by account_erase_step(brain_cleared)"
+    "status": "pass"
   },
   "table:public.brain_erase_op:select": {
-    "status": "skip",
-    "reason": "skipped: no fixture row for A: written only by account_erase_step(brain_cleared)"
+    "status": "pass"
   },
   "table:public.brain_erase_op:update": {
-    "status": "skip",
-    "reason": "skipped: no fixture row for A: written only by account_erase_step(brain_cleared)"
+    "status": "pass"
   },
   "table:public.calendar_events:delete": {
     "status": "pass"

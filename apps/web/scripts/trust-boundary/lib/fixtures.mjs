@@ -1,3 +1,4 @@
+import { todayIso } from './template.mjs';
 // Two synthetic users A (the owner) and B, with rows in every owned table. A's rows carry
 // markers (titles, URLs, body text, email, token hash) that must never appear in anything B gets.
 import { createHash, randomUUID } from 'node:crypto';
@@ -70,14 +71,14 @@ export function seedUsers(db) {
         VALUES (${q(u.id)},'llm_text',${q(u.request)},1,1000,900,'settled',current_date,now());
       INSERT INTO public.goals(id,user_id,title) VALUES (${q(u.goal)},${q(u.id)},${q(u.goalTitle)});
       INSERT INTO public.tasks(id,user_id,title) VALUES (${q(u.task)},${q(u.id)},${q(u.taskTitle)});
-      INSERT INTO public.calendar_events(id,user_id,title,date) VALUES (${q(u.event)},${q(u.id)},${q(u.eventTitle)},current_date);
+      INSERT INTO public.calendar_events(id,user_id,title,date) VALUES (${q(u.event)},${q(u.id)},${q(u.eventTitle)},${q(todayIso())});
       INSERT INTO public.app_state(user_id,key,value) VALUES (${q(u.id)},'project-priority-v2',${qj({ marker: u.stateMarker })});
-      INSERT INTO public.journal_entries(user_id,entry_date,narrative) VALUES (${q(u.id)},current_date,${q(u.journal)});
+      INSERT INTO public.journal_entries(user_id,entry_date,narrative) VALUES (${q(u.id)},${q(todayIso())},${q(u.journal)});
       INSERT INTO public.user_settings(user_id,key,value) VALUES (${q(u.id)},'timezone',${qj({ marker: u.settingMarker })});
       INSERT INTO public.api_tokens(id,user_id,name,token_hash,kind,label) VALUES (${q(u.apiToken)},${q(u.id)},'clipper',${q(sha256(u.token))},'clipper','synthetic');
       INSERT INTO public.channel_identities(user_id,channel,external_id) VALUES (${q(u.id)},'telegram',${q(u.channelId)});
       INSERT INTO public.workspace(id,owner_id,name) VALUES (${q(u.workspace)},${q(u.id)},${q(u.workspaceName)});
-      INSERT INTO public.energy_entries(id,user_id,date,kind,value,note) VALUES (${q(u.energy)},${q(u.id)},current_date,'energy',5,${q(`${secretOf(u)} energy note`)});
+      INSERT INTO public.energy_entries(id,user_id,date,kind,value,note) VALUES (${q(u.energy)},${q(u.id)},${q(todayIso())},'energy',5,${q(`${secretOf(u)} energy note`)});
       INSERT INTO public.workspace_member(workspace_id,user_id,role) VALUES (${q(u.workspace)},${q(u.id)},'admin');
       INSERT INTO pa_materializer_private.device_grant(token_hash,user_id,device_id,capture_epoch,not_before,expires_at)
         VALUES (${q(sha256(`device-${u.tag}`))},${q(u.id)},${q(u.device)},1,now()-interval '1 hour',now()+interval '30 days');`);
@@ -123,13 +124,17 @@ function tableColumns(db, t) {
  * insertable columns). `forgedBy` only changes the synthetic nonce so a forged row never collides
  * with the owner's real fixture row on unique keys.
  */
+/** Nullable columns a table's CHECK constraint still requires (exactly one of several): fill them like a NOT NULL column. */
+const REQUIRED_NULLABLE = { 'brain_reading_private.policy_operation': ['actor_user'] };
+
 export function genericInsertStatement(db, t, owner, { forgedBy = null } = {}) {
   const rel = `"${t.schema}"."${t.table}"`;
   const u = forgedBy ? { ...owner, nonce: `${forgedBy.nonce}f`, tag: `${owner.tag}forged` } : owner;
   const values = [];
+  const required = REQUIRED_NULLABLE[`${t.schema}.${t.table}`] || [];
   for (const c of tableColumns(db, t)) {
     if (c.name === t.owner_column) { values.push([c.name, `${q(owner.id)}::uuid`]); continue; }
-    if (!c.notnull || c.has_default) continue;
+    if (!required.includes(c.name) && (!c.notnull || c.has_default)) continue;
     values.push([c.name, syntheticValue(c, u)]);
   }
   if (!values.length) return null;
@@ -138,17 +143,13 @@ export function genericInsertStatement(db, t, owner, { forgedBy = null } = {}) {
 
 /** Tables whose rows must come from their RPCs: a synthetic row would put the user in an invalid state. */
 // public.user_deletion: a row means "this account is being erased" (P6-a) and fences the user everywhere.
-// public.brain_enrollment / public.brain_erase_op (P3-d): a row means "a Brain worker holds this tenant" / "an erase op is open".
-const NO_GENERIC_ROW = new Set(['public.profiles', 'public.knowledge_read_policy', 'public.knowledge_read_policy_event', 'public.user_deletion',
-  'public.brain_enrollment', 'public.brain_erase_op']);
+const NO_GENERIC_ROW = new Set(['public.profiles', 'public.knowledge_read_policy', 'public.knowledge_read_policy_event', 'public.user_deletion']);
 
 /** For every owned table without a row for the user, insert a minimal synthetic row by column type. */
 function seedGeneric(db, users, { skip = () => false } = {}) {
   const skipped = {};
   const tables = ownedTables(db).filter(t => !NO_GENERIC_ROW.has(`${t.schema}.${t.table}`) && !skip(`${t.schema}.${t.table}`));
-  for (const name of NO_GENERIC_ROW) if (name !== 'public.profiles') skipped[name] = name === 'public.user_deletion' ? 'deletion record, written only by account_erase_begin'
-    : name === 'public.brain_enrollment' ? 'written only by the service_principal.tenant_scope trigger'
-    : name === 'public.brain_erase_op' ? 'written only by account_erase_step(brain_cleared)' : 'state table written only through its RPC';
+  for (const name of NO_GENERIC_ROW) if (name !== 'public.profiles') skipped[name] = name === 'public.user_deletion' ? 'deletion record, written only by account_erase_begin' : 'state table written only through its RPC';
   for (const t of tables) {
     for (const u of users) {
       const has = db.sql(`select count(*) from "${t.schema}"."${t.table}" where "${t.owner_column}" = ${q(u.id)}::uuid`);
