@@ -18,7 +18,10 @@ concurrency:
 
 jobs:
   database-and-browser:
-    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-latest' }}   # org/repo variable CI_RUNS_ON=dmserver switches to the self-hosted runner (ops/ci/README.md)
+    # Publishes Postgres on the host's 127.0.0.1:55439 (the DB harnesses pin that port on purpose), so on the
+    # self-hosted side this job runs only on the single runner labelled by CI_RUNS_ON_DB; everything else fans out
+    # over CI_RUNS_ON (ops/ci/README.md).
+    runs-on: ${{ vars.CI_RUNS_ON_DB || vars.CI_RUNS_ON || 'ubuntu-latest' }}
     timeout-minutes: 35   # DB + browser suite now ~19-20 min per Node version
     strategy:
       fail-fast: false
