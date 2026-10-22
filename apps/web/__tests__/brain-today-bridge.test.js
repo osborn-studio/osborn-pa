@@ -54,6 +54,8 @@ class FakeRedis {
   async expire() {}
 }
 
+const OWNER = "9f250d89-20be-47bc-9e69-2d8e64ee88e9";
+
 // The owner's delivery destination (env fallback while never bound; see channel-binding.js).
 const destination = async () => ({ chatId: "99999", source: "env_fallback" });
 
@@ -82,6 +84,7 @@ describe("OSBORN Brain Today PA bridge", () => {
   let mailbox;
 
   beforeEach(() => {
+    vi.stubEnv("OWNER_USER_ID", OWNER);
     redis = new FakeRedis();
     mailbox = createBrainTodayMailbox({
       redis,
@@ -174,8 +177,8 @@ describe("OSBORN Brain Today PA bridge", () => {
       from: { id: 99999 },
       data: "ob1:d:card_6fa91ccc562fb8262eb5db45c99c306a",
     });
-    await mailbox.enqueueReceipt(parsed);
-    await mailbox.enqueueReceipt(parsed);
+    await mailbox.enqueueReceipt(parsed, OWNER);
+    await mailbox.enqueueReceipt(parsed, OWNER);
 
     const response = await handleBrainTodayGet(request("GET"), {
       authenticate: () => true, destination,
@@ -193,7 +196,7 @@ describe("OSBORN Brain Today PA bridge", () => {
         },
       ],
     });
-    expect((await mailbox.listReceipts()).length).toBe(1);
+    expect((await mailbox.listReceipts(OWNER)).length).toBe(1);
   });
 
   it("accepts the fixed undo callback and a five-button Today message", async () => {
@@ -223,7 +226,7 @@ describe("OSBORN Brain Today PA bridge", () => {
       getMailbox: async () => mailbox,
       send,
     });
-    await mailbox.enqueueReceipt(parsed);
+    await mailbox.enqueueReceipt(parsed, OWNER);
 
     expect(response.status).toBe(200);
     expect(parsed).toEqual({
@@ -231,7 +234,7 @@ describe("OSBORN Brain Today PA bridge", () => {
       card_id: "card_6fa91ccc562fb8262eb5db45c99c306a",
       action: "u",
     });
-    expect(await mailbox.listReceipts()).toEqual([
+    expect(await mailbox.listReceipts(OWNER)).toEqual([
       {
         ...parsed,
         occurred_at: "2026-07-18T17:02:00.000Z",

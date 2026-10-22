@@ -92,6 +92,26 @@ export async function ownerTelegramSenderAuthorized({ senderId, chatId }, env = 
 }
 
 /**
+ * Is this Telegram sender `userId`, for an operation on that user's own data in a private chat?
+ * The owner keeps the owner transition fallback (ownerTelegramSenderAuthorized); every other user is
+ * authorized only by their own verified binding (never an env allowlist). Fail-closed; throws only when the
+ * binding lookup fails.
+ * @param {string} userId
+ * @param {{senderId: unknown, chatId: unknown}} input
+ * @returns {Promise<boolean>}
+ */
+export async function userTelegramSenderAuthorized(userId, { senderId, chatId }, env = process.env, deps = {}) {
+  const user = canonical(userId);
+  if (!user) return false;
+  if (isOwner(user, env)) return ownerTelegramSenderAuthorized({ senderId, chatId }, env, deps);
+  const sender = senderId === undefined || senderId === null ? '' : String(senderId);
+  const chat = chatId === undefined || chatId === null ? '' : String(chatId);
+  if (!/^-?\d{1,20}$/.test(sender) || !/^-?\d{1,20}$/.test(chat) || sender !== chat) return false;
+  const binding = await channelBindingFor(user, TELEGRAM, deps);
+  return Boolean(binding?.verified_at) && binding.external_id === sender;
+}
+
+/**
  * Consume a /link code for a Telegram sender.
  * @returns {Promise<{ok: true, user_id: string, external_id: string}|{ok: false, code: string}>}
  */

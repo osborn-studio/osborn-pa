@@ -17,6 +17,7 @@ import { startLocalSupabase } from './trust-boundary/lib/supabase-local.mjs';
 const repoRoot = new URL('../../../', import.meta.url).pathname;
 const migration = readFileSync(new URL('../../../supabase/migrations/20261012100000_account_deletion.sql', import.meta.url), 'utf8');
 const rollback = readFileSync(new URL('../../../supabase/rollbacks/20261012100000_account_deletion.sql', import.meta.url), 'utf8');
+const tenancyMigration = readFileSync(new URL('../../../supabase/migrations/20261022140000_brain_reading_tenancy.sql', import.meta.url), 'utf8');
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 let passed = 0;
 const ok = (cond, message) => { assert.ok(cond, message); passed += 1; };
@@ -86,6 +87,9 @@ try {
   // ── 0. structure: idempotent migration, registries, coverage gates ────────────────────────────
   const before = db.sql(`SELECT count(*) || '/' || (SELECT count(*) FROM account_erase_private.plan) || '/' || (SELECT count(*) FROM pg_policies WHERE policyname='account_deletion_fence') FROM account_erase_private.wrapped`);
   db.sql(migration);
+  // The deletion migration rebuilds the plan (DELETE + INSERT); later migrations that edit plan rows re-assert them
+  // when applied, so re-apply the P3-e one (policy / policy_operation / learning_config by user_id) after it.
+  db.sql(tenancyMigration);
   eq(db.sql(`SELECT count(*) || '/' || (SELECT count(*) FROM account_erase_private.plan) || '/' || (SELECT count(*) FROM pg_policies WHERE policyname='account_deletion_fence') FROM account_erase_private.wrapped`), before, 'second application changes nothing');
   eq(count(`SELECT count(*) FROM account_erase_private.wrapped w WHERE NOT account_erase_private.wrapped_pair_ok(w.public_fn)`), 0, 'every wrapper pair validates');
 
