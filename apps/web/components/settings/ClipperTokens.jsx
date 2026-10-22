@@ -10,6 +10,21 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 const API = '/api/settings/clipper-tokens';
 
+// Per-kind copy (phase 2 §3.2). `clipper` keeps the original page text; `ima_connector` is the token a
+// connector machine (the owner's Mac for a second user, §9.3) uses to import one user's IMA articles.
+const KINDS = {
+  clipper: {
+    issuedTitle: '新的剪藏凭据（只显示这一次）', issueTitle: '生成新的剪藏凭据', empty: '还没有剪藏凭据。',
+    intro: '每个凭据只属于你的账号、只能剪藏；服务器只保存它的哈希。书签和扩展各用一个凭据，方便单独吊销。',
+    limit: '剪藏凭据已达上限（10 个）。请先吊销不再使用的凭据。', placeholder: '标签（可选，如“MacBook Chrome”）',
+  },
+  ima_connector: {
+    issuedTitle: '新的 IMA 连接器令牌（只显示这一次）', issueTitle: '生成新的 IMA 连接器令牌', empty: '还没有 IMA 连接器令牌。',
+    intro: '这个令牌交给运行连接器的机器：它只能把你的 IMA 文章导入你自己的账号，不能做别的事；服务器只保存它的哈希。第二位用户的令牌交给运行连接器的 Mac（由 A 安装），可随时吊销。',
+    limit: 'IMA 连接器令牌已达上限（10 个）。请先吊销不再使用的令牌。', placeholder: '标签（可选，如“Mac mini IMA”）',
+  },
+};
+
 /** The bookmarklet that loads /clipper.js with a personal clipper token (never INBOX_TOKEN). */
 export function buildBookmarklet(appUrl, token) {
   const origin = String(appUrl || '').replace(/\/$/, '');
@@ -30,8 +45,8 @@ export async function clipperTokensRequest(url, options = {}) {
   return data;
 }
 
-function errorText(code) {
-  if (code === 'TOKEN_LIMIT') return '剪藏凭据已达上限（10 个）。请先吊销不再使用的凭据。';
+function errorText(code, kind = 'clipper') {
+  if (code === 'TOKEN_LIMIT') return KINDS[kind].limit;
   if (code === 'UNAUTHORIZED' || code === 'PRINCIPAL_MISMATCH') return '登录状态已变化，请重新加载本页。';
   if (code === 'NETWORK_ERROR') return '网络连接失败，操作结果尚未确认。请重新加载核对。';
   return '请求未完成，请重新加载后再试。';
@@ -51,7 +66,10 @@ const S = {
   warn: { background: 'rgba(232,169,62,0.12)', border: '1px solid rgba(232,169,62,0.4)', borderRadius: 8, padding: '10px 12px', fontSize: 13, margin: '12px 0' },
 };
 
-export default function ClipperTokens({ principal, appUrl: initialAppUrl = '', request = clipperTokensRequest }) {
+export default function ClipperTokens({ principal, appUrl: initialAppUrl = '', kind = 'clipper', request = clipperTokensRequest }) {
+  const copy = KINDS[kind] ?? KINDS.clipper;
+  const isIma = kind === 'ima_connector';
+  const listUrl = isIma ? `${API}?kind=ima_connector` : API;
   const [tokens, setTokens] = useState(null);
   const [appUrl, setAppUrl] = useState(initialAppUrl);
   const [label, setLabel] = useState('');
@@ -62,13 +80,13 @@ export default function ClipperTokens({ principal, appUrl: initialAppUrl = '', r
 
   const load = useCallback(async () => {
     try {
-      const data = await request(API);
+      const data = await request(listUrl);
       if (!alive.current) return;
       if (data?.principal !== principal) { setTokens(null); setError('PRINCIPAL_MISMATCH'); return; }
       setTokens(data.tokens ?? []);
       if (data.app_url) setAppUrl(data.app_url);
     } catch (err) { if (alive.current) setError(err.message); }
-  }, [principal, request]);
+  }, [principal, request, listUrl]);
 
   useEffect(() => { alive.current = true; load(); return () => { alive.current = false; }; }, [load]);
 
@@ -78,7 +96,7 @@ export default function ClipperTokens({ principal, appUrl: initialAppUrl = '', r
     event.preventDefault();
     setBusy(true); setError(null);
     try {
-      const data = await request(API, { method: 'POST', headers, body: JSON.stringify({ label: label.trim() || null }) });
+      const data = await request(API, { method: 'POST', headers, body: JSON.stringify({ label: label.trim() || null, ...(isIma ? { kind } : {}) }) });
       if (!alive.current) return;
       if (data?.principal !== principal || !data?.issued?.token) { setError('PRINCIPAL_MISMATCH'); return; }
       setIssued(data.issued); setLabel('');
@@ -99,20 +117,29 @@ export default function ClipperTokens({ principal, appUrl: initialAppUrl = '', r
     finally { if (alive.current) setBusy(false); }
   }
 
-  const bookmarklet = issued ? buildBookmarklet(appUrl, issued.token) : '';
+  const bookmarklet = issued && !isIma ? buildBookmarklet(appUrl, issued.token) : '';
   // React refuses `javascript:` hrefs set through props; a draggable bookmarklet needs the DOM attribute.
   const linkRef = useRef(null);
   useEffect(() => { if (linkRef.current) linkRef.current.setAttribute('href', bookmarklet || '#'); }, [bookmarklet]);
 
   return (
     <div>
-      {error && <p role="alert" style={{ color: '#e85d5d', fontSize: 13 }}>{errorText(error)}</p>}
+      {error && <p role="alert" style={{ color: '#e85d5d', fontSize: 13 }}>{errorText(error, kind)}</p>}
 
       {issued && (
         <section style={S.section} aria-label="新凭据">
-          <h2 style={S.h2}>新的剪藏凭据（只显示这一次）</h2>
-          <div style={S.warn}>离开或刷新本页后不再显示。请现在就把书签拖到书签栏，或把凭据填入扩展设置；丢失后只能重新生成。</div>
+          <h2 style={S.h2}>{copy.issuedTitle}</h2>
+          <div style={S.warn}>{isIma ? '离开或刷新本页后不再显示。请现在就把令牌交给运行连接器的机器；丢失后只能重新生成。' : '离开或刷新本页后不再显示。请现在就把书签拖到书签栏，或把凭据填入扩展设置；丢失后只能重新生成。'}</div>
           <p style={S.muted}>标签：{issued.label || '（无）'} · 创建于 {when(issued.created_at)}</p>
+          {isIma ? (
+            <>
+              <p style={S.muted}>API URL（连接器的 --endpoint 站点地址）</p>
+              <input readOnly value={appUrl} style={{ ...S.code, marginTop: 0 }} aria-label="API URL" />
+              <p style={S.muted}>令牌（写入连接器的令牌文件，权限 0600）</p>
+              <input readOnly value={issued.token} style={{ ...S.code, marginTop: 0 }} aria-label="IMA 连接器令牌" />
+            </>
+          ) : (
+            <>
           <p>
             <a ref={linkRef} data-bookmarklet="" onClick={(e) => e.preventDefault()} title="拖到书签栏"
               style={{ display: 'inline-block', padding: '10px 16px', background: '#2c3e50', color: '#fff', borderRadius: 8, textDecoration: 'none', cursor: 'grab' }}>
@@ -130,22 +157,24 @@ export default function ClipperTokens({ principal, appUrl: initialAppUrl = '', r
             <p style={S.muted}>凭据（填入扩展“API Token”）</p>
             <input readOnly value={issued.token} style={{ ...S.code, marginTop: 0 }} aria-label="剪藏凭据" />
           </details>
+            </>
+          )}
         </section>
       )}
 
       <section style={S.section} aria-label="生成凭据">
-        <h2 style={S.h2}>生成新的剪藏凭据</h2>
-        <p style={S.muted}>每个凭据只属于你的账号、只能剪藏；服务器只保存它的哈希。书签和扩展各用一个凭据，方便单独吊销。</p>
+        <h2 style={S.h2}>{copy.issueTitle}</h2>
+        <p style={S.muted}>{copy.intro}</p>
         <form onSubmit={issue} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-          <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} placeholder="标签（可选，如“MacBook Chrome”）" style={S.input} aria-label="标签" />
-          <button type="submit" disabled={busy} style={{ ...S.primary, opacity: busy ? 0.6 : 1 }}>生成新的剪藏凭据</button>
+          <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={80} placeholder={copy.placeholder} style={S.input} aria-label="标签" />
+          <button type="submit" disabled={busy} style={{ ...S.primary, opacity: busy ? 0.6 : 1 }}>{copy.issueTitle}</button>
         </form>
       </section>
 
       <section style={S.section} aria-label="现有凭据">
         <h2 style={S.h2}>现有凭据</h2>
         {tokens === null && !error && <p style={S.muted}>加载中…</p>}
-        {tokens?.length === 0 && <p style={S.muted}>还没有剪藏凭据。</p>}
+        {tokens?.length === 0 && <p style={S.muted}>{copy.empty}</p>}
         {tokens?.map((token) => (
           <div key={token.id} style={S.row} data-token-id={token.id}>
             <div>

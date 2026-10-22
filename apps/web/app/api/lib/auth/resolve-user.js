@@ -256,6 +256,29 @@ export async function resolveAuthorizedUser(request, deps = {}) {
 }
 
 /**
+ * The Brain worker's principal (second-user Phase 3 §3.1): a registered `brain_worker` service
+ * principal whose tenant scope names one or more users. Only brain-cloud uses this; every user
+ * route keeps resolveUserId, where a principal with other than exactly one tenant never resolves
+ * to a user. Never throws.
+ * @returns {Promise<{ok:true,principalId:string,users:string[]}|{ok:false,code:string}>}
+ *   `NOT_FOUND` means no live brain_worker principal has this token (unregistered or revoked); any
+ *   other code is a failure or a refusal, never a reason to fall back to another credential.
+ */
+export async function resolveWorkerPrincipal(request, deps = {}) {
+  const { getServiceSupabaseImpl = defaultServiceSupabase } = deps;
+  const tok = bearerToken(request);
+  if (!isTokenShape(tok)) return { ok: false, code: "TOKEN_SHAPE" };
+  let db;
+  try { db = await getServiceSupabaseImpl(); } catch { return { ok: false, code: "TOKEN_RESOLVE_FAILED" }; }
+  const principal = await resolveServicePrincipal(db, tok);
+  if (!principal.ok) return { ok: false, code: principal.code };
+  if (principal.kind !== "brain_worker") return { ok: false, code: "WRONG_KIND" };
+  const users = principal.tenantScope?.users;
+  if (!Array.isArray(users) || users.length < 1 || !users.every(isUuid)) return { ok: false, code: "SCOPE_INVALID" };
+  return { ok: true, principalId: principal.id, users: [...new Set(users.map((u) => u.toLowerCase()))] };
+}
+
+/**
  * Build the scope object the canonical data services accept: reads are filtered by `user_id`
  * whenever a user was resolved.
  */
