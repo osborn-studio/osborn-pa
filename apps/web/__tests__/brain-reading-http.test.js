@@ -3,7 +3,10 @@ import {randomUUID} from 'node:crypto';
 import {createHandler} from '../app/api/lib/brain-reading/http.js';
 import {deletionLedger} from '../app/api/lib/brain-reading/ledger.js';
 const owner=randomUUID(),state=vi.fn(async()=>({ok:true}));
-const handler=(opts={})=>createHandler({env:()=>({BRAIN_READING_ENABLED:'owner',OWNER_USER_ID:owner}),authenticate:async()=>({userId:owner,source:'session'}),service:()=>({state}),...opts});
+// Admission is per user: the owner holds the brain_reading grant (P0-a bootstrap), nobody else does unless a test says so.
+const granted=new Set([owner]);
+const hasFeature=async(user,feature)=>granted.has(user);
+const handler=(opts={})=>createHandler({env:()=>({BRAIN_READING_ENABLED:'owner',OWNER_USER_ID:owner}),authenticate:async()=>({userId:owner,source:'session'}),service:()=>({state}),hasFeature,...opts});
 const req=(body,headers={})=>new Request('https://pa.test/api/brain-reading',{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)});
 it('unenrolled dark launch returns honest setup status without touching the ledger; clear still reaches protection',async()=>{
  const service=vi.fn(()=>{throw Object.assign(new Error(),{code:'LEDGER_NOT_VERIFIED',status:503});});
@@ -20,6 +23,23 @@ it('disabled, cross-site, public tokens, other users, forged fields fail before 
  expect((await handler({authenticate:async()=>({userId:randomUUID(),source:'session'})})(req({action:'state'}))).status).toBe(403);
  expect((await handler()(req({action:'state',user_id:owner}))).status).toBe(422);
  expect(state).not.toHaveBeenCalled();expect((await handler()(req({action:'state'}))).status).toBe(200);
+});
+it('admission is per user: allowlist/grant holders reach their own service; grant holders switched off reach only state and clear; others are FEATURE_UNAVAILABLE',async()=>{
+ const second=randomUUID(),third=randomUUID(),seen=[];
+ const service=()=>new Proxy({},{get:(_,action)=>async(user,input)=>{seen.push([action,user]);return {ok:true};}});
+ const as=(user,env)=>handler({env:()=>({OWNER_USER_ID:owner,...env}),authenticate:async()=>({userId:user,source:'session'}),service});
+ granted.add(second);
+ // allowlist mode: the second user's reading is on for them and the service sees THEIR id, never the owner's.
+ expect((await as(second,{BRAIN_READING_ENABLED:'allowlist'})(req({action:'state'}))).status).toBe(200);
+ expect(seen).toEqual([['state',second]]);
+ // owner mode: the second user holds the grant but is switched off: state and clear are reachable, plan is not.
+ expect((await as(second,{BRAIN_READING_ENABLED:'owner'})(req({action:'state'}))).status).toBe(200);
+ expect((await (await as(second,{BRAIN_READING_ENABLED:'owner'})(req({action:'plan',epoch:1,runtime_generation:1,request_id:randomUUID(),budget_minutes:60,include_completed:false,refresh:false}))).json())).toEqual({ok:false,code:'READING_DISABLED'});
+ // no grant, no flag: FEATURE_UNAVAILABLE, the service is never reached.
+ const before=seen.length;
+ for(const env of [{BRAIN_READING_ENABLED:'owner'},{BRAIN_READING_ENABLED:'allowlist'},{}]){const r=await as(third,env)(req({action:'state'}));expect([r.status,(await r.json()).code]).toEqual([403,'FEATURE_UNAVAILABLE']);}
+ expect(seen.length).toBe(before);
+ granted.delete(second);
 });
 it('bounded input and generic failures never expose backend messages',async()=>{
  expect((await handler()(req({action:'state',pad:'x'.repeat(20000)}))).status).toBe(413);

@@ -39,10 +39,6 @@
     "audience": "internal",
     "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.brain_jev_access; no API role may execute it"
   },
-  "account_erase_inner.brain_learning_access(p_actor uuid, p_action text, p_input jsonb)": {
-    "audience": "internal",
-    "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.brain_learning_access; no API role may execute it"
-  },
   "account_erase_inner.brain_machine_access(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "internal",
     "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.brain_machine_access; no API role may execute it"
@@ -62,10 +58,6 @@
   "account_erase_inner.brain_machine_model(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "internal",
     "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.brain_machine_model; no API role may execute it"
-  },
-  "account_erase_inner.brain_policy_access(p_actor uuid, p_action text, p_input jsonb)": {
-    "audience": "internal",
-    "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.brain_policy_access; no API role may execute it"
   },
   "account_erase_inner.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "internal",
@@ -611,9 +603,6 @@
   "public.brain_jev_access(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "service"
   },
-  "public.brain_learning_access(p_actor uuid, p_action text, p_input jsonb)": {
-    "audience": "service"
-  },
   "public.brain_learning_prune()": {
     "audience": "service",
     "reviewed": "retention/prune job over all users; no user parameter by design, service_role only"
@@ -635,9 +624,6 @@
     "audience": "service"
   },
   "public.brain_machine_model(p_user uuid, p_action text, p_input jsonb)": {
-    "audience": "service"
-  },
-  "public.brain_policy_access(p_actor uuid, p_action text, p_input jsonb)": {
     "audience": "service"
   },
   "public.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
@@ -1226,36 +1212,84 @@
     "audience": "service",
     "reviewed": "marks the session user's invite accepted for /api/invite/accept; service_role only, p_user is the verified session user"
   },
-  "public.admin_brain_erase_resolve(p_user uuid, p_principal_id uuid, p_actor uuid)": {
-    "audience": "authenticated",
-    "reviewed": "P3-d ownerAdmin RPC: access_admin_actor verifies profiles.role=admin; removes a displaced Brain worker from a tenant's enrollment so the erase can proceed. Deliberately not behind the deletion hold (must work while the user is fenced; service_exception)"
-  },
-  "account_erase_private.usage_valid(p_usage jsonb)": {
+  "brain_reading_private.ensure_tenant(p_user uuid)": {
     "audience": "internal",
-    "reviewed": "P3-d pure helper: usage structure and sum check; no API role may execute it"
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
   },
-  "public.brain_erase_pending(p_principal_id uuid)": {
+  "public.brain_tenant_init(p_user uuid)": {
     "audience": "service",
-    "reviewed": "P3-d Brain erase channel, service_role only: lists the pending erase ops of one worker principal (the caller authenticates the bearer by token hash, revoked principals included). Part of the deletion flow, deliberately not behind the deletion hold (service_exception)"
+    "reviewed": "idempotent policy + learning_config defaults for one existing account (nothing enabled); service_role only, never reachable from a browser session"
   },
-  "account_erase_private.brain_erase_op_guard()": {
+  "account_erase_inner.brain_policy_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb)": {
     "audience": "internal",
-    "reviewed": "P3-d trigger function: brain_erase_op rows are immutable once erased and never deleted; no API role may execute it"
+    "reviewed": "P3-e: implementation behind the deletion-hold wrapper public.brain_policy_access (holds p_actor and p_user); no API role may execute it"
   },
-  "account_erase_private.scope_users(p_scope jsonb)": {
+  "public.brain_learning_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "service",
+    "reviewed": "p_user is the target tenant and p_actor the server-resolved caller (session user or scheduler principal id); brain_reading_private.authorize applies the spec 6 matrix (self-service, admin independent of actor = user, scheduler by capability) and returns FORBIDDEN otherwise"
+  },
+  "brain_reading_private.actor_kind(p_actor uuid)": {
     "audience": "internal",
-    "reviewed": "P3-d pure helper: uuids listed in a tenant_scope; no API role may execute it"
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "public.brain_policy_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "service",
+    "reviewed": "p_user is the target tenant and p_actor the server-resolved caller (session user or scheduler principal id); brain_reading_private.authorize applies the spec 6 matrix (self-service, admin independent of actor = user, scheduler by capability) and returns FORBIDDEN otherwise"
+  },
+  "brain_reading_private.brain_principal_can(p_actor uuid, p_cap text, p_user uuid)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "account_erase_inner.brain_learning_access(p_actor uuid, p_user uuid, p_action text, p_input jsonb)": {
+    "audience": "internal",
+    "reviewed": "P3-e: implementation behind the deletion-hold wrapper public.brain_learning_access (holds p_actor and p_user); no API role may execute it"
+  },
+  "account_erase_inner.brain_tenant_init(p_user uuid)": {
+    "audience": "internal",
+    "reviewed": "P3-e: implementation behind the deletion-hold wrapper public.brain_tenant_init (holds p_actor and p_user); no API role may execute it"
+  },
+  "brain_reading_private.authorize(p_actor uuid, p_user uuid, p_op text)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.audit_policy(p_auth jsonb, p_user uuid, p_action text, p_request uuid)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_reading_private.tenant_init(p_user uuid)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
   },
   "account_erase_private.brain_state_no_downgrade()": {
     "audience": "internal",
     "reviewed": "P3-d trigger function: user_deletion.brain_state can never leave erased; no API role may execute it"
   },
+  "account_erase_private.usage_valid(p_usage jsonb)": {
+    "audience": "internal",
+    "reviewed": "P3-d pure helper: usage structure and sum check; no API role may execute it"
+  },
   "public.brain_erase_receipt(p_principal_id uuid, p_op_id uuid, p_user_id uuid, p_seq bigint, p_log_head_hash text, p_receipt text, p_aborted_jobs jsonb)": {
     "audience": "service",
     "reviewed": "P3-d Brain erase channel, service_role only: principal/op/user binding, exact-tuple replay, aborted-job spend finalization, brain_state=erased. The ledger chain tuple is verified by the caller (ledger.js verifyTombstone) first. Part of the deletion flow, deliberately not behind the deletion hold (service_exception)"
   },
+  "public.admin_brain_erase_resolve(p_user uuid, p_principal_id uuid, p_actor uuid)": {
+    "audience": "authenticated",
+    "reviewed": "P3-d ownerAdmin RPC: access_admin_actor verifies profiles.role=admin; removes a displaced Brain worker from a tenant's enrollment so the erase can proceed. Deliberately not behind the deletion hold (must work while the user is fenced; service_exception)"
+  },
+  "account_erase_private.scope_users(p_scope jsonb)": {
+    "audience": "internal",
+    "reviewed": "P3-d pure helper: uuids listed in a tenant_scope; no API role may execute it"
+  },
+  "public.brain_erase_pending(p_principal_id uuid)": {
+    "audience": "service",
+    "reviewed": "P3-d Brain erase channel, service_role only: lists the pending erase ops of one worker principal (the caller authenticates the bearer by token hash, revoked principals included). Part of the deletion flow, deliberately not behind the deletion hold (service_exception)"
+  },
   "account_erase_private.brain_enrollment_track()": {
     "audience": "internal",
     "reviewed": "P3-d trigger function on service_principal.tenant_scope (brain_worker): records Brain enrollment; no API role may execute it"
+  },
+  "account_erase_private.brain_erase_op_guard()": {
+    "audience": "internal",
+    "reviewed": "P3-d trigger function: brain_erase_op rows are immutable once erased and never deleted; no API role may execute it"
   }
 }

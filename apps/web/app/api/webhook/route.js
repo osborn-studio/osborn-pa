@@ -16,7 +16,7 @@ import { answerTelegramCallback, sendTelegram } from "../lib/telegram";
 import { transcribeVoice, recognizeImage } from "../lib/stt";
 import { isSupportedDocument, parseDocument } from "../lib/knowledge/docparse.js";
 import { ownerIntegrationBearer } from "../lib/auth/owner-integration.js";
-import { completeTelegramLink, ownerTelegramSenderAuthorized } from "../lib/channel-binding.js";
+import { completeTelegramLink, ownerTelegramSenderAuthorized, userTelegramSenderAuthorized } from "../lib/channel-binding.js";
 import { extractMessageUrl, linkSaveReply } from "../lib/telegram-links.js";
 
 export const maxDuration = 60; // Document download + parse + LLM classify needs time
@@ -168,9 +168,29 @@ export async function POST(request) {
 
   const callback = update.callback_query;
   if (callback && isBrainTodayCallback(callback)) {
+    // Today cards are per user (second-user design section 6). A tap is accepted only when the sender is the
+    // verified Telegram binding of the user the card was rendered for AND the card belongs to that user: A's
+    // card cannot be acknowledged by B and B's cannot be acknowledged by A. Anything else is silent (200).
+    const chat = callback.message?.chat;
+    const senderId = senderOf(callback);
+    if (!isPrivateChat(chat) || !senderId) return NextResponse.json({ ok: true });
+    let mailbox;
+    try {
+      mailbox = await getBrainTodayMailbox();
+    } catch {
+      mailbox = null;
+    }
+    if (!mailbox) {
+      await answerTelegramCallback(callback.id, "回执暂时不可用，请稍后重试");
+      return NextResponse.json({ error: "mailbox_unavailable" }, { status: 503 });
+    }
+    let user;
     let authorized;
     try {
-      authorized = await authorizeOwner(callback, callback.message?.chat);
+      // The mailbox remembers which user each private chat was last delivered a card for; the live binding
+      // is still the authority. A sender it has never seen is only the owner (cards sent before the upgrade).
+      user = (await mailbox.userForSender(senderId)) || process.env.OWNER_USER_ID;
+      authorized = user ? await userTelegramSenderAuthorized(user, { senderId, chatId: chat.id }) : false;
     } catch {
       return NextResponse.json({ error: "binding_unavailable" }, { status: 503 });
     }
@@ -183,12 +203,11 @@ export async function POST(request) {
       return NextResponse.json({ ok: true, brain_today: "rejected" });
     }
     try {
-      const mailbox = await getBrainTodayMailbox();
-      if (!mailbox) {
-        await answerTelegramCallback(callback.id, "回执暂时不可用，请稍后重试");
-        return NextResponse.json({ error: "mailbox_unavailable" }, { status: 503 });
+      if ((await mailbox.cardOwnership(user, receipt.card_id)) === "foreign") {
+        await answerTelegramCallback(callback.id, "回执无效");
+        return NextResponse.json({ ok: true, brain_today: "rejected" });
       }
-      const stored = await mailbox.enqueueReceipt(receipt);
+      const stored = await mailbox.enqueueReceipt(receipt, user);
       await answerTelegramCallback(
         callback.id,
         stored.status === "duplicate" ? "已记录" : "已记录到 OSBORN Brain",
