@@ -143,13 +143,17 @@ export function genericInsertStatement(db, t, owner, { forgedBy = null } = {}) {
 
 /** Tables whose rows must come from their RPCs: a synthetic row would put the user in an invalid state. */
 // public.user_deletion: a row means "this account is being erased" (P6-a) and fences the user everywhere.
-const NO_GENERIC_ROW = new Set(['public.profiles', 'public.knowledge_read_policy', 'public.knowledge_read_policy_event', 'public.user_deletion']);
+// public.brain_enrollment / public.brain_erase_op (P3-d): a row means "a Brain worker holds this tenant" / "an erase op is open".
+const NO_GENERIC_ROW = new Set(['public.profiles', 'public.knowledge_read_policy', 'public.knowledge_read_policy_event', 'public.user_deletion',
+  'public.brain_enrollment', 'public.brain_erase_op']);
 
 /** For every owned table without a row for the user, insert a minimal synthetic row by column type. */
 function seedGeneric(db, users, { skip = () => false } = {}) {
   const skipped = {};
   const tables = ownedTables(db).filter(t => !NO_GENERIC_ROW.has(`${t.schema}.${t.table}`) && !skip(`${t.schema}.${t.table}`));
-  for (const name of NO_GENERIC_ROW) if (name !== 'public.profiles') skipped[name] = name === 'public.user_deletion' ? 'deletion record, written only by account_erase_begin' : 'state table written only through its RPC';
+  for (const name of NO_GENERIC_ROW) if (name !== 'public.profiles') skipped[name] = name === 'public.user_deletion' ? 'deletion record, written only by account_erase_begin'
+    : name === 'public.brain_enrollment' ? 'written only by the service_principal.tenant_scope trigger'
+    : name === 'public.brain_erase_op' ? 'written only by account_erase_step(brain_cleared)' : 'state table written only through its RPC';
   for (const t of tables) {
     for (const u of users) {
       const has = db.sql(`select count(*) from "${t.schema}"."${t.table}" where "${t.owner_column}" = ${q(u.id)}::uuid`);
