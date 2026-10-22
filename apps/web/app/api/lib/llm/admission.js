@@ -18,6 +18,9 @@ import { after } from 'next/server.js';
 import { LLMError } from './errors.js';
 import { reserveSpend, settleSpend, releaseSpend, upperBoundMicroCny, SpendError } from './spend.js';
 
+// The Brain analysis meter (second-user Phase 3 §4): reserved per article inside brain_machine_access enqueue,
+// settled from the usage Brain publishes. Its refusals are SPEND_LIMIT / SPEND_LIMIT_MISSING, passed to the Reader as they are.
+export const BRAIN_ANALYSIS_METER = 'brain_analysis';
 export const SPEND_REFUSAL_CODES = Object.freeze(['SPEND_LIMIT', 'SPEND_LIMIT_MISSING', 'SPEND_BOUND_UNAVAILABLE', 'SPEND_UNAVAILABLE']);
 const STATUS = Object.freeze({ SPEND_LIMIT: 429, SPEND_LIMIT_MISSING: 403, SPEND_BOUND_UNAVAILABLE: 503, SPEND_UNAVAILABLE: 503 });
 export const isSpendRefusal = error => !!error && SPEND_REFUSAL_CODES.includes(error.code);

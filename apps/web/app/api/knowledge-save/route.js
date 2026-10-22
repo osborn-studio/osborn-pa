@@ -19,8 +19,10 @@ import {
 } from "../lib/auth/integration-auth.js";
 
 import { createCaptureEntryHandler, captureError } from "../lib/knowledge/capture-entry.js";
-import { importImaArticle } from "../lib/knowledge/ima-import.js";
-import { autoAnalysisEnabled, autoAnalyzeSaved, captureAutoAnalysisEnabled } from "../lib/brain-cloud/auto-analysis.js";
+import { afterImaImport, importImaArticle } from "../lib/knowledge/ima-import.js";
+import { isTokenShape, resolveApiToken } from "../lib/auth/api-token.js";
+import { featureGranted } from "../lib/auth/feature-flag.js";
+import { autoAnalyzeSaved, captureAutoAnalysisEnabled } from "../lib/brain-cloud/auto-analysis.js";
 import { legacyCanonicalIngestEnabled } from "../lib/knowledge/legacy-capture-adapter.js";
 import { isNonOwnerUser } from "../lib/auth/owner-integration.js";
 import { observePrincipal } from "../lib/auth/principal-observation.js";
@@ -94,7 +96,64 @@ export async function GET(request) {
   return withCors(await captureEntry(request));
 }
 
+function bearerValue(request) {
+  const m = (request.headers.get("authorization") || "").match(/^Bearer\s+(.+)$/i);
+  return m ? m[1].trim() : null;
+}
+
+const refuse = (error, code, status) => withCors(NextResponse.json({ error, code }, { status }));
+
+/**
+ * Second-user phase 2 §3.1: a personal `ima_connector` token is dispatched FIRST, before any protocol
+ * or session logic. Its kind (not the session merge in resolveUserId) decides the handler, so a
+ * same-user cookie never downgrades it, and it never enters capture-v2 or the legacy save path.
+ * Returns a Response, or null when the bearer is not a live ima_connector token.
+ */
+async function personalImaConnector(request) {
+  const tok = bearerValue(request);
+  if (!isTokenShape(tok)) return null;
+  let db;
+  try { db = getServiceSupabase(); } catch { return null; }
+  const token = await resolveApiToken(db, tok);
+  if (!token.ok || token.kind !== "ima_connector") return null;
+  const userId = token.userId;
+
+  const session = await resolveUserId(request, { checkSession: true, principals: null, inboxToken: null, integrationToken: null, cronSecret: null });
+  if (session.error?.code === PRINCIPAL_CONFLICT
+      || (session.userId && session.userId.toLowerCase() !== userId.toLowerCase())) {
+    return withCors(NextResponse.json({ error: "Principal conflict", code: PRINCIPAL_CONFLICT }, { status: 409 }));
+  }
+  if (request.headers.has("X-PA-Capture-Protocol")) {
+    return refuse("ima_connector tokens use the legacy IMA import only", "IMA_LEGACY_ONLY", 400);
+  }
+  let body;
+  try { body = await request.json(); } catch { return withCors(NextResponse.json({ error: "Invalid JSON" }, { status: 400 })); }
+  const externalId = body?.external?.id;
+  if (!body || typeof body !== "object" || body.channel !== "ima" || typeof externalId !== "string" || !externalId.trim()) {
+    return refuse("IMA payload required", "IMA_PAYLOAD_REQUIRED", 400);
+  }
+  if (!(await featureGranted("knowledge_capture", userId))) return refuse("Forbidden", "FORBIDDEN", 403);
+  const scopeError = imaConnectorScopeError(body);
+  if (scopeError) return refuse(scopeError, "IMA_CONNECTOR_SCOPE", 403);
+
+  let payload;
+  try { payload = createKnowledgeSavePayload(body); } catch (err) {
+    return withCors(NextResponse.json({ error: err.message }, { status: 400 }));
+  }
+  try {
+    const { result, error, code, statusCode = 500 } = await importImaArticle(payload, { db, userId });
+    if (error) return withCors(NextResponse.json({ error, ...(code ? { code } : {}) }, { status: statusCode }));
+    await afterImaImport(result, { db, userId });
+    return withCors(NextResponse.json(result));
+  } catch (err) {
+    console.error("[knowledge-save]", err);
+    return withCors(NextResponse.json({ error: err.message || "Internal error" }, { status: 500 }));
+  }
+}
+
 export async function POST(request) {
+  const personalIma = await personalImaConnector(request);
+  if (personalIma) return personalIma;
   // Dispatch before legacy auth/SDK normalization. Never downgrade a protocol.
   if (request.headers.has("X-PA-Capture-Protocol")) {
     return withCors(await captureEntry(request));
@@ -132,6 +191,11 @@ export async function POST(request) {
     }
   }
 
+  // IMA imports accept only the ima_connector kind (the env connector token is handled above).
+  if (caller?.source === "api_token" && body?.channel === "ima") {
+    return refuse("IMA import needs an ima_connector token", "IMA_TOKEN_REQUIRED", 400);
+  }
+
   let payload;
   try {
     payload = createKnowledgeSavePayload(body);
@@ -159,9 +223,7 @@ export async function POST(request) {
     }
     // Standing owner authorization: a newly imported IMA article is analyzed without a Reader
     // click. The import has committed; the enqueue outcome is additive and never changes it.
-    if (imaConnector && result?.status === "queued" && (await autoAnalysisEnabled(userId))) {
-      result.analysis = await autoAnalyzeSaved({ db, userId, savedId: result.id });
-    }
+    if (imaConnector) await afterImaImport(result, { db, userId });
     // The owner's deliberate captures (Telegram, bookmarklet, clippers): same standing analysis for a
     // new save, never for a duplicate. The save has committed; the outcome is additive. Captures taking
     // the canonical ingest (knowledge_capture_legacy) only get their verified body from background

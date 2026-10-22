@@ -59,7 +59,7 @@ it('rejects unknown provenances and unparseable requests without scheduling anyt
   expect(observationRow(req(), 'nope')).toBeNull();
   expect(observePrincipal(req(), 'owner_fallback')).toBe(false); // retired by P0-b2
   expect(scheduled).toEqual([]);
-  expect(OBSERVED_PROVENANCES).toEqual(['legacy_inbox', 'legacy_integration', 'legacy_cron', 'legacy_ima']);
+  expect(OBSERVED_PROVENANCES).toEqual(['legacy_inbox', 'legacy_integration', 'legacy_cron', 'legacy_ima', 'legacy_brain_worker']);
 });
 
 it('a failing sink logs one line without content and never throws', async () => {

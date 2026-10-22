@@ -18,7 +18,8 @@
 
 export const PRINCIPAL_TYPES = Object.freeze(['session', 'api_token', 'service_principal', 'legacy']);
 export const LEGACY_KINDS = Object.freeze(['inbox', 'integration', 'cron', 'ima_connector']);
-export const PROVENANCES = Object.freeze(['native', 'legacy_inbox', 'legacy_integration', 'legacy_cron', 'legacy_ima']);
+// legacy_brain_worker is observed (the BRAIN_MACHINE_WORKER_TOKEN migration fallback) but is not a legacy principal kind.
+export const PROVENANCES = Object.freeze(['native', 'legacy_inbox', 'legacy_integration', 'legacy_cron', 'legacy_ima', 'legacy_brain_worker']);
 
 const LEGACY_PROVENANCE = Object.freeze({ inbox: 'legacy_inbox', integration: 'legacy_integration', cron: 'legacy_cron', ima_connector: 'legacy_ima' });
 const LEGACY_SOURCE = Object.freeze({ inbox: 'inbox_token', integration: 'integration_token', cron: 'cron', ima_connector: 'ima_connector' });

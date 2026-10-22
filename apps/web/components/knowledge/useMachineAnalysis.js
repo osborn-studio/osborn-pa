@@ -3,13 +3,19 @@ import {useEffect,useRef,useState} from 'react';
 // State and commands of the cloud machine analysis for one displayed article. Extracted from
 // MachineAnalysis unchanged so the Reader's verdict strip and the record sidebar share one
 // instance: the displayed original, canonical pins and account bind every response.
-export const errors={scope_denied:'请登录后查看分析。',session_required:'请登录后记录你自己的判断。',machine_disabled:'云端分析尚未启用。',BRAIN_SOURCE_OR_GRANT_HELD:'来源或授权已变化，分析暂停展示。',BRAIN_FEEDBACK_CONFLICT:'反馈版本已变化，请重新加载后再决定。',BRAIN_AUTHORIZATION_REQUIRED:'来源已更新，请重新加载后授权。',BRAIN_NO_BODY:'当前没有可分析的正文。',BRAIN_SOURCE_TOO_LARGE:'正文超过本批处理上限，已保留原文。'};
+export const errors={scope_denied:'请登录后查看分析。',session_required:'请登录后记录你自己的判断。',machine_disabled:'云端分析尚未启用。',BRAIN_SOURCE_OR_GRANT_HELD:'来源或授权已变化，分析暂停展示。',BRAIN_FEEDBACK_CONFLICT:'反馈版本已变化，请重新加载后再决定。',BRAIN_AUTHORIZATION_REQUIRED:'来源已更新，请重新加载后授权。',BRAIN_NO_BODY:'当前没有可分析的正文。',BRAIN_SOURCE_TOO_LARGE:'正文超过本批处理上限，已保留原文。',SPEND_LIMIT_MISSING:'Brain 分析额度尚未开通。',BRAIN_BOUND_MISSING:'云端分析暂时不可用，请稍后再试。'};
+// The Brain analysis allowance is cumulative and never resets on its own (second-user design §4): the copy names the
+// user's own limit when the server sent it.
+export function spendLimitMessage(limitMicroCny){
+ const yuan=Number.isFinite(limitMicroCny)&&limitMicroCny>0?String(Math.round(limitMicroCny/10000)/100):null;
+ return yuan?`Brain 分析额度已用完（累计 ${yuan} 元）。`:'Brain 分析额度已用完（累计额度，不会自动重置）。';
+}
 async function request(body,signal){
  const bounded=AbortSignal.any([signal,AbortSignal.timeout(15000)]);
  let response,value;
  try{response=await fetch('/api/brain-machine',{method:'POST',credentials:'same-origin',cache:'no-store',signal:bounded,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  value=await response.json();}catch{throw new Error('暂时无法核对分析状态，请重新加载。');}
- if(!response.ok||value.ok!==true)throw Object.assign(new Error(errors[value.code]||'暂时无法核对分析状态，请重新加载。'),{code:value.code});return value;
+ if(!response.ok||value.ok!==true)throw Object.assign(new Error(value.code==='SPEND_LIMIT'?spendLimitMessage(value.limit_micro_cny):errors[value.code]||'暂时无法核对分析状态，请重新加载。'),{code:value.code});return value;
 }
 export function useMachineAnalysis({savedId,originalBody,sourcePins,accountKey,enabled=true}){
  const key=JSON.stringify([savedId,originalBody,sourcePins,accountKey]);
