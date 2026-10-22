@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   database-and-browser:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNS_ON || 'ubuntu-latest' }}   # org/repo variable CI_RUNS_ON=dmserver switches to the self-hosted runner (ops/ci/README.md)
     timeout-minutes: 35   # DB + browser suite now ~19-20 min per Node version
     strategy:
       fail-fast: false
