@@ -3974,28 +3974,36 @@
     "status": "pass"
   },
   "table:public.brain_enrollment:delete": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by the service_principal.tenant_scope trigger"
   },
   "table:public.brain_enrollment:insert_as_A": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by the service_principal.tenant_scope trigger"
   },
   "table:public.brain_enrollment:select": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by the service_principal.tenant_scope trigger"
   },
   "table:public.brain_enrollment:update": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by the service_principal.tenant_scope trigger"
   },
   "table:public.brain_erase_op:delete": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by account_erase_step(brain_cleared)"
   },
   "table:public.brain_erase_op:insert_as_A": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by account_erase_step(brain_cleared)"
   },
   "table:public.brain_erase_op:select": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by account_erase_step(brain_cleared)"
   },
   "table:public.brain_erase_op:update": {
-    "status": "pass"
+    "status": "skip",
+    "reason": "skipped: no fixture row for A: written only by account_erase_step(brain_cleared)"
   },
   "table:public.calendar_events:delete": {
     "status": "pass"
