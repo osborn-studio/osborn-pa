@@ -142,20 +142,16 @@
     "status": "pass"
   },
   "http:/api/brain-machine-worker:POST:B": {
-    "status": "skip",
-    "reason": "error: 503: {\"ok\":false,\"code\":\"worker_not_configured\"}"
+    "status": "pass"
   },
   "http:/api/brain-machine-worker:POST:B+inbox": {
-    "status": "skip",
-    "reason": "error: 503: {\"ok\":false,\"code\":\"worker_not_configured\"}"
+    "status": "pass"
   },
   "http:/api/brain-machine-worker:POST:anon": {
-    "status": "skip",
-    "reason": "error: 503: {\"ok\":false,\"code\":\"worker_not_configured\"}"
+    "status": "pass"
   },
   "http:/api/brain-machine-worker:POST:inbox": {
-    "status": "skip",
-    "reason": "error: 503: {\"ok\":false,\"code\":\"worker_not_configured\"}"
+    "status": "pass"
   },
   "http:/api/brain-machine:POST:B": {
     "status": "pass"
@@ -2441,6 +2437,9 @@
   "rpc:grant:brain_machine_private.immutable()": {
     "status": "pass"
   },
+  "rpc:grant:brain_machine_private.job_delete_usage()": {
+    "status": "pass"
+  },
   "rpc:grant:brain_machine_private.quote_ok(v jsonb, body text)": {
     "status": "pass"
   },
@@ -2448,6 +2447,12 @@
     "status": "pass"
   },
   "rpc:grant:brain_machine_private.source(p_user uuid, p_saved uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_machine_private.usage_immutable()": {
+    "status": "pass"
+  },
+  "rpc:grant:brain_machine_private.usage_ok(u jsonb, p_basis text)": {
     "status": "pass"
   },
   "rpc:grant:brain_machine_private.valid_result(v jsonb, j brain_machine_private.job, body text)": {
@@ -2649,6 +2654,12 @@
     "status": "pass"
   },
   "rpc:grant:public.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_worker_principal_count()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_worker_principal_lookup(p_hash text)": {
     "status": "pass"
   },
   "rpc:grant:public.channel_binding_for(p_user uuid, p_channel text)": {
@@ -3024,6 +3035,9 @@
     "status": "pass"
   },
   "rpc:grant:public.spend_reserve(p_user uuid, p_meter text, p_upper_bound_micro_cny bigint, p_request_id uuid, p_attempt_no integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.spend_reserve_raise(p_reservation_id uuid, p_new_upper_bound_micro_cny bigint)": {
     "status": "pass"
   },
   "rpc:grant:public.spend_settle(p_reservation uuid, p_actual_micro_cny bigint)": {

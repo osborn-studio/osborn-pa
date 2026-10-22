@@ -1,11 +1,16 @@
 import {describe,it,expect,vi} from 'vitest';
 import {randomUUID} from 'node:crypto';
 import {createHandler} from '../app/api/lib/brain-cloud/http.js';
+import {__resetWorkerAuthForTests} from '../app/api/lib/brain-cloud/contract.js';
+import {beforeEach} from 'vitest';
+beforeEach(()=>__resetWorkerAuthForTests());
 const owner=randomUUID(),saved=randomUUID(),job=randomUUID(),token='private-worker-token-'.repeat(3);
 const config={BRAIN_MACHINE_ENABLED:'owner',OWNER_USER_ID:owner,BRAIN_MACHINE_WORKER_TOKEN:token,INBOX_TOKEN:'public',INTEGRATION_TOKEN:'integration'};
+// Authentication lookups (principal registration check) are answered apart so `rpc` records only data calls.
 function setup({worker=false,source='session',env=config,data={ok:true,artifact:null}}={}){
  const rpc=vi.fn(async()=>({data}));
- const handler=createHandler({worker,env:()=>env,authenticate:async()=>({userId:owner,source}),supabase:()=>({rpc})});
+ const client={rpc:async(name,args)=>name==='brain_worker_principal_count'?{data:{ok:true,count:0}}:rpc(name,args)};
+ const handler=createHandler({worker,env:()=>env,authenticate:async()=>({userId:owner,source}),supabase:()=>client});
  return {rpc,send:(body,headers={})=>handler(new Request('https://pa.test/api/test',{method:'POST',headers:{'content-type':'application/json',...(worker?{authorization:`Bearer ${token}`} :{}),...headers},body:typeof body==='string'?body:JSON.stringify(body)}))};
 }
 describe('machine routes have separate control and worker authority',()=>{

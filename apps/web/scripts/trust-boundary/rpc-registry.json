@@ -373,6 +373,10 @@
     "audience": "internal",
     "reviewed": "trigger function; fires only inside row changes"
   },
+  "brain_machine_private.job_delete_usage()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
   "brain_machine_private.quote_ok(v jsonb, body text)": {
     "audience": "internal",
     "reviewed": "private-schema helper; no API role has USAGE on the schema"
@@ -382,6 +386,14 @@
     "reviewed": "private-schema helper; no API role has USAGE on the schema"
   },
   "brain_machine_private.source(p_user uuid, p_saved uuid)": {
+    "audience": "internal",
+    "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "brain_machine_private.usage_immutable()": {
+    "audience": "internal",
+    "reviewed": "trigger function; fires only inside row changes"
+  },
+  "brain_machine_private.usage_ok(u jsonb, p_basis text)": {
     "audience": "internal",
     "reviewed": "private-schema helper; no API role has USAGE on the schema"
   },
@@ -630,6 +642,14 @@
   },
   "public.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "service"
+  },
+  "public.brain_worker_principal_count()": {
+    "audience": "service",
+    "reviewed": "P3-a: legacy-token cutoff; counts brain_worker principals (revoked included), no user parameter by design, service_role only"
+  },
+  "public.brain_worker_principal_lookup(p_hash text)": {
+    "audience": "service",
+    "reviewed": "P3-a: erase channel finds a brain_worker principal by token hash, revoked included; returns id and revoked flag only, service_role only"
   },
   "public.channel_binding_for(p_user uuid, p_channel text)": {
     "audience": "service",
@@ -1129,6 +1149,10 @@
   },
   "public.spend_reserve(p_user uuid, p_meter text, p_upper_bound_micro_cny bigint, p_request_id uuid, p_attempt_no integer)": {
     "audience": "service"
+  },
+  "public.spend_reserve_raise(p_reservation_id uuid, p_new_upper_bound_micro_cny bigint)": {
+    "audience": "service",
+    "reviewed": "P3-b: keyed by reservation_id; the ledger row carries the user; raises a reserved reservation in place, refuses during account deletion"
   },
   "public.spend_settle(p_reservation uuid, p_actual_micro_cny bigint)": {
     "audience": "service",
