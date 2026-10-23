@@ -165,6 +165,18 @@
   "http:/api/brain-machine:POST:inbox": {
     "status": "pass"
   },
+  "http:/api/brain-policy-admin:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/brain-policy-admin:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-policy-admin:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/brain-policy-admin:POST:inbox": {
+    "status": "pass"
+  },
   "http:/api/brain-policy-control:POST:B": {
     "status": "pass"
   },
