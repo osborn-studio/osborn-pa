@@ -96,7 +96,7 @@ function fieldsFor(result, producer, hints) {
         ? { behavior: str(result.duplicate.behavior), existing_saved_id: str(result.duplicate.existing_id), reason: str(result.duplicate.reason) }
         : null,
     };
-    const rowRead = !hints.source_url_fallback;
+    const rowRead = isDuplicate && !hints.source_url_fallback;
     return { fields, source: { saved_id: "rpc", canonical_id: "rpc", content_item_id: "rpc", revision_id: "rpc",
       source_version_id: "rpc", source_url: "row", canonical_path: "rpc", saved_at: rowRead ? "row" : "rpc", external_id: "row" } };
   }
