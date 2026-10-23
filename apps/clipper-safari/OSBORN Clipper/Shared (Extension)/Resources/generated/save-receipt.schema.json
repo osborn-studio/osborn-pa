@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://osbornpa.com/schemas/knowledge-save-receipt.v1.json",
+  "title": "knowledge-save receipt (sync, additive)",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version", "path", "status", "saved_id", "canonical_id", "content_item_id", "revision_id",
+    "source_version_id", "source_url", "canonical_path", "saved_at", "external_id",
+    "materialization_state", "duplicate", "links", "provenance"
+  ],
+  "properties": {
+    "version": { "const": 1 },
+    "path": { "enum": ["legacy_save", "channel_import", "ima_import", "legacy_capture"] },
+    "status": { "type": ["string", "null"] },
+    "saved_id": { "type": ["string", "null"] },
+    "canonical_id": { "type": ["string", "null"] },
+    "content_item_id": { "type": ["string", "null"] },
+    "revision_id": { "type": ["string", "null"] },
+    "source_version_id": { "type": ["string", "null"] },
+    "source_url": { "type": ["string", "null"] },
+    "canonical_path": { "type": ["string", "null"] },
+    "saved_at": { "type": ["string", "null"] },
+    "external_id": { "type": ["string", "null"] },
+    "materialization_state": { "enum": ["materialized", "pending", "canonical_only", "already_exists", "unknown"] },
+    "duplicate": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["behavior", "existing_saved_id", "reason"],
+          "properties": {
+            "behavior": { "type": ["string", "null"] },
+            "existing_saved_id": { "type": ["string", "null"] },
+            "reason": { "type": ["string", "null"] }
+          }
+        }
+      ]
+    },
+    "links": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reader", "reader_item"],
+      "properties": {
+        "reader": { "type": ["string", "null"] },
+        "reader_item": { "type": ["string", "null"] }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "propertyNames": { "enum": ["version", "path", "status", "saved_id", "canonical_id", "content_item_id", "revision_id", "source_version_id", "source_url", "canonical_path", "saved_at", "external_id", "materialization_state", "duplicate", "links"] },
+      "additionalProperties": { "enum": ["rpc", "row", "derived"] }
+    }
+  }
+}

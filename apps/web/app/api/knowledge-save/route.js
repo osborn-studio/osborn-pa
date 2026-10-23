@@ -27,6 +27,7 @@ import { legacyCanonicalIngestEnabled } from "../lib/knowledge/legacy-capture-ad
 import { isNonOwnerUser } from "../lib/auth/owner-integration.js";
 import { observePrincipal } from "../lib/auth/principal-observation.js";
 import { getServiceSupabase } from "../lib/knowledge/supabase.js";
+import { attachReceipt, resolveReceiptOrigin } from "../lib/knowledge/save-receipt.js";
 
 const captureEntry = createCaptureEntryHandler();
 
@@ -144,7 +145,7 @@ async function personalImaConnector(request) {
     const { result, error, code, statusCode = 500 } = await importImaArticle(payload, { db, userId });
     if (error) return withCors(NextResponse.json({ error, ...(code ? { code } : {}) }, { status: statusCode }));
     await afterImaImport(result, { db, userId });
-    return withCors(NextResponse.json(result));
+    return withCors(NextResponse.json(attachReceipt(result, { origin: resolveReceiptOrigin() })));
   } catch (err) {
     console.error("[knowledge-save]", err);
     return withCors(NextResponse.json({ error: err.message || "Internal error" }, { status: 500 }));
@@ -236,7 +237,7 @@ export async function POST(request) {
         ? { state: "skipped", code: "BODY_PENDING" }
         : await autoAnalyzeSaved({ db: getServiceSupabase(), userId, savedId: capturedId });
     }
-    return withCors(NextResponse.json(result));
+    return withCors(NextResponse.json(attachReceipt(result, { origin: resolveReceiptOrigin() })));
   } catch (err) {
     console.error("[knowledge-save]", err);
     return withCors(NextResponse.json({ error: err.message || "Internal error" }, { status: 500 }));
