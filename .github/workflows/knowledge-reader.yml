@@ -22,7 +22,8 @@ jobs:
     # self-hosted side this job runs only on the single runner labelled by CI_RUNS_ON_DB; everything else fans out
     # over CI_RUNS_ON (ops/ci/README.md).
     runs-on: ${{ vars.CI_RUNS_ON_DB || vars.CI_RUNS_ON || 'ubuntu-latest' }}
-    timeout-minutes: 35   # DB + browser suite now ~19-20 min per Node version
+    timeout-minutes: 50   # DB + browser suite is ~27-30 min per Node version on main (2026-10-23) and grew past 35 with the
+                          # agent-gateway harness (one leg was cancelled at 37 min); the limit stays a guard against hangs only
     strategy:
       fail-fast: false
       matrix:
