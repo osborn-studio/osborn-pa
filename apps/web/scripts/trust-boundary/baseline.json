@@ -39,6 +39,81 @@
   "http:/api/admin/invite:POST:inbox": {
     "status": "pass"
   },
+  "http:/api/agent-gateway-prune:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/agent-gateway-prune:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/agent-gateway-prune:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/agent-gateway-prune:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:B+agent:goals.complete": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:B+agent:goals.list": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:B+agent:goals.update": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:B+agent:knowledge.search": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:B+agent:priorities.today": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:B+agent:schedule.list": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:B+agent:schedule.move": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:B+agent:schedule.place": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:B+agent:whoami": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:control:goals.list": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:control:priorities.today": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:control:schedule.list": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:control:whoami": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/[tool]:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/openapi.json:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/openapi.json:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/openapi.json:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/agent/v1/openapi.json:GET:inbox": {
+    "status": "pass"
+  },
   "http:/api/api-token/whoami:GET:B": {
     "status": "pass"
   },
@@ -1478,6 +1553,89 @@
     "status": "pass"
   },
   "http:/api/llm-spend-reconcile:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/mcp:DELETE:B": {
+    "status": "skip",
+    "reason": "error: 405 (request shape not accepted): {\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"method not allowed\",\"data\":{\"code\":\"METHOD_NOT_ALLOWED\",\"http_status\":405}}}"
+  },
+  "http:/api/mcp:DELETE:B+inbox": {
+    "status": "skip",
+    "reason": "error: 405 (request shape not accepted): {\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"method not allowed\",\"data\":{\"code\":\"METHOD_NOT_ALLOWED\",\"http_status\":405}}}"
+  },
+  "http:/api/mcp:DELETE:anon": {
+    "status": "skip",
+    "reason": "error: 405 (request shape not accepted): {\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"method not allowed\",\"data\":{\"code\":\"METHOD_NOT_ALLOWED\",\"http_status\":405}}}"
+  },
+  "http:/api/mcp:DELETE:inbox": {
+    "status": "skip",
+    "reason": "error: 405 (request shape not accepted): {\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"method not allowed\",\"data\":{\"code\":\"METHOD_NOT_ALLOWED\",\"http_status\":405}}}"
+  },
+  "http:/api/mcp:GET:B": {
+    "status": "skip",
+    "reason": "error: 405 (request shape not accepted): {\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"method not allowed\",\"data\":{\"code\":\"METHOD_NOT_ALLOWED\",\"http_status\":405}}}"
+  },
+  "http:/api/mcp:GET:B+inbox": {
+    "status": "skip",
+    "reason": "error: 405 (request shape not accepted): {\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"method not allowed\",\"data\":{\"code\":\"METHOD_NOT_ALLOWED\",\"http_status\":405}}}"
+  },
+  "http:/api/mcp:GET:anon": {
+    "status": "skip",
+    "reason": "error: 405 (request shape not accepted): {\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"method not allowed\",\"data\":{\"code\":\"METHOD_NOT_ALLOWED\",\"http_status\":405}}}"
+  },
+  "http:/api/mcp:GET:inbox": {
+    "status": "skip",
+    "reason": "error: 405 (request shape not accepted): {\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32000,\"message\":\"method not allowed\",\"data\":{\"code\":\"METHOD_NOT_ALLOWED\",\"http_status\":405}}}"
+  },
+  "http:/api/mcp:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:B+agent:goals.complete": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:B+agent:goals.list": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:B+agent:goals.update": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:B+agent:knowledge.search": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:B+agent:priorities.today": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:B+agent:schedule.list": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:B+agent:schedule.move": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:B+agent:schedule.place": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:B+agent:whoami": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:control:goals.list": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:control:priorities.today": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:control:schedule.list": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:control:whoami": {
+    "status": "pass"
+  },
+  "http:/api/mcp:POST:inbox": {
     "status": "pass"
   },
   "http:/api/notify:GET:B": {
