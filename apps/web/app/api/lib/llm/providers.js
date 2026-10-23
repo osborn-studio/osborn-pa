@@ -56,7 +56,7 @@ export function parseResponse(protocol, json) {
     // Output tokens are everything billed as output: candidates plus thinking (reasoning models
     // report thoughtsTokenCount separately). Settlement must never refund paid reasoning.
     const u = json?.usageMetadata, candidates = count(u?.candidatesTokenCount), thoughts = count(u?.thoughtsTokenCount);
-    const inputTokens = count(u?.promptTokenCount), outputTokens = candidates === null ? null : count(candidates + (thoughts ?? 0));
+    const inputTokens = count(u?.promptTokenCount), outputTokens = candidates === null || (u?.thoughtsTokenCount != null && thoughts === null) ? null : count(candidates + (thoughts ?? 0));
     // A blocked prompt or safety-stopped candidate is an explicit refusal: never retried elsewhere.
     if (json?.promptFeedback?.blockReason) return { text: '', finish: 'stop', responseModel, inputTokens, outputTokens, refusal: true };
     const c = json?.candidates;

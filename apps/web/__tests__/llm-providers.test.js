@@ -99,6 +99,9 @@ describe('model discovery policy (TokenHub learnings design §3)', () => {
     // candidates + thoughts is the billed output: the SUM must fit the integer column too
     expect(gm({ promptTokenCount: 1, candidatesTokenCount: 2147483647, thoughtsTokenCount: 1 })).toMatchObject({ inputTokens: 1, outputTokens: null });
     expect(gm({ promptTokenCount: 1, candidatesTokenCount: 5, thoughtsTokenCount: 2 })).toMatchObject({ outputTokens: 7 });
+    // thinking tokens that are present but unusable make the billed output unknown (never silently zero)
+    expect(gm({ promptTokenCount: 1, candidatesTokenCount: 5, thoughtsTokenCount: 2147483648 })).toMatchObject({ outputTokens: null });
+    expect(gm({ promptTokenCount: 1, candidatesTokenCount: 5, thoughtsTokenCount: -1 })).toMatchObject({ outputTokens: null });
     expect(gm({ promptTokenCount: 1, candidatesTokenCount: 1 }, 'bad name')).toMatchObject({ responseModel: null });
   });
 });
