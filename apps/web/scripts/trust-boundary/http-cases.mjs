@@ -108,6 +108,8 @@ export const OVERRIDES = {
   '/api/journal': { GET: { control: { query: { date: '$today' }, expect: '$B.journal' } } },
   // Brain machine (session branch): a well-formed `enqueue` aimed at A's saved_urls row, so B's request reaches the
   // tenant check in SQL instead of dying on request shape (protocol 2 validates shape before ownership).
+  // Invite set-password fallback (W2): a well-formed password so the request reaches the session check.
+  '/api/auth/set-password': { POST: { body: { password: 'probe-password-123' } } },
   '/api/brain-machine': { POST: { body: { action: 'enqueue', saved_id: '$A.saved', model: 'auto', authorize_external_processing: true, authorization_id: '$A.grant',
     pins: { saved_id: '$A.saved', item_id: '$A.item', revision_id: '$A.revision', body_hash: '0000000000000000000000000000000000000000000000000000000000000000', capture_epoch: 0, workspace_id: null } } } },
 };
