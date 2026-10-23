@@ -1982,6 +1982,30 @@
   "rpc:account_erase_inner.admin_set_spend_limit(p_user uuid, p_meter text, p_window text, p_limit_micro_cny bigint, p_actor uuid):probe": {
     "status": "pass"
   },
+  "rpc:account_erase_inner.agent_call_observe(p_user uuid, p_token uuid, p_tool text, p_ok boolean, p_code text, p_duration_ms integer):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.agent_capture(p_user uuid, p_token uuid, p_key text, p_hash text, p_capture jsonb, p_options jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.agent_event_move(p_user uuid, p_token uuid, p_key text, p_hash text, p_event_id uuid, p_if_unmodified_since timestamp with time zone, p_patch jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.agent_goal_complete(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_done boolean, p_if_unmodified_since timestamp with time zone):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.agent_goal_create(p_user uuid, p_token uuid, p_key text, p_hash text, p_text text, p_horizon text, p_target_date text, p_due_at timestamp with time zone, p_note text, p_parent_goal_id uuid, p_priority_score numeric, p_timezone text):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.agent_goal_place(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_date text, p_time_start text, p_time_end text, p_timezone text, p_sync_completion boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.agent_goal_update(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_if_unmodified_since timestamp with time zone, p_patch jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.agent_rate_take(p_user uuid, p_token uuid, p_class text, p_window_start timestamp with time zone, p_limit integer):probe": {
+    "status": "pass"
+  },
   "rpc:account_erase_inner.app_state_apply_operation(p_user_id uuid, p_key text, p_operation_id uuid, p_expected_revision uuid, p_create_only boolean, p_value jsonb):probe": {
     "status": "pass"
   },
@@ -2303,6 +2327,30 @@
   "rpc:grant:account_erase_inner.admin_set_spend_limit(p_user uuid, p_meter text, p_window text, p_limit_micro_cny bigint, p_actor uuid)": {
     "status": "pass"
   },
+  "rpc:grant:account_erase_inner.agent_call_observe(p_user uuid, p_token uuid, p_tool text, p_ok boolean, p_code text, p_duration_ms integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.agent_capture(p_user uuid, p_token uuid, p_key text, p_hash text, p_capture jsonb, p_options jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.agent_event_move(p_user uuid, p_token uuid, p_key text, p_hash text, p_event_id uuid, p_if_unmodified_since timestamp with time zone, p_patch jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.agent_goal_complete(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_done boolean, p_if_unmodified_since timestamp with time zone)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.agent_goal_create(p_user uuid, p_token uuid, p_key text, p_hash text, p_text text, p_horizon text, p_target_date text, p_due_at timestamp with time zone, p_note text, p_parent_goal_id uuid, p_priority_score numeric, p_timezone text)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.agent_goal_place(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_date text, p_time_start text, p_time_end text, p_timezone text, p_sync_completion boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.agent_goal_update(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_if_unmodified_since timestamp with time zone, p_patch jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.agent_rate_take(p_user uuid, p_token uuid, p_class text, p_window_start timestamp with time zone, p_limit integer)": {
+    "status": "pass"
+  },
   "rpc:grant:account_erase_inner.app_state_apply_operation(p_user_id uuid, p_key text, p_operation_id uuid, p_expected_revision uuid, p_create_only boolean, p_value jsonb)": {
     "status": "pass"
   },
@@ -2573,6 +2621,45 @@
   "rpc:grant:account_erase_private.wrapped_pair_ok(p_public regprocedure)": {
     "status": "pass"
   },
+  "rpc:grant:agent_gateway_private.assert_token_owner(p_uid uuid, p_token uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:agent_gateway_private.event_wire(e calendar_events)": {
+    "status": "pass"
+  },
+  "rpc:grant:agent_gateway_private.goal_horizons()": {
+    "status": "pass"
+  },
+  "rpc:grant:agent_gateway_private.goal_wire(g goals)": {
+    "status": "pass"
+  },
+  "rpc:grant:agent_gateway_private.goal_work_statuses()": {
+    "status": "pass"
+  },
+  "rpc:grant:agent_gateway_private.idem_begin(p_uid uuid, p_token uuid, p_tool text, p_key text, p_hash text, p_with_event boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:agent_gateway_private.idem_conclude(p_id uuid, p_response jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:agent_gateway_private.invalid(p_message text)": {
+    "status": "pass"
+  },
+  "rpc:grant:agent_gateway_private.parse_date(p_text text)": {
+    "status": "pass"
+  },
+  "rpc:grant:agent_gateway_private.parse_instant(p_text text)": {
+    "status": "pass"
+  },
+  "rpc:grant:agent_gateway_private.refuse(p_code text)": {
+    "status": "pass"
+  },
+  "rpc:grant:agent_gateway_private.tz_valid(p_tz text)": {
+    "status": "pass"
+  },
+  "rpc:grant:agent_gateway_private.valid_hhmm(p_text text)": {
+    "status": "pass"
+  },
   "rpc:grant:app_state_fence_private.guard_policy()": {
     "status": "pass"
   },
@@ -2786,6 +2873,33 @@
   "rpc:grant:public.admin_set_spend_limit(p_user uuid, p_meter text, p_window text, p_limit_micro_cny bigint, p_actor uuid)": {
     "status": "pass"
   },
+  "rpc:grant:public.agent_call_observe(p_user uuid, p_token uuid, p_tool text, p_ok boolean, p_code text, p_duration_ms integer)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.agent_capture(p_user uuid, p_token uuid, p_key text, p_hash text, p_capture jsonb, p_options jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.agent_event_move(p_user uuid, p_token uuid, p_key text, p_hash text, p_event_id uuid, p_if_unmodified_since timestamp with time zone, p_patch jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.agent_gateway_prune()": {
+    "status": "pass"
+  },
+  "rpc:grant:public.agent_goal_complete(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_done boolean, p_if_unmodified_since timestamp with time zone)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.agent_goal_create(p_user uuid, p_token uuid, p_key text, p_hash text, p_text text, p_horizon text, p_target_date text, p_due_at timestamp with time zone, p_note text, p_parent_goal_id uuid, p_priority_score numeric, p_timezone text)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.agent_goal_place(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_date text, p_time_start text, p_time_end text, p_timezone text, p_sync_completion boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.agent_goal_update(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_if_unmodified_since timestamp with time zone, p_patch jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.agent_rate_take(p_user uuid, p_token uuid, p_class text, p_window_start timestamp with time zone, p_limit integer)": {
+    "status": "pass"
+  },
   "rpc:grant:public.app_state_apply_operation(p_user_id uuid, p_key text, p_operation_id uuid, p_expected_revision uuid, p_create_only boolean, p_value jsonb)": {
     "status": "pass"
   },
@@ -2900,7 +3014,7 @@
   "rpc:grant:public.invite_mark_accepted(p_user uuid)": {
     "status": "pass"
   },
-  "rpc:grant:public.issue_api_token(p_kind text, p_label text)": {
+  "rpc:grant:public.issue_api_token(p_kind text, p_label text, p_scopes text[], p_expires_in_seconds integer)": {
     "status": "pass"
   },
   "rpc:grant:public.knowledge_activity(p_user uuid, p_from date, p_to date)": {
@@ -3372,6 +3486,30 @@
   "rpc:public.admin_set_spend_limit(p_user uuid, p_meter text, p_window text, p_limit_micro_cny bigint, p_actor uuid):session": {
     "status": "pass"
   },
+  "rpc:public.agent_call_observe(p_user uuid, p_token uuid, p_tool text, p_ok boolean, p_code text, p_duration_ms integer):probe": {
+    "status": "pass"
+  },
+  "rpc:public.agent_capture(p_user uuid, p_token uuid, p_key text, p_hash text, p_capture jsonb, p_options jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:public.agent_event_move(p_user uuid, p_token uuid, p_key text, p_hash text, p_event_id uuid, p_if_unmodified_since timestamp with time zone, p_patch jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:public.agent_goal_complete(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_done boolean, p_if_unmodified_since timestamp with time zone):probe": {
+    "status": "pass"
+  },
+  "rpc:public.agent_goal_create(p_user uuid, p_token uuid, p_key text, p_hash text, p_text text, p_horizon text, p_target_date text, p_due_at timestamp with time zone, p_note text, p_parent_goal_id uuid, p_priority_score numeric, p_timezone text):probe": {
+    "status": "pass"
+  },
+  "rpc:public.agent_goal_place(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_date text, p_time_start text, p_time_end text, p_timezone text, p_sync_completion boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:public.agent_goal_update(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_if_unmodified_since timestamp with time zone, p_patch jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:public.agent_rate_take(p_user uuid, p_token uuid, p_class text, p_window_start timestamp with time zone, p_limit integer):probe": {
+    "status": "pass"
+  },
   "rpc:public.app_state_apply_operation(p_user_id uuid, p_key text, p_operation_id uuid, p_expected_revision uuid, p_create_only boolean, p_value jsonb):probe": {
     "status": "skip",
     "reason": "error: ERROR:  22023: invalid app_state operation arguments | CONTEXT:  PL/pgSQL function public.app_state_apply_operation(uuid,text,uuid,uuid,boolean,jsonb) line 18 at RAISE | LOCATION:  exec_stmt_raise, pl_exec.c:3911"
@@ -3459,7 +3597,7 @@
   "rpc:public.invite_mark_accepted(p_user uuid):probe": {
     "status": "pass"
   },
-  "rpc:public.issue_api_token(p_kind text, p_label text):session": {
+  "rpc:public.issue_api_token(p_kind text, p_label text, p_scopes text[], p_expires_in_seconds integer):session": {
     "status": "pass"
   },
   "rpc:public.knowledge_activity(p_user uuid, p_from date, p_to date):control": {
@@ -4124,6 +4262,51 @@
     "status": "pass"
   },
   "table:public.activity_events:update": {
+    "status": "pass"
+  },
+  "table:public.agent_call_log:delete": {
+    "status": "pass"
+  },
+  "table:public.agent_call_log:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.agent_call_log:insert_own": {
+    "status": "pass"
+  },
+  "table:public.agent_call_log:select": {
+    "status": "pass"
+  },
+  "table:public.agent_call_log:update": {
+    "status": "pass"
+  },
+  "table:public.agent_idempotency:delete": {
+    "status": "pass"
+  },
+  "table:public.agent_idempotency:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.agent_idempotency:insert_own": {
+    "status": "pass"
+  },
+  "table:public.agent_idempotency:select": {
+    "status": "pass"
+  },
+  "table:public.agent_idempotency:update": {
+    "status": "pass"
+  },
+  "table:public.agent_rate_bucket:delete": {
+    "status": "pass"
+  },
+  "table:public.agent_rate_bucket:insert_as_A": {
+    "status": "pass"
+  },
+  "table:public.agent_rate_bucket:insert_own": {
+    "status": "pass"
+  },
+  "table:public.agent_rate_bucket:select": {
+    "status": "pass"
+  },
+  "table:public.agent_rate_bucket:update": {
     "status": "pass"
   },
   "table:public.api_tokens:delete": {

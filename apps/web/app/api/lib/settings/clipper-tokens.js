@@ -3,9 +3,12 @@
 //
 // Session-only, same-origin. The database stores sha256(token); the plaintext exists only in the
 // POST response that issued it (issue_api_token, SECURITY DEFINER, auth.uid() owns the row).
-//   GET    → the signed-in user's active tokens of ?kind= (clipper by default, or ima_connector),
-//            metadata only (id, label, created, last used)
-//   POST   → { label, kind? } issue one token (kind clipper|ima_connector); returns the plaintext ONCE
+//   GET    → the signed-in user's active tokens of ?kind= (clipper by default, or ima_connector / agent),
+//            metadata only (id, label, created, last used; agent tokens also scopes, expires_at and the
+//            number of gateway calls in the last 7 days)
+//   POST   → { label, kind? } issue one token (kind clipper|ima_connector|agent); returns the plaintext ONCE.
+//            `agent` also needs { scopes: [...], expires_in_days: 1..90 } (agent gateway spec §3.1 / §5); the
+//            other kinds refuse both fields.
 //   DELETE → { id } revoke one token (revoke_api_token)
 // A personal token never resolves to anyone but its owner, so nothing here takes a user id from
 // the request body; the X-PA-Expected-Principal header only guards against a stale page acting for
@@ -13,13 +16,13 @@
 
 import { resolveAuthorizedUser } from "../auth/resolve-user.js";
 import { getServerSupabase } from "../../../../lib/supabase/server.js";
-import { issueApiToken } from "../auth/api-token.js";
+import { AGENT_SCOPES, issueApiToken } from "../auth/api-token.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const principalOf = (value) => (typeof value === "string" && UUID.test(value) ? value.toLowerCase() : null);
 const MAX_BODY_BYTES = 4096;
-/** The kinds this page may issue and list (phase 2 §3.2); `bot` tokens are not issued here. */
-export const MANAGED_KINDS = Object.freeze(['clipper', 'ima_connector']);
+/** The kinds this handler may issue and list (phase 2 §3.2; `agent` since the agent gateway); `bot` tokens are not issued here. */
+export const MANAGED_KINDS = Object.freeze(['clipper', 'ima_connector', 'agent']);
 const kindOf = (value) => (value === undefined || value === null ? 'clipper' : MANAGED_KINDS.includes(value) ? value : null);
 
 function json(data, status = 200) {
@@ -50,9 +53,17 @@ export function clipperAppUrl(request, env = process.env) {
   try { return new URL(request.url).origin; } catch { return ""; }
 }
 
+/** Scopes + expiry for an agent token from the POST body, or null when anything about them is off. */
+function agentIssueOptions(body) {
+  const { scopes, expires_in_days: days } = body;
+  if (!Array.isArray(scopes) || scopes.length < 1 || scopes.length > 16 || !scopes.every((scope) => AGENT_SCOPES.includes(scope))) return null;
+  if (!Number.isInteger(days) || days < 1 || days > 90) return null;
+  return { scopes: [...new Set(scopes)], expiresInSeconds: days * 86400 };
+}
+
 const defaultResolveUser = (request) => resolveAuthorizedUser(request, { integrationToken: null, checkSession: true });
 
-export function createClipperTokensHandler({ resolveUser = defaultResolveUser, getSessionDb = getServerSupabase, env = () => process.env } = {}) {
+export function createClipperTokensHandler({ resolveUser = defaultResolveUser, getSessionDb = getServerSupabase, env = () => process.env, now = () => Date.now() } = {}) {
   async function gate(request, mutation) {
     let identity;
     try { identity = await resolveUser(request); } catch { return { error: failure("UNAUTHORIZED", 401) }; }
@@ -65,18 +76,34 @@ export function createClipperTokensHandler({ resolveUser = defaultResolveUser, g
     return { user };
   }
 
+  // Gateway calls per agent token in the last 7 days (own rows through RLS; a count that fails is null, never an error).
+  async function callsLast7Days(db, user, tokenId) {
+    try {
+      const since = new Date(now() - 7 * 86400000).toISOString();
+      const { count, error } = await db.from("agent_call_log").select("id", { count: "exact", head: true }).eq("user_id", user).eq("token_id", tokenId).gte("created_at", since);
+      return error || !Number.isSafeInteger(count) ? null : count;
+    } catch {
+      return null;
+    }
+  }
+
   async function list(db, user, kind) {
+    // Only agent tokens read scopes / expires_at: the other kinds keep their exact query and shape.
+    const isAgent = kind === "agent";
     const { data, error } = await db
       .from("api_tokens")
-      .select("id, kind, name, label, created_at, last_used_at")
+      .select(isAgent ? "id, kind, name, label, created_at, last_used_at, scopes, expires_at" : "id, kind, name, label, created_at, last_used_at")
       .eq("user_id", user)
       .eq("kind", kind)
       .is("revoked_at", null)
       .order("created_at", { ascending: false });
     if (error) throw error;
-    return (data ?? []).map((row) => ({
+    const rows = (data ?? []).map((row) => ({
       id: row.id, kind: row.kind, label: row.label ?? row.name ?? null, created_at: row.created_at, last_used_at: row.last_used_at ?? null,
+      ...(isAgent ? { scopes: Array.isArray(row.scopes) ? row.scopes : [], expires_at: row.expires_at ?? null } : {}),
     }));
+    if (!isAgent) return rows;
+    return Promise.all(rows.map(async (row) => ({ ...row, calls_7d: await callsLast7Days(db, user, row.id) })));
   }
 
   return {
@@ -100,13 +127,21 @@ export function createClipperTokensHandler({ resolveUser = defaultResolveUser, g
       if (!body || (body.label !== undefined && body.label !== null && typeof body.label !== "string")) return failure("INVALID_INPUT", 400);
       const kind = kindOf(body.kind);
       if (!kind) return failure("INVALID_INPUT", 400);
+      let options;
+      if (kind === "agent") {
+        options = agentIssueOptions(body);
+        if (!options) return failure("INVALID_INPUT", 400);
+      } else if (body.scopes !== undefined || body.expires_in_days !== undefined) {
+        return failure("INVALID_INPUT", 400);
+      }
       const label = typeof body.label === "string" ? body.label.trim().slice(0, 80) || null : null;
       let issued;
-      try { issued = await issueApiToken(await getSessionDb(), kind, label); } catch { return failure("TEMPORARILY_UNAVAILABLE", 503); }
+      try { issued = await issueApiToken(await getSessionDb(), kind, label, options); } catch { return failure("TEMPORARILY_UNAVAILABLE", 503); }
       if (!issued.ok) return failure(issued.code, issued.code === "TOKEN_LIMIT" ? 409 : 503);
       // The only place the plaintext ever leaves the server.
       return json({ ok: true, principal: user, app_url: clipperAppUrl(request, env()),
-        issued: { id: issued.id, kind: issued.kind, label: issued.label, created_at: issued.createdAt, token: issued.token } });
+        issued: { id: issued.id, kind: issued.kind, label: issued.label, created_at: issued.createdAt, token: issued.token,
+          ...(kind === "agent" ? { scopes: issued.scopes, expires_at: issued.expiresAt } : {}) } });
     },
     DELETE: async (request) => {
       const { user, error } = await gate(request, true);
