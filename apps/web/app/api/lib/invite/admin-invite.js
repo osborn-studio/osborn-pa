@@ -7,16 +7,22 @@
 //                                  already exists and GoTrue refuses to re-invite (confirmed address), a password
 //                                  recovery link to /auth/reset?stage=set instead (delivery: 'recovery')
 //   POST {action:'revoke', id}   → admin_invite_revoke (no email)
+//   POST {action:'temporary_password', id} → W1 (docs/superpowers/specs/2026-10-23-admin-temp-password-design.md):
+//                                  begin RPC → Auth Admin updateUserById (14-char one-time password, email_confirm,
+//                                  app_metadata.password_change_required) → read-back → issued RPC (invite accepted +
+//                                  audit). The plaintext password is returned exactly once in this response and is
+//                                  never stored, logged or audited.
 // The invite row is written first, so a failed email leaves a pending invite the admin can resend.
 // Responses carry invite rows only: never the action link, provider error text or other users' data.
 import { authCallbackUrl } from '../../../../lib/auth/redirects.js';
 import { FEATURE_CATALOGUE, PHASE1_INVITE_GRANTS, normalizeInviteGrants } from './grants.js';
 import { ownerAdmin } from '../auth/integration-auth.js';
 import { assertSameOrigin, fail, failure, readJson, reply } from './http.js';
+import { generateTemporaryPassword, passwordCheck } from './temp-password.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const REFUSAL_STATUS = { INVITE_EXISTS: 409, INVITE_EMAIL_EXISTS: 409, INVITE_ACCEPTED: 409, INVITE_REVOKED: 409, NOT_FOUND: 404 };
+const REFUSAL_STATUS = { INVITE_EXISTS: 409, INVITE_EMAIL_EXISTS: 409, INVITE_ACCEPTED: 409, INVITE_REVOKED: 409, INVITE_NO_ACCOUNT: 409, NOT_FOUND: 404 };
 export const INVITE_REDIRECT_NEXT = '/auth/set-password';
 export const RECOVERY_REDIRECT_NEXT = '/auth/reset?stage=set';
 
@@ -52,6 +58,33 @@ async function sendInvite(sb, request, invite) {
     } catch { /* same */ }
   }
   return reply({ ok: false, code: 'INVITE_EMAIL_FAILED', invite: row }, 502);
+}
+
+// Temporary password (W1 §3.3). Anything uncertain about the GoTrue write is TEMP_PASSWORD_FAILED (502); a read-back
+// that shows another fingerprint means a concurrent issue overwrote this password (409). In both cases, and when
+// the issued step fails, the password is not returned: the admin retries and the next password replaces this one.
+async function issueTemporaryPassword(sb, actor, id) {
+  const begin = await rpc(sb, 'admin_invite_password_begin', { p_actor: actor, p_invite: id });
+  const userId = begin.user_id;
+  if (typeof userId !== 'string' || !UUID.test(userId)) throw fail('INVITE_UNAVAILABLE', 503);
+  if (userId === actor) throw fail('SELF_TARGET', 409);
+  const password = generateTemporaryPassword();
+  const check = passwordCheck(password);
+  try {
+    const { error } = await sb.auth.admin.updateUserById(userId, {
+      password,
+      email_confirm: true,
+      app_metadata: { password_change_required: true, temp_password_check: check },
+    });
+    if (error) throw new Error('update');
+    const read = await sb.auth.admin.getUserById(userId);
+    if (read?.error || !read?.data?.user) throw new Error('readback');
+    if (read.data.user.app_metadata?.temp_password_check !== check) throw fail('TEMP_PASSWORD_SUPERSEDED', 409);
+  } catch (e) {
+    throw e?.status ? e : fail('TEMP_PASSWORD_FAILED', 502);
+  }
+  const issued = await rpc(sb, 'admin_invite_password_issued', { p_actor: actor, p_invite: id });
+  return { invite: issued.invite, password };
 }
 
 /**
@@ -91,7 +124,11 @@ export function createAdminInviteHandlers({ adminGate = inviteAdminGate, supabas
         if (!input || typeof input !== 'object' || Array.isArray(input)) throw fail('INVALID_INPUT', 422);
         const sb = await supabase();
         if (input.action !== undefined) {
-          if (!['resend', 'revoke'].includes(input.action) || !UUID.test(String(input.id || ''))) throw fail('INVALID_INPUT', 422);
+          if (!['resend', 'revoke', 'temporary_password'].includes(input.action) || !UUID.test(String(input.id || ''))) throw fail('INVALID_INPUT', 422);
+          if (input.action === 'temporary_password') {
+            const { invite, password } = await issueTemporaryPassword(sb, actor, input.id);
+            return reply({ ok: true, invite, temporary_password: password, must_change: true });
+          }
           const data = await rpc(sb, `admin_invite_${input.action}`, { p_actor: actor, p_invite: input.id });
           return input.action === 'resend' ? sendInvite(sb, request, data.invite) : reply({ ok: true, invite: data.invite });
         }
