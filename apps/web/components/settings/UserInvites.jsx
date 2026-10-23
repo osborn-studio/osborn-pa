@@ -19,6 +19,10 @@ const MESSAGE = {
   NOT_FOUND: '邀请不存在',
   SESSION_REQUIRED: '登录已失效，请重新登录',
   ADMIN_REQUIRED: '仅管理员可以管理邀请',
+  INVITE_NO_ACCOUNT: '对方还没有账号（邀请邮件尚未创建账号），无法设临时密码；请先重发邀请',
+  SELF_TARGET: '不能给自己设临时密码',
+  TEMP_PASSWORD_FAILED: '临时密码没有设置成功，请重试',
+  TEMP_PASSWORD_SUPERSEDED: '临时密码被另一次操作覆盖，请重试',
 };
 const explain = code => MESSAGE[code] || '操作失败，请稍后重试';
 const when = iso => (iso ? new Date(iso).toLocaleString() : '—');
@@ -41,6 +45,9 @@ export default function UserInvites() {
   const [grants, setGrants] = useState(() => new Set(PHASE1_INVITE_GRANTS));
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null); // { ok, text }
+  // W1: the one-time temporary password, shown once. Held only in this state: closing the dialog drops it.
+  const [reveal, setReveal] = useState(null); // { email, password }
+  const [copied, setCopied] = useState(false);
 
   const load = async () => {
     const body = await call({ method: 'GET' });
@@ -65,6 +72,21 @@ export default function UserInvites() {
     if (!email.trim() || busy) return;
     if (await post({ email: email.trim(), grants: catalogue.filter(g => grants.has(g)) }, '邀请已发送')) setEmail('');
   };
+  const issuePassword = async inv => {
+    if (busy) return;
+    if (typeof window !== 'undefined' && typeof window.confirm === 'function'
+      && !window.confirm(`为 ${inv.email} 设置临时密码？对方当前的密码会立即失效，对方登录后必须先改密码。`)) return;
+    setBusy(true); setNotice(null); setReveal(null); setCopied(false);
+    const body = await call({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'temporary_password', id: inv.id }) });
+    if (body.ok && typeof body.temporary_password === 'string') setReveal({ email: inv.email, password: body.temporary_password });
+    else setNotice({ ok: false, text: explain(body.code) });
+    await load();
+    setBusy(false);
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(reveal.password); setCopied(true); } catch { setCopied(false); }
+  };
+  const closeReveal = () => { setReveal(null); setCopied(false); };
   const toggle = g => setGrants(prev => { const next = new Set(prev); if (next.has(g)) next.delete(g); else next.add(g); return next; });
   const revoke = inv => {
     if (typeof window !== 'undefined' && typeof window.confirm === 'function' && !window.confirm(`撤销发给 ${inv.email} 的邀请？`)) return;
@@ -95,6 +117,18 @@ export default function UserInvites() {
         <button type="submit" disabled={busy || !email.trim()} style={{ marginTop: 6 }}>{busy ? '处理中…' : '发送邀请'}</button>
       </form>
 
+      {reveal && (
+        <div role="dialog" aria-label="临时密码" data-temp-password style={{ ...card, borderColor: 'var(--primary)' }}>
+          <p style={{ margin: '0 0 6px', fontSize: 13 }}>已为 <strong style={{ wordBreak: 'break-all' }}>{reveal.email}</strong> 设置临时密码（只显示这一次，关闭后无法再次查看）：</p>
+          <p style={{ margin: '0 0 8px' }}><code data-temp-password-value style={{ fontSize: 18, letterSpacing: 1, userSelect: 'all' }}>{reveal.password}</code></p>
+          <p style={muted}>请通过安全渠道单独交给对方。对方用它登录后会被要求立刻设置自己的新密码；设好之前其他功能不可用。</p>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" data-action="copy-temp-password" onClick={copy}>{copied ? '已复制' : '复制'}</button>
+            <button type="button" data-action="close-temp-password" onClick={closeReveal}>关闭</button>
+          </div>
+        </div>
+      )}
+
       {notice && <p role="status" style={{ fontSize: 13, color: notice.ok ? 'var(--primary)' : 'var(--danger, #e57373)' }}>{notice.text}</p>}
 
       <section style={card} aria-label="邀请列表">
@@ -111,6 +145,11 @@ export default function UserInvites() {
                   邀请于 {when(inv.invited_at)} · {inv.status === 'accepted' ? `接受于 ${when(inv.accepted_at)}` : `有效至 ${when(inv.expires_at)}`}
                 </div>
                 <div style={{ ...muted, wordBreak: 'break-word' }}>{(inv.grants || []).join(', ') || '无功能'}</div>
+                {['created', 'expired', 'accepted'].includes(inv.status) && (
+                  <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+                    <button type="button" data-action="temp-password" disabled={busy} onClick={() => issuePassword(inv)}>设临时密码</button>
+                  </div>
+                )}
                 {['pending', 'created', 'expired'].includes(inv.status) && (
                   <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
                     <button type="button" data-action="resend" disabled={busy} onClick={() => post({ action: 'resend', id: inv.id }, '邀请已重发')}>重发</button>

@@ -101,6 +101,11 @@ credential/destination changes, settings controls, strict acknowledgements,
 concurrent records/retries, and lost acknowledgements/removal failures.
 `npm run test:clipper-integrity` checks resource parity and script format;
 `npm run check:contracts` checks generator/output consistency.
+The Safari remote bundle (`apps/web/public/clipper-safari/`) shares the extension's
+extraction and Markdown code (generated from one source by the same exporter);
+`npm run test:clipper-bundle` loads it in JSDOM the way the Safari thin shell does,
+and `apps/clipper-chrome/content-parity.test.mjs` checks the extension response shape
+and Markdown parity with the bundle.
 
 These tests require the repository's existing `jsdom` development dependency.
 In the isolated recovery worktree, dependencies were read from the existing

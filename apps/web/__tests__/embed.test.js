@@ -32,6 +32,25 @@ describe("embedText", () => {
     expect(Number.isInteger(usage.rows[0].latency_ms)).toBe(true);
   });
 
+  it("reserves under the same id it records as usage.call_id, so the spend reconciler can join them (W4)", async () => {
+    const { __setSpendGateForTests } = await import("../app/api/lib/llm/admission.js");
+    const { unlimitedSpendGate } = await import("./setup/spend-double.js");
+    const reserved = [];
+    __setSpendGateForTests({ reserve: async args => { reserved.push(args); return { reservationId: "r", remaining: 1, db: "db" }; }, settle: async () => {}, release: async () => {} });
+    try {
+      const usage = recorder();
+      await embedText("x", { apiKey: "k", fetch: response([{ index: 0, embedding: vec() }]), usage, userId: "10000000-0000-4000-8000-00000000000a" });
+      expect(reserved).toHaveLength(1);
+      expect(reserved[0]).toMatchObject({ meter: "embedding", attemptNo: 1 });
+      expect(usage.rows[0].attempt).toBe(0);
+      expect(usage.rows[0].call_id).toBe(reserved[0].requestId);
+      // failed attempts keep the same pairing
+      const failed = recorder();
+      await embedText("x", { apiKey: "k", fetch: vi.fn().mockResolvedValue({ ok: false, status: 500 }), usage: failed, userId: "10000000-0000-4000-8000-00000000000a" });
+      expect(failed.rows[0].call_id).toBe(reserved[1].requestId);
+    } finally { __setSpendGateForTests(unlimitedSpendGate()); }
+  });
+
   it("uses the OpenAI key from the provider registry by default", async () => {
     const before = process.env.OPENAI_API_KEY;
     process.env.OPENAI_API_KEY = "registry-key";

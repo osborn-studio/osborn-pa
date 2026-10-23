@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { normalizeCaptureUrl, URL_NORMALIZATION_VERSION } from './capture-contract.js';
 import { extractContent, isInternalUrl } from './extract.js';
+import { tagResult } from './save-receipt.js';
 
 // Legacy-channel canonical import (knowledge loop item 1, 2026-10-06). Telegram, clipper and
 // other legacy-channel saves that carry a body land through the service-only
@@ -163,7 +164,10 @@ async function finish(db, userId, data, article, payload) {
       existing = null;
     }
   }
-  return { result: legacyResult(data, article, payload, existing) };
+  // When the duplicate row could not be read, legacyResult fills source_url/external_id from the request.
+  const fallback = data.status !== 'queued' && !existing;
+  return { result: tagResult(legacyResult(data, article, payload, existing), 'channel_import',
+    fallback ? { source_url_fallback: true, external_id_fallback: true } : {}) };
 }
 
 // The existing /api/knowledge-save response contract (services/knowledge-save.js), so current

@@ -43,8 +43,11 @@ async function callEmbeddings(inputs, opts = {}) {
   const fetchFn = opts.fetch || fetch;
   const usage = opts.usage || usageRecorder();
   const started = Date.now();
+  // One id for the reservation (request_id, attempt_no 1) and the usage row (call_id, attempt 0): the spend
+  // reconciler (llm_spend_reconcile) joins them on exactly this pair, as it does for client.js complete().
+  const callId = randomUUID();
   const record = (ok, errorClass, inputTokens = null, responseModel = null) => usage.add({
-    call_id: randomUUID(), attempt: 0, task: "embed", config_version: 0, provider_id: "openai", model: EMBEDDING_MODEL,
+    call_id: callId, attempt: 0, task: "embed", config_version: 0, provider_id: "openai", model: EMBEDDING_MODEL,
     response_model: responseModel, ok, error_class: ok ? null : errorClass, input_tokens: inputTokens,
     output_tokens: inputTokens == null ? null : 0, unit_price_input: EMBEDDING_PRICE.input, unit_price_output: EMBEDDING_PRICE.output,
     price_version: EMBEDDING_PRICE.version,
@@ -57,7 +60,7 @@ async function callEmbeddings(inputs, opts = {}) {
   let spend;
   try {
     spend = await admitAttempt({
-      userId: opts.userId, meter: "embedding", requestId: randomUUID(), attemptNo: 1, signal: opts.signal, timeoutMs: opts.timeoutMs || DEFAULT_TIMEOUT_MS,
+      userId: opts.userId, meter: "embedding", requestId: callId, attemptNo: 1, signal: opts.signal, timeoutMs: opts.timeoutMs || DEFAULT_TIMEOUT_MS,
       bound: upperBoundMicroCny({ inputTokens: inputTokenUpperBound(inputs.map((content) => ({ content }))), maxOutputTokens: 0,
         priceInMicroPerMillion: EMBEDDING_PRICE.input, priceOutMicroPerMillion: EMBEDDING_PRICE.output }),
     });

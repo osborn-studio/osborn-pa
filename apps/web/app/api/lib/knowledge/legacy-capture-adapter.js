@@ -3,6 +3,7 @@ import { parseCapture } from './capture-contract.js';
 import { readCaptureEpoch } from './capture-store.js';
 import { knowledgeCaptureEnabled } from './capture-rollout.js';
 import { isInternalUrl } from './extract.js';
+import { tagResult } from './save-receipt.js';
 
 export function legacyCanonicalIngestEnabled(userId, env = process.env) {
   if (!userId) return false;
@@ -61,7 +62,7 @@ export async function saveLegacyCapture(payload, { db, userId, now = () => new D
     if (data?.ok !== true || !STATUSES.has(data.status) || !data.canonical?.content_item_id || !data.canonical?.id) {
       return { error: 'CAPTURE_UNAVAILABLE', code: 'CAPTURE_UNAVAILABLE', statusCode: 503 };
     }
-    return { result: data };
+    return { result: tagResult(data, 'legacy_capture') };
   } catch (error) {
     if (['INVALID_CAPTURE', 'CAPTURE_TOO_LARGE'].includes(error?.code)) {
       return { error: error.code, code: error.code, statusCode: error.status || 400 };
