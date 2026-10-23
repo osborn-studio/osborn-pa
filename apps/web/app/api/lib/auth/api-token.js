@@ -138,3 +138,19 @@ export async function brainWorkerPrincipalsRegistered(db) {
   if (data.ok !== true || !Number.isSafeInteger(Number(data.count)) || Number(data.count) < 0) return { ok: false, code: 'TOKEN_RESOLVE_FAILED' };
   return { ok: true, registered: Number(data.count) > 0 };
 }
+
+/**
+ * The label of one of the user's own tokens, for pa.whoami (agent gateway spec §4). Scoped by user as well as id so a stale or
+ * forged id can never read another user's row. Best effort by contract: any problem is `null`.
+ * @returns {Promise<string|null>}
+ */
+export async function getApiTokenLabel(db, { userId, tokenId }) {
+  if (!isUuid(userId) || !isUuid(tokenId) || !db || typeof db.from !== 'function') return null;
+  try {
+    const { data } = (await db.from('api_tokens').select('label, name').eq('id', tokenId).eq('user_id', userId).maybeSingle()) ?? {};
+    const label = data?.label ?? data?.name ?? null;
+    return typeof label === 'string' ? label.slice(0, 80) : null;
+  } catch {
+    return null;
+  }
+}

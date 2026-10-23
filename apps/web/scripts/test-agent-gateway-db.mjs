@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// OSBORN PA Agent Gateway, package G-a (credentials + migration) PostgreSQL gates
+// OSBORN PA Agent Gateway, packages G-a (credentials + migration) and G-b (gateway core, section 4.7) PostgreSQL gates
 // (docs/superpowers/specs/2026-10-23-pa-agent-gateway-mcp-design.md §3.1, §3.5, §4.2, §8, §9 G-a row) for
 // supabase/migrations/20261023130000_agent_gateway.sql:
 //   node apps/web/scripts/test-agent-gateway-db.mjs
@@ -11,6 +11,8 @@
 // same key blocks then replays, mismatch, no pending residue, 7-day window); agent_capture (retry replays the first response,
 // 8192-char URL); goal create/update/complete/place and event move (parity with the JS services, STALE_UPDATE, NOT_FOUND,
 // timezone validation, DST); rate buckets (fixed windows, fail closed); call log; erase (plan rows, hold fencing).
+// G-b (4.7): resolveAgentPrincipal + invokeTool with the real services over PostgREST: every write tool's RPC parameters,
+// the write-free goals.list virtual rollover, calendar links, STALE_UPDATE, isolation, knowledge.save replay, quota, audit.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -687,6 +689,91 @@ try {
     ok(!listed.error && listed.data.length >= 1 && listed.data.every(r => Array.isArray(r.scopes) && typeof r.expires_at === 'string'), 'the settings page can read its own agent rows (scopes, expires_at) through RLS');
     const logRows = await sessionClient.from('agent_call_log').select('id', { count: 'exact', head: true }).eq('user_id', U);
     ok(!logRows.error && Number.isInteger(logRows.count), 'and count its own call-log rows (head count, as the settings handler does)');
+
+    // 4.7 package G-b: the gateway itself (resolveAgentPrincipal -> invokeTool -> the real services and RPCs) over PostgREST.
+    // Mocked unit tests cannot see a wrong RPC parameter name or a service query the real schema rejects; this can.
+    const { resolveAgentPrincipal } = await import('../app/api/lib/agent-gateway/principal.js');
+    const { invokeTool } = await import('../app/api/lib/agent-gateway/invoke.js');
+    for (const feature of ['life_completion', 'knowledge_reader', 'knowledge_capture']) {
+      db.sql(`INSERT INTO public.feature_grant(user_id, feature) VALUES (${q(U)}, ${q(feature)}) ON CONFLICT DO NOTHING`);
+    }
+    const pending = [];
+    const principalOf = token => resolveAgentPrincipal(new Request('https://pa.local/api/mcp', { headers: { authorization: `Bearer ${token}` } }));
+    const callTool = (principal, name, args) => invokeTool(principal, name, args, { schedule: fn => { pending.push(fn()); } });
+    const pU = await principalOf(tU.token), pV = await principalOf(tV.token);
+    eq([pU.ok, pU.userId, pU.tokenId, pU.scopes.length], [true, U, tU.id, 4], 'gateway: a live agent token resolves to its user over PostgREST');
+    eq((await principalOf(clip.token)).status, 401, 'gateway: a clipper token is 401');
+    eq((await principalOf(randomBytes(32).toString('base64url'))).status, 401, 'gateway: an unknown token is 401');
+    eq((await callTool(pU, 'pa.whoami', {})).result.user_id, U, 'gateway: whoami');
+    // goals: create (idempotent), list is write-free and shows the virtual rollover
+    const gk = `gw-${tag()}`;
+    const gc = await callTool(pU, 'pa.goals.create', { text: 'Gateway goal', horizon: 'tomorrow', note: 'n', idempotency_key: gk });
+    eq([gc.ok, gc.result.goal.stored_horizon, gc.result.goal.status], [true, 'tomorrow', 'todo'], 'gateway: goals.create over PostgREST');
+    const gc2 = await callTool(pU, 'pa.goals.create', { text: 'Gateway goal', horizon: 'tomorrow', note: 'n', idempotency_key: gk });
+    eq(gc2.result.goal.id, gc.result.goal.id, 'gateway: the same idempotency_key replays the first goal');
+    eq(count(`SELECT count(*) FROM public.goals WHERE user_id = ${q(U)} AND title = 'Gateway goal'`), 1, 'and creates exactly one row');
+    eq((await callTool(pU, 'pa.goals.create', { text: 'Gateway goal', horizon: 'today', idempotency_key: gk })).code, 'IDEMPOTENCY_MISMATCH', 'a changed request under the same key is IDEMPOTENCY_MISMATCH (409)');
+    const gid = gc.result.goal.id;
+    // (the updated_at trigger would reset the date; replica mode skips it so the goal looks untouched for three days)
+    db.sql(`SET session_replication_role = replica; UPDATE public.goals SET updated_at = now() - interval '3 days' WHERE id = ${q(gid)}`);
+    const goalBefore = goalRow(gid);
+    const gl = await callTool(pU, 'pa.goals.list', {});
+    const listedGoal = gl.result.goals.find(g => g.id === gid);
+    eq([gl.ok, listedGoal.stored_horizon, listedGoal.effective_horizon], [true, 'tomorrow', 'today'], 'gateway: goals.list reports the overdue tomorrow goal as effectively today');
+    eq(goalRow(gid), goalBefore, 'and the stored row is byte-identical afterwards (a read-only token does not roll goals over)');
+    const pr = await callTool(pU, 'pa.priorities.today', { limit: 5 });
+    ok(pr.result.priorities.some(p => p.goal_id === gid && p.horizon === 'today'), 'gateway: priorities.today ranks it on its effective horizon');
+    eq(goalRow(gid), goalBefore, 'and still writes nothing');
+    // calendar
+    const gp = await callTool(pU, 'pa.schedule.place', { goal_id: gid, date: '2026-11-13', time_start: '09:00', time_end: '10:00', timezone: 'Asia/Hong_Kong', idempotency_key: `gw-p-${tag()}` });
+    eq([gp.ok, gp.result.event.time_start, gp.result.event.goal_id ?? gp.result.goal_id], [true, '09:00', gid], 'gateway: schedule.place over PostgREST');
+    const sl = await callTool(pU, 'pa.schedule.list', { from: '2026-11-13', to: '2026-11-14' });
+    eq(sl.result.events.map(e => [e.id, e.goal_id]), [[gp.result.event.id, gid]], 'gateway: schedule.list returns the event with its goal link');
+    const gm = await callTool(pU, 'pa.schedule.move', { event_id: gp.result.event.id, if_unmodified_since: gp.result.event.updated_at, date: '2026-11-16', idempotency_key: `gw-m-${tag()}` });
+    eq([gm.ok, gm.result.event.date, gm.result.event.time_start], [true, '2026-11-16', '09:00'], 'gateway: schedule.move keeps the local time (the echoed updated_at keeps its microseconds)');
+    eq((await callTool(pU, 'pa.schedule.move', { event_id: gp.result.event.id, if_unmodified_since: gp.result.event.updated_at, date: '2026-11-17', idempotency_key: `gw-m-${tag()}` })).code, 'STALE_UPDATE', 'gateway: a stale event move is STALE_UPDATE');
+    // goal updates and completion
+    const gu = await callTool(pU, 'pa.goals.update', { goal_id: gid, if_unmodified_since: goalRow(gid).updated_at.replace(' ', 'T'), status: 'in_progress', idempotency_key: `gw-u-${tag()}` });
+    eq([gu.ok, gu.result.goal.status], [true, 'in_progress'], 'gateway: goals.update with the exact updated_at string');
+    eq((await callTool(pU, 'pa.goals.update', { goal_id: gid, if_unmodified_since: gc.result.goal.updated_at, text: 'x', idempotency_key: `gw-u-${tag()}` })).code, 'STALE_UPDATE', 'gateway: a stale goal update is STALE_UPDATE');
+    eq((await callTool(pU, 'pa.goals.update', { goal_id: gid, if_unmodified_since: gu.result.goal.updated_at, done: true, idempotency_key: `gw-u-${tag()}` })).code, 'INVALID_INPUT', 'gateway: done is refused by the schema, not forwarded');
+    const gd = await callTool(pU, 'pa.goals.complete', { goal_id: gid, done: true, if_unmodified_since: gu.result.goal.updated_at, idempotency_key: `gw-c-${tag()}` });
+    eq([gd.ok, gd.result.goal.done, gd.result.synced_events], [true, true, 1], 'gateway: goals.complete over PostgREST syncs the linked event');
+    ok(!(await callTool(pU, 'pa.priorities.today', {})).result.priorities.some(p => p.goal_id === gid), 'gateway: a completed goal leaves the priorities');
+    const gr = await callTool(pU, 'pa.goals.complete', { goal_id: gid, done: false, if_unmodified_since: gd.result.goal.updated_at, idempotency_key: `gw-c-${tag()}` });
+    eq([gr.ok, gr.result.goal.done, gr.result.goal.status], [true, false, 'in_progress'], 'gateway: reopening restores the work status');
+    // isolation: V (no grants yet) is refused; with grants V still cannot see or touch U's rows
+    eq((await callTool(pV, 'pa.goals.list', {})).code, 'FEATURE_NOT_GRANTED', 'gateway: a user without the grant gets FEATURE_NOT_GRANTED');
+    db.sql(`INSERT INTO public.feature_grant(user_id, feature) VALUES (${q(V)}, 'life_completion') ON CONFLICT DO NOTHING`);
+    const feature = await import('../app/api/lib/auth/feature-grant.js');
+    feature.__resetFeatureCache();
+    eq((await callTool(pV, 'pa.goals.list', { include_done: true, include_archived: true })).result.goals.some(g => g.id === gid), false, 'gateway: V does not see U\'s goals');
+    eq((await callTool(pV, 'pa.goals.update', { goal_id: gid, if_unmodified_since: gr.result.goal.updated_at, text: 'hijack', idempotency_key: `gw-x-${tag()}` })).code, 'NOT_FOUND', 'gateway: V cannot update U\'s goal');
+    eq((await callTool(pV, 'pa.schedule.list', { from: '2026-11-13', to: '2026-11-20' })).result.events, [], 'gateway: V does not see U\'s events');
+    eq((await callTool(pU, 'pa.knowledge.search', { q: 'zzzz-no-such-term' })).result, { _notice: (await callTool(pU, 'pa.whoami', {})).result._notice, hits: [], mode: 'lexical', truncated: false }, 'gateway: lexical search over PostgREST (empty result)');
+    // knowledge.save: canonical RPC, replay of the first response, genuine duplicate under a new key
+    const sk = `gw-s-${tag()}`;
+    const saveUrl = `https://synthetic.test/gateway/${tag()}`;
+    const sv = await callTool(pU, 'pa.knowledge.save', { type: 'url', content: saveUrl, title: 'Gateway page', idempotency_key: sk });
+    eq([sv.ok, sv.result.status, sv.result.title, sv.result.canonical_url], [true, 'queued', 'Gateway page', saveUrl], 'gateway: knowledge.save over PostgREST (canonical RPC, agent channel)');
+    await sleep(1100);
+    eq((await callTool(pU, 'pa.knowledge.save', { type: 'url', content: saveUrl, title: 'Gateway page', idempotency_key: sk })).result, sv.result, 'gateway: a retry replays the first response');
+    eq((await callTool(pU, 'pa.knowledge.save', { type: 'url', content: saveUrl, title: 'Gateway page', idempotency_key: `${sk}-2` })).result.status, 'duplicate', 'gateway: the same URL under a new key is a genuine duplicate');
+    eq((await callTool(pU, 'pa.knowledge.save', { type: 'url', content: 'http://localhost/admin', idempotency_key: `${sk}-3` })).code, 'INVALID_INPUT', 'gateway: an internal URL is refused');
+    // quota: the per-user write window is 30 per minute; the refused call writes nothing and says when to retry
+    let limited = null; const goalsBefore = count(`SELECT count(*) FROM public.goals WHERE user_id = ${q(U)}`); let made = 0;
+    for (let i = 0; i < 70 && !limited; i += 1) {
+      const r = await callTool(pU, 'pa.goals.create', { text: `Quota ${i}`, idempotency_key: `gw-q-${tag()}-${i}` });
+      if (r.ok) made += 1; else limited = r;
+    }
+    ok(limited && limited.code === 'RATE_LIMITED' && limited.status === 429 && limited.retry_after_s >= 1 && limited.retry_after_s <= 60, 'gateway: the write quota is enforced with retry_after_s');
+    eq(count(`SELECT count(*) FROM public.goals WHERE user_id = ${q(U)}`), goalsBefore + made, 'and the refused call created nothing');
+    // audit: content-free rows, one per call, written through after() (run inline here)
+    await Promise.all(pending.splice(0));
+    const logged = db.json(`SELECT coalesce(jsonb_agg(DISTINCT tool), '[]') FROM public.agent_call_log WHERE user_id = ${q(U)} AND token_id = ${q(tU.id)}`);
+    ok(['pa.whoami', 'pa.goals.create', 'pa.goals.list', 'pa.priorities.today', 'pa.schedule.place', 'pa.schedule.list', 'pa.schedule.move', 'pa.goals.update', 'pa.goals.complete', 'pa.knowledge.search', 'pa.knowledge.save'].every(t => logged.includes(t)), 'gateway: every tool call was audited');
+    ok(count(`SELECT count(*) FROM public.agent_call_log WHERE user_id = ${q(U)} AND code = 'RATE_LIMITED' AND ok = false`) >= 1, 'including the refusal and its code');
+    eq(count(`SELECT count(*) FROM public.agent_rate_bucket WHERE user_id = ${q(U)} AND tool_class IN ('read','write','search_day')`) >= 3, true, 'and the three quota classes have buckets');
   } finally { await supabase.stop(); }
 
   // ── 5. deletion fence, idempotent re-application, rollback ────────────────────────────────────────────────────────────
@@ -739,7 +826,7 @@ try {
   eq(issue(A, 'agent', 'after re-apply', ['life:read'], 3600).ok, true, 'the migration applies again after a rollback (and the rollback is re-runnable)');
   eq(db.sql(`SELECT count(*) FROM account_erase_private.wrapped w WHERE NOT account_erase_private.wrapped_pair_ok(w.public_fn)`), '0', 'wrapper pairs validate after re-application');
 
-  console.log(`PASS: agent gateway G-a ${passed} checks — credentials (kind, scopes CHECK, expiry, limit, resolve, revoke, non-agent kinds unchanged), grants for every new signature, RLS and column grants, owner mismatch, idempotency (replay, mismatch, no residue, 7-day window, concurrency), capture, goals, completion, placement, moves (DST), rate buckets, call log, JS parity, deletion fence, idempotent apply and rollback`);
+  console.log(`PASS: agent gateway G-a + G-b ${passed} checks — gateway end to end over PostgREST (tools, rollover without writes, quota, audit), credentials (kind, scopes CHECK, expiry, limit, resolve, revoke, non-agent kinds unchanged), grants for every new signature, RLS and column grants, owner mismatch, idempotency (replay, mismatch, no residue, 7-day window, concurrency), capture, goals, completion, placement, moves (DST), rate buckets, call log, JS parity, deletion fence, idempotent apply and rollback`);
 } finally {
   db.drop();
 }
