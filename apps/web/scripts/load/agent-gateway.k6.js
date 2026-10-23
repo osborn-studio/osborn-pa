@@ -2,7 +2,7 @@
 // Target: /api/mcp (tools/call) on the STAGING deployment (own Supabase project + Vercel preview). Never point it at production.
 //
 //   k6 run -e BASE_URL=https://<preview>.vercel.app -e TOKENS_FILE=tokens.json -e STORM_TOKENS_FILE=storm-tokens.json \
-//          [-e LEVELS=10,20,40,80,160,200,320,640] [-e LEVEL_SECONDS=180] [-e SUMMARY_OUT=summary.json] apps/web/scripts/load/agent-gateway.k6.js
+//          -e RUN_ID=<unique per run> [-e LEVELS=10,20,40,80,160,200,320,640] [-e LEVEL_SECONDS=180] [-e SUMMARY_OUT=summary.json] apps/web/scripts/load/agent-gateway.k6.js
 //
 // Inputs (see README.md): TOKENS_FILE = JSON array of { "token": "<agent token>" }, one per synthetic user, at least max(LEVELS) entries,
 // each user with the four scopes and the life_completion / knowledge_reader / knowledge_capture grants; STORM_TOKENS_FILE = a separate
@@ -35,7 +35,9 @@ const RAMP_SECONDS = parseInt(__ENV.RAMP_SECONDS || '10', 10);
 const STORM_USERS = parseInt(__ENV.STORM_USERS || '10', 10);
 const READ_RATE_PER_USER = 1.0; // calls per second, spec §8.5
 const WRITE_RATE_PER_USER = 0.4;
-const RUN_ID = __ENV.RUN_ID || `${Date.now().toString(36)}`;
+// RUN_ID is required: k6 evaluates this init code once per VU and again for setup(), so a generated default would differ between them and
+// silently disable the isolation check (goals created in setup would carry another prefix than the one the VUs look for).
+const RUN_ID = __ENV.RUN_ID || '';
 const SUMMARY_OUT = __ENV.SUMMARY_OUT || 'agent-gateway-summary.json';
 const MAX_LEVEL = Math.max.apply(null, LEVELS);
 const PASS_LEVEL = 200;
@@ -164,6 +166,7 @@ function record(response, op, level, outcome) {
 // ── per-user data created once in setup ────────────────────────────────────────────────────────────────────────────────
 export function setup() {
   if (!BASE_URL) throw new Error('BASE_URL is required (the STAGING origin)');
+  if (!/^[A-Za-z0-9-]{4,40}$/.test(RUN_ID)) throw new Error('RUN_ID is required (4-40 letters, digits or dashes), e.g. -e RUN_ID=$(date +%Y%m%d-%H%M)');
   if (tokens.length < MAX_LEVEL) throw new Error(`TOKENS_FILE needs at least ${MAX_LEVEL} tokens (one per user at the top level); found ${tokens.length}`);
   if (stormTokens.length < STORM_USERS) throw new Error(`STORM_TOKENS_FILE needs at least ${STORM_USERS} tokens; found ${stormTokens.length}`);
   const goalIds = [];
