@@ -30,6 +30,17 @@ npm run dev --workspace human-calendar
 
 打开 http://localhost:3000。`human-calendar` 是 OSBORN PA Web 应用的 workspace 包名。环境示例只是起点，不是完整生产配置；登录及云端功能需要对应服务、数据库结构与凭据，请按[账号配置手册](docs/osborn-pa-cloud/41_ACCOUNT_SYSTEM_RUNBOOK.md)准备。凭据不得提交 Git；功能开关须通过各自验收后再开启。本地测试不需要生产凭据。
 
+## 多用户状态
+
+当前部署为仅邀请制：owner 加受邀用户，各用户按 user id 完全隔离。
+
+- **仅邀请注册**：由管理员邮件邀请；"已接受"只来自设密码页面的上报，不再由认证表密码哈希推断（见[邀请运维手册](docs/operations/2026-10-20-second-user-invite.md)，含 2026-10-22 事故记录）。
+- **按用户的费用上限**：用户没有 `user_spend_limit` 行时，LLM 文本与嵌入调用被拒绝（见[费用准入上线说明](docs/operations/2026-10-11-spend-admission-rollout.md)）。
+- **Brain 多租户传输**：机器请求带 `X-PA-Machine-Protocol: 2` 与按主体的租户范围；协议 1 在切换前仅限 owner（见[设计](docs/superpowers/specs/2026-10-21-second-user-phase3-brain-design.md)）。
+- **按用户的阅读循环**：阅读与每日循环对白名单用户运行；Brain 主机完成 P3-c 之前 `BRAIN_MACHINE_ENABLED` 保持 `owner`。
+
+带日期的证据：[2026-10-23 部署记录](docs/deployments/2026-10-23-second-user-phase3-and-invite-fix.md)；执行方案：[改进工程总方案](docs/superpowers/plans/2026-10-23-osbornpa-improvement-program.md)。
+
 ## 代码库导航
 
 | 路径 | 职责 |
