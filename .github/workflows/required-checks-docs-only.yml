@@ -10,17 +10,18 @@ name: Required checks for docs-only changes
 # commit and exits with its conclusion instead of passing on its own.
 on:
   pull_request:
+    # Mirror of knowledge-reader.yml `paths` only. A pull request whose every file matches one of these never reaches
+    # this workflow because the real suite runs for it. Anything else (docs/**, READMEs, .github/ files, …) reaches
+    # it: `database-and-browser` then passes as not applicable, and `workspace` either passes (nothing in
+    # monorepo-health.yml's paths changed) or waits for and mirrors the real Monorepo Health run.
     paths-ignore:
-      # union of monorepo-health.yml and knowledge-reader.yml `paths`
-      - ".github/workflows/monorepo-health.yml"
-      - ".github/workflows/knowledge-reader.yml"
+      - "apps/web/**"
+      - "packages/brain-reading-runtime/**"
+      - "supabase/**"
+      - "scripts/**"
       - "package.json"
       - "package-lock.json"
-      - "apps/**"
-      - "packages/**"
-      - "scripts/**"
-      - "docs/**"
-      - "supabase/**"
+      - ".github/workflows/knowledge-reader.yml"
 
 permissions:
   contents: read
