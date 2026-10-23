@@ -236,6 +236,8 @@
     "rowChannelsHint": "Bind Telegram so the bot answers only you",
     "rowClipper": "Clipper credentials",
     "rowClipperHint": "Personal tokens for the extension and bookmarklet",
+    "rowAgents": "Agent access",
+    "rowAgentsHint": "Personal tokens for Claude Code, Codex and other agents",
     "rowLlm": "Language models",
     "rowLlmHint": "Providers, models and task assignment",
     "rowSources": "Source authorization & spend",

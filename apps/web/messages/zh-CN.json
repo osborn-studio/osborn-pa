@@ -236,6 +236,8 @@
     "rowChannelsHint": "绑定 Telegram，让 bot 只响应你本人",
     "rowClipper": "剪藏凭据",
     "rowClipperHint": "浏览器扩展与书签使用的个人令牌",
+    "rowAgents": "Agent 接入",
+    "rowAgentsHint": "Claude Code、Codex 等 Agent 使用的个人令牌",
     "rowLlm": "大语言模型",
     "rowLlmHint": "供应商、模型与任务分配",
     "rowSources": "来源授权与费用",
