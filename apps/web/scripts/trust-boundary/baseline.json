@@ -241,6 +241,18 @@
   "http:/api/brain-reading:POST:inbox": {
     "status": "pass"
   },
+  "http:/api/brain-spend-reconcile:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/brain-spend-reconcile:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/brain-spend-reconcile:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/brain-spend-reconcile:GET:inbox": {
+    "status": "pass"
+  },
   "http:/api/brain-today:GET:B": {
     "status": "pass"
   },
@@ -1943,6 +1955,9 @@
   "rpc:account_erase_inner.brain_reading_access(p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "pass"
   },
+  "rpc:account_erase_inner.brain_spend_reconcile(p_user uuid):probe": {
+    "status": "pass"
+  },
   "rpc:account_erase_inner.brain_tenant_init(p_user uuid):probe": {
     "status": "pass"
   },
@@ -2250,6 +2265,9 @@
     "status": "pass"
   },
   "rpc:grant:account_erase_inner.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.brain_spend_reconcile(p_user uuid)": {
     "status": "pass"
   },
   "rpc:grant:account_erase_inner.brain_tenant_init(p_user uuid)": {
@@ -2736,6 +2754,12 @@
     "status": "pass"
   },
   "rpc:grant:public.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_spend_reconcile(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.brain_spend_reconcile_users()": {
     "status": "pass"
   },
   "rpc:grant:public.brain_tenant_init(p_user uuid)": {
@@ -3299,6 +3323,9 @@
   "rpc:public.brain_reading_access(p_user uuid, p_action text, p_input jsonb):probe": {
     "status": "skip",
     "reason": "error: ok:false INVALID_INPUT"
+  },
+  "rpc:public.brain_spend_reconcile(p_user uuid):probe": {
+    "status": "pass"
   },
   "rpc:public.brain_tenant_init(p_user uuid):probe": {
     "status": "pass"

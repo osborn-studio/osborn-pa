@@ -59,6 +59,10 @@
     "audience": "internal",
     "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.brain_machine_model; no API role may execute it"
   },
+  "account_erase_inner.brain_spend_reconcile(p_user uuid)": {
+    "audience": "internal",
+    "reviewed": "P6-a: implementation behind the deletion-hold wrapper public.brain_spend_reconcile; no API role may execute it"
+  },
   "account_erase_inner.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "internal",
     "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.brain_reading_access; no API role may execute it"
@@ -628,6 +632,13 @@
   },
   "public.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "service"
+  },
+  "public.brain_spend_reconcile(p_user uuid)": {
+    "audience": "service"
+  },
+  "public.brain_spend_reconcile_users()": {
+    "audience": "service",
+    "reviewed": "brain-spend-reconcile cron: lists users with an outstanding brain_analysis reservation; no user parameter by design, service_role only, ids only"
   },
   "public.brain_worker_principal_count()": {
     "audience": "service",
