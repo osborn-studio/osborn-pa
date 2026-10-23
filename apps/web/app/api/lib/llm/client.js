@@ -120,7 +120,7 @@ export async function complete({ snapshot, task, messages, signal, validate, usa
     catch (error) { throw Object.assign(error, { paid: billed }); }
     const settleFrom = parsed => {
       const actual = costMicroCny({ input: parsed?.inputTokens ?? null, output: parsed?.outputTokens ?? null }, a.price.input, a.price.output);
-      return actual == null ? spend.keep() : spend.settle(actual);
+      return actual == null || !Number.isSafeInteger(actual) || actual < 0 || actual > 1_000_000_000_000 ? spend.keep() : spend.settle(actual);
     };
     // Accounting took time: re-measure the budget; too little left means nothing is sent (release).
     const left = s.deadline_ms - (Date.now() - started);
@@ -147,7 +147,11 @@ export async function complete({ snapshot, task, messages, signal, validate, usa
           finish(okFlag, cls = 'invalid_output', usage = null) {
             if (done) return Promise.resolve(); done = true;
             const inputTokens = tokens(usage?.inputTokens), outputTokens = tokens(usage?.outputTokens);
-            const parsed = inputTokens !== null && outputTokens !== null
+            // Cost must be a safe integer in 0..1e12 (spend_settle's bigint and the usage table's cost column); otherwise the
+            // usage counts as unknown: keep the reservation and write no token numbers (design §5.3).
+            const cost = inputTokens !== null && outputTokens !== null ? costMicroCny({ input: inputTokens, output: outputTokens }, a.price.input, a.price.output) : null;
+            const costOk = cost === null || (Number.isSafeInteger(cost) && cost >= 0 && cost <= 1_000_000_000_000);
+            const parsed = inputTokens !== null && outputTokens !== null && costOk
               ? { inputTokens, outputTokens, responseModel: typeof usage?.responseModel === 'string' && /^[A-Za-z0-9._:/-]{1,100}$/.test(usage.responseModel) ? usage.responseModel : null }
               : {};
             row(!!okFlag, okFlag ? null : cls, parsed);

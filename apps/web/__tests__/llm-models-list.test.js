@@ -44,7 +44,7 @@ describe('listModels (design §5)', () => {
   });
   it('refuses unknown providers and reports an unconfigured key without calling out', async () => {
     await expect(listModels('nope', { env, fetch })).rejects.toMatchObject({ code: 'INVALID_INPUT', status: 422 });
-    expect(await listModels('openai', { env, fetch })).toEqual({ ok: false, provider_id: 'openai', code: 'LLM_PROVIDER_NOT_CONFIGURED' });
+    expect(await listModels('openai', { env, fetch })).toEqual({ ok: false, provider_id: 'openai', code: 'LLM_PROVIDER_NOT_CONFIGURED', latency_ms: 0 });
     expect(fetch).not.toHaveBeenCalled();
   });
   it.each([[401, 'auth'], [403, 'auth'], [404, 'bad_request'], [429, 'rate_limited'], [503, 'server_error']])('HTTP %s is classified as %s and carries no upstream text', async (status, cls) => {

@@ -88,4 +88,17 @@ describe('model discovery policy (TokenHub learnings design §3)', () => {
     // A key bound to another provider never travels to this endpoint.
     expect(() => discoveryRequest('openai', { name: 'MOONSHOT_API_KEY', value: 'k' })).toThrow(/LLM_PROVIDER_KEY_MISMATCH/);
   });
+
+  it('usage numbers and model names are bounded before they can reach the usage table (design §7, r3)', () => {
+    const oc = (usage, model = 'm1') => parseResponse('openai_compatible', { model, choices: [{ finish_reason: 'stop', message: { content: 'x' } }], usage });
+    expect(oc({ prompt_tokens: 2147483647, completion_tokens: 0 })).toMatchObject({ inputTokens: 2147483647, outputTokens: 0 });
+    expect(oc({ prompt_tokens: 2147483648, completion_tokens: 1 })).toMatchObject({ inputTokens: null, outputTokens: 1 });
+    expect(oc({ prompt_tokens: 1, completion_tokens: 1 }, 'bad model\nname')).toMatchObject({ responseModel: null });
+    expect(oc({ prompt_tokens: 1, completion_tokens: 1 }, 'x'.repeat(101))).toMatchObject({ responseModel: null });
+    const gm = (u, modelVersion = 'g1') => parseResponse('gemini', { modelVersion, candidates: [{ finishReason: 'STOP', content: { parts: [{ text: 'y' }] } }], usageMetadata: u });
+    // candidates + thoughts is the billed output: the SUM must fit the integer column too
+    expect(gm({ promptTokenCount: 1, candidatesTokenCount: 2147483647, thoughtsTokenCount: 1 })).toMatchObject({ inputTokens: 1, outputTokens: null });
+    expect(gm({ promptTokenCount: 1, candidatesTokenCount: 5, thoughtsTokenCount: 2 })).toMatchObject({ outputTokens: 7 });
+    expect(gm({ promptTokenCount: 1, candidatesTokenCount: 1 }, 'bad name')).toMatchObject({ responseModel: null });
+  });
 });

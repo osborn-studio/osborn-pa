@@ -235,10 +235,14 @@ try {
   __setUsageSinkForTests(async rows => { const r = await db.rpc('llm_usage_record', { p_rows: rows }); if (r.error) throw new Error(r.error.message); }, fn => pendingUsage.push(fn()));
   __setSpendGateForTests(rpcSpendGate(async () => db));
   process.env.OPENAI_API_KEY = 'synthetic-key-never-sent';   // provider calls below are stubbed
-  const providerCalls = [];
+  const providerCalls = [], streamBodies = [];
   const vec = Array.from({ length: 1024 }, () => 0.01);
   globalThis.fetch = async (url, init) => {
     providerCalls.push(url);
+    if (typeof init?.body === 'string' && JSON.parse(init.body).stream === true) {   // streamed translation (TokenHub learnings D)
+      streamBodies.push(JSON.parse(init.body));
+      return new Response('data: [DONE]\n\n', { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }
     if (String(url).includes('/embeddings')) return Response.json({ model: 'text-embedding-3-small', data: [{ index: 0, embedding: vec }], usage: { prompt_tokens: 7 } });
     // One JSON body serves both tasks: grain extraction reads `grains`, classification reads the rest.
     return Response.json({ model: 'gpt-4o-mini', choices: [{ finish_reason: 'stop', message: { content: '{"grains":[{"kind":"claim","text":"事实一"}],"folder":"05-knowledge","tags":["测试"],"one_line_summary":"摘要"}' } }], usage: { prompt_tokens: 120, completion_tokens: 30 } });
@@ -302,6 +306,27 @@ try {
   assert.deepEqual(JSON.parse(sql(`SELECT jsonb_agg(task ORDER BY id) FROM llm_private.usage WHERE user_id=${q(OWNER)}`)), ['classify', 'embed']);
   const ownerStatus = JSON.parse(sql(rpc('spend_status', [OWNER, 'llm_text'])));
   assert.equal(ownerStatus.used, ownerRows[0].settled); assert.equal(ownerStatus.reserved, 0);
+  // TokenHub learnings D: a streamed call asks for usage and its reservation is settled from the reported usage when
+  // the stream ends (not left for reconciliation); a stream with no usage keeps its reservation.
+  {
+    const { complete, resolveTask } = await import('../app/api/lib/llm/client.js');
+    const ledgerBefore = JSON.parse(sql(`SELECT count(*) FROM user_spend_ledger WHERE user_id=${q(OWNER)}`));
+    const streamed = await complete({ snapshot: await resolveTask('translate'), messages: [{ role: 'user', content: 'x' }], userId: OWNER });
+    assert.deepEqual(streamBodies.at(-1).stream_options, { include_usage: true });
+    await streamed.finish(true, undefined, { inputTokens: 100, outputTokens: 50, responseModel: 'gpt-4o-mini' });
+    await Promise.all(pendingUsage.splice(0));
+    const unknown = await complete({ snapshot: await resolveTask('translate'), messages: [{ role: 'user', content: 'x' }], userId: OWNER });
+    await unknown.finish(true); await Promise.all(pendingUsage.splice(0));
+    const rows = JSON.parse(sql(`SELECT jsonb_agg(jsonb_build_object('state', state, 'settled', settled_micro_cny, 'reserved', reserved_micro_cny) ORDER BY created_at) FROM user_spend_ledger WHERE user_id=${q(OWNER)}`)).slice(ledgerBefore);
+    assert.equal(rows.length, 2);
+    assert.deepEqual([rows[0].state, rows[0].settled], ['settled', 100 + 200], 'settled at the provider-reported usage when the stream ended');
+    assert.ok(rows[0].settled <= rows[0].reserved);
+    assert.equal(rows[1].state, 'reserved', 'no reported usage: the reservation stays for reconciliation');
+    assert.deepEqual(JSON.parse(sql(`SELECT jsonb_agg(jsonb_build_object('t', task, 'i', input_tokens, 'o', output_tokens, 'ok', ok) ORDER BY id) FROM llm_private.usage WHERE user_id=${q(OWNER)} AND task='translate'`)),
+      [{ t: 'translate', i: 100, o: 50, ok: true }, { t: 'translate', i: null, o: null, ok: true }]);
+    sql(rpc('spend_release', [sql(`SELECT reservation_id FROM user_spend_ledger WHERE user_id=${q(OWNER)} AND state='reserved' ORDER BY created_at DESC LIMIT 1`)]));   // leave the owner clean for the checks below
+    providerCalls.length = 2;
+  }
   // Without a limit row (a fresh second user) the owner-path functions refuse instead of calling.
   const D = randomUUID(); sql(`INSERT INTO auth.users VALUES(${q(D)}); INSERT INTO public.profiles(id) VALUES(${q(D)})`);
   assert.equal((await classifyContent({ title: 't', content: 'c' }, { userId: D })).folder, '00-inbox');   // fail-safe default, no provider call
