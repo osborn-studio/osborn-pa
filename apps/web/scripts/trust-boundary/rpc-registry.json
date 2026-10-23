@@ -19,6 +19,38 @@
     "audience": "internal",
     "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.admin_set_spend_limit; no API role may execute it"
   },
+  "account_erase_inner.agent_call_observe(p_user uuid, p_token uuid, p_tool text, p_ok boolean, p_code text, p_duration_ms integer)": {
+    "audience": "internal",
+    "reviewed": "G-a: implementation behind the deletion-hold wrapper public.agent_call_observe; no API role may execute it"
+  },
+  "account_erase_inner.agent_capture(p_user uuid, p_token uuid, p_key text, p_hash text, p_capture jsonb, p_options jsonb)": {
+    "audience": "internal",
+    "reviewed": "G-a: implementation behind the deletion-hold wrapper public.agent_capture; no API role may execute it"
+  },
+  "account_erase_inner.agent_event_move(p_user uuid, p_token uuid, p_key text, p_hash text, p_event_id uuid, p_if_unmodified_since timestamp with time zone, p_patch jsonb)": {
+    "audience": "internal",
+    "reviewed": "G-a: implementation behind the deletion-hold wrapper public.agent_event_move; no API role may execute it"
+  },
+  "account_erase_inner.agent_goal_complete(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_done boolean, p_if_unmodified_since timestamp with time zone)": {
+    "audience": "internal",
+    "reviewed": "G-a: implementation behind the deletion-hold wrapper public.agent_goal_complete; no API role may execute it"
+  },
+  "account_erase_inner.agent_goal_create(p_user uuid, p_token uuid, p_key text, p_hash text, p_text text, p_horizon text, p_target_date text, p_due_at timestamp with time zone, p_note text, p_parent_goal_id uuid, p_priority_score numeric, p_timezone text)": {
+    "audience": "internal",
+    "reviewed": "G-a: implementation behind the deletion-hold wrapper public.agent_goal_create; no API role may execute it"
+  },
+  "account_erase_inner.agent_goal_place(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_date text, p_time_start text, p_time_end text, p_timezone text, p_sync_completion boolean)": {
+    "audience": "internal",
+    "reviewed": "G-a: implementation behind the deletion-hold wrapper public.agent_goal_place; no API role may execute it"
+  },
+  "account_erase_inner.agent_goal_update(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_if_unmodified_since timestamp with time zone, p_patch jsonb)": {
+    "audience": "internal",
+    "reviewed": "G-a: implementation behind the deletion-hold wrapper public.agent_goal_update; no API role may execute it"
+  },
+  "account_erase_inner.agent_rate_take(p_user uuid, p_token uuid, p_class text, p_window_start timestamp with time zone, p_limit integer)": {
+    "audience": "internal",
+    "reviewed": "G-a: implementation behind the deletion-hold wrapper public.agent_rate_take; no API role may execute it"
+  },
   "account_erase_inner.app_state_apply_operation(p_user_id uuid, p_key text, p_operation_id uuid, p_expected_revision uuid, p_create_only boolean, p_value jsonb)": {
     "audience": "internal",
     "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.app_state_apply_operation; no API role may execute it"
@@ -353,6 +385,58 @@
     "audience": "internal",
     "reviewed": "P6-a deletion machinery in a private schema; no API role may execute it"
   },
+  "agent_gateway_private.assert_token_owner(p_uid uuid, p_token uuid)": {
+    "audience": "internal",
+    "reviewed": "G-a: private helper of the agent gateway RPCs (no API role has schema USAGE or EXECUTE); pure or owner-checked inside its SECURITY DEFINER caller"
+  },
+  "agent_gateway_private.event_wire(e calendar_events)": {
+    "audience": "internal",
+    "reviewed": "G-a: private helper of the agent gateway RPCs (no API role has schema USAGE or EXECUTE); pure or owner-checked inside its SECURITY DEFINER caller"
+  },
+  "agent_gateway_private.goal_horizons()": {
+    "audience": "internal",
+    "reviewed": "G-a: private helper of the agent gateway RPCs (no API role has schema USAGE or EXECUTE); pure or owner-checked inside its SECURITY DEFINER caller"
+  },
+  "agent_gateway_private.goal_wire(g goals)": {
+    "audience": "internal",
+    "reviewed": "G-a: private helper of the agent gateway RPCs (no API role has schema USAGE or EXECUTE); pure or owner-checked inside its SECURITY DEFINER caller"
+  },
+  "agent_gateway_private.goal_work_statuses()": {
+    "audience": "internal",
+    "reviewed": "G-a: private helper of the agent gateway RPCs (no API role has schema USAGE or EXECUTE); pure or owner-checked inside its SECURITY DEFINER caller"
+  },
+  "agent_gateway_private.idem_begin(p_uid uuid, p_token uuid, p_tool text, p_key text, p_hash text, p_with_event boolean)": {
+    "audience": "internal",
+    "reviewed": "G-a: private helper of the agent gateway RPCs (no API role has schema USAGE or EXECUTE); pure or owner-checked inside its SECURITY DEFINER caller"
+  },
+  "agent_gateway_private.idem_conclude(p_id uuid, p_response jsonb)": {
+    "audience": "internal",
+    "reviewed": "G-a: private helper of the agent gateway RPCs (no API role has schema USAGE or EXECUTE); pure or owner-checked inside its SECURITY DEFINER caller"
+  },
+  "agent_gateway_private.invalid(p_message text)": {
+    "audience": "internal",
+    "reviewed": "G-a: private helper of the agent gateway RPCs (no API role has schema USAGE or EXECUTE); pure or owner-checked inside its SECURITY DEFINER caller"
+  },
+  "agent_gateway_private.parse_date(p_text text)": {
+    "audience": "internal",
+    "reviewed": "G-a: private helper of the agent gateway RPCs (no API role has schema USAGE or EXECUTE); pure or owner-checked inside its SECURITY DEFINER caller"
+  },
+  "agent_gateway_private.parse_instant(p_text text)": {
+    "audience": "internal",
+    "reviewed": "G-a: private helper of the agent gateway RPCs (no API role has schema USAGE or EXECUTE); pure or owner-checked inside its SECURITY DEFINER caller"
+  },
+  "agent_gateway_private.refuse(p_code text)": {
+    "audience": "internal",
+    "reviewed": "G-a: private helper of the agent gateway RPCs (no API role has schema USAGE or EXECUTE); pure or owner-checked inside its SECURITY DEFINER caller"
+  },
+  "agent_gateway_private.tz_valid(p_tz text)": {
+    "audience": "internal",
+    "reviewed": "G-a: private helper of the agent gateway RPCs (no API role has schema USAGE or EXECUTE); pure or owner-checked inside its SECURITY DEFINER caller"
+  },
+  "agent_gateway_private.valid_hhmm(p_text text)": {
+    "audience": "internal",
+    "reviewed": "G-a: private helper of the agent gateway RPCs (no API role has schema USAGE or EXECUTE); pure or owner-checked inside its SECURITY DEFINER caller"
+  },
   "app_state_fence_private.guard_policy()": {
     "audience": "internal",
     "reviewed": "trigger function; fires only inside row changes"
@@ -588,6 +672,34 @@
     "audience": "authenticated",
     "reviewed": "ownerAdmin RPC; p_actor is verified against profiles.role=admin inside the function (design §3.1 admin bootstrap)"
   },
+  "public.agent_call_observe(p_user uuid, p_token uuid, p_tool text, p_ok boolean, p_code text, p_duration_ms integer)": {
+    "audience": "service"
+  },
+  "public.agent_capture(p_user uuid, p_token uuid, p_key text, p_hash text, p_capture jsonb, p_options jsonb)": {
+    "audience": "service"
+  },
+  "public.agent_event_move(p_user uuid, p_token uuid, p_key text, p_hash text, p_event_id uuid, p_if_unmodified_since timestamp with time zone, p_patch jsonb)": {
+    "audience": "service"
+  },
+  "public.agent_gateway_prune()": {
+    "audience": "service",
+    "reviewed": "retention job over all users (call log 30 d, idempotency 7 d, rate buckets 2 d); no user parameter by design, age-based deletes only, service_role only"
+  },
+  "public.agent_goal_complete(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_done boolean, p_if_unmodified_since timestamp with time zone)": {
+    "audience": "service"
+  },
+  "public.agent_goal_create(p_user uuid, p_token uuid, p_key text, p_hash text, p_text text, p_horizon text, p_target_date text, p_due_at timestamp with time zone, p_note text, p_parent_goal_id uuid, p_priority_score numeric, p_timezone text)": {
+    "audience": "service"
+  },
+  "public.agent_goal_place(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_date text, p_time_start text, p_time_end text, p_timezone text, p_sync_completion boolean)": {
+    "audience": "service"
+  },
+  "public.agent_goal_update(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_if_unmodified_since timestamp with time zone, p_patch jsonb)": {
+    "audience": "service"
+  },
+  "public.agent_rate_take(p_user uuid, p_token uuid, p_class text, p_window_start timestamp with time zone, p_limit integer)": {
+    "audience": "service"
+  },
   "public.app_state_apply_operation(p_user_id uuid, p_key text, p_operation_id uuid, p_expected_revision uuid, p_create_only boolean, p_value jsonb)": {
     "audience": "service"
   },
@@ -715,9 +827,12 @@
     "audience": "service",
     "control": true
   },
-  "public.issue_api_token(p_kind text, p_label text)": {
+  "public.issue_api_token(p_kind text, p_label text, p_scopes text[], p_expires_in_seconds integer)": {
     "audience": "authenticated",
-    "reviewed": "session RPC: auth.uid() is the owner of the token (design §3.1 api_tokens)"
+    "reviewed": "session RPC: auth.uid() is the owner of the token (design §3.1 api_tokens); agent kind adds scopes and an expiry (agent gateway §3.1)",
+    "probe_args": {
+      "p_expires_in_seconds": null
+    }
   },
   "public.knowledge_activity(p_user uuid, p_from date, p_to date)": {
     "audience": "service",
