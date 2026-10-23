@@ -161,8 +161,10 @@ export default function AccountSettingsPage() {
       const supabase = getBrowserSupabase();
       // The path is decided by GoTrue's current value at submit time, not by the URL or page-load state: another
       // tab may have finished the change, or a response may have been lost.
-      const { data: live } = await supabase.auth.getUser();
-      if (live?.user?.app_metadata?.password_change_required === true) {
+      const { data: live, error: liveError } = await supabase.auth.getUser();
+      // No verified user means we cannot tell which path applies: stop instead of guessing "not flagged".
+      if (liveError || !live?.user) { setPwMsg({ type: 'err', text: t('passwordChangeFailed') }); return; }
+      if (live.user.app_metadata?.password_change_required === true) {
         await forcedChange(supabase);
         return;
       }

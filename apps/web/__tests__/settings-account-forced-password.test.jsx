@@ -126,6 +126,17 @@ describe('/settings/account with a temporary password', () => {
     expect(auth.updateUser).toHaveBeenCalledWith({ password: 'a brand new password' });
     expect(assign).not.toHaveBeenCalled();
   });
+  it('a failed live lookup stops the submit: neither updateUser nor the server route', async () => {
+    await render();
+    auth.getUser.mockResolvedValueOnce({ data: { user: null }, error: { message: 'down' } });
+    await submitPassword('a brand new password');
+    expect(host.textContent).toContain(zh.settings.passwordChangeFailed);
+    auth.getUser.mockRejectedValueOnce(new Error('offline'));
+    await submitPassword('a brand new password');
+    expect(auth.updateUser).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
+  });
   it('an unflagged account is unchanged: updateUser, no server route, no redirect', async () => {
     flagged = false;
     await render();
