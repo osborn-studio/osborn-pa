@@ -127,4 +127,5 @@ export const NOTES = {
   '/api/notify': 'CRON_SECRET scheduler route (P0-e)',
   '/api/auto-shift': 'CRON_SECRET scheduler route (P0-e)',
   '/api/auto-gantt': 'CRON_SECRET scheduler route (P0-e)',
+  '/api/brain-policy-admin': 'admin browser session only (inviteAdminGate); target tenant from the body; the SQL §6 matrix decides and audits',
 };

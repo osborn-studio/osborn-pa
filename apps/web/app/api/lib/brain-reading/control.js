@@ -99,3 +99,28 @@ export function createControlHandler({env,service,pause,principal}){return async
   return reply(result);
  }catch(e){return reply({ok:false,code:typeof e.code==='string'&&/^[A-Z_]+$/.test(e.code)?e.code:'CONTROL_UNAVAILABLE'},e.status||503);}
 };}
+// Admin-session handler (spec 2026-10-22-brain-policy-admin): the actor is the signed-in ADMIN the gate resolved
+// (inviteAdminGate: profiles.role='admin', browser session only); the target tenant comes from the body. Only
+// status / activate / rollback — pause keeps its self-service route, shadow and learning stay with the scheduler.
+// The admin pre-check is a fast refusal before any ledger or database call; brain_reading_private.authorize
+// remains the authority (its FORBIDDEN is a 403 here) and writes the audit row.
+const ADMIN_ACTIONS=new Set(['status','activate','rollback']);
+export function createAdminControlHandler({env,adminGate,service}){return async request=>{
+ try{
+  if(request.headers.get('origin')!==new URL(request.url).origin||request.headers.get('sec-fetch-site')==='cross-site')fail('ORIGIN_REJECTED',403);
+  const gate=await adminGate(request);
+  if(!gate?.ok)fail(gate?.status===401?'SESSION_REQUIRED':'ADMIN_REQUIRED',gate?.status===401?401:403);
+  if(!uuid(gate.userId))fail('ADMIN_REQUIRED',403);
+  const actor=gate.userId.toLowerCase();
+  const body=await readInput(request);validateControlInput(body);
+  if(!ADMIN_ACTIONS.has(body.action))fail('INVALID_INPUT',422);
+  const {user_id,...v}=body;
+  const user=user_id.toLowerCase();
+  const c=env();
+  if(!(await featureEnabled('BRAIN_POLICY_CONTROL_ENABLED',user,c)))fail('CONTROL_DISABLED',503);
+  const actor_kind=actor===String(c.OWNER_USER_ID||'').toLowerCase()?'owner_session':'user_session';
+  const result=await service()(user,v,actor_kind,actor);
+  if(!result?.ok)fail(result?.code||'CONTROL_UNAVAILABLE');
+  return reply(result);
+ }catch(e){return reply({ok:false,code:typeof e?.code==='string'&&/^[A-Z_]+$/.test(e.code)?e.code:'CONTROL_UNAVAILABLE'},e?.status||503);}
+};}
