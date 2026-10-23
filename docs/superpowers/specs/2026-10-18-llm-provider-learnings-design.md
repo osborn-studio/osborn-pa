@@ -166,3 +166,24 @@ export function discoveryRequest(providerId, key) → { url, headers }   // 以�
 4. D 请求字段 + 流读取 usage + client 结算 + 路由
 5. E 动作文案
 6. 文档：供应商优先设计 §3① 注记作废；ops 文档 `2026-10-18-llm-add-provider.md` 补"更新内置默认值"步骤
+
+## 10. 增补（2026-10-23，W5 设计复审）
+
+背景：C/D/E 已在 2026-10-18 随 `1d22cb47`、`40dfc0fb` 实现并经 #138 合入 main；其后设置中心（#132）、供应商优先页（#130/#131）与 llm-registry（#135–#138）改动了周边代码。本次 Codex（gpt-6.1-sol, low）把 §4–§8 对着今天的代码重新审了一遍：**P1 无**，P2 五条、P3 七条。处置如下。
+
+| # | 级别 | 结论 | 处置 |
+|---|---|---|---|
+| 1 | P2 | 流式 `finish()` 只校验 token，未校验成本在 `0..1e12` | 已修：成本不合法按"无 usage"处理（`keep`，用量行不写 token/成本）；非流式 `settleFrom` 同样的边界；两处都有边界测试 |
+| 2 | P2 | 非流式 `parseResponse` 接受超 `integer` 的 token、未校验 Gemini 输出之和与任意 `response_model` | 已修：`count()` 限 `0..2147483647`，Gemini 候选+思考之和同样受限，`response_model` 走与流式相同的正则；`llm-providers.test.js` 覆盖 |
+| 3 | P2 | 卡片列表失败对所有 `bad_request` 都写"不支持列表接口"（402 会自相矛盾） | 已修：只有 HTTP 404 用该摘要，其他沿用类别文案；测试覆盖 402 / 400 |
+| 4 | P2 | 结算失败（`once()` 先关闭句柄、RPC 失败只记日志；`usage.js` 写用量也可能丢）没有本流程内的恢复 | **不在本包修**：这是对账的职责，已落到 W4（`llm_spend_reconcile`：`llm_private.usage` 有记录按实际结清，无记录的流保持预留并计数）。本包保证的是"有 usage 就当场尝试结算，失败/未知保持 reserved"，与 §5.3 一致；`spend_settle` 的幂等性使 W4 重试安全。记入 W4 范围 |
+| 5 | P2 | 缺路由级"结算慢于等待窗口"测试 | 已补：延迟 `SETTLEMENT_WAIT_MS + 300` ms 的 settle，断言 `keepAlive` 注册早于 SSE 关闭、此时 settle 未完成，之后才完成 |
+| 6 | P3 | 密钥未配置的失败对象缺 `latency_ms` | 已修：`latency_ms: 0` |
+| 7 | P3 | registry `deriveProviders` 对 Gemini 也给 `stream_usage: true`（§5.1 要求 gemini 无此字段） | **未改**：`packages/llm-registry` 被 Alpha/Vox 共用，且传输层按协议门控（`transportOptions` 要求 `openai_compatible`），不会向 Gemini 发该字段；改动共享包的收益小于风险，留给 registry 的下一次发布 |
+| 8 | P3 | 缺 `stream_usage` true/false 下配方相同的测试 | 已补（`translation-contract.test.js`） |
+| 9 | P3 | 缺 `key_in_use` 缺失的渲染层测试 | 已补（`llm-settings.test.jsx`） |
+| 10 | P3 | 协议错误"不再读"的测试把后续帧放进同一 chunk，无法发现多读 | 已改：每帧一个 chunk、`highWaterMark: 0`，断言 `read()` 恰好一次 |
+| 11 | P3 | 生成器 fixture 无逐字节整份输出断言 | **未改**：脚本已迁到 registry 包（`llm-registry-models.test.js` 覆盖过滤与范围），整份 golden 属于该包 |
+| 12 | P3 | `2026-10-11-spend-admission-rollout.md` 仍写"流预留保持到对账" | 已改：保留原文，追加 2026-10-23 更新段 |
+
+DB harness：`test-llm-spend-wiring-db.mjs` 新增流式用例（请求带 `stream_options.include_usage`；有 usage → 账本 `settled` 且金额等于按价格折算的实际值、`llm_private.usage` 带 token；无 usage → 账本保持 `reserved`、用量行 token 为空）。`test-user-spend-db.mjs` 不需要扩展（`spend_settle` 契约未变）。

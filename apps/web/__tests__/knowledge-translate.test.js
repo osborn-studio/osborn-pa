@@ -425,6 +425,21 @@ describe('stream usage settlement in the route (TokenHub learnings design §5.3�
     const { events } = await run(payloadWithUsage('[0] 一段\n[1] 二段'));
     expect(events.at(-1).ok).toBe(true); expect(settled).toBe(true);
   });
+  it('a settlement slower than the wait is handed to keepAlive BEFORE the SSE closes, while it is still pending (design §5.4)', async () => {
+    const { __setSpendGateForTests, __setSpendKeepAliveForTests, SETTLEMENT_WAIT_MS } = await import('../app/api/lib/llm/admission.js');
+    const order = [];
+    __setSpendKeepAliveForTests(p => { order.push('keepAlive'); void p; });
+    __setSpendGateForTests({ reserve: async () => ({ reservationId: 'r', remaining: 1, db: 'db' }),
+      settle: async () => { await new Promise(r => setTimeout(r, SETTLEMENT_WAIT_MS + 300)); order.push('settled'); }, release: async () => {} });
+    try {
+      const { events } = await run(payloadWithUsage('[0] 一段\n[1] 二段'));
+      order.push('closed');
+      expect(events.at(-1).ok).toBe(true);
+      expect(order).toEqual(['keepAlive', 'closed']);   // settle had not completed when the stream closed...
+      await new Promise(r => setTimeout(r, 500));
+      expect(order).toEqual(['keepAlive', 'closed', 'settled']);   // ...and it still finishes afterwards
+    } finally { __setSpendKeepAliveForTests(null); }
+  }, 15000);
   it('a transport failure carrying arbitrary text reaches the browser only as a fixed code', async () => {
     const article = { id: ID, title: 'Leak', url: 'https://example.org/l', content: 'First original paragraph with enough words.' };
     const sb = makeSupabase(article); getServiceSupabase.mockReturnValue(sb);
