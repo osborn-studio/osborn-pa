@@ -46,14 +46,17 @@ export function buildRequest(providerId, model, messages, params, key) {
       body: JSON.stringify({ model, ...params, messages }) } };
 }
 const GEMINI_REFUSALS = new Set(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII']);
-const count = v => (Number.isSafeInteger(v) && v >= 0 ? v : null);
+// Bounded to the usage table's integer columns (llm_usage_record) and the model-name shape: one bad value would
+// otherwise reject the whole buffered insert. Out of range means "unknown", never clamped.
+const count = v => (Number.isSafeInteger(v) && v >= 0 && v <= 2_147_483_647 ? v : null);
+const modelName = v => (typeof v === 'string' && /^[A-Za-z0-9._:/-]{1,100}$/.test(v) ? v : null);
 export function parseResponse(protocol, json) {
   if (protocol === 'gemini') {
-    const responseModel = typeof json?.modelVersion === 'string' ? json.modelVersion : null;
+    const responseModel = modelName(json?.modelVersion);
     // Output tokens are everything billed as output: candidates plus thinking (reasoning models
     // report thoughtsTokenCount separately). Settlement must never refund paid reasoning.
     const u = json?.usageMetadata, candidates = count(u?.candidatesTokenCount), thoughts = count(u?.thoughtsTokenCount);
-    const inputTokens = count(u?.promptTokenCount), outputTokens = candidates === null ? null : candidates + (thoughts ?? 0);
+    const inputTokens = count(u?.promptTokenCount), outputTokens = candidates === null || (u?.thoughtsTokenCount != null && thoughts === null) ? null : count(candidates + (thoughts ?? 0));
     // A blocked prompt or safety-stopped candidate is an explicit refusal: never retried elsewhere.
     if (json?.promptFeedback?.blockReason) return { text: '', finish: 'stop', responseModel, inputTokens, outputTokens, refusal: true };
     const c = json?.candidates;
@@ -67,6 +70,6 @@ export function parseResponse(protocol, json) {
   if (!Array.isArray(c) || c.length !== 1 || typeof c[0]?.message !== 'object') throw new LLMError('LLM_INVALID_ENVELOPE', 'invalid_output', 502);
   const m = c[0].message;
   return { text: typeof m.content === 'string' ? m.content : '', finish: c[0].finish_reason ?? 'unknown',
-    responseModel: typeof json.model === 'string' ? json.model : null,
+    responseModel: modelName(json.model),
     inputTokens: count(json.usage?.prompt_tokens), outputTokens: count(json.usage?.completion_tokens), refusal: !!m.refusal || c[0].finish_reason === 'content_filter' };
 }
