@@ -21,6 +21,6 @@ export default defineConfig({
     globals: true,
     environment: "node",
     include: ["__tests__/**/*.test.{js,jsx}"],
-    setupFiles: ["./__tests__/setup/llm-config.js"],
+    setupFiles: ["./__tests__/setup/jsdom-storage.js", "./__tests__/setup/llm-config.js"],
   },
 });
