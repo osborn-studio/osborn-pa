@@ -15,6 +15,10 @@ import { createDatabase, q, qj, errorText } from './trust-boundary/lib/pg.mjs';
 const repoRoot = new URL('../../../', import.meta.url).pathname;
 const migration = readFileSync(new URL('../../../supabase/migrations/20261020120000_user_invite.sql', import.meta.url), 'utf8');
 const rollback = readFileSync(new URL('../../../supabase/rollbacks/20261020120000_user_invite.sql', import.meta.url), 'utf8');
+// 2026-10-23: the "password set" signal is the user's own accept call; nothing is inferred from auth.users.
+const fix = readFileSync(new URL('../../../supabase/migrations/20261023100000_user_invite_password_signal.sql', import.meta.url), 'utf8');
+const fixRollback = readFileSync(new URL('../../../supabase/rollbacks/20261023100000_user_invite_password_signal.sql', import.meta.url), 'utf8');
+const oldBehaviour = fn => db.sql(`SELECT prosrc FROM pg_proc WHERE oid = ${q('account_erase_inner.' + fn)}::regprocedure`).includes('encrypted_password');
 const OWNER = '9f250d89-20be-47bc-9e69-2d8e64ee88e9';
 const PHASE1 = ['article_quality', 'knowledge_capture', 'knowledge_reader', 'semantic_search'];
 const RPCS = [
@@ -81,19 +85,18 @@ try {
   const afterInsert = invite(b.invite.id);
   eq([afterInsert.status, afterInsert.created_user_id], ['created', bId], 'status created with the new user id');
   ok(afterInsert.user_created_at !== null && afterInsert.accepted_at === null, 'user_created_at set, not accepted yet');
-  eq(service(`SELECT public.admin_invite_resend(${q(OWNER)}, ${q(b.invite.id)})`).ok, true, 'a created (not yet accepted) invite can be resent');
+  const resentB = service(`SELECT public.admin_invite_resend(${q(OWNER)}, ${q(b.invite.id)})`);
+  eq([resentB.ok, resentB.invite.status, resentB.invite.account_exists], [true, 'created', true], 'a created (not yet accepted) invite can be resent and says its account exists');
   eq(invite(b.invite.id).status, 'created', 'resend keeps created');
+  eq(db.sql(`SELECT payload->>'account_exists' FROM public.audit_log WHERE event = 'invite.resent' AND payload->>'invite_id' = ${q(b.invite.id)}`), 'true', 'resend audit says so too');
+  eq(db.sql(`SELECT count(*) FROM public.user_invite WHERE id = ${q(b.invite.id)} AND accepted_at IS NULL`), '1', 'no reconciliation on resend whatever auth.users holds');
 
-  // Accept only once a password exists (GoTrue sets encrypted_password on updateUser({password})); the
-  // invite-link session alone must not end onboarding.
-  eq(service(`SELECT public.invite_mark_accepted(${q(bId)})`), { ok: false, code: 'PASSWORD_NOT_SET' }, 'accept refused before a password is set');
-  eq(invite(b.invite.id).status, 'created', 'status stays created without a password');
-  db.sql(`UPDATE auth.users SET encrypted_password = '' WHERE id = ${q(bId)}`);
-  eq(service(`SELECT public.invite_mark_accepted(${q(bId)})`), { ok: false, code: 'PASSWORD_NOT_SET' }, 'an empty encrypted_password is not a password');
-  eq(invite(b.invite.id).status, 'created', 'status still created');
+  // GoTrue stores a random hash for every invited account; the hash says nothing about the invitee, so the
+  // accept call (made by /auth/set-password after updateUser) is the signal, whatever the column holds.
   db.sql(`UPDATE auth.users SET encrypted_password = '$2a$10$syntheticsyntheticsyntheticsyntheticsyntheticsynthe' WHERE id = ${q(bId)}`);
+  eq(invite(b.invite.id).status, 'created', 'a hash alone changes nothing');
   const acc = service(`SELECT public.invite_mark_accepted(${q(bId)})`);
-  eq([acc.ok, acc.status, acc.already], [true, 'accepted', false], 'accepted on first password login');
+  eq([acc.ok, acc.status, acc.already], [true, 'accepted', false], 'accepted when the user reports the password');
   const again = service(`SELECT public.invite_mark_accepted(${q(bId)})`);
   eq([again.ok, again.already, again.accepted_at], [true, true, acc.accepted_at], 'idempotent');
   eq(service(`SELECT public.invite_mark_accepted(${q(plain)})`), { ok: false, code: 'NOT_FOUND' }, 'a user without an invite has nothing to accept');
@@ -177,23 +180,25 @@ try {
   eq(service(`SELECT public.invite_mark_accepted(${q(r2Id)})`), { ok: false, code: 'INVITE_REVOKED' }, 'a revoked invite cannot be accepted');
   fails(() => service(`SELECT public.admin_invite_revoke(${q(plain)}, ${q(r.invite.id)})`), /ACCESS_ADMIN_REQUIRED/, 'non-admin cannot revoke');
 
-  // Acceptance is durable without the browser: an account with a password is never stripped by a revoke,
-  // never re-invited, and the admin list reconciles its invite to accepted.
+  // The database never infers acceptance from auth.users (2026-10-23): a created invite stays resendable and
+  // revocable whatever hash GoTrue stored, and the list only marks expiry.
   const pwd = id => db.sql(`UPDATE auth.users SET encrypted_password = 'synthetic-hash' WHERE id = ${q(id)}`);
   const tagK = randomUUID().slice(0, 8);
   const k = create(OWNER, `active-${tagK}@synthetic.test`);
   const kId = addUser(`active-${tagK}@synthetic.test`);
-  pwd(kId);   // password set, but /api/invite/accept never arrived
-  eq(service(`SELECT public.admin_invite_revoke(${q(OWNER)}, ${q(k.invite.id)})`), { ok: false, code: 'ACCOUNT_ACTIVE' }, 'revoke refused for an onboarded account');
-  eq(grantsOf(kId), PHASE1.join(','), 'its grants are untouched');
-  eq(invite(k.invite.id).status, 'accepted', 'and the invite is reconciled to accepted');
-  eq(db.sql(`SELECT count(*) FROM public.audit_log WHERE user_id = ${q(kId)} AND event = 'invite.accepted' AND payload->>'reconciled' = 'true'`), '1', 'reconciliation audited');
+  pwd(kId);   // a hash exists (it always does), the accept call never arrived
+  eq(service(`SELECT public.admin_invite_revoke(${q(OWNER)}, ${q(k.invite.id)})`).invite.status, 'revoked', 'revoke proceeds: the admin decides');
+  eq(grantsOf(kId), '', 'and strips the grants (restore them from /settings/users, not by re-inviting)');
+  eq(create(OWNER, `active-${tagK}@synthetic.test`), { ok: false, code: 'INVITE_EMAIL_EXISTS' }, 're-inviting the existing account is still refused');
+  eq(grantsOf(kId), '', 'so grants do not come back that way');
+  eq(db.sql(`SELECT count(*) FROM public.audit_log WHERE event = 'invite.accepted' AND payload->>'reconciled' = 'true'`), '0', 'nothing is ever reconciled');
   const tagK2 = randomUUID().slice(0, 8);
   const k2 = create(OWNER, `active2-${tagK2}@synthetic.test`);
   const k2Id = addUser(`active2-${tagK2}@synthetic.test`);
   pwd(k2Id);
-  eq(service(`SELECT public.admin_invite_resend(${q(OWNER)}, ${q(k2.invite.id)})`), { ok: false, code: 'ACCOUNT_ACTIVE' }, 'resend refused for an onboarded account');
-  eq(invite(k2.invite.id).status, 'accepted', 'resend reconciles too');
+  const k2r = service(`SELECT public.admin_invite_resend(${q(OWNER)}, ${q(k2.invite.id)})`);
+  eq([k2r.ok, k2r.invite.status, k2r.invite.account_exists], [true, 'created', true], 'resend proceeds for a created invite with a hash');
+  eq(invite(k2.invite.id).status, 'created', 'still created');
   const tagK3 = randomUUID().slice(0, 8);
   const k3 = create(OWNER, `active3-${tagK3}@synthetic.test`);
   const k3Id = addUser(`active3-${tagK3}@synthetic.test`);
@@ -203,9 +208,23 @@ try {
   pwd(k3Id);
   db.sql(`UPDATE public.user_invite SET expires_at = now() - interval '1 minute' WHERE id = ${q(k3.invite.id)}`);
   const rec = service(`SELECT public.admin_invite_list(${q(OWNER)})`).invites;
-  eq(rec.find(i => i.id === k3.invite.id)?.status, 'accepted', 'list reconciles a consumed invite with a password (even past its link expiry)');
-  eq(rec.find(i => i.id === k4.invite.id)?.status, 'created', 'an account without a password stays created');
-  eq(service(`SELECT public.invite_mark_accepted(${q(k3Id)})`).already, true, 'a later accept call is a no-op');
+  eq(rec.find(i => i.id === k3.invite.id)?.status, 'expired', 'the list marks expiry only: a hash never makes an invite accepted');
+  eq(rec.find(i => i.id === k4.invite.id)?.status, 'created', 'an unexpired created invite stays created');
+  eq(service(`SELECT public.invite_mark_accepted(${q(k3Id)})`).already, false, 'the user\'s own report accepts it (even past the link expiry)');
+  // Acceptance is independent of the hash column: NULL, empty and non-empty alike, audited once.
+  for (const [label, hash] of [['NULL hash', 'NULL'], ['empty hash', "''"], ['non-empty hash', "'$2a$10$syntheticsyntheticsyntheticsyntheticsyntheticsynthe'"]]) {
+    const tagH = randomUUID().slice(0, 8);
+    const h = create(OWNER, `hash-${tagH}@synthetic.test`);
+    const hId = addUser(`hash-${tagH}@synthetic.test`);
+    db.sql(`UPDATE auth.users SET encrypted_password = ${hash} WHERE id = ${q(hId)}`);
+    const first = service(`SELECT public.invite_mark_accepted(${q(hId)})`);
+    eq([first.ok, first.status, first.already], [true, 'accepted', false], `${label}: the report accepts`);
+    eq(service(`SELECT public.invite_mark_accepted(${q(hId)})`).already, true, `${label}: idempotent`);
+    eq(db.sql(`SELECT count(*) FROM public.audit_log WHERE user_id = ${q(hId)} AND event = 'invite.accepted'`), '1', `${label}: audited once`);
+    eq(invite(h.invite.id).status, 'accepted', `${label}: row accepted`);
+  }
+  eq(invite(k3.invite.id).status, 'accepted', 'accepted');
+  eq(service(`SELECT public.admin_invite_revoke(${q(OWNER)}, ${q(k3.invite.id)})`), { ok: false, code: 'INVITE_ACCEPTED' }, 'an accepted invite is never revoked');
 
   // ── 4. a failing grant write rolls the user creation back; the invite stays pending ────────────────
   const tagF = randomUUID().slice(0, 8);
@@ -224,6 +243,11 @@ try {
   db.sql(`INSERT INTO public.user_deletion(user_id, requested_by, step) VALUES (${q(dId)}, ${q(OWNER)}, 'fenced')`);
   fails(() => service(`SELECT public.admin_invite_resend(${q(OWNER)}, ${q(d.invite.id)})`), /ACCOUNT_DELETION_PENDING/, 'resend refused while the account is being erased');
   fails(() => service(`SELECT public.invite_mark_accepted(${q(dId)})`), /ACCOUNT_DELETION_PENDING/, 'accept refused while the account is being erased');
+  const revokeUnderDeletion = label => {
+    fails(() => service(`SELECT public.admin_invite_revoke(${q(OWNER)}, ${q(d.invite.id)})`), /ACCOUNT_DELETION_PENDING/, `${label}: revoke refused while the account is being erased`);
+    eq([invite(d.invite.id).status, grantsOf(dId)], ['created', PHASE1.join(',')], `${label}: status and grants untouched`);
+  };
+  revokeUnderDeletion('fresh install');
 
   // ── 5. idempotent re-apply; rollback; re-apply after rollback ─────────────────────────────────────
   // An install that predates the password check gets it on re-application (implementation behind the wrapper).
@@ -231,9 +255,19 @@ try {
   db.sql(`CREATE OR REPLACE FUNCTION account_erase_inner.admin_invite_revoke(p_actor uuid, p_invite uuid) RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $o$ SELECT '{"ok":true}'::jsonb $o$`);
   db.sql(migration);
   eq(db.sql(`SELECT count(*) FROM account_erase_private.wrapped WHERE public_fn::text LIKE '%invite%'`), '5', 'second application changes nothing');
-  ok(db.sql(`SELECT prosrc FROM pg_proc WHERE oid = 'account_erase_inner.invite_mark_accepted(uuid)'::regprocedure`).includes('PASSWORD_NOT_SET'), 're-application installs the current invite_mark_accepted behind its wrapper');
-  ok(db.sql(`SELECT prosrc FROM pg_proc WHERE oid = 'account_erase_inner.admin_invite_revoke(uuid,uuid)'::regprocedure`).includes('ACCOUNT_ACTIVE'), 're-application installs the current admin_invite_revoke too');
+  ok(oldBehaviour('invite_mark_accepted(uuid)') && oldBehaviour('admin_invite_revoke(uuid,uuid)'), 'replaying 20261020120000 reinstalls its own (hash-based) bodies behind the wrappers');
+  db.sql(fix);
+  for (const fn of ['admin_invite_resend(uuid,uuid)', 'admin_invite_revoke(uuid,uuid)', 'admin_invite_list(uuid)', 'invite_mark_accepted(uuid)']) ok(!oldBehaviour(fn), `${fn}: 20261023100000 applied after the replay restores the fix`);
   for (const fn of RPCS) ok(db.sql(`SELECT account_erase_private.wrapped_pair_ok(${q(fn)}::regprocedure)`) === 't', `${fn}: wrapper pair still valid after re-application`);
+  revokeUnderDeletion('after replay');
+  db.sql(fix);
+  ok(!oldBehaviour('admin_invite_revoke(uuid,uuid)'), 'the fix is idempotent');
+  db.sql(fixRollback);
+  ok(oldBehaviour('admin_invite_resend(uuid,uuid)') && oldBehaviour('admin_invite_list(uuid)') && oldBehaviour('invite_mark_accepted(uuid)'), 'rolling the fix back reinstalls the 20261020120000 bodies');
+  for (const fn of RPCS) ok(db.sql(`SELECT account_erase_private.wrapped_pair_ok(${q(fn)}::regprocedure)`) === 't', `${fn}: wrapper pair valid after the fix rollback`);
+  db.sql(fix);
+  ok(!oldBehaviour('invite_mark_accepted(uuid)'), 'and the fix applies again');
+  revokeUnderDeletion('after fix rollback and re-apply');
   eq(db.sql(`SELECT count(*) FROM pg_trigger WHERE tgrelid = 'auth.users'::regclass AND tgname = 'on_auth_user_profile_invite'`), '1', 'one invite trigger');
   const rb = await createDatabase(repoRoot);
   try {

@@ -14,6 +14,7 @@
 | 2 | Authentication → Sign In / Providers → **Email** | 开启（邮箱 + 密码登录） | 被邀请人用邮箱和密码登录。 |
 | 3 | Authentication → Emails → **SMTP Settings** | 已配置自定义 SMTP（发件人、域名验证、发送频率上限） | 内置 SMTP 只能发给项目成员且限流严格，邀请邮件会发不出去。 |
 | 4 | Authentication → Emails → Templates → **Invite user** | 链接必须是 `{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=invite` | 服务端邀请不是 PKCE 流程。默认模板的 `{{ .ConfirmationURL }}` 会把令牌放在 URL 片段里，服务端回调读不到。`RedirectTo` 已经是 `https://<站点>/auth/callback?next=%2Fauth%2Fset-password`，所以后面接 `&`。 |
+| 4b | Authentication → Emails → Templates → **Reset password** | 链接必须是 `{{ .RedirectTo }}&token_hash={{ .TokenHash }}&type=recovery` | 对已点过邀请链接（邮箱已确认）的账号"重发"时，PA 从服务端发的是找回密码邮件（迁移 `20261023100000`）；服务端不是 PKCE 流程，默认模板的令牌在 URL 片段里回调读不到。`verifyOtp` 不依赖 PKCE verifier，浏览器发起的"忘记密码"同样可用。 |
 | 5 | Authentication → URL Configuration → **Site URL** | 生产站点 origin | 跳转地址不在允许名单里时，GoTrue 会退回到 Site URL。 |
 | 6 | Authentication → URL Configuration → **Redirect URLs** | 包含 `https://<生产域名>/auth/callback**`，以及每个要测试的预览 origin 的同一路径 | 否则 `redirectTo` 会被丢弃，链接会落到站点根路径。 |
 | 7 | Authentication → Emails（或 Providers → Email）→ **Email OTP Expiration** | `86400` 秒（24 小时） | 与 `user_invite.expires_at` 的 24 小时一致；链接在两边同时过期。 |
@@ -27,6 +28,7 @@ Vercel 环境变量（只核对，不打印值）：`SIGNUPS_ENABLED` 不设或�
 1. 应用迁移 `20261020120000_user_invite.sql`（单事务，流程同其他迁移）。前置条件是 P0-a（`access_model`、`user_spend`）和 P6-a（`account_deletion`）都已应用，否则迁移报 `USER_INVITE_PREREQUISITES_MISSING` 并回滚。
 2. 只读确认：`select count(*) from account_erase_private.wrapped where public_fn::text like '%invite%'` 为 5；`auth.users` 上有 `on_auth_user_profile_invite` 与 `on_auth_user_invite_erased` 两个新触发器，`on_auth_user_profile_created` 不变；`public.user_invite` 为空。
 3. 部署应用。
+4. **2026-10-23 之后**：再应用 `20261023100000_user_invite_password_signal.sql`（前置：第 1 步已装，否则报 `USER_INVITE_WRAPPERS_REQUIRED`）。任何时候重放了 `20261020120000`，都必须紧接着再应用 `20261023100000`，否则旧的"哈希即已设密码"实现会被装回去。只读确认：`select proname from pg_proc where oid in ('account_erase_inner.admin_invite_resend(uuid,uuid)'::regprocedure,'account_erase_inner.admin_invite_revoke(uuid,uuid)'::regprocedure,'account_erase_inner.admin_invite_list(uuid)'::regprocedure,'account_erase_inner.invite_mark_accepted(uuid)'::regprocedure) and prosrc like '%encrypted_password%'` 为空；`select account_erase_private.wrapped_pair_ok(f::regprocedure) from unnest(array['public.admin_invite_resend(uuid,uuid)','public.admin_invite_revoke(uuid,uuid)','public.admin_invite_list(uuid)','public.invite_mark_accepted(uuid)']) f` 全为真；同时完成 §1 第 4b 条的模板设置，然后部署应用。
 
 ## 3. 发邀请
 
@@ -42,7 +44,7 @@ Vercel 环境变量（只核对，不打印值）：`SIGNUPS_ENABLED` 不设或�
 ## 4. 被邀请人看到什么
 
 1. 收到邮件，点链接 → `/auth/callback?…&token_hash=…&type=invite` → `verifyOtp` 建立会话 → `/auth/set-password`。
-2. 设置密码（至少 8 位，两次一致）。成功后页面调用 `POST /api/invite/accept`，邀请状态变为 `accepted`（幂等；只有设密成功后才调用），然后进入应用。服务端以 `auth.users.encrypted_password` 为准：还没有密码时 RPC 返回 `PASSWORD_NOT_SET`（接口 409），状态保持 `created`，仍可重发或撤销。确认失败时页面显示可重试的错误、不跳转，按钮只重发确认（密码已设）。确认也不依赖浏览器：`admin_invite_list`、重发、撤销都会把"账号已有密码"的已建邀请对账为 `accepted`；对这种邀请，重发和撤销返回 `ACCOUNT_ACTIVE`（接口 409），撤销永远不会删掉已在使用的账号的授权。
+2. 设置密码（至少 8 位，两次一致）。成功后页面调用 `POST /api/invite/accept`，邀请状态变为 `accepted`（幂等；只有设密成功后才调用），然后进入应用。**这个上报就是"已设密码"的全部依据**（2026-10-23 起）：`auth.users.encrypted_password` 对每个受邀账号都非空（GoTrue 存的是随机密码），服务端不再据此推断，也不再返回 `PASSWORD_NOT_SET`。上报没送到（关页面、断网）时状态保持 `created`：仍可重发（已确认邮箱的账号收到找回密码邮件，在 `/auth/reset` 设密码后页面同样上报）、也可撤销——**撤销会清空该账号的全部授权**，即使对方其实已经自己设好了密码；需要恢复时在 `/settings/users` 重新授权，不要重新邀请（已存在的账号会被 `INVITE_EMAIL_EXISTS` 拒绝）。确认失败时页面显示可重试的错误、不跳转，按钮只重发确认（密码已设）。
 3. 链接无效或已过期：回调跳到 `/login?error=auth_failed`；直接打开 `/auth/set-password` 但没有会话时，页面提示"邀请链接无效或已过期，请联系管理员重新发送"。
 4. 之后用邮箱和密码在 `/login` 登录。`/register` 只显示"仅限邀请注册"，不提供注册表单（`SIGNUPS_ENABLED` 未设为 `true` 时中间件放行 `/register` 本身以显示该提示，`/register/*` 子路径仍跳转 `/login`）。
 
@@ -51,12 +53,13 @@ Vercel 环境变量（只核对，不打印值）：`SIGNUPS_ENABLED` 不设或�
 | 状态 | 含义 | 重发 | 撤销 |
 |---|---|---|---|
 | `pending` | 已记录，账号还没建（通常是邮件没发出去） | 可以：新的 24 小时 | 可以 |
-| `created` | 账号已建，还没设密码 | 可以：再次调用 `inviteUserByEmail`；账号已有密码时拒绝（`ACCOUNT_ACTIVE`，并记为 `accepted`） | 可以：同时删除该账号的全部 `feature_grant`；账号已有密码时拒绝（`ACCOUNT_ACTIVE`） |
+| `created` | 账号已建，还没（上报）设密码 | 可以：先 `inviteUserByEmail`；邮箱已确认时 GoTrue 拒绝再邀请，PA 改发找回密码邮件（响应 `delivery: 'recovery'`，对方在 `/auth/reset` 设密码） | 可以：同时删除该账号的全部 `feature_grant`（账号本身保留）。误撤销后在 `/settings/users` 重新授权，不要重新邀请（已存在的账号会被 `INVITE_EMAIL_EXISTS` 拒绝） |
 | `expired` | 过期（列表读取时标记） | 可以：恢复为 `pending` 或 `created` | 可以 |
-| `accepted` | 已设密码并登录 | 拒绝（`INVITE_ACCEPTED`） | 拒绝：移除已接受的账号走账号删除流程 |
+| `accepted` | 用户在设密码页面设好密码后由页面上报（`/api/invite/accept`） | 拒绝（`INVITE_ACCEPTED`） | 拒绝：移除已接受的账号走账号删除流程 |
 | `revoked` | 已撤销 | 拒绝 | 已撤销 |
 
-- **已验证链接但没设密码、且已过期**：GoTrue 对已确认邮箱的用户拒绝再次邀请，重发会提示邮件发送失败。这时让对方在 `/auth/reset` 用"忘记密码"设置密码。
+- **已验证链接但没设密码**：GoTrue 对已确认邮箱的用户拒绝再次邀请；"重发"会自动改发找回密码邮件（需要第 4b 条的模板）。对方也可以自己在 `/login` 点"忘记密码"。
+- **事故 2026-10-22**：两位受邀用户点了链接但没走完设密码页面；管理员点"重发"时，`20261020120000` 把 `auth.users.encrypted_password` 非空当作"已设密码"（GoTrue 给每个受邀账号都存一个随机密码哈希），两条邀请被错标为 `accepted` 并返回 `ACCOUNT_ACTIVE`，之后既不能重发也登不进去。临时处置：管理员授权后直接写入临时密码。修复：迁移 `20261023100000_user_invite_password_signal.sql` 去掉所有基于哈希的推断，`accepted` 只来自设密码页面的上报（见 `docs/superpowers/specs/2026-10-23-user-invite-password-signal-design.md`）。
 - **撤销已建的账号**：账号本身还在，但没有任何功能授权，接受邀请会被拒绝（`INVITE_REVOKED`）。要彻底移除，按 `docs/operations/2026-10-12-account-deletion.md` 删除该账号。
 - **账号删除**：`auth_erased` 步骤删除 `auth.users` 时，触发器 `on_auth_user_invite_erased` 删除发往该邮箱的全部邀请行，以及账号创建时关联到它的全部邀请行（`linked_user_id`：创建时给该邮箱的每一行都打上，包括已过期、已撤销的旧邀请），所以用户改过邮箱后删除账号也不会留下旧地址的邀请。删除完成后可以重新邀请同一邮箱（§4.3 的演练）。
 - 账号正在删除时，重发和接受都返回 `ACCOUNT_DELETION_PENDING`。
