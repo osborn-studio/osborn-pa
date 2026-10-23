@@ -30,6 +30,17 @@ npm run dev --workspace human-calendar
 
 Open http://localhost:3000. The workspace package is named `human-calendar`; it is the OSBORN PA Web application. The example environment is a starting template, not a complete production configuration. Authentication and cloud features require the appropriate services, schema and credentials: follow the [account setup runbook](docs/osborn-pa-cloud/41_ACCOUNT_SYSTEM_RUNBOOK.md). Keep credentials out of Git and leave rollout flags disabled until their validation gates pass. Local tests do not require production credentials.
 
+## Multi-user state
+
+The deployment is invite-only and serves the owner plus invited users, each fully isolated by user id.
+
+- **Invite-only registration**: an admin invites by email; "accepted" comes only from the set-password page's report, never inferred from the auth password hash (see the [invite runbook](docs/operations/2026-10-20-second-user-invite.md), including the 2026-10-22 incident).
+- **Per-user spend limits**: LLM text and embedding calls are refused when a user has no `user_spend_limit` row (see [spend admission rollout](docs/operations/2026-10-11-spend-admission-rollout.md)).
+- **Brain multi-tenant transport**: machine requests carry `X-PA-Machine-Protocol: 2` with a per-principal tenant scope; protocol 1 remains for the owner only until cutover ([design](docs/superpowers/specs/2026-10-21-second-user-phase3-brain-design.md)).
+- **Per-user reading loop**: the reading and daily loops run for allowlisted users; `BRAIN_MACHINE_ENABLED` stays `owner` until the Brain host completes P3-c.
+
+Dated evidence: [2026-10-23 deployment record](docs/deployments/2026-10-23-second-user-phase3-and-invite-fix.md). Execution plan: [improvement program](docs/superpowers/plans/2026-10-23-osbornpa-improvement-program.md).
+
 ## Repository map
 
 | Path | Responsibility |

@@ -22,7 +22,7 @@ function extractIds(extract, json) {
 export async function listModels(providerId, { env = process.env, fetch: f = globalThis.fetch, now = Date.now(), force = false, timeoutMs = DEFAULT_TIMEOUT_MS, clock = Date.now } = {}) {
   if (typeof providerId !== 'string' || !Object.hasOwn(PROVIDERS, providerId)) throw Object.assign(new Error('INVALID_INPUT'), { code: 'INVALID_INPUT', status: 422 });
   const key = providerKey(providerId, env);
-  if (!key) return { ok: false, provider_id: providerId, code: 'LLM_PROVIDER_NOT_CONFIGURED' };
+  if (!key) return { ok: false, provider_id: providerId, code: 'LLM_PROVIDER_NOT_CONFIGURED', latency_ms: 0 };
   const hit = cache.get(providerId);
   if (!force && hit && now - hit.fetched_at < MODEL_LIST_CACHE_MS) return { ok: true, provider_id: providerId, models: hit.models, fetched_at: hit.fetched_at, cached: true, latency_ms: hit.latency_ms };
   // latency_ms is the connection-level health the settings card shows (TokenHub learnings design §4).

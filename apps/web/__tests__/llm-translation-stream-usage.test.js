@@ -44,13 +44,14 @@ describe('readTranslationStream usage sink (TokenHub learnings design §5.2)', (
     expect(refusal.usage).toMatchObject({ inputTokens: 2, outputTokens: 0 });
   });
   it('protocol errors still abort immediately and read nothing further', async () => {
+    // Each frame arrives as its own chunk: a parser that kept reading after the error would call read() again.
+    const chunks = [frame({ error: { message: 'secret' } }), usage(9, 9), DONE].map(t => new TextEncoder().encode(t));
     let reads = 0;
-    const src = body(frame({ error: { message: 'secret' } }) + usage(9, 9) + DONE);
-    const counting = new ReadableStream({ async pull(c) { const r = src.getReader(); const { done, value } = await r.read(); r.releaseLock(); reads++; if (done) c.close(); else c.enqueue(value); } });
+    const source = new ReadableStream({ pull(c) { reads++; const next = chunks.shift(); if (next) c.enqueue(next); else c.close(); } }, { highWaterMark: 0 });
     const sink = {};
-    await expect(readTranslationStream(counting, () => {}, sink)).rejects.toThrow('TRANSLATION_PROVIDER_ERROR');
+    await expect(readTranslationStream(source, () => {}, sink)).rejects.toThrow('TRANSLATION_PROVIDER_ERROR');
     expect(sink.usage).toBeUndefined();
-    expect(reads).toBeLessThanOrEqual(1);
+    expect(reads).toBe(1);
   });
   it('normalizes transport rejections to TRANSLATION_STREAM_FAILED, keeping the name for timeout/abort classification and the original in cause', async () => {
     const failing = msg => new ReadableStream({ pull() { const e = new Error(msg); throw e; } });
