@@ -128,5 +128,6 @@ export const NOTES = {
   '/api/auto-shift': 'CRON_SECRET scheduler route (P0-e)',
   '/api/auto-gantt': 'CRON_SECRET scheduler route (P0-e)',
   '/api/brain-spend-reconcile': 'CRON_SECRET scheduler route; brain_analysis reservation reconciliation, counts only',
+  '/api/llm-spend-reconcile': 'CRON_SECRET scheduler route; llm_text / embedding reservation reconciliation (the retry PR #162 deferred), counts only',
   '/api/brain-policy-admin': 'admin browser session only (inviteAdminGate); target tenant from the body; the SQL §6 matrix decides and audits',
 };
