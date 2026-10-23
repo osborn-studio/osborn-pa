@@ -847,6 +847,11 @@ const manifestJson = `${JSON.stringify({
 }, null, 2)}
 `;
 
+// W11: the sync-save receipt schema is authored next to the producer and mirrored to the clippers verbatim.
+const receiptSchema = await readFile(new URL("../apps/web/app/api/lib/knowledge/save-receipt.schema.json", import.meta.url), "utf8");
+const clipperReceiptSchemaFile = new URL("../apps/clipper-chrome/generated/save-receipt.schema.json", import.meta.url);
+const safariReceiptSchemaFile = new URL("../apps/clipper-safari/OSBORN%20Clipper/Shared%20(Extension)/Resources/generated/save-receipt.schema.json", import.meta.url);
+
 const outputs = [
   {
     path: outputFile,
@@ -877,6 +882,16 @@ const outputs = [
   {
     path: clipperPopupHtmlFile,
     content: popupHtml,
+  },
+  {
+    path: clipperReceiptSchemaFile,
+    content: receiptSchema,
+    mkdir: clipperOutputDir,
+  },
+  {
+    path: safariReceiptSchemaFile,
+    content: receiptSchema,
+    mkdir: safariOutputDir,
   },
   {
     path: safariOutputFile,
