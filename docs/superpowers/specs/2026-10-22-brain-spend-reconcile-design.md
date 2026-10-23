@@ -120,7 +120,7 @@ orphan := 该用户 'brain_analysis' 的 reserved 行中没有任何 job 引用�
 
 - 不改 `usage_report` / `publish` / 擦除回执的结清语义。
 - 不按时限释放"未知"预留，不按上界结清（上位设计："未知结果永远保留"）；owner 若要人工处理，`unknown` 计数与 `unknown_oldest_hours` 是信号，人工路径是 `spend_release` 的运维调用（不在本包）。
-- 不向用户发 Telegram 告警（健康检查路由已有告警面；可在后续把 `unknown` 并入 `brain-machine-health`）。
+- 不向用户发 Telegram 告警：已由 `docs/superpowers/specs/2026-10-23-brain-spend-unknown-alert-design.md` 并入 `brain-machine-health` 第三段（本包不变）。
 - 不处理 `llm_text` / `embedding` 计量项（翻译流的对账是另一包）。
 
 ## 5. 文件所有权
