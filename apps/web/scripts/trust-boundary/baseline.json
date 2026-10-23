@@ -1432,6 +1432,18 @@
   "http:/api/llm-registry/v1/providers.json:OPTIONS:inbox": {
     "status": "pass"
   },
+  "http:/api/llm-spend-reconcile:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/llm-spend-reconcile:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/llm-spend-reconcile:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/llm-spend-reconcile:GET:inbox": {
+    "status": "pass"
+  },
   "http:/api/notify:GET:B": {
     "status": "pass"
   },
@@ -2093,6 +2105,9 @@
   "rpc:account_erase_inner.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb):probe": {
     "status": "pass"
   },
+  "rpc:account_erase_inner.llm_spend_reconcile(p_user uuid):probe": {
+    "status": "pass"
+  },
   "rpc:account_erase_inner.llm_test_reserve(p_actor uuid):probe": {
     "status": "pass"
   },
@@ -2411,6 +2426,9 @@
   "rpc:grant:account_erase_inner.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb)": {
     "status": "pass"
   },
+  "rpc:grant:account_erase_inner.llm_spend_reconcile(p_user uuid)": {
+    "status": "pass"
+  },
   "rpc:grant:account_erase_inner.llm_test_reserve(p_actor uuid)": {
     "status": "pass"
   },
@@ -2625,6 +2643,9 @@
     "status": "pass"
   },
   "rpc:grant:knowledge_translation_private.source(p_user uuid, p_saved_id uuid, p_exclusive boolean)": {
+    "status": "pass"
+  },
+  "rpc:grant:llm_private.llm_reconcile_scan(p_user uuid, p_rid uuid)": {
     "status": "pass"
   },
   "rpc:grant:llm_private.reject_change()": {
@@ -3038,6 +3059,12 @@
   "rpc:grant:public.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb)": {
     "status": "pass"
   },
+  "rpc:grant:public.llm_spend_reconcile(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.llm_spend_reconcile_users()": {
+    "status": "pass"
+  },
   "rpc:grant:public.llm_test_reserve(p_actor uuid)": {
     "status": "pass"
   },
@@ -3180,6 +3207,9 @@
     "status": "pass"
   },
   "rpc:knowledge_translation_private.source(p_user uuid, p_saved_id uuid, p_exclusive boolean):probe": {
+    "status": "pass"
+  },
+  "rpc:llm_private.llm_reconcile_scan(p_user uuid, p_rid uuid):probe": {
     "status": "pass"
   },
   "rpc:public.access_admin_actor(p_actor uuid):probe": {
@@ -3532,6 +3562,9 @@
     "reason": "error: ERROR:  22023: INVALID_COMMAND | CONTEXT:  PL/pgSQL function public.life_complete_command_core(integer,uuid,text,uuid,boolean,uuid,timestamp with time zone,uuid,boolean) line 27 at RAISE | PL/pgSQL function public.life_complete_command_v2(uuid,text,uuid,boolean,uuid,timestamp with time zone,u"
   },
   "rpc:public.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:public.llm_spend_reconcile(p_user uuid):probe": {
     "status": "pass"
   },
   "rpc:public.llm_test_reserve(p_actor uuid):probe": {
