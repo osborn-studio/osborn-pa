@@ -106,6 +106,10 @@ export default function ResetPage() {
       const supabase = getBrowserSupabase();
       const { error } = await supabase.auth.updateUser({ password: pw });
       if (error) { setErr(t(`errors.${stableAuthErrorCode(error)}`)); return; }
+      // An invitee who reached this screen through a recovery link (resend after the invite link was used)
+      // has now chosen a password: report it, as /auth/set-password does (second-user §4.1 step 4). Accounts
+      // without an invite get {status:'none'}; a failure here must not hide a successful password change.
+      try { await fetch('/api/invite/accept', { method: 'POST', credentials: 'same-origin' }); } catch { /* best effort */ }
       setMsg(t('resetSuccess'));
       setTimeout(() => { window.location.href = '/login'; }, 1500);
     } catch (error) {

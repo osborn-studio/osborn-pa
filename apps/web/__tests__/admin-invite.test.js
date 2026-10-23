@@ -10,7 +10,7 @@ const ORIGIN = 'https://pa.example';
 const invite = (o = {}) => ({ id: ID, email: 'b@example.com', status: 'pending', invited_at: 't0', expires_at: 't1', user_created_at: null, accepted_at: null, grants: PHASE1_INVITE_GRANTS, ...o });
 const post = (body, headers = {}) => new Request(`${ORIGIN}/api/admin/invite`, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGIN, ...headers }, body: JSON.stringify(body) });
 const get = () => new Request(`${ORIGIN}/api/admin/invite`, { method: 'GET' });
-let rpc, inviteUserByEmail, adminGate, h;
+let rpc, inviteUserByEmail, resetPasswordForEmail, adminGate, h;
 beforeEach(() => {
   rpc = vi.fn(async (name) => ({ data: {
     admin_invite_create: { ok: true, invite: invite() },
@@ -20,7 +20,8 @@ beforeEach(() => {
   }[name], error: null }));
   inviteUserByEmail = vi.fn(async () => ({ data: { user: { id: 'u', email: 'b@example.com', confirmation_token: 'secret-link-token' } }, error: null }));
   adminGate = vi.fn(async () => ({ ok: true, userId: ADMIN }));
-  h = createAdminInviteHandlers({ adminGate, supabase: () => ({ rpc, auth: { admin: { inviteUserByEmail } } }) });
+  resetPasswordForEmail = vi.fn(async () => ({ data: {}, error: null }));
+  h = createAdminInviteHandlers({ adminGate, supabase: () => ({ rpc, auth: { admin: { inviteUserByEmail }, resetPasswordForEmail } }) });
 });
 
 describe('invite grant catalogue', () => {
@@ -61,7 +62,7 @@ describe('/api/admin/invite', () => {
     expect(inviteUserByEmail).toHaveBeenCalledWith('b@example.com', { redirectTo: `${ORIGIN}/auth/callback?next=%2Fauth%2Fset-password` });
     expect(rpc.mock.invocationCallOrder[0]).toBeLessThan(inviteUserByEmail.mock.invocationCallOrder[0]);
     const body = await res.json();
-    expect(body).toEqual({ ok: true, invite: invite() });
+    expect(body).toEqual({ ok: true, invite: invite(), delivery: 'invite' });
     expect(JSON.stringify(body)).not.toContain('secret-link-token');
     expect(res.headers.get('cache-control')).toContain('no-store');
   });
@@ -97,8 +98,10 @@ describe('/api/admin/invite', () => {
   it('resend re-sends to the invite email; revoke sends nothing', async () => {
     const r = await h.POST(post({ action: 'resend', id: ID }));
     expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ ok: true, invite: invite({ status: 'created' }), delivery: 'invite' });
     expect(rpc).toHaveBeenCalledWith('admin_invite_resend', { p_actor: ADMIN, p_invite: ID });
     expect(inviteUserByEmail).toHaveBeenCalledWith('b@example.com', { redirectTo: `${ORIGIN}/auth/callback?next=%2Fauth%2Fset-password` });
+    expect(resetPasswordForEmail).not.toHaveBeenCalled();
     inviteUserByEmail.mockClear();
     const v = await h.POST(post({ action: 'revoke', id: ID }));
     expect(await v.json()).toEqual({ ok: true, invite: invite({ status: 'revoked' }) });
@@ -108,13 +111,42 @@ describe('/api/admin/invite', () => {
     expect((await h.POST(post({ action: 'resend', id: ID }))).status).toBe(409);
     rpc.mockResolvedValueOnce({ data: { ok: false, code: 'NOT_FOUND' }, error: null });
     expect((await h.POST(post({ action: 'revoke', id: ID }))).status).toBe(404);
-    for (const action of ['revoke', 'resend']) {
-      rpc.mockResolvedValueOnce({ data: { ok: false, code: 'ACCOUNT_ACTIVE' }, error: null });
-      const active = await h.POST(post({ action, id: ID }));
-      expect(active.status).toBe(409); expect(await active.json()).toEqual({ ok: false, code: 'ACCOUNT_ACTIVE' });
-    }
+    // The database no longer infers "password set" from auth.users (2026-10-23): an unknown refusal is 503, never 409.
+    rpc.mockResolvedValueOnce({ data: { ok: false, code: 'ACCOUNT_ACTIVE' }, error: null });
+    expect((await h.POST(post({ action: 'resend', id: ID }))).status).toBe(503);
     expect((await h.POST(post({ action: 'resend', id: 'not-a-uuid' }))).status).toBe(422);
     expect((await h.POST(post({ action: 'delete', id: ID }))).status).toBe(422);
+  });
+  it('resend to an existing account: invite first, recovery link when GoTrue refuses the re-invite, 502 when both fail', async () => {
+    const created = invite({ status: 'created', user_created_at: 't2', account_exists: true });
+    rpc.mockResolvedValue({ data: { ok: true, invite: created }, error: null });
+    // GoTrue still accepts the re-invite (address not yet confirmed): the invite link is the delivery.
+    let r = await h.POST(post({ action: 'resend', id: ID }));
+    expect(await r.json()).toEqual({ ok: true, invite: invite({ status: 'created', user_created_at: 't2' }), delivery: 'invite' });
+    expect(resetPasswordForEmail).not.toHaveBeenCalled();
+    // GoTrue refuses (confirmed address): the recovery link reaches the same password screen.
+    inviteUserByEmail.mockResolvedValueOnce({ data: null, error: { message: 'A user with this email address has already been registered', status: 422 } });
+    r = await h.POST(post({ action: 'resend', id: ID }));
+    expect(r.status).toBe(200);
+    const body = await r.json();
+    expect(body).toEqual({ ok: true, invite: invite({ status: 'created', user_created_at: 't2' }), delivery: 'recovery' });
+    expect(JSON.stringify(body)).not.toContain('account_exists');
+    expect(resetPasswordForEmail).toHaveBeenCalledWith('b@example.com', { redirectTo: `${ORIGIN}/auth/callback?next=%2Fauth%2Freset%3Fstage%3Dset` });
+    // Both fail: stable code, no provider text.
+    inviteUserByEmail.mockResolvedValueOnce({ data: null, error: { message: 'already registered at smtp.secret.example', status: 422 } });
+    resetPasswordForEmail.mockResolvedValueOnce({ data: null, error: { message: 'SMTP 535 smtp.secret.example', status: 500 } });
+    r = await h.POST(post({ action: 'resend', id: ID }));
+    expect(r.status).toBe(502);
+    const failed = await r.json();
+    expect(failed).toEqual({ ok: false, code: 'INVITE_EMAIL_FAILED', invite: invite({ status: 'created', user_created_at: 't2' }) });
+    expect(JSON.stringify(failed)).not.toContain('smtp');
+    // A pending invite (no account) never falls back to a recovery link.
+    rpc.mockResolvedValue({ data: { ok: true, invite: invite({ account_exists: false }) }, error: null });
+    resetPasswordForEmail.mockClear();
+    inviteUserByEmail.mockResolvedValueOnce({ data: null, error: { message: 'SMTP down', status: 500 } });
+    r = await h.POST(post({ action: 'resend', id: ID }));
+    expect(r.status).toBe(502);
+    expect(resetPasswordForEmail).not.toHaveBeenCalled();
   });
   it('GET lists invite rows plus the catalogue and defaults', async () => {
     const res = await h.GET(get());
