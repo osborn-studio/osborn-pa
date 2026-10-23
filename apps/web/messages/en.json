@@ -71,6 +71,8 @@
     "setPasswordDone": "Password set — taking you in…",
     "inviteLinkInvalid": "This invitation link is invalid or has expired. Ask the administrator to resend the invitation.",
     "inviteAcceptFailed": "Your password is set, but the invitation could not be confirmed. Try again.",
+    "inviteUseForgotPassword": "Already opened your invitation, or the link no longer works? Set a password with",
+    "inviteCheckFailed": "We could not check your invitation just now. This is usually temporary; please try again.",
     "inviteAcceptRetry": "Try again",
     "inviteAcceptRevoked": "This invitation was revoked. Ask the administrator for a new one.",
     "inviteExpiredTitle": "Invitation link no longer valid",

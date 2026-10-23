@@ -93,6 +93,42 @@
   "http:/api/app-state:PUT:inbox": {
     "status": "pass"
   },
+  "http:/api/auth/session:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/auth/session:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/auth/session:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/auth/session:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password/event:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password/event:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password/event:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password/event:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password:POST:inbox": {
+    "status": "pass"
+  },
   "http:/api/auto-gantt:GET:B": {
     "status": "pass"
   },
