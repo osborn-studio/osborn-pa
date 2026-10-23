@@ -89,6 +89,8 @@ export const OVERRIDES = {
   // Routes whose `id` is a row of another table than saved_urls: aim at the seeded row of that table.
   '/api/review-queue': { PATCH: { body: { action: 'dismiss', id: '$A.review' }, control: { body: { action: 'dismiss', id: '$B.review' }, expect: 'status' } } },
   '/api/life/energy': { DELETE: { query: { id: '$A.energy' }, control: { query: { id: '$B.energy' }, expect: 'status' } } },
+  // W1: a well-formed body, so B's request reaches the flag check (B is not flagged -> 409) instead of dying on request shape.
+  '/api/account/password': { POST: { body: { password: 'probe password value' } } },
   '/api/knowledge/search': { GET: { control: { query: { q: '$B.secret' }, expect: '$B.title' } }, POST: { control: { body: { q: '$B.secret', query: '$B.secret' }, expect: '$B.title' } } },
   '/api/knowledge/activity': { GET: { control: { query: { from: '$today', to: '$today' }, expect: 'status' } } },
   '/api/knowledge-save': { POST: {
@@ -128,5 +130,7 @@ export const NOTES = {
   '/api/auto-shift': 'CRON_SECRET scheduler route (P0-e)',
   '/api/auto-gantt': 'CRON_SECRET scheduler route (P0-e)',
   '/api/brain-spend-reconcile': 'CRON_SECRET scheduler route; brain_analysis reservation reconciliation, counts only',
+  '/api/admin/invite': 'admin browser session only (inviteAdminGate); POST {action:temporary_password,id} sets a one-time password for the invited account (W1); begin/issued RPCs verify the admin actor and record audit without the password',
+  '/api/account/password': 'session only; sets the session user\'s OWN password and clears app_metadata.password_change_required in one Auth Admin write; 409 unless the account is flagged; the target is always the verified session user',
   '/api/brain-policy-admin': 'admin browser session only (inviteAdminGate); target tenant from the body; the SQL §6 matrix decides and audits',
 };

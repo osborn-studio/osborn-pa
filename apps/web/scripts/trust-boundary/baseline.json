@@ -15,6 +15,18 @@
     "status": "pass",
     "note": "browser caches (localStorage goals cache, Dexie osborn_pa_local_v1) are unkeyed and survive sign-out (design §3.7)"
   },
+  "http:/api/account/password:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/account/password:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/account/password:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/account/password:POST:inbox": {
+    "status": "pass"
+  },
   "http:/api/admin/invite:GET:B": {
     "status": "pass"
   },
@@ -1901,6 +1913,12 @@
   "rpc:account_erase_inner.admin_invite_list(p_actor uuid):probe": {
     "status": "pass"
   },
+  "rpc:account_erase_inner.admin_invite_password_begin(p_actor uuid, p_invite uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.admin_invite_password_issued(p_actor uuid, p_invite uuid):probe": {
+    "status": "pass"
+  },
   "rpc:account_erase_inner.admin_invite_resend(p_actor uuid, p_invite uuid):probe": {
     "status": "pass"
   },
@@ -2211,6 +2229,12 @@
     "status": "pass"
   },
   "rpc:grant:account_erase_inner.admin_invite_list(p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.admin_invite_password_begin(p_actor uuid, p_invite uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.admin_invite_password_issued(p_actor uuid, p_invite uuid)": {
     "status": "pass"
   },
   "rpc:grant:account_erase_inner.admin_invite_resend(p_actor uuid, p_invite uuid)": {
@@ -2676,6 +2700,12 @@
     "status": "pass"
   },
   "rpc:grant:public.admin_invite_list(p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.admin_invite_password_begin(p_actor uuid, p_invite uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.admin_invite_password_issued(p_actor uuid, p_invite uuid)": {
     "status": "pass"
   },
   "rpc:grant:public.admin_invite_resend(p_actor uuid, p_invite uuid)": {
@@ -3238,6 +3268,12 @@
     "status": "pass"
   },
   "rpc:public.admin_invite_list(p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_invite_password_begin(p_actor uuid, p_invite uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_invite_password_issued(p_actor uuid, p_invite uuid):probe": {
     "status": "pass"
   },
   "rpc:public.admin_invite_resend(p_actor uuid, p_invite uuid):probe": {
