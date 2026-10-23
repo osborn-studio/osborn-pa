@@ -1317,5 +1317,21 @@
   "account_erase_private.brain_erase_op_guard()": {
     "audience": "internal",
     "reviewed": "P3-d trigger function: brain_erase_op rows are immutable once erased and never deleted; no API role may execute it"
+  },
+  "account_erase_inner.admin_invite_password_begin(p_actor uuid, p_invite uuid)": {
+    "audience": "internal",
+    "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.admin_invite_password_begin; no API role may execute it"
+  },
+  "public.admin_invite_password_begin(p_actor uuid, p_invite uuid)": {
+    "audience": "service",
+    "reviewed": "temporary-password checks + started audit for /api/admin/invite {action:temporary_password}; service_role only, p_actor verified by access_admin_actor (profiles.role=admin); never sees the password"
+  },
+  "account_erase_inner.admin_invite_password_issued(p_actor uuid, p_invite uuid)": {
+    "audience": "internal",
+    "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.admin_invite_password_issued; no API role may execute it"
+  },
+  "public.admin_invite_password_issued(p_actor uuid, p_invite uuid)": {
+    "audience": "service",
+    "reviewed": "invite accepted + audit after the temporary password is written for /api/admin/invite {action:temporary_password}; service_role only, p_actor verified by access_admin_actor (profiles.role=admin); never sees the password"
   }
 }
