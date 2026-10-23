@@ -27,7 +27,7 @@ export const testFailure = (b, ctx = {}) => { const st = httpStatusOf(b.last_cod
 export const listFailure = (b, ctx = {}) => {
   if (b.code === 'LLM_PROVIDER_NOT_CONFIGURED') return '密钥未配置';
   const st = httpStatusOf(b.code);
-  return withAction([b.class === 'bad_request' ? '该供应商不支持列表接口' : CLASS_TEXT[b.class] || explain(b.code), st ? `HTTP ${st}` : null].filter(Boolean).join(' · '), 'list', st, ctx);
+  return withAction([b.class === 'bad_request' && st === 404 ? '该供应商不支持列表接口' : CLASS_TEXT[b.class] || explain(b.code), st ? `HTTP ${st}` : null].filter(Boolean).join(' · '), 'list', st, ctx);
 };
 export const cny = v => (v == null ? '—' : `¥${(v / 1e6).toFixed(4)}`);
 export const tokensK = n => (n == null ? '?' : n >= 1_000_000 ? `${Math.round(n / 1_000_000)}M` : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));

@@ -9,6 +9,10 @@ describe('translation contract from snapshot', () => {
     const s = await resolveTask('translate');
     expect(recipeForContract(translationContract(s.attempts[0]))).toBe(CURRENT);
   });
+  it('the accounting-only stream_usage flag never enters the recipe (design §5.1)', async () => {
+    const a = (await resolveTask('translate')).attempts[0];
+    for (const flag of [true, false]) expect(recipeForContract(translationContract({ ...a, stream_usage: flag }))).toBe(CURRENT);
+  });
   it('changes the recipe when model, temperature or max_tokens change', async () => {
     const a = (await resolveTask('translate')).attempts[0];
     for (const o of [{ name: 'gpt-4.1-mini' }, { params: { ...a.params, temperature: 0.2 } }, { params: { ...a.params, max_tokens: 8000 } }]) {
