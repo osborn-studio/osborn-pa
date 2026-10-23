@@ -35,6 +35,7 @@ This catalog lists Markdown documents under `docs/`; historical plans are not cu
 
 - [deployments/2026-09-24-release-runner.md](deployments/2026-09-24-release-runner.md)
 - [deployments/2026-09-24-release-opus-round1.md](deployments/2026-09-24-release-opus-round1.md)
+- [deployments/2026-10-23-second-user-phase3-and-invite-fix.md](deployments/2026-10-23-second-user-phase3-and-invite-fix.md)
 
 ## design
 
@@ -197,6 +198,7 @@ This catalog lists Markdown documents under `docs/`; historical plans are not cu
 - [superpowers/plans/2026-07-25-private-hub-status-and-osbornmodel-runtime-migration 2.md](superpowers/plans/2026-07-25-private-hub-status-and-osbornmodel-runtime-migration%202.md)
 - [superpowers/plans/2026-07-25-private-hub-status-and-osbornmodel-runtime-migration.md](superpowers/plans/2026-07-25-private-hub-status-and-osbornmodel-runtime-migration.md)
 - [superpowers/plans/2026-07-26-osbornmodel-rm2-cloud-backend-deployment.md](superpowers/plans/2026-07-26-osbornmodel-rm2-cloud-backend-deployment.md)
+- [superpowers/plans/2026-10-23-osbornpa-improvement-program.md](superpowers/plans/2026-10-23-osbornpa-improvement-program.md)
 - [superpowers/specs/2026-07-12-today-life-horizon-strategic-radar-design.md](superpowers/specs/2026-07-12-today-life-horizon-strategic-radar-design.md)
 - [superpowers/specs/2026-07-14-mac-mini-two-agent-handoff-package-design.md](superpowers/specs/2026-07-14-mac-mini-two-agent-handoff-package-design.md)
 - [superpowers/specs/2026-07-14-product-portfolio-and-knowledge-to-action-design.md](superpowers/specs/2026-07-14-product-portfolio-and-knowledge-to-action-design.md)
