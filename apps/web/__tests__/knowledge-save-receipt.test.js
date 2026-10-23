@@ -248,13 +248,15 @@ describe('path B channel_import', () => {
   const queued = { ok: true, status: 'queued', saved_id: ID.saved, item_id: ID.item, canonical_id: ID.canon, revision_id: ID.rev, canonical_path: 'kb/b.md' };
 
   it('queued: RPC ids only; request-copied source_url/external_id are null', async () => {
-    db.handlers.knowledge_channel_import = async () => ({ data: queued, error: null });
+    db.handlers.knowledge_channel_import = async () => ({ data: { ...queued, saved_at: NOW }, error: null });
     const out = await post(body());
     const r = receiptOf(out);
+    expect(r.saved_at).toBe(NOW);
+    expect(r.provenance.saved_at).toBe('rpc');
     expect(out.json.canonical.source_url).toBe('https://example.com/b'); // unchanged legacy copy
     expect(out.json.canonical.external_id).toBe('req-ext-b');
     expect(r).toMatchObject({ path: 'channel_import', status: 'queued', saved_id: ID.saved, canonical_id: ID.canon, content_item_id: ID.item,
-      revision_id: ID.rev, source_version_id: null, source_url: null, external_id: null, canonical_path: 'kb/b.md', saved_at: null,
+      revision_id: ID.rev, source_version_id: null, source_url: null, external_id: null, canonical_path: 'kb/b.md', saved_at: NOW,
       materialization_state: 'pending', duplicate: null });
     distinct(r.saved_id, r.canonical_id, r.content_item_id, r.revision_id);
     expect(out.json.materialization_state).toBe('pending');
