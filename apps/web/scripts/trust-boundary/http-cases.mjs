@@ -127,4 +127,5 @@ export const NOTES = {
   '/api/notify': 'CRON_SECRET scheduler route (P0-e)',
   '/api/auto-shift': 'CRON_SECRET scheduler route (P0-e)',
   '/api/auto-gantt': 'CRON_SECRET scheduler route (P0-e)',
+  '/api/brain-spend-reconcile': 'CRON_SECRET scheduler route; brain_analysis reservation reconciliation, counts only',
 };
