@@ -58,6 +58,8 @@ Vercel 环境变量（只核对，不打印值）：`SIGNUPS_ENABLED` 不设或�
 | `accepted` | 用户在设密码页面设好密码后由页面上报（`/api/invite/accept`） | 拒绝（`INVITE_ACCEPTED`） | 拒绝：移除已接受的账号走账号删除流程 |
 | `revoked` | 已撤销 | 拒绝 | 已撤销 |
 
+- **管理员临时密码（W1，迁移 `20261023200000_user_invite_temp_password.sql`；前置：`20261023100000` 已装）**：`/settings/users` 里 `created`/`expired`/`accepted` 的邀请有"设临时密码"（`POST /api/admin/invite {action:'temporary_password', id}`）。服务端生成 14 位一次性密码，写入 GoTrue 并同时置 `email_confirm: true` 与 `app_metadata.password_change_required: true`，随后邀请置为 `accepted`（管理员发出可用密码即为"账号可用"的报告；审计 `invite.temporary_password_started` / `invite.temporary_password`，都不含密码）。**密码只在这一次响应里显示，关闭弹层后无法再看**；丢了就再设一个（新密码覆盖旧的）。对方用它登录后，所有页面和 `/api/*`（`/settings/account`、`/auth/*`、`/api/account/*` 除外）都被拦到 `/settings/account?reason=password_change_required`，在那里设自己的新密码（`POST /api/account/password` 一次写入新密码并清标记）。`pending`（还没有账号）的邀请不能设临时密码，先重发邀请。撤销的邀请不能设。应用面之外（直连 Supabase）不受该闸门限制，见设计 §7。
+
 - **已验证链接但没设密码**：GoTrue 对已确认邮箱的用户拒绝再次邀请；"重发"会自动改发找回密码邮件（需要第 4b 条的模板）。对方也可以自己在 `/login` 点"忘记密码"。
 - **事故 2026-10-22**：两位受邀用户点了链接但没走完设密码页面；管理员点"重发"时，`20261020120000` 把 `auth.users.encrypted_password` 非空当作"已设密码"（GoTrue 给每个受邀账号都存一个随机密码哈希），两条邀请被错标为 `accepted` 并返回 `ACCOUNT_ACTIVE`，之后既不能重发也登不进去。临时处置：管理员授权后直接写入临时密码。修复：迁移 `20261023100000_user_invite_password_signal.sql` 去掉所有基于哈希的推断，`accepted` 只来自设密码页面的上报（见 `docs/superpowers/specs/2026-10-23-user-invite-password-signal-design.md`）。
 - **事故 2026-10-22 诊断（W2，2026-10-23）**：两位用户 `verifyOtp` 成功（`email_confirmed_at = last_sign_in_at`、`auth.sessions` 有行）但 `updated_at = email_confirmed_at`，说明 `updateUser({password})` 从未成功。按代码追踪（Next 16.3.4、`@supabase/ssr` 0.12.3，读安装版本源码）：

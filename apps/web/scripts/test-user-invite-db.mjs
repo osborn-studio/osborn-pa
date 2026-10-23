@@ -19,11 +19,15 @@ const rollback = readFileSync(new URL('../../../supabase/rollbacks/2026102012000
 const fix = readFileSync(new URL('../../../supabase/migrations/20261023100000_user_invite_password_signal.sql', import.meta.url), 'utf8');
 const fixRollback = readFileSync(new URL('../../../supabase/rollbacks/20261023100000_user_invite_password_signal.sql', import.meta.url), 'utf8');
 const oldBehaviour = fn => db.sql(`SELECT prosrc FROM pg_proc WHERE oid = ${q('account_erase_inner.' + fn)}::regprocedure`).includes('encrypted_password');
+// 2026-10-23 (W1): admin-issued temporary password — begin/issued RPCs around the Auth Admin write.
+const tempMigration = readFileSync(new URL('../../../supabase/migrations/20261023200000_user_invite_temp_password.sql', import.meta.url), 'utf8');
+const tempRollback = readFileSync(new URL('../../../supabase/rollbacks/20261023200000_user_invite_temp_password.sql', import.meta.url), 'utf8');
 const OWNER = '9f250d89-20be-47bc-9e69-2d8e64ee88e9';
 const PHASE1 = ['article_quality', 'knowledge_capture', 'knowledge_reader', 'semantic_search'];
 const RPCS = [
   'public.admin_invite_create(uuid,text,jsonb)', 'public.admin_invite_resend(uuid,uuid)', 'public.admin_invite_revoke(uuid,uuid)',
   'public.admin_invite_list(uuid)', 'public.invite_mark_accepted(uuid)',
+  'public.admin_invite_password_begin(uuid,uuid)', 'public.admin_invite_password_issued(uuid,uuid)',
 ];
 let passed = 0;
 const ok = (cond, message) => { assert.ok(cond, message); passed += 1; };
@@ -249,12 +253,62 @@ try {
   };
   revokeUnderDeletion('fresh install');
 
+  // ── 4b. temporary password RPCs (W1): begin = checks + started audit; issued = accepted + audit ─────────
+  const beginW1 = (actor, id) => service(`SELECT public.admin_invite_password_begin(${q(actor)}, ${q(id)})`);
+  const issuedW1 = (actor, id) => service(`SELECT public.admin_invite_password_issued(${q(actor)}, ${q(id)})`);
+  const auditCount = (event, id) => db.sql(`SELECT count(*) FROM public.audit_log WHERE event = ${q(event)} AND payload->>'invite_id' = ${q(id)}`);
+  const tagW1t = randomUUID().slice(0, 8);
+  const tW1 = create(OWNER, `temp-${tagW1t}@synthetic.test`);
+  eq(beginW1(OWNER, tW1.invite.id), { ok: false, code: 'INVITE_NO_ACCOUNT' }, 'a pending invite (no account yet) has nothing to set a password on');
+  eq(issuedW1(OWNER, tW1.invite.id), { ok: false, code: 'INVITE_NO_ACCOUNT' }, 'issued refuses it too');
+  eq(auditCount('invite.temporary_password_started', tW1.invite.id), '0', 'a refused begin leaves no audit row');
+  const tW1Id = addUser(`temp-${tagW1t}@synthetic.test`);
+  eq(invite(tW1.invite.id).status, 'created', 'account created (invite link side)');
+  eq(beginW1(OWNER, tW1.invite.id), { ok: true, user_id: tW1Id }, 'begin returns the account to write to');
+  eq(invite(tW1.invite.id).status, 'created', 'begin changes no invite state');
+  eq(auditCount('invite.temporary_password_started', tW1.invite.id), '1', 'begin audited');
+  const issW1 = issuedW1(OWNER, tW1.invite.id);
+  eq([issW1.ok, issW1.invite.status, issW1.invite.id], [true, 'accepted', tW1.invite.id], 'issued accepts the invite');
+  ok(issW1.invite.accepted_at !== null && !('created_user_id' in issW1.invite), 'the invite row carries accepted_at and no internal user id');
+  eq(auditCount('invite.temporary_password', tW1.invite.id), '1', 'issued audited');
+  eq(db.sql(`SELECT user_id::text FROM public.audit_log WHERE event = 'invite.temporary_password' AND payload->>'invite_id' = ${q(tW1.invite.id)}`), OWNER, 'the acting admin is the audit user');
+  eq(db.sql(`SELECT payload->>'user_id' FROM public.audit_log WHERE event = 'invite.temporary_password' AND payload->>'invite_id' = ${q(tW1.invite.id)}`), tW1Id, 'the audit names the target account');
+  ok(!/pass/i.test(db.sql(`SELECT string_agg(payload::text, ' ') FROM public.audit_log WHERE event LIKE 'invite.temporary_password%' AND payload->>'invite_id' = ${q(tW1.invite.id)}`)), 'no password-like field in the audit payloads');
+  const firstAccepted = invite(tW1.invite.id).accepted_at;
+  const issW12 = issuedW1(OWNER, tW1.invite.id);
+  eq([issW12.ok, issW12.invite.status, issW12.invite.accepted_at], [true, 'accepted', firstAccepted], 're-issuing for an accepted account keeps the original accepted_at');
+  eq(beginW1(OWNER, tW1.invite.id), { ok: true, user_id: tW1Id }, 'begin works again for an accepted account (the admin re-issues)');
+  // expired but account exists → accepted
+  const tagW1x = randomUUID().slice(0, 8);
+  const eW1 = create(OWNER, `tempexp-${tagW1x}@synthetic.test`);
+  const eW1Id = addUser(`tempexp-${tagW1x}@synthetic.test`);
+  db.sql(`UPDATE public.user_invite SET status = 'expired', expires_at = now() - interval '1 hour' WHERE id = ${q(eW1.invite.id)}`);
+  eq(beginW1(OWNER, eW1.invite.id), { ok: true, user_id: eW1Id }, 'begin for an expired invite whose account exists');
+  eq(issuedW1(OWNER, eW1.invite.id).invite.status, 'accepted', 'an expired invite becomes accepted');
+  // revoked / unknown / actor / deletion hold
+  const tagW1v = randomUUID().slice(0, 8);
+  const rvW1 = create(OWNER, `temprev-${tagW1v}@synthetic.test`);
+  const rvW1Id = addUser(`temprev-${tagW1v}@synthetic.test`);
+  service(`SELECT public.admin_invite_revoke(${q(OWNER)}, ${q(rvW1.invite.id)})`);
+  eq(beginW1(OWNER, rvW1.invite.id), { ok: false, code: 'INVITE_REVOKED' }, 'revoked invite refused (begin)');
+  eq(issuedW1(OWNER, rvW1.invite.id), { ok: false, code: 'INVITE_REVOKED' }, 'revoked invite refused (issued)');
+  eq(beginW1(OWNER, randomUUID()), { ok: false, code: 'NOT_FOUND' }, 'unknown invite');
+  fails(() => beginW1(plain, tW1.invite.id), /ACCESS_ADMIN_REQUIRED/, 'a non-admin actor is refused (begin)');
+  fails(() => issuedW1(plain, tW1.invite.id), /ACCESS_ADMIN_REQUIRED/, 'a non-admin actor is refused (issued)');
+  fails(() => service(`SELECT public.admin_invite_password_begin(${q(OWNER)}, NULL)`), /INVALID_INPUT/, 'null invite refused');
+  fails(() => db.asUser(plain, 'authenticated', `SELECT public.admin_invite_password_begin(${q(plain)}, ${q(tW1.invite.id)})`), /permission denied/, 'authenticated cannot call begin');
+  fails(() => db.asUser(null, 'anon', `SELECT public.admin_invite_password_issued(${q(OWNER)}, ${q(tW1.invite.id)})`), /permission denied/, 'anon cannot call issued');
+  db.sql(`INSERT INTO public.user_deletion(user_id, requested_by, step) VALUES (${q(tW1Id)}, ${q(OWNER)}, 'fenced')`);
+  fails(() => beginW1(OWNER, tW1.invite.id), /ACCOUNT_DELETION_PENDING/, 'begin refused while the target account is being erased');
+  fails(() => issuedW1(OWNER, tW1.invite.id), /ACCOUNT_DELETION_PENDING/, 'issued refused while the target account is being erased');
+  db.sql(`DELETE FROM public.user_deletion WHERE user_id = ${q(tW1Id)}`);
+
   // ── 5. idempotent re-apply; rollback; re-apply after rollback ─────────────────────────────────────
   // An install that predates the password check gets it on re-application (implementation behind the wrapper).
   db.sql(`CREATE OR REPLACE FUNCTION account_erase_inner.invite_mark_accepted(p_user uuid) RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $o$ SELECT '{"ok":true,"status":"accepted"}'::jsonb $o$`);
   db.sql(`CREATE OR REPLACE FUNCTION account_erase_inner.admin_invite_revoke(p_actor uuid, p_invite uuid) RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path = '' AS $o$ SELECT '{"ok":true}'::jsonb $o$`);
   db.sql(migration);
-  eq(db.sql(`SELECT count(*) FROM account_erase_private.wrapped WHERE public_fn::text LIKE '%invite%'`), '5', 'second application changes nothing');
+  eq(db.sql(`SELECT count(*) FROM account_erase_private.wrapped WHERE public_fn::text LIKE '%invite%'`), '7', 'second application changes nothing');
   ok(oldBehaviour('invite_mark_accepted(uuid)') && oldBehaviour('admin_invite_revoke(uuid,uuid)'), 'replaying 20261020120000 reinstalls its own (hash-based) bodies behind the wrappers');
   db.sql(fix);
   for (const fn of ['admin_invite_resend(uuid,uuid)', 'admin_invite_revoke(uuid,uuid)', 'admin_invite_list(uuid)', 'invite_mark_accepted(uuid)']) ok(!oldBehaviour(fn), `${fn}: 20261023100000 applied after the replay restores the fix`);
@@ -268,6 +322,14 @@ try {
   db.sql(fix);
   ok(!oldBehaviour('invite_mark_accepted(uuid)'), 'and the fix applies again');
   revokeUnderDeletion('after fix rollback and re-apply');
+  db.sql(tempMigration);
+  eq(db.sql(`SELECT count(*) FROM account_erase_private.wrapped WHERE public_fn::text LIKE '%invite_password%'`), '2', 'the temporary-password migration is idempotent');
+  for (const fn of RPCS) ok(db.sql(`SELECT account_erase_private.wrapped_pair_ok(${q(fn)}::regprocedure)`) === 't', `${fn}: wrapper pair valid after the temporary-password re-application`);
+  db.sql(tempRollback);
+  eq(db.sql(`SELECT count(*) FROM pg_proc WHERE proname LIKE 'admin_invite_password_%'`), '0', 'its rollback drops both RPCs (public and inner)');
+  eq(db.sql(`SELECT count(*) FROM account_erase_private.wrapped w WHERE NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = w.public_fn) OR NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = w.inner_fn)`), '0', 'no dangling wrapper rows after that rollback');
+  db.sql(tempMigration);
+  ok(db.sql(`SELECT account_erase_private.wrapped_pair_ok('public.admin_invite_password_begin(uuid,uuid)'::regprocedure)`) === 't', 'and it applies again');
   eq(db.sql(`SELECT count(*) FROM pg_trigger WHERE tgrelid = 'auth.users'::regclass AND tgname = 'on_auth_user_profile_invite'`), '1', 'one invite trigger');
   const rb = await createDatabase(repoRoot);
   try {
@@ -277,7 +339,7 @@ try {
     eq(rb.sql(`SELECT count(*) FROM account_erase_private.wrapped w WHERE NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = w.public_fn) OR NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.oid = w.inner_fn)`), '0', 'no dangling wrapper rows');
     eq(rb.sql(`SELECT count(*) FROM pg_trigger WHERE tgrelid = 'auth.users'::regclass AND tgname = 'on_auth_user_profile_created'`), '1', 'profile trigger untouched');
     rb.sql(migration);
-    eq(rb.sql(`SELECT count(*) FROM account_erase_private.wrapped WHERE public_fn::text LIKE '%invite%'`), '5', 're-applying after rollback restores the wrappers');
+    eq(rb.sql(`SELECT count(*) FROM account_erase_private.wrapped WHERE public_fn::text LIKE '%invite%'`), '7', 're-applying after rollback restores the wrappers');
   } finally { rb.drop(); }
 
   console.log(`user invite gates: ${passed} assertions passed`);

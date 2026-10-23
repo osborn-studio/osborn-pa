@@ -14,6 +14,7 @@ import { SettingsShell, SettingsPageHeader } from '../../../components/settings/
 import { AUTH_S, onInputFocus, onInputBlur } from '../../auth-ui';
 
 const MIN_PW = 8;
+const MAX_PW = 72; // the forced-change route's bound (bcrypt); the same limit is checked here first
 
 const LOCALES = [
   { value: 'zh-CN', label: '中文' },
@@ -57,6 +58,8 @@ export default function AccountSettingsPage() {
   const [emailMsg, setEmailMsg] = useState({ type: '', text: '' });
   const [pwMsg, setPwMsg] = useState({ type: '', text: '' });
   const [profileBusy, setProfileBusy] = useState(false);
+  // W1: an admin issued a temporary password → app_metadata.password_change_required (docs/superpowers/specs/2026-10-23-admin-temp-password-design.md).
+  const [forced, setForced] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const authErrorText = (error) => ta(`errors.${stableAuthErrorCode(error)}`);
@@ -70,6 +73,7 @@ export default function AccountSettingsPage() {
         const user = userData?.user;
         if (!user) return;
         if (user.email) setCurrentEmail(user.email);
+        if (user.app_metadata?.password_change_required === true) setForced(true);
 
         const { data, error } = await supabase
           .from('profiles')
@@ -155,6 +159,15 @@ export default function AccountSettingsPage() {
     setBusy(true);
     try {
       const supabase = getBrowserSupabase();
+      // The path is decided by GoTrue's current value at submit time, not by the URL or page-load state: another
+      // tab may have finished the change, or a response may have been lost.
+      const { data: live, error: liveError } = await supabase.auth.getUser();
+      // No verified user means we cannot tell which path applies: stop instead of guessing "not flagged".
+      if (liveError || !live?.user) { setPwMsg({ type: 'err', text: t('passwordChangeFailed') }); return; }
+      if (live.user.app_metadata?.password_change_required === true) {
+        await forcedChange(supabase);
+        return;
+      }
       const { error } = await supabase.auth.updateUser({ password: pw });
       if (error) { setPwMsg({ type: 'err', text: authErrorText(error) }); return; }
       setPwMsg({ type: 'ok', text: t('passwordUpdated') });
@@ -167,10 +180,52 @@ export default function AccountSettingsPage() {
     }
   };
 
+  // The server changes the password and clears the flag in one write (POST /api/account/password); then the
+  // session is refreshed so its token no longer carries the flag, and the app opens.
+  const forcedChange = async (supabase) => {
+    if (pw.length > MAX_PW) { setPwMsg({ type: 'err', text: t('passwordChangeTooLong', { max: MAX_PW }) }); return; }
+    let code = 'FAILED';
+    try {
+      const res = await fetch('/api/account/password', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ password: pw }),
+      });
+      const body = await res.json().catch(() => null);
+      code = res.ok && body?.ok === true ? 'OK' : (body?.code || 'FAILED');
+    } catch {
+      code = 'NETWORK_ERROR';
+    }
+    if (code !== 'OK' && code !== 'PASSWORD_CHANGE_NOT_REQUIRED') {
+      const key = code === 'PASSWORD_UNCHANGED' ? 'passwordChangeUnchanged' : code === 'PASSWORD_REJECTED' ? 'passwordChangeRejected' : 'passwordChangeFailed';
+      setPwMsg({ type: 'err', text: t(key) });
+      return;
+    }
+    setPw('');
+    setPw2('');
+    setForced(false);
+    setPwMsg({ type: 'ok', text: t('passwordChangeDone') });
+    let refreshed = true;
+    try {
+      const { error } = await supabase.auth.refreshSession();
+      refreshed = !error;
+    } catch {
+      refreshed = false;
+    }
+    window.location.assign(refreshed ? '/' : '/login');
+  };
 
   return (
     <SettingsShell>
         <SettingsPageHeader title={t('accountTitle')} group={t('groupAccount')} hubLabel={t('hubTitle')} backLabel={t('backToSettings')} />
+
+        {forced && (
+          <div role="alert" data-password-change-required style={{ marginBottom: 16, padding: '14px 18px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-glow)', background: 'var(--glass)' }}>
+            <b style={{ display: 'block', marginBottom: 4, color: 'var(--text)' }}>{t('passwordChangeRequiredTitle')}</b>
+            <span style={{ fontSize: 13, color: 'var(--text-dim)' }}>{t('passwordChangeRequiredBody')}</span>
+          </div>
+        )}
 
         <Section title={t('currentAccount')}>
           <p style={{ margin: '0 0 7px', fontSize: 13, color: 'var(--text-dim)' }}>

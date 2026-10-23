@@ -41,6 +41,18 @@ function isAuthEntryPath(pathname) {
   return pathname === '/login' || pathname === '/register';
 }
 
+// W1 (docs/superpowers/specs/2026-10-23-admin-temp-password-design.md §3.4): an admin-issued temporary password
+// sets app_metadata.password_change_required. While GoTrue reports it true (getUser() is the current value, no
+// JWT lag), the session may only reach the change page, the auth pages and /api/account/*; other pages redirect
+// to the change page and other /api/* get a recoverable 403. Only an exact `true` triggers it.
+export const PASSWORD_CHANGE_PATH = '/settings/account?reason=password_change_required';
+
+function isPasswordChangeExempt(pathname) {
+  return pathname === '/settings/account'
+    || pathname === '/auth' || pathname.startsWith('/auth/')
+    || pathname.startsWith('/api/account/');
+}
+
 function redirectWithSessionCookies(url, response) {
   const redirect = NextResponse.redirect(url);
   for (const cookie of response.cookies.getAll()) {
@@ -104,6 +116,18 @@ export async function updateSession(request) {
   if (user && isAuthEntryPath(pathname)) {
     const next = safeNextPath(request.nextUrl.searchParams?.get('next'), '/');
     return redirectWithSessionCookies(new URL(next, request.url), response);
+  }
+
+  if (user?.app_metadata?.password_change_required === true && !isPasswordChangeExempt(pathname)) {
+    if (pathname === '/api' || pathname.startsWith('/api/')) {
+      const denied = NextResponse.json(
+        { ok: false, code: 'PASSWORD_CHANGE_REQUIRED', error: '请先修改临时密码', redirect_to: PASSWORD_CHANGE_PATH },
+        { status: 403, headers: { 'Cache-Control': 'private, no-store' } },
+      );
+      for (const cookie of response.cookies.getAll()) denied.cookies.set(cookie);
+      return denied;
+    }
+    return redirectWithSessionCookies(new URL(PASSWORD_CHANGE_PATH, request.url), response);
   }
 
   if (!user && !isPublicPath(pathname)) {
