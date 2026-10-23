@@ -129,3 +129,8 @@ SQL：`supabase/migrations/20261023200000_user_invite_temp_password.sql`、`supa
 ### 第 4 轮：无 P1/P2
 
 确认第 3 轮的降级论证成立（前提：写后回读、`app_metadata` 按键合并、单次更新语义）。3 条 P3 已吸收：§5 措辞改为"本站 cookie 会话受限于改密流程"；§4 明确补偿写回失败的测试；不变量编号整理。**审计结论：4 轮，最终无 P1/P2。**
+
+## 9. 实现评审记录（`codex review --base origin/main`）
+
+- 第 1 轮：1 个 P2——`/settings/account` 实时 `getUser()` 失败时会落入普通 `updateUser` 路径，可能对带标记账号报"成功"却仍被闸门拦。已修：失败/无用户即停止提交并提示可重试；补测试。
+- 第 2 轮：无回归。
