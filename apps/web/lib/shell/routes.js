@@ -32,7 +32,7 @@ export const NAVIGATION_GROUPS = Object.freeze([
     item('review', '复盘与待我判断', '/review', ['/review?lane=knowledge', '/review?lane=execution']),
     item('radar', '战略雷达', '/strategic-radar'),
     item('health', '健康工作台', '/today/health'),
-    item('account', '设置', '/settings', ['/settings/account', '/settings/channels', '/settings/users']),
+    item('account', '设置', '/settings', ['/settings/account', '/settings/channels', '/settings/users', '/settings/agents']),
     item('sources', '来源授权与费用', '/settings/sources', [], { requiresCapability: 'knowledge-source-settings' }),
     item('clipper', '剪藏设置', '/settings/clipper'),
     // Owner-only; the page and /api/llm-config recheck the owner session server-side.
