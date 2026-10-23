@@ -3,7 +3,9 @@
 //   GET                          → the invite rows (admin_invite_list) + grant catalogue + Phase-1 defaults
 //   POST {email, grants?}        → admin_invite_create, then Supabase Auth Admin inviteUserByEmail with
 //                                  redirectTo <origin>/auth/callback?next=/auth/set-password
-//   POST {action:'resend', id}   → admin_invite_resend, then inviteUserByEmail again
+//   POST {action:'resend', id}   → admin_invite_resend, then inviteUserByEmail again; when the invite's account
+//                                  already exists and GoTrue refuses to re-invite (confirmed address), a password
+//                                  recovery link to /auth/reset?stage=set instead (delivery: 'recovery')
 //   POST {action:'revoke', id}   → admin_invite_revoke (no email)
 // The invite row is written first, so a failed email leaves a pending invite the admin can resend.
 // Responses carry invite rows only: never the action link, provider error text or other users' data.
@@ -14,8 +16,9 @@ import { assertSameOrigin, fail, failure, readJson, reply } from './http.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
-const REFUSAL_STATUS = { INVITE_EXISTS: 409, INVITE_EMAIL_EXISTS: 409, INVITE_ACCEPTED: 409, INVITE_REVOKED: 409, ACCOUNT_ACTIVE: 409, NOT_FOUND: 404 };
+const REFUSAL_STATUS = { INVITE_EXISTS: 409, INVITE_EMAIL_EXISTS: 409, INVITE_ACCEPTED: 409, INVITE_REVOKED: 409, NOT_FOUND: 404 };
 export const INVITE_REDIRECT_NEXT = '/auth/set-password';
+export const RECOVERY_REDIRECT_NEXT = '/auth/reset?stage=set';
 
 async function rpc(sb, name, args) {
   const { data, error } = await sb.rpc(name, args);
@@ -31,14 +34,24 @@ async function rpc(sb, name, args) {
   return data;
 }
 
+// account_exists (admin_invite_resend, 2026-10-23) says the invite already created its auth user. GoTrue refuses
+// inviteUserByEmail once that address is confirmed, so the fallback is the ordinary password-recovery email,
+// which lands on the same "choose a password" step. Whether the invitee ever set a password is not known here
+// (nor to the database); the response carries invite rows only, never a link or provider text.
 async function sendInvite(sb, request, invite) {
+  const { account_exists: accountExists, ...row } = invite || {};
+  const origin = new URL(request.url).origin;
   try {
-    const { error } = await sb.auth.admin.inviteUserByEmail(invite.email, {
-      redirectTo: authCallbackUrl(new URL(request.url).origin, INVITE_REDIRECT_NEXT),
-    });
-    if (!error) return reply({ ok: true, invite });
+    const { error } = await sb.auth.admin.inviteUserByEmail(row.email, { redirectTo: authCallbackUrl(origin, INVITE_REDIRECT_NEXT) });
+    if (!error) return reply({ ok: true, invite: row, delivery: 'invite' });
   } catch { /* fall through: provider failure is reported by a stable code only */ }
-  return reply({ ok: false, code: 'INVITE_EMAIL_FAILED', invite }, 502);
+  if (accountExists === true) {
+    try {
+      const { error } = await sb.auth.resetPasswordForEmail(row.email, { redirectTo: authCallbackUrl(origin, RECOVERY_REDIRECT_NEXT) });
+      if (!error) return reply({ ok: true, invite: row, delivery: 'recovery' });
+    } catch { /* same */ }
+  }
+  return reply({ ok: false, code: 'INVITE_EMAIL_FAILED', invite: row }, 502);
 }
 
 /**
