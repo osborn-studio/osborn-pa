@@ -63,6 +63,10 @@
     "audience": "internal",
     "reviewed": "P6-a: implementation behind the deletion-hold wrapper public.brain_spend_reconcile; no API role may execute it"
   },
+  "account_erase_inner.llm_spend_reconcile(p_user uuid)": {
+    "audience": "internal",
+    "reviewed": "P6-a: implementation behind the deletion-hold wrapper public.llm_spend_reconcile; no API role may execute it"
+  },
   "account_erase_inner.brain_reading_access(p_user uuid, p_action text, p_input jsonb)": {
     "audience": "internal",
     "reviewed": "P6-a: implementation moved behind the deletion-hold wrapper public.brain_reading_access; no API role may execute it"
@@ -500,6 +504,10 @@
   "knowledge_translation_private.source(p_user uuid, p_saved_id uuid, p_exclusive boolean)": {
     "audience": "internal",
     "reviewed": "private-schema helper; no API role has USAGE on the schema"
+  },
+  "llm_private.llm_reconcile_scan(p_user uuid, p_rid uuid)": {
+    "audience": "internal",
+    "reviewed": "W4: unlocked classifier called only by the deletion-held public.llm_spend_reconcile implementation; SECURITY INVOKER, EXECUTE revoked from PUBLIC, anon, authenticated and service_role"
   },
   "llm_private.reject_change()": {
     "audience": "internal",
@@ -1003,6 +1011,13 @@
   },
   "public.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb)": {
     "audience": "service"
+  },
+  "public.llm_spend_reconcile(p_user uuid)": {
+    "audience": "service"
+  },
+  "public.llm_spend_reconcile_users()": {
+    "audience": "service",
+    "reviewed": "llm-spend-reconcile cron: lists users with an outstanding llm_text / embedding reservation; no user parameter by design, service_role only, ids only"
   },
   "public.llm_test_reserve(p_actor uuid)": {
     "audience": "service"

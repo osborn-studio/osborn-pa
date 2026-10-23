@@ -62,6 +62,14 @@ Vercel 环境变量（只核对，不打印值）：`SIGNUPS_ENABLED` 不设或�
 
 - **已验证链接但没设密码**：GoTrue 对已确认邮箱的用户拒绝再次邀请；"重发"会自动改发找回密码邮件（需要第 4b 条的模板）。对方也可以自己在 `/login` 点"忘记密码"。
 - **事故 2026-10-22**：两位受邀用户点了链接但没走完设密码页面；管理员点"重发"时，`20261020120000` 把 `auth.users.encrypted_password` 非空当作"已设密码"（GoTrue 给每个受邀账号都存一个随机密码哈希），两条邀请被错标为 `accepted` 并返回 `ACCOUNT_ACTIVE`，之后既不能重发也登不进去。临时处置：管理员授权后直接写入临时密码。修复：迁移 `20261023100000_user_invite_password_signal.sql` 去掉所有基于哈希的推断，`accepted` 只来自设密码页面的上报（见 `docs/superpowers/specs/2026-10-23-user-invite-password-signal-design.md`）。
+- **事故 2026-10-22 诊断（W2，2026-10-23）**：两位用户 `verifyOtp` 成功（`email_confirmed_at = last_sign_in_at`、`auth.sessions` 有行）但 `updated_at = email_confirmed_at`，说明 `updateUser({password})` 从未成功。按代码追踪（Next 16.3.4、`@supabase/ssr` 0.12.3，读安装版本源码）：
+  - 重定向**不会**丢 `Set-Cookie`：Next 的 `app-route/module.js` 在返回响应前调用 `appendMutableCookies`，把 `cookies().set` 修改过的 cookie 作为回退并入任何响应（含单独创建的 `NextResponse.redirect`）。
+  - cookie 属性不会隐藏会话：`path=/; SameSite=Lax; HttpOnly=false; Max-Age=400d`，无 `Secure`/`Domain`；大会话按 `.0/.1…` 分块，浏览器客户端按同一规则重组（`__tests__/auth-callback-cookie-handoff.test.js` 用真实服务端/浏览器客户端在 jsdom 复现，小会话与分块会话都能读到；该实验只覆盖序列化兼容，不覆盖真实 HTTP cookie 接受与 proxy）。
+  - `proxy.js`（Next 16 的 middleware）对 `/auth/*` 也运行，但 `/auth` 是公开前缀、callback 请求本身无 cookie；设密码页请求时它 `getUser()` 并刷新，不清除有效会话。
+  - **结论**：没有证据表明是 cookie 交接缺陷；最可能是用户流程在设密码页未完成（页面已打开但未提交、`updateUser` 失败、或邮件安全扫描器预取链接消耗一次性 token 后用户再次点击等），生产数据无法在这些之间区分，因为当时 callback 成功与页面结果都没有记录。这是判断而非已证事实。
+  - **加固（W2 PR）**：callback 把会话 cookie 写在它自己返回的重定向上（不再依赖 Next 隐式合并）并 `Cache-Control: private, no-store`；`type=invite` 成功后重定向 `/auth/set-password?from=invite` 并写 `audit_log: invite.link_verified {via}`（仅 user_id，无令牌/邮箱；复用 `recordAudit`，不新增 RPC/迁移）；设密码页在浏览器端无会话时先问 `GET /api/auth/session`（服务端 `getUser()`），仅 401 才判链接无效（并给"忘记密码"入口），503/网络错误是可重试状态；服务端有会话而浏览器没有时用 `POST /api/auth/set-password` 完成设密码；页面发受校验的事件到 `POST /api/auth/set-password/event`。
+  - **下次事故判读表**（`audit_log` 按 `user_id`；**缺少事件只代表"未知"**）：`invite.link_verified` 有 + `invite.page_session_browser` 无 + `invite.page_session_server_only` 有 → 浏览器读不到 cookie（交接问题）；`link_verified` 有 + `page_session_browser` 有 + `page_update_failed {code}` → 设密码失败及原因；`page_session_browser` 有但无 `page_update_*` → 用户在页面放弃；`link_verified` 有但页面事件全无 → 用户没打开页面/页面脚本未跑/遥测请求失败；`link_verified` 多次 → 链接被重复点击（疑似扫描器）。
+  - 未改 Supabase 控制台设置（owner 专有）；未发邮件。
 - **撤销已建的账号**：账号本身还在，但没有任何功能授权，接受邀请会被拒绝（`INVITE_REVOKED`）。要彻底移除，按 `docs/operations/2026-10-12-account-deletion.md` 删除该账号。
 - **账号删除**：`auth_erased` 步骤删除 `auth.users` 时，触发器 `on_auth_user_invite_erased` 删除发往该邮箱的全部邀请行，以及账号创建时关联到它的全部邀请行（`linked_user_id`：创建时给该邮箱的每一行都打上，包括已过期、已撤销的旧邀请），所以用户改过邮箱后删除账号也不会留下旧地址的邀请。删除完成后可以重新邀请同一邮箱（§4.3 的演练）。
 - 账号正在删除时，重发和接受都返回 `ACCOUNT_DELETION_PENDING`。

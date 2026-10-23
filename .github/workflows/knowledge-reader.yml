@@ -287,6 +287,8 @@ jobs:
         run: node apps/web/scripts/test-brain-erase-channel-db.mjs
       - name: Brain spend reconcile PostgreSQL gates
         run: node apps/web/scripts/test-brain-spend-reconcile-db.mjs
+      - name: LLM spend reconcile PostgreSQL gates
+        run: node apps/web/scripts/test-llm-spend-reconcile-db.mjs
       - name: Review source states in browser
         run: node apps/web/scripts/test-review-source-browser.mjs
       - name: Life Horizon CLI compatibility
