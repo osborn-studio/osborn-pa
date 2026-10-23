@@ -1,7 +1,7 @@
 // k6 quota test for the OSBORN PA Agent Gateway (agent gateway spec §8.5 step 1, "the quota test"; §4.3 constants).
 // Run it on STAGING with the PRODUCTION quota constants (no multiplier): it proves RATE_LIMITED appears exactly where §4.3 says it must.
 //
-//   k6 run -e BASE_URL=https://<preview>.vercel.app -e QUOTA_FILE=quota-users.json [-e QUOTA_SEARCH_DAY=1] apps/web/scripts/load/agent-gateway-quota.k6.js
+//   k6 run -e BASE_URL=https://<preview>.vercel.app -e RUN_ID=<unique per run> -e QUOTA_FILE=quota-users.json [-e QUOTA_SEARCH_DAY=1] apps/web/scripts/load/agent-gateway-quota.k6.js
 //
 // QUOTA_FILE: JSON array. Entry 0 = user U1 with TWO agent tokens ({ "token": "...", "token2": "..." }); entry 1 = another user ({ "token": "..." })
 // used as the unaffected control. All tokens need the four scopes and the life_completion / knowledge_reader / knowledge_capture grants. The users
@@ -20,7 +20,7 @@ import { Counter } from 'k6/metrics';
 import { check, sleep } from 'k6';
 
 const BASE_URL = (__ENV.BASE_URL || '').replace(/\/$/, '');
-const RUN_ID = __ENV.RUN_ID || Date.now().toString(36);
+const RUN_ID = __ENV.RUN_ID || ''; // required (checked in the iteration): init code runs per VU, a generated default would differ between contexts
 const users = __ENV.QUOTA_FILE ? JSON.parse(open(__ENV.QUOTA_FILE)) : [];
 export const quotaViolations = new Counter('quota_violations');
 
@@ -79,6 +79,7 @@ function inOneWindow(attempt) {
 
 export default function quota() {
   if (!BASE_URL) throw new Error('BASE_URL is required (the STAGING origin)');
+  if (!/^[A-Za-z0-9-]{4,40}$/.test(RUN_ID)) throw new Error('RUN_ID is required (4-40 letters, digits or dashes)');
   if (users.length < 2 || !users[0].token || !users[0].token2 || !users[1].token) throw new Error('QUOTA_FILE needs [{token, token2}, {token}]');
   const [u1, u2] = [users[0], users[1]];
 

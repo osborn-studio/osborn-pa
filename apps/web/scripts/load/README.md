@@ -58,9 +58,11 @@ cd apps/web/scripts/load
 k6 run -e BASE_URL=https://<preview>.vercel.app -e TOKENS_FILE=tokens.json -e STORM_TOKENS_FILE=storm-tokens.json \
        -e RUN_ID=$(date +%Y%m%d-%H%M) -e SUMMARY_OUT=summary-$(date +%Y%m%d-%H%M).json agent-gateway.k6.js
 
-k6 run -e BASE_URL=https://<preview>.vercel.app -e QUOTA_FILE=quota-users.json agent-gateway-quota.k6.js
+k6 run -e BASE_URL=https://<preview>.vercel.app -e RUN_ID=$(date +%Y%m%d-%H%M) -e QUOTA_FILE=quota-users.json agent-gateway-quota.k6.js
 # optional, ~20 minutes, needs >= 25 minutes before UTC midnight:  -e QUOTA_SEARCH_DAY=1
 ```
+
+`RUN_ID` is required (the scripts refuse to start without it): it prefixes every synthetic goal, and the isolation check depends on all VUs and `setup()` sharing it.
 
 The staircase is `LEVELS.length * 3` minutes (24 minutes by default). The users and their data are disposable; delete the staging project data afterwards.
 
