@@ -7,6 +7,7 @@ import { deriveCanonicalIdentity } from "../knowledge/canonical-identity.js";
 import { createKnowledgeRepository } from "../repositories/knowledge-supabase.js";
 import { enqueueKnowledgeReview } from "./review-queue.js";
 import { isNonOwnerUser } from "../auth/owner-integration.js";
+import { tagResult } from "../knowledge/save-receipt.js";
 
 // Fail-safe wrapper: the stable canonical_id is a nice-to-have enrichment on
 // the response, never a reason to fail a save. An item with no usable identity
@@ -90,7 +91,7 @@ function buildCanonicalMetadata({
 
 function buildDuplicateResult(existingRecord, fallbackUrl) {
   return {
-    result: {
+    result: tagResult({
       ok: true,
       title: existingRecord?.title || fallbackUrl,
       folder: "",
@@ -121,7 +122,7 @@ function buildDuplicateResult(existingRecord, fallbackUrl) {
         existing_obsidian_path: existingRecord?.obsidian_path || null,
         saved_at: existingRecord?.created_at || null,
       },
-    },
+    }, "legacy_save", { source_url_fallback: !existingRecord?.url }),
   };
 }
 
@@ -258,7 +259,7 @@ export async function saveKnowledge(payload, deps = {}) {
       // Caller explicitly wants nothing done on duplicate.
       if (strategy === "skip") {
         return {
-          result: {
+          result: tagResult({
             ok: true,
             title: existingRecord?.title || content,
             folder: "",
@@ -279,7 +280,7 @@ export async function saveKnowledge(payload, deps = {}) {
               existing_obsidian_path: existingRecord?.obsidian_path || null,
               saved_at: existingRecord?.created_at || null,
             },
-          },
+          }, "legacy_save", { source_url_fallback: !existingRecord?.url }),
         };
       }
 
@@ -289,7 +290,7 @@ export async function saveKnowledge(payload, deps = {}) {
       // with strategy: "overwrite" | "skip" once the user decides.
       if (strategy === "ask") {
         return {
-          result: {
+          result: tagResult({
             ok: true,
             title: existingRecord?.title || content,
             folder: "",
@@ -313,7 +314,7 @@ export async function saveKnowledge(payload, deps = {}) {
               saved_at: existingRecord?.created_at || null,
               suggested_actions: ["overwrite", "skip"],
             },
-          },
+          }, "legacy_save", { source_url_fallback: !existingRecord?.url }),
         };
       }
 
@@ -409,7 +410,7 @@ export async function saveKnowledge(payload, deps = {}) {
     }
 
     return {
-      result: {
+      result: tagResult({
         ok: true,
         title: extracted.title,
         folder,
@@ -439,7 +440,7 @@ export async function saveKnowledge(payload, deps = {}) {
           canonicalOnly,
         }),
         duplicate: null,
-      },
+      }, "legacy_save", { source_url_fallback: !savedRecord?.url, external_id_fallback: !savedRecord?.external_id && Boolean(external?.id) }),
     };
   }
 
@@ -501,7 +502,7 @@ export async function saveKnowledge(payload, deps = {}) {
   }
 
   return {
-    result: {
+    result: tagResult({
       ok: true,
       title,
       folder,
@@ -531,6 +532,6 @@ export async function saveKnowledge(payload, deps = {}) {
         canonicalOnly,
       }),
       duplicate: null,
-    },
+    }, "legacy_save", { external_id_fallback: !savedRecord?.external_id && Boolean(external?.id) }),
   };
 }
