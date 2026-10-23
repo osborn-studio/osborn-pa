@@ -1,0 +1,17 @@
+{
+  "name": "osborn-pa-plugins",
+  "owner": {
+    "name": "OSBORN PA"
+  },
+  "metadata": {
+    "description": "Plugins that connect agents to an OSBORN PA account."
+  },
+  "plugins": [
+    {
+      "name": "osborn-pa",
+      "source": "./plugins/osborn-pa",
+      "description": "Search and save knowledge, manage goals and calendar, get today's priorities in your OSBORN PA account.",
+      "version": "0.1.0"
+    }
+  ]
+}
