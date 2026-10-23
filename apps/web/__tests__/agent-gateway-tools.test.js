@@ -433,6 +433,29 @@ describe('write tools', () => {
   });
 });
 
+describe('timestamps are validated before any quota or write', () => {
+  const BAD = ['2026-13-01T25:00:00Z', '2026-02-31T10:00:00Z', '2026-10-23T24:00:00Z', '2026-10-23T10:60:00Z', '2026-10-23T10:00:61Z', '2026-10-23T10:00:00+24:00', '2026-10-23T10:00:00+05:60'];
+  it.each(BAD)('%s is INVALID_INPUT (400) on every tool that takes a timestamp, with no rate_take and no RPC', async stamp => {
+    const gw = makeGateway();
+    const calls = [
+      ['pa.goals.create', { text: 'x', due_at: stamp, idempotency_key: 'k' }],
+      ['pa.goals.update', { goal_id: GOAL_ID, if_unmodified_since: UPDATED, due_at: stamp, idempotency_key: 'k' }],
+      ['pa.goals.update', { goal_id: GOAL_ID, if_unmodified_since: stamp, text: 'x', idempotency_key: 'k' }],
+      ['pa.goals.complete', { goal_id: GOAL_ID, done: true, if_unmodified_since: stamp, idempotency_key: 'k' }],
+      ['pa.schedule.move', { event_id: EVENT_ID, if_unmodified_since: stamp, date: '2026-10-25', idempotency_key: 'k' }],
+    ];
+    for (const [name, args] of calls) {
+      const out = await gw.call(principalA(), name, args);
+      expect([name, out.code, out.status]).toEqual([name, 'INVALID_INPUT', 400]);
+    }
+    expect(gw.db.calls.rpc.map(([n]) => n).filter(n => n !== 'agent_call_observe')).toEqual([]); // only the content-free audit rows
+  });
+  it.each(['2026-10-23T10:00:00Z', '2026-10-23T10:00Z', '2026-10-23T23:59:59.999999+14:00', '2024-02-29T00:00:00-05:30'])('%s is accepted', async stamp => {
+    const gw = makeGateway();
+    expect((await gw.call(principalA(), 'pa.goals.create', { text: 'x', due_at: stamp, idempotency_key: 'k' })).ok).toBe(true);
+  });
+});
+
 describe('error mapping', () => {
   const callCreate = (replies) => makeGateway({ replies }).call(principalA(), 'pa.goals.create', { text: 'x', idempotency_key: 'e' });
   it.each([
@@ -449,6 +472,9 @@ describe('error mapping', () => {
     [{ __error: { code: 'P0001', message: 'ACCOUNT_DELETION_PENDING' } }, 'UNAUTHORIZED', 401],
     [{ __error: { code: '40001', message: 'IDEMPOTENCY_RETRY' } }, 'IDEMPOTENCY_PENDING', 409],
     [{ __error: { code: '22023', message: 'INVALID_INPUT' } }, 'INVALID_INPUT', 400],
+    [{ __error: { code: '22008', message: 'date/time field value out of range' } }, 'INVALID_INPUT', 400],
+    [{ __error: { code: '22007', message: 'invalid input syntax for type timestamp' } }, 'INVALID_INPUT', 400],
+    [{ __error: { code: '22P02', message: 'invalid input syntax for type uuid' } }, 'INVALID_INPUT', 400],
     [{ __error: { code: '57014', message: 'canceling statement SELECT secret' } }, 'TEMPORARILY_UNAVAILABLE', 503],
   ])('RPC answer %j -> %s', async (reply, code, status) => {
     const out = await callCreate({ agent_goal_create: reply });
