@@ -139,6 +139,14 @@ describe('LlmSettings — providers (①)', () => {
     await click(byLabel('openai 刷新模型列表')); await flush();
     expect($('[data-provider="openai"] [data-connection-result]').textContent).toContain('该供应商不提供模型列表接口：用内置建议或手动输入模型名');
   });
+  it('a rejected key with no key_in_use still renders actionable text without "undefined" (design §6)', async () => {
+    loadBody.providers = loadBody.providers.map(p => (p.id === 'openai' ? { ...p, key_in_use: undefined } : p));
+    await render();
+    mockFetch(b => (b.action === 'list_models' ? Response.json({ ok: false, provider_id: 'openai', code: 'LLM_HTTP_403', class: 'auth', latency_ms: 9 }, { status: 502 }) : null));
+    await click(byLabel('openai 刷新模型列表')); await flush();
+    const text = $('[data-provider="openai"] [data-connection-result]').textContent;
+    expect(text).toContain('密钥被拒绝：到 Vercel 更换该供应商的密钥变量后重新部署'); expect(text).not.toContain('undefined');
+  });
   it('reports a version conflict on test as a reload prompt', async () => {
     await render();
     mockFetch(b => (b.action === 'test' ? Response.json({ ok: false, code: 'LLM_CONFIG_CONFLICT', config_version: 9 }, { status: 409 }) : null));

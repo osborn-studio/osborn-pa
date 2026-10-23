@@ -15,6 +15,18 @@
     "status": "pass",
     "note": "browser caches (localStorage goals cache, Dexie osborn_pa_local_v1) are unkeyed and survive sign-out (design §3.7)"
   },
+  "http:/api/account/password:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/account/password:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/account/password:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/account/password:POST:inbox": {
+    "status": "pass"
+  },
   "http:/api/admin/invite:GET:B": {
     "status": "pass"
   },
@@ -91,6 +103,42 @@
     "status": "pass"
   },
   "http:/api/app-state:PUT:inbox": {
+    "status": "pass"
+  },
+  "http:/api/auth/session:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/auth/session:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/auth/session:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/auth/session:GET:inbox": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password/event:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password/event:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password/event:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password/event:POST:inbox": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password:POST:B": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password:POST:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password:POST:anon": {
+    "status": "pass"
+  },
+  "http:/api/auth/set-password:POST:inbox": {
     "status": "pass"
   },
   "http:/api/auto-gantt:GET:B": {
@@ -1432,6 +1480,18 @@
   "http:/api/llm-registry/v1/providers.json:OPTIONS:inbox": {
     "status": "pass"
   },
+  "http:/api/llm-spend-reconcile:GET:B": {
+    "status": "pass"
+  },
+  "http:/api/llm-spend-reconcile:GET:B+inbox": {
+    "status": "pass"
+  },
+  "http:/api/llm-spend-reconcile:GET:anon": {
+    "status": "pass"
+  },
+  "http:/api/llm-spend-reconcile:GET:inbox": {
+    "status": "pass"
+  },
   "http:/api/notify:GET:B": {
     "status": "pass"
   },
@@ -1901,6 +1961,12 @@
   "rpc:account_erase_inner.admin_invite_list(p_actor uuid):probe": {
     "status": "pass"
   },
+  "rpc:account_erase_inner.admin_invite_password_begin(p_actor uuid, p_invite uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:account_erase_inner.admin_invite_password_issued(p_actor uuid, p_invite uuid):probe": {
+    "status": "pass"
+  },
   "rpc:account_erase_inner.admin_invite_resend(p_actor uuid, p_invite uuid):probe": {
     "status": "pass"
   },
@@ -2093,6 +2159,9 @@
   "rpc:account_erase_inner.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb):probe": {
     "status": "pass"
   },
+  "rpc:account_erase_inner.llm_spend_reconcile(p_user uuid):probe": {
+    "status": "pass"
+  },
   "rpc:account_erase_inner.llm_test_reserve(p_actor uuid):probe": {
     "status": "pass"
   },
@@ -2211,6 +2280,12 @@
     "status": "pass"
   },
   "rpc:grant:account_erase_inner.admin_invite_list(p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.admin_invite_password_begin(p_actor uuid, p_invite uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.admin_invite_password_issued(p_actor uuid, p_invite uuid)": {
     "status": "pass"
   },
   "rpc:grant:account_erase_inner.admin_invite_resend(p_actor uuid, p_invite uuid)": {
@@ -2409,6 +2484,9 @@
     "status": "pass"
   },
   "rpc:grant:account_erase_inner.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb)": {
+    "status": "pass"
+  },
+  "rpc:grant:account_erase_inner.llm_spend_reconcile(p_user uuid)": {
     "status": "pass"
   },
   "rpc:grant:account_erase_inner.llm_test_reserve(p_actor uuid)": {
@@ -2627,6 +2705,9 @@
   "rpc:grant:knowledge_translation_private.source(p_user uuid, p_saved_id uuid, p_exclusive boolean)": {
     "status": "pass"
   },
+  "rpc:grant:llm_private.llm_reconcile_scan(p_user uuid, p_rid uuid)": {
+    "status": "pass"
+  },
   "rpc:grant:llm_private.reject_change()": {
     "status": "pass"
   },
@@ -2676,6 +2757,12 @@
     "status": "pass"
   },
   "rpc:grant:public.admin_invite_list(p_actor uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.admin_invite_password_begin(p_actor uuid, p_invite uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.admin_invite_password_issued(p_actor uuid, p_invite uuid)": {
     "status": "pass"
   },
   "rpc:grant:public.admin_invite_resend(p_actor uuid, p_invite uuid)": {
@@ -3038,6 +3125,12 @@
   "rpc:grant:public.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb)": {
     "status": "pass"
   },
+  "rpc:grant:public.llm_spend_reconcile(p_user uuid)": {
+    "status": "pass"
+  },
+  "rpc:grant:public.llm_spend_reconcile_users()": {
+    "status": "pass"
+  },
   "rpc:grant:public.llm_test_reserve(p_actor uuid)": {
     "status": "pass"
   },
@@ -3182,6 +3275,9 @@
   "rpc:knowledge_translation_private.source(p_user uuid, p_saved_id uuid, p_exclusive boolean):probe": {
     "status": "pass"
   },
+  "rpc:llm_private.llm_reconcile_scan(p_user uuid, p_rid uuid):probe": {
+    "status": "pass"
+  },
   "rpc:public.access_admin_actor(p_actor uuid):probe": {
     "status": "pass"
   },
@@ -3238,6 +3334,12 @@
     "status": "pass"
   },
   "rpc:public.admin_invite_list(p_actor uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_invite_password_begin(p_actor uuid, p_invite uuid):probe": {
+    "status": "pass"
+  },
+  "rpc:public.admin_invite_password_issued(p_actor uuid, p_invite uuid):probe": {
     "status": "pass"
   },
   "rpc:public.admin_invite_resend(p_actor uuid, p_invite uuid):probe": {
@@ -3532,6 +3634,9 @@
     "reason": "error: ERROR:  22023: INVALID_COMMAND | CONTEXT:  PL/pgSQL function public.life_complete_command_core(integer,uuid,text,uuid,boolean,uuid,timestamp with time zone,uuid,boolean) line 27 at RAISE | PL/pgSQL function public.life_complete_command_v2(uuid,text,uuid,boolean,uuid,timestamp with time zone,u"
   },
   "rpc:public.llm_config_save(p_actor uuid, p_expected bigint, p_config jsonb, p_note text, p_summary jsonb):probe": {
+    "status": "pass"
+  },
+  "rpc:public.llm_spend_reconcile(p_user uuid):probe": {
     "status": "pass"
   },
   "rpc:public.llm_test_reserve(p_actor uuid):probe": {

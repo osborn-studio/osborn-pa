@@ -44,3 +44,7 @@ running it would block owner LLM calls — that is why the check exists.
   answers 429 `今日额度已用完`.
 - Streams (translation) keep their reservation until a reconciliation pass settles them; such rows
   stay `reserved` in `user_spend_ledger`.
+
+## 更新 2026-10-23：流式翻译当场结算
+
+上文"流保持预留直到对账"是 2026-10-11 上线时的状态，保留作历史记录。自 TokenHub learnings D（`1d22cb47`，#138 合入）起：OpenAI 兼容供应商的流式请求带 `stream_options.include_usage`；流以 `[DONE]` 结束且供应商上报了合法 usage（token 为 `0..2147483647` 的整数、成本为 `0..1e12` 微元的安全整数）时，`knowledge-translate` 在响应关闭前 `await finish()` 按实际用量 `spend_settle`（成功与已计费失败相同）。没有 usage、流中途断开、数值不合法时仍保持 `reserved`，等待对账。结算 RPC 若失败只记日志、预留保持——恢复由 W4 的 `llm_spend_reconcile` 负责（见 `docs/superpowers/plans/2026-10-23-osbornpa-improvement-program.md` §3.4）。
