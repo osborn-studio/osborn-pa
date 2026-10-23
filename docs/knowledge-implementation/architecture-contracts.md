@@ -155,6 +155,10 @@ intent 只是请求意图；服务端结合凭据与入口决定 origin_kind。�
 
 这里 queued 仍表示原有物化排队；**必须实际写入物化队列占位并有消费者能等待正文或写链接笔记**，不能用 queued 代指评分任务。异步模式灰度期间先验证此兼容桥；无法满足则保持同步路径，不发布名义上的快速收据。接入SDK时以现有字段命名为准，示例中的新嵌套 canonical 不替换现有顶层 metadata。
 
+### 同步收据 `receipt`（已实现）
+
+`POST /api/knowledge-save` 的同步成功响应（旧保存、渠道导入、IMA 导入、旧采集 RPC 适配）在不改动任何现有键的前提下新增顶层对象 `receipt`：`version/path/status`、五个相互独立的标识（`saved_id`、`canonical_id`、`content_item_id`、`revision_id`、`source_version_id`）、`source_url/canonical_path/saved_at/external_id`、`materialization_state`、`duplicate`、`links`（仅由配置的 `APP_URL` 构造）与 `provenance`（每个非空键来自 `rpc|row|derived`）。请求体拷贝回来的值一律为 `null`。机器可读定义见 `apps/web/app/api/lib/knowledge/save-receipt.schema.json`（同步导出到两个剪藏端的 `generated/`）。**它不是**本节所述的异步采集合同（`capture.contract_version 2`、`receipt_id/durable`），协议 v2 响应与所有错误响应不含 `receipt`。规格：`docs/superpowers/specs/2026-10-23-knowledge-save-receipt-v2-design.md`。
+
 ### 新接口（拟新增）
 
 | 接口 | 请求/返回 | 身份、并发及分页 |

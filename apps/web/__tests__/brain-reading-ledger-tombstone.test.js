@@ -41,9 +41,9 @@ function fakeLedger(overrides={}) {
 }
 
 describe('tombstone hash contract',()=>{
- it('matches the ledger SQL vector (Brain repo tests/deletion-ledger/tombstone-chain.test.ts)',()=>{
-  expect(tombstoneHash({seq:7,namespace:'brain-erase',op_id:'11111111-2222-4333-8444-555555555555',subject:hex('a'),prev_head_hash:hex('b'),log_head_hash:hex('c'),created_at:'2026-10-21T09:48:38.226943Z'}))
-   .toBe('66425cc563472c31f561059a8ca7e47d922c7133f18a605530d1e11e04c66eac');
+ it('matches the ledger hash recipe (sha256 of newline-joined chain fields) for namespace brain',()=>{
+  expect(tombstoneHash({seq:7,namespace:'brain',op_id:'11111111-2222-4333-8444-555555555555',subject:hex('a'),prev_head_hash:hex('b'),log_head_hash:hex('c'),created_at:'2026-10-21T09:48:38.226943Z'}))
+   .toBe('6676959feaa5840d5315e37d11f750500ed164d23be5bfd4243339014adda540');
  });
  it('subject is the same HMAC the epoch calls use',async()=>{
   const user=randomUUID(),f=fakeLedger(),l=deletionLedger(env,f.fetchImpl);

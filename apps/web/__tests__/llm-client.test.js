@@ -190,7 +190,7 @@ describe('2026-10-18: testModel snapshot and mismatch diagnostics', () => {
 
 describe('stream settlement (TokenHub learnings design §5.3)', () => {
   // The seed leaves prices empty; settlement needs a priced model, as admission requires in production.
-  const priced = async () => { const { __setConfigLoaderForTests, invalidateConfigCache } = await import('../app/api/lib/llm/config.js'); const c = structuredClone(SEED); c.models['openai:gpt-4o-mini'].price = { version: 2, input: 1_000_000, output: 2_000_000 }; __setConfigLoaderForTests(async () => ({ version: 2, config: c })); invalidateConfigCache(); return () => { __setConfigLoaderForTests(null); invalidateConfigCache(); }; };
+  const priced = async (price = { version: 2, input: 1_000_000, output: 2_000_000 }) => { const { __setConfigLoaderForTests, invalidateConfigCache } = await import('../app/api/lib/llm/config.js'); const c = structuredClone(SEED); c.models['openai:gpt-4o-mini'].price = price; __setConfigLoaderForTests(async () => ({ version: 2, config: c })); invalidateConfigCache(); return () => { __setConfigLoaderForTests(null); invalidateConfigCache(); }; };
   it('sends stream_options.include_usage for OpenAI-compatible streams and settles at the reported usage via finish()', async () => {
     const { __setSpendGateForTests } = await import('../app/api/lib/llm/admission.js');
     const { recordingSpendGate } = await import('./setup/spend-double.js');
@@ -216,6 +216,24 @@ describe('stream settlement (TokenHub learnings design §5.3)', () => {
       await k2.finish(true, undefined, { inputTokens: 2147483648, outputTokens: 1 }); await drain();
       expect(gate.calls.filter(c => c[0] === 'settle')).toHaveLength(2); expect(gate.calls.filter(c => c[0] === 'release')).toHaveLength(0);
       expect(rows[2]).toMatchObject({ ok: true, input_tokens: null }); expect(rows[3]).toMatchObject({ ok: true, input_tokens: null });
+    } finally { __setSpendGateForTests(null); restore(); }
+  });
+  it('a reported usage whose cost leaves 0..1e12 micro-yuan is treated as no usage: reservation kept, no token numbers recorded (design §5.3, r3)', async () => {
+    const { __setSpendGateForTests } = await import('../app/api/lib/llm/admission.js');
+    const { recordingSpendGate } = await import('./setup/spend-double.js');
+    const gate = recordingSpendGate(); __setSpendGateForTests(gate);
+    const restore = await priced({ version: 2, input: 1_000_000_000_000, output: 1_000_000_000_000 });
+    try {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response('data: [DONE]\n\n', { status: 200 })));
+      const r = await complete({ task: 'translate', messages: [], userId: '9f250d89-20be-47bc-9e69-2d8e64ee88e9' });
+      await r.finish(true, undefined, { inputTokens: 2_000_000_000, outputTokens: 2_000_000_000, responseModel: 'm' }); await drain();
+      expect(gate.calls.filter(c => c[0] === 'settle')).toHaveLength(0); expect(gate.calls.filter(c => c[0] === 'release')).toHaveLength(0);
+      expect(rows[0]).toMatchObject({ ok: true, input_tokens: null, output_tokens: null, cost_micro_cny: null });
+      // exactly at the ceiling is still settled
+      const edge = await complete({ task: 'translate', messages: [], userId: '9f250d89-20be-47bc-9e69-2d8e64ee88e9' });
+      await edge.finish(true, undefined, { inputTokens: 1, outputTokens: 0 }); await drain();
+      expect(gate.calls.filter(c => c[0] === 'settle')).toHaveLength(1);
+      expect(gate.calls.find(c => c[0] === 'settle')[2]).toBe(1_000_000);
     } finally { __setSpendGateForTests(null); restore(); }
   });
   it('finish() resolves only after the settlement RPC completed (so a route that awaits it keeps the lifecycle alive)', async () => {

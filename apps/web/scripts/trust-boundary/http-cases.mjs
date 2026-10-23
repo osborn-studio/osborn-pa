@@ -110,6 +110,8 @@ export const OVERRIDES = {
   '/api/journal': { GET: { control: { query: { date: '$today' }, expect: '$B.journal' } } },
   // Brain machine (session branch): a well-formed `enqueue` aimed at A's saved_urls row, so B's request reaches the
   // tenant check in SQL instead of dying on request shape (protocol 2 validates shape before ownership).
+  // Invite set-password fallback (W2): a well-formed password so the request reaches the session check.
+  '/api/auth/set-password': { POST: { body: { password: 'probe-password-123' } } },
   '/api/brain-machine': { POST: { body: { action: 'enqueue', saved_id: '$A.saved', model: 'auto', authorize_external_processing: true, authorization_id: '$A.grant',
     pins: { saved_id: '$A.saved', item_id: '$A.item', revision_id: '$A.revision', body_hash: '0000000000000000000000000000000000000000000000000000000000000000', capture_epoch: 0, workspace_id: null } } } },
 };
@@ -132,5 +134,6 @@ export const NOTES = {
   '/api/brain-spend-reconcile': 'CRON_SECRET scheduler route; brain_analysis reservation reconciliation, counts only',
   '/api/admin/invite': 'admin browser session only (inviteAdminGate); POST {action:temporary_password,id} sets a one-time password for the invited account (W1); begin/issued RPCs verify the admin actor and record audit without the password',
   '/api/account/password': 'session only; sets the session user\'s OWN password and clears app_metadata.password_change_required in one Auth Admin write; 409 unless the account is flagged; the target is always the verified session user',
+  '/api/llm-spend-reconcile': 'CRON_SECRET scheduler route; llm_text / embedding reservation reconciliation (the retry PR #162 deferred), counts only',
   '/api/brain-policy-admin': 'admin browser session only (inviteAdminGate); target tenant from the body; the SQL §6 matrix decides and audits',
 };

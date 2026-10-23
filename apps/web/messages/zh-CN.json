@@ -71,6 +71,8 @@
     "setPasswordDone": "密码已设置，正在进入…",
     "inviteLinkInvalid": "邀请链接无效或已过期。请联系管理员重新发送邀请。",
     "inviteAcceptFailed": "密码已设置，但邀请确认失败。请重试。",
+    "inviteUseForgotPassword": "已经打开过邀请链接，或链接已失效？可以用受邀邮箱通过下面的入口设置密码：",
+    "inviteCheckFailed": "暂时无法确认你的邀请状态，通常是临时问题，请重试。",
     "inviteAcceptRetry": "重试",
     "inviteAcceptRevoked": "该邀请已被撤销。请联系管理员重新邀请。",
     "inviteExpiredTitle": "邀请链接已失效",
