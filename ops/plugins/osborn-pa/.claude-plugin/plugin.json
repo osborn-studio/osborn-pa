@@ -1,0 +1,10 @@
+{
+  "name": "osborn-pa",
+  "version": "0.1.0",
+  "description": "Connect Claude Code to your OSBORN PA account: search and save knowledge, manage goals, place them on your calendar, and get today's priorities. Needs a PA agent token in PA_AGENT_TOKEN.",
+  "author": {
+    "name": "OSBORN PA"
+  },
+  "homepage": "https://osbornpa.com/settings/agents",
+  "keywords": ["osborn-pa", "knowledge", "goals", "calendar", "mcp"]
+}
