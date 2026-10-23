@@ -59,6 +59,28 @@ export function rowToWireFormat(row) {
 //                 so a caller only sees/touches their own rows. buildScope
 //                 sets it whenever a user was resolved (P0-b2).
 
+/**
+ * Read-only goal list for callers that must not write (the agent gateway's read tools, spec r7 P1): one SELECT of the
+ * user's goals ordered by updated_at desc, mapped through rowToWireFormat. Unlike listGoals it never persists a rollover
+ * (no CAS update), so a read-only credential cannot change data by reading. A user is mandatory: this function has no
+ * unscoped mode.
+ * @param {{ userId: string, scopeReads?: boolean }} scope
+ * @param {{ limit?: number }} [options] optional row cap (newest first)
+ */
+export async function listGoalsReadOnly(scope = {}, options = {}) {
+  if (typeof scope?.userId !== "string" || !scope.userId) throw new Error("listGoalsReadOnly: userId required");
+  const sb = getSupabaseClient();
+  let query = sb
+    .from("goals")
+    .select("*")
+    .eq("user_id", scope.userId)
+    .order("updated_at", { ascending: false });
+  if (Number.isInteger(options.limit) && options.limit > 0) query = query.limit(options.limit);
+  const { data, error } = await query;
+  if (error) throw new Error(`supabase: ${error.message}`);
+  return (data || []).filter((row) => row.user_id === scope.userId).map(rowToWireFormat);
+}
+
 /** GET — list goals ordered by updated_at desc, optionally scoped to a user. */
 export async function listGoals(scope = {}) {
   const sb = getSupabaseClient();
