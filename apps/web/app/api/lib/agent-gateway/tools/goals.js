@@ -2,7 +2,7 @@
 import { GOAL_STATUSES } from '@osborn-pa/domain';
 import { Projection, envelope, projectGoal } from '../project.js';
 import { applyVirtualRollover } from '../virtual-rollover.js';
-import { OUT, READ_ANNOTATIONS, S, WRITE_ANNOTATIONS, WRITE_GUIDANCE, callWriteRpc, invalid, isCalendarDate, isIanaZone, scopeOf } from './common.js';
+import { OUT, READ_ANNOTATIONS, S, WRITE_ANNOTATIONS, WRITE_GUIDANCE, callWriteRpc, invalid, isCalendarDate, isIanaZone, isInstant, scopeOf } from './common.js';
 
 /** Rows read per list call; one more than this proves there are more. */
 export const GOAL_READ_CAP = 2000;
@@ -80,6 +80,7 @@ export const goalsCreate = {
   outputSchema: OUT.wrap({ goal: OUT.goal }, ['goal', 'truncated']),
   check(args) {
     if (args.target_date !== undefined && !isCalendarDate(args.target_date)) throw invalid('target_date must be a calendar date YYYY-MM-DD');
+    if (args.due_at !== undefined && !isInstant(args.due_at)) throw invalid('due_at must be an RFC 3339 timestamp');
     if (args.timezone !== undefined && !isIanaZone(args.timezone)) throw invalid('timezone must be an IANA zone name');
   },
   async handler(args, ctx) {
@@ -125,7 +126,9 @@ export const goalsUpdate = {
   outputSchema: OUT.wrap({ goal: OUT.goal }, ['goal', 'truncated']),
   check(args) {
     if (!PATCH_KEYS.some(key => Object.hasOwn(args, key))) throw invalid('provide at least one field to change');
+    if (!isInstant(args.if_unmodified_since)) throw invalid('if_unmodified_since must be an RFC 3339 timestamp');
     if (typeof args.target_date === 'string' && !isCalendarDate(args.target_date)) throw invalid('target_date must be a calendar date YYYY-MM-DD');
+    if (typeof args.due_at === 'string' && !isInstant(args.due_at)) throw invalid('due_at must be an RFC 3339 timestamp');
   },
   async handler(args, ctx) {
     const patch = {};
@@ -152,6 +155,9 @@ export const goalsComplete = {
     properties: { goal_id: S.uuid, done: { type: 'boolean' }, if_unmodified_since: S.instant, idempotency_key: S.idempotencyKey },
   },
   outputSchema: OUT.wrap({ goal: OUT.goal, synced_events: { type: 'integer' } }, ['goal', 'synced_events', 'truncated']),
+  check(args) {
+    if (!isInstant(args.if_unmodified_since)) throw invalid('if_unmodified_since must be an RFC 3339 timestamp');
+  },
   async handler(args, ctx) {
     const data = await callWriteRpc(ctx, 'agent_goal_complete', { p_goal_id: args.goal_id, p_done: args.done, p_if_unmodified_since: args.if_unmodified_since });
     return { goal: data.goal, syncedEvents: data.synced_events };

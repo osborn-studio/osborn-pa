@@ -60,6 +60,18 @@ export function isCalendarDate(text) {
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === text;
 }
 
+/**
+ * A real RFC 3339 instant (the schema pattern admits month 13 and hour 25): calendar date, clock fields and offset in range.
+ * PostgreSQL would reject the rest with 22007 / 22008, but that must be a 400 before any quota is spent, not a 503 after it.
+ */
+export function isInstant(text) {
+  const m = typeof text === 'string' ? /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,6})?)?(Z|[+-](\d{2}):(\d{2}))$/.exec(text) : null;
+  if (!m || !isCalendarDate(m[1])) return false;
+  const [hour, minute, second] = [Number(m[2]), Number(m[3]), m[4] === undefined ? 0 : Number(m[4])];
+  if (hour > 23 || minute > 59 || second > 59) return false;
+  return m[5] === 'Z' || (Number(m[6]) <= 23 && Number(m[7]) <= 59);
+}
+
 export function isIanaZone(zone) {
   if (typeof zone !== 'string' || !/^[A-Za-z][A-Za-z0-9_+\-]*(\/[A-Za-z0-9_+\-]+){0,2}$/.test(zone)) return false;
   try { new Intl.DateTimeFormat('en-US', { timeZone: zone }); return true; } catch { return false; }

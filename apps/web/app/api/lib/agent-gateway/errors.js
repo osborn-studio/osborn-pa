@@ -49,7 +49,9 @@ export function fromRpcError(error) {
   const message = String(error?.message ?? '');
   if (message === 'TOKEN_OWNER_MISMATCH' || message === 'ACCOUNT_DELETION_PENDING') return new GatewayError('UNAUTHORIZED', 'credential no longer valid');
   if (code === '40001' || message === 'IDEMPOTENCY_RETRY') return new GatewayError('IDEMPOTENCY_PENDING', 'a concurrent request with this idempotency_key is in flight; retry');
-  if (code === '22023') return new GatewayError('INVALID_INPUT', 'the request was refused as invalid');
+  // 22023 invalid_parameter_value, 22007 / 22008 invalid datetime format / field overflow, 22P02 invalid text representation:
+  // permanent input errors, never a reason to retry.
+  if (['22023', '22007', '22008', '22P02'].includes(code)) return new GatewayError('INVALID_INPUT', 'the request was refused as invalid');
   return new GatewayError('TEMPORARILY_UNAVAILABLE', 'temporarily unavailable');
 }
 

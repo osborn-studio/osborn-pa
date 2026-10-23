@@ -1,6 +1,6 @@
 // pa.schedule.*: list (read-only), place (goal -> calendar, one transaction), move (one transaction).
 import { Projection, envelope, projectEvent } from '../project.js';
-import { OUT, READ_ANNOTATIONS, S, WRITE_ANNOTATIONS, WRITE_GUIDANCE, callWriteRpc, invalid, isCalendarDate, isIanaZone, localDate, scopeOf } from './common.js';
+import { OUT, READ_ANNOTATIONS, S, WRITE_ANNOTATIONS, WRITE_GUIDANCE, callWriteRpc, invalid, isCalendarDate, isIanaZone, isInstant, localDate, scopeOf } from './common.js';
 
 export const EVENT_READ_CAP = 500;
 const MAX_SPAN_DAYS = 92;
@@ -115,6 +115,7 @@ export const scheduleMove = {
   },
   outputSchema: OUT.wrap({ event: OUT.event }, ['event', 'truncated']),
   check(args) {
+    if (!isInstant(args.if_unmodified_since)) throw invalid('if_unmodified_since must be an RFC 3339 timestamp');
     if (!MOVE_KEYS.some(key => Object.hasOwn(args, key))) throw invalid('provide at least one of date, time_start, time_end, timezone');
     if (args.date !== undefined && !isCalendarDate(args.date)) throw invalid('date must be a calendar date YYYY-MM-DD');
     if (args.timezone !== undefined && !isIanaZone(args.timezone)) throw invalid('timezone must be an IANA zone name');
