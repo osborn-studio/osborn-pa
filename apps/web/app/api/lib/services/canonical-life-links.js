@@ -79,3 +79,25 @@ export async function removeCanonicalLinkedEvents(goalId, scope = {}) {
   }
   return { ok: true, goal_id: goalId, removed_event_ids: eventIds, removed_count: eventIds.length };
 }
+
+/**
+ * Read-only: which goal each of these events is scheduled for. Returns a Map event_id -> goal_id for the user's own
+ * links (`scheduled_for`), at most one goal per event (the first link returned wins). Never writes.
+ */
+export async function listGoalIdsForEvents(eventIds, scope = {}) {
+  const userId = requireUser(scope);
+  const ids = [...new Set((eventIds || []).filter((id) => typeof id === "string" && id))];
+  const result = new Map();
+  if (ids.length === 0) return result;
+  const sb = getSupabase();
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await sb.from("goal_event_links")
+      .select("event_id, goal_id")
+      .in("event_id", ids.slice(i, i + 100))
+      .eq("user_id", userId)
+      .eq("link_type", "scheduled_for");
+    if (error) throw new Error(`supabase links: ${error.message}`);
+    for (const link of data || []) if (link.event_id && link.goal_id && !result.has(link.event_id)) result.set(link.event_id, link.goal_id);
+  }
+  return result;
+}
