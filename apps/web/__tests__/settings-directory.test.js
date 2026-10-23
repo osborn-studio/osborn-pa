@@ -10,7 +10,7 @@ describe('settings directory (groups rendered on /settings)', () => {
     const groups = settingsDirectory({ userId: OWNER, env, sourceSettingsEnabled: () => true });
     expect(shape(groups)).toEqual([
       ['account', ['profile', 'security', 'users']],
-      ['connect', ['channels', 'clipper']],
+      ['connect', ['channels', 'clipper', 'agents']],
       ['knowledge', ['llm', 'sources']],
     ]);
     const rows = Object.fromEntries(groups.flatMap(g => g.rows).map(r => [r.key, r]));
@@ -18,6 +18,7 @@ describe('settings directory (groups rendered on /settings)', () => {
     expect(rows.security.href).toBe('/settings/account#security');
     expect(rows.channels.href).toBe('/settings/channels');
     expect(rows.clipper.href).toBe('/settings/clipper');
+    expect(rows.agents).toEqual({ key: 'agents', href: '/settings/agents' });
     expect(rows.llm).toMatchObject({ href: '/settings/llm', ownerOnly: true });
     expect(rows.users).toMatchObject({ href: '/settings/users', ownerOnly: true });
     expect(rows.sources).toMatchObject({ href: '/settings/sources' });
@@ -26,18 +27,18 @@ describe('settings directory (groups rendered on /settings)', () => {
   it('second user: two groups and never the LLM row; the knowledge group appears only when sources are allowed', () => {
     expect(shape(settingsDirectory({ userId: B, env, sourceSettingsEnabled: () => false }))).toEqual([
       ['account', ['profile', 'security']],
-      ['connect', ['channels', 'clipper']],
+      ['connect', ['channels', 'clipper', 'agents']],
     ]);
     expect(shape(settingsDirectory({ userId: B, env, sourceSettingsEnabled: id => id === B }))).toEqual([
       ['account', ['profile', 'security']],
-      ['connect', ['channels', 'clipper']],
+      ['connect', ['channels', 'clipper', 'agents']],
       ['knowledge', ['sources']],
     ]);
   });
   it('fails closed without a configured owner or a signed-in user', () => {
     expect(shape(settingsDirectory({ userId: OWNER, env: {}, sourceSettingsEnabled: () => true }))).toEqual([
       ['account', ['profile', 'security']],
-      ['connect', ['channels', 'clipper']],
+      ['connect', ['channels', 'clipper', 'agents']],
       ['knowledge', ['sources']],
     ]);
     expect(settingsDirectory({ userId: null, env, sourceSettingsEnabled: () => true })).toEqual([]);
@@ -52,7 +53,7 @@ describe('settings directory (groups rendered on /settings)', () => {
   });
   it('derives the flat link list from the groups', () => {
     expect(settingsLinks({ userId: B, env, sourceSettingsEnabled: () => false }).map(l => l.href))
-      .toEqual(['/settings/account#profile', '/settings/account#security', '/settings/channels', '/settings/clipper']);
+      .toEqual(['/settings/account#profile', '/settings/account#security', '/settings/channels', '/settings/clipper', '/settings/agents']);
     expect(settingsLinks({ userId: null, env })).toEqual([]);
   });
 });

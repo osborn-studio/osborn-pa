@@ -60,6 +60,10 @@
       "schedule": "25 3 * * *"
     },
     {
+      "path": "/api/agent-gateway-prune",
+      "schedule": "35 3 * * *"
+    },
+    {
       "path": "/api/knowledge-grain-worker?slot=0",
       "schedule": "40 0 * * *"
     },

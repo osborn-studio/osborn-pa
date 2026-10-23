@@ -18,7 +18,7 @@ import SettingsHubNav from '../../components/settings/SettingsHubNav.jsx';
 export const dynamic = 'force-dynamic';
 
 const GROUP_LABEL = { account: 'groupAccount', connect: 'groupConnect', knowledge: 'groupKnowledge' };
-const ROW_LABEL = { profile: 'rowProfile', security: 'rowSecurity', users: 'rowUsers', channels: 'rowChannels', clipper: 'rowClipper', llm: 'rowLlm', sources: 'rowSources' };
+const ROW_LABEL = { profile: 'rowProfile', security: 'rowSecurity', users: 'rowUsers', channels: 'rowChannels', clipper: 'rowClipper', agents: 'rowAgents', llm: 'rowLlm', sources: 'rowSources' };
 
 export default async function SettingsHubPage() {
   const identity = await resolveAuthorizedUser(new Request('https://pa.invalid/', { headers: await headers() }), { integrationToken: null });
