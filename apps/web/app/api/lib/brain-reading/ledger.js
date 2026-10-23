@@ -1,7 +1,7 @@
 import {createHash,createHmac} from 'node:crypto';
 import {fail} from './state.js';
-// Global tombstone chain (P3-d, Brain repo ops/deletion-ledger): the logical namespace PA's erase receipts use.
-export const TOMBSTONE_NAMESPACE='brain-erase';
+// Global tombstone chain (P3-d, Brain repo ops/deletion-ledger): the logical namespace PA's erase receipts use; must equal Brain's BRAIN_NAMESPACE (guarded by __tests__/ledger-namespace-contract.test.js).
+export const TOMBSTONE_NAMESPACE='brain';
 export const TOMBSTONE_GENESIS='0'.repeat(64);
 const HEX64=/^[0-9a-f]{64}$/,UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,ISO=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 // sha256_hex(utf8(join('\n',[seq,namespace,op_id,subject,prev_head_hash,log_head_hash,created_at]))), the ledger's contract.
