@@ -663,6 +663,30 @@ try {
     const rpcMove = move(U, tU.id, 'par-4', rpcPlace.event.id, rpcPlace.event.updatedAt, { date: '2026-11-16', time_start: '10:00', time_end: '11:00' }).event;
     eq(strip(rpcMove, ['title']), strip(jsMove, ['title']), 'updateScheduleItem and agent_event_move agree on a date + time move');
     eq(norm(evRow(rpcMove.id)).slice(0, 2), norm(evRow(jsMove.id)).slice(0, 2), 'down to the stored instants');
+    // 4.6 the call convention the gateway will use: supabase-js .rpc over PostgREST (named JSON parameters, defaults, arrays, numbers).
+    const { createClient } = await import('@supabase/supabase-js');
+    const client = key => createClient(supabase.url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+    const serviceClient = client(supabase.serviceKey);
+    const sessionClient = createClient(supabase.url, supabase.anonKey, { auth: { persistSession: false }, global: { headers: { Authorization: `Bearer ${supabase.userToken(U, 'u@synthetic.test')}` } } });
+    const viaRest = await sessionClient.rpc('issue_api_token', { p_kind: 'agent', p_label: 'rest', p_scopes: ['life:read', 'knowledge:read'], p_expires_in_seconds: 7200 });
+    eq([viaRest.error, viaRest.data?.ok, viaRest.data?.scopes], [null, true, ['knowledge:read', 'life:read']], 'issue_api_token (agent) works through PostgREST with an array and an integer');
+    const twoArgs = await sessionClient.rpc('issue_api_token', { p_kind: 'clipper', p_label: 'rest' });
+    eq([twoArgs.error, twoArgs.data?.ok, twoArgs.data?.kind], [null, true, 'clipper'], 'the existing two-argument call (defaults) still works through PostgREST');
+    const created = await serviceClient.rpc('agent_goal_create', { p_user: U, p_token: tU.id, p_key: 'rest-1', p_hash: hashOf('rest'), p_text: 'Via PostgREST', p_horizon: 'today',
+      p_target_date: null, p_due_at: null, p_note: null, p_parent_goal_id: null, p_priority_score: 2.5, p_timezone: null });
+    eq([created.error, created.data?.ok, created.data?.goal?.priorityScore], [null, true, 2.5], 'a write RPC works through PostgREST');
+    const replayed = await serviceClient.rpc('agent_goal_create', { p_user: U, p_token: tU.id, p_key: 'rest-1', p_hash: hashOf('rest'), p_text: 'Via PostgREST', p_horizon: 'today',
+      p_target_date: null, p_due_at: null, p_note: null, p_parent_goal_id: null, p_priority_score: 2.5, p_timezone: null });
+    eq(replayed.data, created.data, 'and replays through PostgREST');
+    const mismatch = await serviceClient.rpc('agent_call_observe', { p_user: V, p_token: tU.id, p_tool: 'pa.x', p_ok: true, p_code: null, p_duration_ms: 1 });
+    eq([mismatch.error?.code, mismatch.error?.message], ['42501', 'TOKEN_OWNER_MISMATCH'], 'an owner mismatch surfaces as SQLSTATE 42501 TOKEN_OWNER_MISMATCH');
+    const forbidden = await sessionClient.rpc('agent_goal_create', { p_user: U, p_token: tU.id, p_key: 'rest-2', p_hash: hashOf('rest2'), p_text: 'Nope', p_horizon: 'today',
+      p_target_date: null, p_due_at: null, p_note: null, p_parent_goal_id: null, p_priority_score: null, p_timezone: null });
+    ok(forbidden.error && /permission denied/.test(forbidden.error.message), 'a signed-in browser session cannot call a gateway RPC');
+    const listed = await sessionClient.from('api_tokens').select('id, scopes, expires_at').eq('kind', 'agent');
+    ok(!listed.error && listed.data.length >= 1 && listed.data.every(r => Array.isArray(r.scopes) && typeof r.expires_at === 'string'), 'the settings page can read its own agent rows (scopes, expires_at) through RLS');
+    const logRows = await sessionClient.from('agent_call_log').select('id', { count: 'exact', head: true }).eq('user_id', U);
+    ok(!logRows.error && Number.isInteger(logRows.count), 'and count its own call-log rows (head count, as the settings handler does)');
   } finally { await supabase.stop(); }
 
   // ── 5. deletion fence, idempotent re-application, rollback ────────────────────────────────────────────────────────────
