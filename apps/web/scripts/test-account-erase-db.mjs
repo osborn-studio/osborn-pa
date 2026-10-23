@@ -19,7 +19,7 @@ const migration = readFileSync(new URL('../../../supabase/migrations/20261012100
 const rollback = readFileSync(new URL('../../../supabase/rollbacks/20261012100000_account_deletion.sql', import.meta.url), 'utf8');
 // Later migrations that patch objects this one (re)creates (plan, account_erase_step): re-applied in chain order after
 // every re-application of the base migration so the harness keeps testing the current chain.
-const LATER = ['20261022140000_brain_reading_tenancy.sql', '20261022150000_brain_erase_channel.sql'];
+const LATER = ['20261022140000_brain_reading_tenancy.sql', '20261022150000_brain_erase_channel.sql', '20261023130000_agent_gateway.sql'];
 const laterMigrations = LATER.map(f => readFileSync(new URL(`../../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
 const laterRollbacks = LATER.map(f => readFileSync(new URL(`../../../supabase/rollbacks/${f}`, import.meta.url), 'utf8')).reverse();
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
@@ -166,6 +166,15 @@ try {
     INSERT INTO public.app_state(user_id,key,value) VALUES (${q(C.id)},'project-priority-v2',${qj({ m: C.stateMarker })});
     INSERT INTO auth.sessions(user_id) VALUES (${q(C.id)});
     INSERT INTO auth.refresh_tokens(token,user_id,revoked) VALUES ('rt-${C.nonce}', ${q(C.id)}, false);`);
+  // Agent gateway (20261023130000): C has a live agent token with a call-log row, a rate bucket and an idempotency row, so all
+  // three new tables are exercised by the erase (the generic synthesizer cannot satisfy their composite owner FK).
+  const cAgentToken = randomUUID();
+  db.sql(`INSERT INTO public.api_tokens(id,user_id,name,token_hash,kind,label,scopes,expires_at)
+    VALUES (${q(cAgentToken)},${q(C.id)},'agent',${q(sha256(`agent-${C.nonce}`))},'agent','c-agent','{life:write}',now()+interval '1 day')`);
+  eq(service(`SELECT public.agent_call_observe(${q(C.id)}, ${q(cAgentToken)}, 'pa.goals.list', true, NULL, 5) -> 'ok'`), true, 'C has an agent call-log row');
+  eq(service(`SELECT public.agent_rate_take(${q(C.id)}, ${q(cAgentToken)}, 'read', date_trunc('minute', now()), 100) -> 'ok'`), true, 'C has a rate bucket');
+  eq(service(`SELECT public.agent_goal_create(${q(C.id)}, ${q(cAgentToken)}, 'erase-1', ${q(sha256('erase'))}, 'agent goal', 'inbox', NULL, NULL, NULL, NULL, NULL, NULL) -> 'ok'`), true, 'C has an idempotency row');
+  eq(['agent_call_log', 'agent_idempotency', 'agent_rate_bucket'].map(t => count(`SELECT count(*) FROM public.${t} WHERE user_id=${q(C.id)}`)), [1, 1, 1], 'one row in each of the three agent tables');
   // The same personal rows seedUsers gives A and B (no workspace, no Brain), plus rows the generic
   // synthesizer cannot build because of CHECK rules or validating triggers.
   db.sql(`INSERT INTO public.tasks(id,user_id,title) VALUES (${q(C.task)},${q(C.id)},${q(C.taskTitle)});
@@ -283,6 +292,11 @@ try {
   db.sql(`INSERT INTO public.knowledge_job(user_id,item_id,kind,dedupe_key,payload) VALUES (${q(C.id)},${q(C.item)},'extract','extract2:${C.nonce}',${qj({ capture_epoch: 1 })})`);
   ok(!JSON.stringify(service(`SELECT public.knowledge_extract_jobs_claim(5, 60)`)).includes(C.id), 'claims skip C');
   eq(service(`SELECT public.spend_reserve(${q(C.id)}, 'llm_text', 10, ${q(randomUUID())}, 1) -> 'code'`), 'ACCOUNT_DELETION_PENDING', 'spend admission refuses C');
+  // Agent gateway writes during erasure are refused by the hold (a late audit write, a late rate take, a late idempotent write).
+  fails(() => service(`SELECT public.agent_call_observe(${q(C.id)}, ${q(cAgentToken)}, 'pa.late', true, NULL, 1)`), /ACCOUNT_DELETION_PENDING/, 'a late agent call-log write is refused');
+  fails(() => service(`SELECT public.agent_rate_take(${q(C.id)}, ${q(cAgentToken)}, 'read', date_trunc('minute', now()), 100)`), /ACCOUNT_DELETION_PENDING/, 'a late rate take is refused');
+  fails(() => service(`SELECT public.agent_goal_create(${q(C.id)}, ${q(cAgentToken)}, 'erase-late', ${q(sha256('late'))}, 'late', 'inbox', NULL, NULL, NULL, NULL, NULL, NULL)`), /ACCOUNT_DELETION_PENDING/, 'a late idempotent write is refused');
+  eq(service(`SELECT public.resolve_api_token(${q(sha256(`agent-${C.nonce}`))}) -> 'code'`), 'NOT_FOUND', 'C\'s agent token no longer resolves');
   eq(service(`SELECT public.llm_usage_record(${qj([{ call_id: randomUUID(), attempt: 1, task: 'title', config_version: 1, provider_id: 'p', model: 'm', ok: true, price_version: 1, latency_ms: 1, user_id: C.id }])}) -> 'dropped_deleted'`), 1, 'a late usage write-back for C is dropped');
   fails(() => asUser(C, `INSERT INTO public.goals(user_id,title) VALUES (${q(C.id)}, 'late')`), /row-level security|permission denied/, 'C\'s direct writes hit the RESTRICTIVE fence');
   eq(asUser(A, `INSERT INTO public.goals(user_id,title) VALUES (${q(A.id)}, 'a still writes') RETURNING to_jsonb(title)`), 'a still writes', 'A writes normally');
@@ -358,6 +372,7 @@ try {
   eq(count(`SELECT count(*) FROM public.strategic_radar_signals WHERE user_id=${q(C.id)}`), 0, 'the completion sweep removes the late FK-free row');
   const cAfter = ownedCounts(C.id);
   eq(Object.entries(cAfter).filter(([, n]) => n > 0), [], 'C has no rows left in any plan relation');
+  eq(['agent_call_log', 'agent_idempotency', 'agent_rate_bucket'].map(t => count(`SELECT count(*) FROM public.${t} WHERE user_id=${q(C.id)}`)), [0, 0, 0], 'the three agent tables are empty for C');
   eq(ownedCounts(A.id), others.A, 'A\'s rows are exactly unchanged');
   eq(ownedCounts(B.id), others.B, 'B\'s rows are exactly unchanged');
   const record = status(C);

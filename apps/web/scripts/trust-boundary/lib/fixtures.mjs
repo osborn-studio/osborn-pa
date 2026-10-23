@@ -174,7 +174,9 @@ function syntheticValue(column, u) {
   const name = column.name, type = column.type;
   if (type === 'uuid') {
     const byName = { item_id: u.item, content_item_id: u.item, revision_id: u.revision, saved_url_id: u.saved, saved_id: u.saved, goal_id: u.goal, task_id: u.task, knowledge_id: u.saved,
-      event_id: u.event, workspace_id: u.workspace, device_id: u.device, grant_id: u.grant, job_id: u.job, request_id: u.request };
+      event_id: u.event, workspace_id: u.workspace, device_id: u.device, grant_id: u.grant, job_id: u.job, request_id: u.request,
+      // agent_* tables bind (user_id, token_id) to api_tokens(user_id, id) with a composite FK: the user's own seeded token.
+      token_id: u.apiToken };
     if (byName[name]) return `${q(byName[name])}::uuid`;
     if (column.ref === 'auth.users') return `${q(u.id)}::uuid`;
     return `${q(randomUUID())}::uuid`;

@@ -14,7 +14,9 @@ import { q, snapshotOwner, snapshotDiff, errorText } from '../lib/pg.mjs';
 import { genericInsertStatement } from '../lib/fixtures.mjs';
 
 /** Tables no `authenticated` client may write even for its own user (design §3.1). */
-export const SERVICE_ONLY_TABLES = ['public.api_tokens', 'public.channel_identities', 'public.feature_grant', 'public.user_spend_limit', 'public.user_spend_ledger', 'public.service_principal', 'public.principal_observation', 'public.owner_default_audit'];
+export const SERVICE_ONLY_TABLES = ['public.api_tokens', 'public.channel_identities', 'public.feature_grant', 'public.user_spend_limit', 'public.user_spend_ledger', 'public.service_principal', 'public.principal_observation', 'public.owner_default_audit',
+  // agent gateway (20261023130000): written only by the service RPCs; clients may read their own rows
+  'public.agent_call_log', 'public.agent_idempotency', 'public.agent_rate_bucket'];
 
 const pkWhere = (pk, row) => pk.map(col => `"${col}" = ${q(row[col])}`).join(' AND ');
 
