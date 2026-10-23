@@ -52,6 +52,10 @@
       "schedule": "20 19 * * *"
     },
     {
+      "path": "/api/brain-spend-reconcile",
+      "schedule": "50 2 * * *"
+    },
+    {
       "path": "/api/knowledge-grain-worker?slot=0",
       "schedule": "40 0 * * *"
     },
