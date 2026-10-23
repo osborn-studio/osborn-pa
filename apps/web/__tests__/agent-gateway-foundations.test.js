@@ -12,7 +12,7 @@ vi.mock('../app/api/lib/knowledge/supabase.js', () => ({ getSupabase: () => fake
 const makeFake = (rows = [], error = null) => {
   const calls = { from: [], ops: [] };
   const builder = {};
-  for (const op of ['select', 'eq', 'in', 'order', 'limit', 'insert', 'update', 'upsert', 'delete']) builder[op] = (...args) => { calls.ops.push([op, ...args]); return builder; };
+  for (const op of ['select', 'eq', 'in', 'order', 'limit', 'range', 'insert', 'update', 'upsert', 'delete']) builder[op] = (...args) => { calls.ops.push([op, ...args]); return builder; };
   builder.then = resolve => resolve({ data: error ? null : rows, error });
   return { sb: { from: table => { calls.from.push(table); return builder; } }, calls };
 };
@@ -24,7 +24,7 @@ describe('listGoalsReadOnly', () => {
     fake = makeFake([row({ column_name: 'tomorrow' }), row({ id: 'g2', column_name: 'next_week' })]);
     const goals = await listGoalsReadOnly({ userId: A, scopeReads: true });
     expect(fake.calls.from).toEqual(['goals']);
-    expect(fake.calls.ops).toEqual([['select', '*'], ['eq', 'user_id', A], ['order', 'updated_at', { ascending: false }]]);
+    expect(fake.calls.ops).toEqual([['select', '*', { count: 'exact' }], ['eq', 'user_id', A], ['order', 'updated_at', { ascending: false }], ['order', 'id', { ascending: true }], ['range', 0, 999]]);
     expect(goals.map(g => [g.id, g.column])).toEqual([[GOAL_ID, 'tomorrow'], ['g2', 'next_week']]); // overdue rollovers are NOT persisted or applied
     expect(goals[0]).toMatchObject({ text: 't', updatedAt: '2026-10-20T01:00:00.000000+00:00', status: 'todo' }); // rowToWireFormat
   });
@@ -32,7 +32,34 @@ describe('listGoalsReadOnly', () => {
     const { listGoalsReadOnly } = await import('../app/api/lib/services/canonical-goals.js');
     fake = makeFake([row()]);
     await listGoalsReadOnly({ userId: A, scopeReads: true }, { limit: 11 });
-    expect(fake.calls.ops).toContainEqual(['limit', 11]);
+    expect(fake.calls.ops).toContainEqual(['range', 0, 10]);
+  });
+  it('pages past the server row cap until the limit or the end (PostgREST max-rows)', async () => {
+    const { listGoalsReadOnly } = await import('../app/api/lib/services/canonical-goals.js');
+    const all = Array.from({ length: 2500 }, (_, i) => row({ id: `g${String(i).padStart(5, '0')}` }));
+    const requests = [];
+    const serverCap = 1000;
+    const paged = { sb: { from: () => {
+      let range = [0, 0]; let counted = false;
+      const b = { select: (_c, opts) => { counted = Boolean(opts?.count); return b; }, eq: () => b, order: () => b, range: (from, to) => { range = [from, to]; requests.push([from, to]); return b; },
+        then: resolve => resolve({ data: all.slice(range[0], Math.min(range[1] + 1, range[0] + serverCap)), error: null, count: counted ? all.length : null }) };
+      return b;
+    } } };
+    fake = paged;
+    expect(await listGoalsReadOnly({ userId: A }, { limit: 2001 })).toHaveLength(2001);
+    expect(requests).toEqual([[0, 999], [1000, 1999], [2000, 2000]]);
+    requests.length = 0;
+    expect(await listGoalsReadOnly({ userId: A })).toHaveLength(2500);
+    expect(requests).toEqual([[0, 999], [1000, 1999], [2000, 2999]]);
+    requests.length = 0;
+    expect(await listGoalsReadOnly({ userId: A }, { limit: 30 })).toHaveLength(30);
+    expect(requests).toEqual([[0, 29]]);
+  });
+  it('without a reported total a short page ends the read', async () => {
+    const { listGoalsReadOnly } = await import('../app/api/lib/services/canonical-goals.js');
+    fake = makeFake([row(), row({ id: 'g2' })]);
+    expect(await listGoalsReadOnly({ userId: A })).toHaveLength(2);
+    expect(fake.calls.ops.filter(o => o[0] === 'range')).toHaveLength(1);
   });
   it('has no unscoped mode and drops rows of other users defensively', async () => {
     const { listGoalsReadOnly } = await import('../app/api/lib/services/canonical-goals.js');

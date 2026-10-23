@@ -10,7 +10,7 @@ const h = vi.hoisted(() => {
     const record = op => (...args) => { state.ops.push({ table, op, args }); return b; };
     const rows = () => state.tables[table] ?? [];
     const b = {
-      select: record('select'), eq: record('eq'), in: record('in'), order: record('order'), limit: record('limit'), gte: record('gte'), lte: record('lte'),
+      select: record('select'), eq: record('eq'), in: record('in'), order: record('order'), limit: record('limit'), range: record('range'), gte: record('gte'), lte: record('lte'),
       insert: record('insert'), update: record('update'), upsert: record('upsert'), delete: record('delete'),
       maybeSingle: async () => { state.ops.push({ table, op: 'maybeSingle', args: [] }); return { data: rows()[0] ?? null, error: null }; },
       single: async () => ({ data: rows()[0] ?? null, error: null }),
