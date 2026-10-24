@@ -59,6 +59,47 @@ export function rowToWireFormat(row) {
 //                 so a caller only sees/touches their own rows. buildScope
 //                 sets it whenever a user was resolved (P0-b2).
 
+const READ_PAGE_SIZE = 1000;
+
+/**
+ * Read-only goal list for callers that must not write (the agent gateway's read tools, spec r7 P1): the user's goals ordered
+ * by updated_at desc, mapped through rowToWireFormat. Unlike listGoals it never persists a rollover (no CAS update), so a
+ * read-only credential cannot change data by reading. A user is mandatory: this function has no unscoped mode.
+ * Rows are fetched in pages (PostgREST caps one response at its max-rows, 1000 by default) so `limit` is honoured beyond it;
+ * pagination is stable on (updated_at desc, id).
+ * @param {{ userId: string, scopeReads?: boolean }} scope
+ * @param {{ limit?: number }} [options] optional row cap (newest first); omitted = every row
+ */
+export async function listGoalsReadOnly(scope = {}, options = {}) {
+  if (typeof scope?.userId !== "string" || !scope.userId) throw new Error("listGoalsReadOnly: userId required");
+  const sb = getSupabaseClient();
+  const cap = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : Infinity;
+  const rows = [];
+  let total = null;
+  for (let from = 0; rows.length < cap; from = rows.length) {
+    const size = Math.min(READ_PAGE_SIZE, cap - rows.length);
+    const { data, error, count } = await sb
+      .from("goals")
+      .select("*", from === 0 ? { count: "exact" } : undefined)
+      .eq("user_id", scope.userId)
+      .order("updated_at", { ascending: false })
+      .order("id", { ascending: true })
+      .range(from, from + size - 1);
+    if (error) throw new Error(`supabase: ${error.message}`);
+    if (from === 0 && Number.isInteger(count)) total = count;
+    const page = data || [];
+    rows.push(...page);
+    if (page.length === 0) break;
+    // With a known total the server cap does not matter; without one a short page is the end.
+    if (total !== null ? rows.length >= total : page.length < size) break;
+  }
+  const seen = new Set();
+  return rows
+    .filter((row) => row.user_id === scope.userId && !seen.has(row.id) && seen.add(row.id))
+    .slice(0, cap === Infinity ? undefined : cap)
+    .map(rowToWireFormat);
+}
+
 /** GET — list goals ordered by updated_at desc, optionally scoped to a user. */
 export async function listGoals(scope = {}) {
   const sb = getSupabaseClient();

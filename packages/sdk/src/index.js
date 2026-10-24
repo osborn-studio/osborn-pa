@@ -10,7 +10,9 @@ import {
 } from "../../domain/src/index.js";
 
 export const KNOWLEDGE_INPUT_TYPES = ["url", "text"];
-export const KNOWLEDGE_CHANNELS = INBOX_CHANNELS;
+// `agent` (agent gateway, spec §4): added here, additively, rather than in the domain INBOX_CHANNELS list so the
+// generated clipper artifacts and the inbox item schema do not change.
+export const KNOWLEDGE_CHANNELS = [...INBOX_CHANNELS, "agent"];
 // 2026-05-17 (design doc 33) — duplicate-handling strategy for callers:
 //   - "auto"      : default; legacy behavior — server picks best action
 //   - "ask"       : if duplicate, return status:"duplicate_needs_decision"

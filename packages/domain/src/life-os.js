@@ -135,9 +135,13 @@ function duePressure(goal, today, timezone) {
   return 0;
 }
 
-/** Select a reusable 1-3 item Morning Focus list for every client. */
+/**
+ * Select a reusable Morning Focus list for every client: 3 items unless `options.limit` (a positive integer) asks for
+ * more. Every existing caller omits it and keeps the 3-item list.
+ */
 export function resolveMorningPriorities(goals, options = {}) {
   const timezone = options.timezone || "Asia/Shanghai";
+  const limit = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : 3;
   const now = options.now || new Date();
   const today = dateParts(now, timezone);
   if (!today) return [];
@@ -165,7 +169,7 @@ export function resolveMorningPriorities(goals, options = {}) {
       if (aTime !== bTime) return aTime - bTime;
       return String(a.id).localeCompare(String(b.id));
     })
-    .slice(0, 3)
+    .slice(0, limit)
     .map((goal, index) => ({
       ...goal,
       rank: index + 1,
