@@ -1,0 +1,80 @@
+# Agent gateway load tests (k6)
+
+Implements agent gateway spec §8.5 step 1, the **G-c acceptance gate** (`docs/superpowers/specs/2026-10-23-pa-agent-gateway-mcp-design.md`).
+Two scripts, both against `POST /api/mcp` (`tools/call`) on **staging** (its own Supabase project + a Vercel preview). **Never run them against production.**
+
+| Script | Purpose |
+|---|---|
+| `agent-gateway.k6.js` | Saturation staircase (the gate). In-quota rates, success-throughput and success-latency metrics, `RATE_LIMITED` counted apart. |
+| `agent-gateway-quota.k6.js` | Quota test with the production constants: proves `RATE_LIMITED` appears exactly where spec §4.3 says. |
+
+These scripts have been written and syntax/logic-checked against stubbed k6 modules only. They have **not** been run against a real deployment (no staging exists yet); the first staging run is what closes the gate.
+
+## What the staircase does
+
+An **open model** (`ramping-arrival-rate`): a slow server cannot slow the offered load down, and dropped iterations are visible.
+
+| Scenario | Per user | Mix | Quota headroom |
+|---|---|---|---|
+| `reads` | 1.0 call/s | `pa.goals.list : pa.schedule.list : pa.priorities.today : pa.knowledge.search` = 4:2:2:2 | 60/min < 120/min (search: 0.2/s, far below 2000/day for a run of this length) |
+| `writes` | 0.4 call/s | `pa.goals.create`, `pa.schedule.place`, `pa.knowledge.save` rotating, a unique `idempotency_key` per call | 24/min < 30/min |
+| `storm` | 20 concurrent calls, once a minute, per storm user | one `pa.goals.create` with ONE `idempotency_key` | 20 < 30; asserts exactly one goal results |
+
+Levels: `N` synthetic users per level, `LEVELS` default `10,20,40,80,160,200,320,640` (doubling; 200 is the judged level; extend the list, e.g. `,1280,2560`, until saturation), `LEVEL_SECONDS=180` per level. The first `RAMP_SECONDS=10` of a level are a ramp (tag `n=ramp`); only the steady state (tag `n=<N>`) is judged. Each iteration picks user `iteration mod N`, so every user sees the same steady rate and stays inside the quota.
+
+Every user owns its own data: each goal text contains `k6u-<RUN_ID>-<user index>`; a `pa.goals.list` response naming another user's index increments `agent_isolation_violations`.
+
+### Pass criteria (spec §8.5), judged at N = 200 steady state
+
+| Criterion | Where it is enforced |
+|---|---|
+| Successful calls >= 99.5% of the offered calls | threshold `agent_ok{n:200}` (`count >= 0.995 * offered`) |
+| Failures other than `RATE_LIMITED` < 0.5% | threshold `agent_failed{n:200}` |
+| `RATE_LIMITED` == 0 (every scenario is inside the quotas) | threshold `agent_rate_limited{n:200}` |
+| Successful read p95 < 800 ms, successful write p95 < 1500 ms | thresholds `agent_ok_latency{n:200,op:read}` / `{n:200,op:write}` |
+| No cross-user data | `agent_isolation_violations == 0` |
+| No idempotency duplicate | `agent_idempotency_violations == 0` |
+| N_sat and the first saturating component recorded | by hand, step 5 below (the script cannot see Supabase or Vercel) |
+
+Latency is recorded for **successful** calls only (`agent_ok_latency`); errors and `RATE_LIMITED` never improve or worsen it. `dropped_iterations` > 0 means the load generator (or `maxVUs`) could not offer the rate: fix that before reading the result. A level's success ratio is also tabulated for every level in the summary.
+
+No quota multiplier is implemented in the gateway (rate constants are code, spec §4.3), and none is needed: the offered per-user rates above are inside the production quotas. If a later probe needs more than that per user, add a staging-only override by PR; do not raise the constants.
+
+## Staging prerequisites
+
+1. A staging Supabase project with the full migration chain (including `20261023130000_agent_gateway.sql`) and a Vercel preview deployed from the branch under test, with `SUPABASE_*` pointing at staging and `PA_PUBLIC_ORIGINS` set (the k6 client sends no `Origin`, so any value works).
+2. **Users**: `max(LEVELS)` synthetic users for the staircase, `STORM_USERS` (default 10) different users for the storm, and 2 more for the quota test (one with two tokens). Each needs the `life_completion`, `knowledge_reader` and `knowledge_capture` feature grants.
+3. **Tokens**: one `agent` api_token per user with all four scopes (`knowledge:read`, `knowledge:capture`, `life:read`, `life:write`) and an expiry beyond the run (issued through the product path, `issue_api_token('agent', ...)` as that user). Write them to JSON files that stay out of git:
+   - `tokens.json`: `[{"token": "<agent token>"}, ...]` (at least `max(LEVELS)` entries)
+   - `storm-tokens.json`: `[{"token": "..."}, ...]` (at least `STORM_USERS`)
+   - `quota-users.json`: `[{"token": "...", "token2": "..."}, {"token": "..."}]`
+4. k6 (>= 0.50) on a machine with enough network headroom: at N = 640 the offered load is about 900 calls/s. Several generators in the same region as the preview are better than one laptop; split users across generators by giving each its own `tokens.json` slice.
+5. Observability while it runs: Supabase (connections, CPU, slow queries) and Vercel (function concurrency, cold starts, 5xx).
+
+## Running
+
+```
+cd apps/web/scripts/load
+k6 run -e BASE_URL=https://<preview>.vercel.app -e TOKENS_FILE=tokens.json -e STORM_TOKENS_FILE=storm-tokens.json \
+       -e RUN_ID=$(date +%Y%m%d-%H%M) -e SUMMARY_OUT=summary-$(date +%Y%m%d-%H%M).json agent-gateway.k6.js
+
+k6 run -e BASE_URL=https://<preview>.vercel.app -e RUN_ID=$(date +%Y%m%d-%H%M) -e QUOTA_FILE=quota-users.json agent-gateway-quota.k6.js
+# optional, ~20 minutes, needs >= 25 minutes before UTC midnight:  -e QUOTA_SEARCH_DAY=1
+```
+
+`RUN_ID` is required (the scripts refuse to start without it): it prefixes every synthetic goal, and the isolation check depends on all VUs and `setup()` sharing it.
+
+The staircase is `LEVELS.length * 3` minutes (24 minutes by default). The users and their data are disposable; delete the staging project data afterwards.
+
+## The report
+
+Write `docs/superpowers/reports/<YYYY-MM-DD>-agent-gateway-load-test.md` and commit it with the summary JSON:
+
+1. Environment: commit SHA, Vercel plan/region/function config, Supabase compute tier, k6 version, generator location, `LEVELS`, `RUN_ID`.
+2. The per-level table from the summary (offered, ok, ok/offered, failed, `RATE_LIMITED`, read p50/p95/p99, write p50/p95/p99), plus error counts per code (`agent_failed` / `agent_rate_limited` carry a `code` tag).
+3. Verdict against each pass criterion at N = 200.
+4. Saturation: N_sat (the first level where a criterion fails or `dropped_iterations` appears) and the **first saturating component**, from the Supabase connection count / CPU and the Vercel concurrency / cold-start counts recorded per level.
+5. The quota test result (all `quota_violations` checks) with the production constants.
+6. Whether step 2 of spec §8.5 (Redis for token cache and rate buckets) is triggered: N_sat below three times the expected active users, or Supabase connections saturating before N_sat.
+
+G-c is not accepted until this report exists with N = 200 passing. Later capacity changes rerun the same script and compare against this baseline.

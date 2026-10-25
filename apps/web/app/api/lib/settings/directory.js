@@ -17,7 +17,8 @@ export function settingsDirectory({ userId, env = process.env, sourceSettingsEna
       // Invitations (second-user design §4.1): the owner/admin only, same rule as the page.
       isOwnerUser(userId, env) && row('users', '/settings/users', { ownerOnly: true }),
     ].filter(Boolean) },
-    { key: 'connect', rows: [row('channels', '/settings/channels'), row('clipper', '/settings/clipper')] },
+    // Agent access (agent gateway spec §5): personal agent tokens, every signed-in user, like the clipper row.
+    { key: 'connect', rows: [row('channels', '/settings/channels'), row('clipper', '/settings/clipper'), row('agents', '/settings/agents')] },
     { key: 'knowledge', rows: [
       isOwnerUser(userId, env) && row('llm', '/settings/llm', { ownerOnly: true }),
       sourceSettingsEnabled?.(userId) && row('sources', '/settings/sources'),

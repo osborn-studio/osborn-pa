@@ -56,6 +56,7 @@
     "@osborn/brain-reading-policy-candidate": "file:vendor/osborn-brain-reading-policy-candidate-1.1.0.tgz"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
     "autoprefixer": "^10",
     "esbuild": "0.28.2",
     "fake-indexeddb": "^6.0.0",
