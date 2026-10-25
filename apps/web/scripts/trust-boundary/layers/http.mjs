@@ -11,13 +11,13 @@
 //   control_ok / control_failed for positive controls.
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID, randomBytes } from 'node:crypto';
 import { installModuleHooks } from '../lib/hooks.mjs';
 import { currentStore, installOutboundGuard, withPrincipal } from '../lib/context.mjs';
 import { enumerateRoutes } from '../lib/enumerate.mjs';
-import { snapshotOwner, snapshotDiff } from '../lib/pg.mjs';
+import { snapshotOwner, snapshotDiff, q } from '../lib/pg.mjs';
 import { containsMarker, identifiersOf, markersOf } from '../lib/fixtures.mjs';
-import { defaultRequest, OVERRIDES, NOTES, RUN_LAST } from '../http-cases.mjs';
+import { defaultRequest, OVERRIDES, AGENT_PROBES, NOTES, RUN_LAST } from '../http-cases.mjs';
 import { materialize } from '../lib/template.mjs';
 
 const CASE_TIMEOUT_MS = 20_000;
@@ -40,6 +40,8 @@ export function routeEnvironment({ supabase, A, B }) {
     BRAIN_AUTO_ANALYSIS: 'allowlist', BRAIN_POLICY_CONTROL_ENABLED: 'allowlist', BRAIN_JEV_GRANTS_ENABLED: 'allowlist', KNOWLEDGE_DIGEST_V2: 'allowlist',
     APP_STATE_OPERATION_RECEIPTS: 'on', APP_STATE_CAS_PROTOCOL: 'on', LOCAL_FIRST_CANONICAL: 'enabled', PA_BRIDGE_ENABLED: 'on', PA_READER_BRIDGE_ENABLED: 'on', APP_URL: 'http://127.0.0.1',
     NEXT_PUBLIC_BASE_URL: 'http://127.0.0.1', PA_READER_PUBLIC_ORIGIN: 'http://127.0.0.1', SIGNUPS_ENABLED: 'off',
+    // Agent gateway (G-c): probes are same-origin like a browser fetch (origin http://localhost); allow it so they reach authentication.
+    PA_PUBLIC_ORIGINS: 'http://localhost',
   };
 }
 
@@ -148,8 +150,15 @@ async function driveRoutes({ webRoot, db, tables, supabase, A, B, log, only }) {
   const principalB = { id: B.id, email: B.email, token: supabase.userToken(B.id, B.email) };
   const principalA = { id: A.id, email: A.email, token: supabase.userToken(A.id, A.email) };
   const inboxHeader = { authorization: `Bearer ${process.env.NEXT_PUBLIC_INBOX_TOKEN}` };
+  // B's own `agent` api_token (agent gateway G-c): all four scopes, valid for a day. Inserted here, not in the shared fixtures, so the
+  // table/rpc layers see the same data as before. Only its hash is stored.
+  const agentToken = randomBytes(32).toString('base64url');
+  db.sql(`INSERT INTO public.api_tokens(user_id,name,token_hash,kind,label,scopes,expires_at) VALUES (${q(B.id)},'agent probe',${q(createHash('sha256').update(agentToken, 'utf8').digest('hex'))},'agent','synthetic',
+    ARRAY['knowledge:read','knowledge:capture','life:read','life:write'], now() + interval '1 day')`);
+  const agentHeader = { authorization: `Bearer ${agentToken}` };
   const results = [];
   let before = snapshotOwner(db, tables, A.id);
+  let lastBody = '';
   const identifiers = identifiersOf(A);
   const run = async (id, handler, request, params, principal, control, spec = null) => {
     const supplied = JSON.stringify(spec || {}).toLowerCase();
@@ -160,6 +169,7 @@ async function driveRoutes({ webRoot, db, tables, supabase, A, B, log, only }) {
     catch (error) { thrown = error?.message || String(error); if (/TRUST_BOUNDARY_EXTERNAL/.test(thrown)) external.push(thrown); }
     // A thrown PRINCIPAL_CONFLICT (session and bearer naming different users, I9) is a refusal; P0-b2 maps it to 409.
     const conflict = thrown && /PRINCIPAL_CONFLICT/.test(thrown);
+    lastBody = body;
     const after = snapshotOwner(db, tables, A.id);
     const changed = snapshotDiff(before, after); before = after;
     let verdict;
@@ -195,6 +205,17 @@ async function driveRoutes({ webRoot, db, tables, supabase, A, B, log, only }) {
       for (const [suffix, principal, headers] of variants) {
         await run(`${id}${suffix}`, mod[method], buildRequest({ NextRequest }, route.path, method, { ...spec, headers: { ...(spec.headers || {}), ...headers } }), spec.params, principal, null, spec);
       }
+      for (const probe of AGENT_PROBES[route.path]?.[method] || []) {
+        // B's agent token, no session: the probe aims A's identifiers / search terms at the tool (B's token must never reach A's rows).
+        const pspec = materialize({ params: { ...(probe.params || {}) }, query: {}, body: probe.body, headers: agentHeader }, { A, B });
+        await run(`${id}:B+agent:${probe.name}`, mod[method], buildRequest({ NextRequest }, route.path, method, pspec), pspec.params, null, null, pspec);
+        results.at(-1).detail += ` [${toolOutcome(lastBody)}]`; // which way the tool answered (verbose log only; the baseline stores the status)
+        if (probe.control) {
+          // Positive control: the same call must succeed and return B's own data (the probe reaches rows, so an empty answer means isolation).
+          const cspec = materialize({ params: { ...(probe.params || {}) }, query: {}, body: probe.body, headers: agentHeader, expect: probe.control }, { A, B });
+          await run(`${id}:control:${probe.name}`, mod[method], buildRequest({ NextRequest }, route.path, method, cspec), cspec.params, null, { ...cspec, leakMarkers: markers });
+        }
+      }
       if (override.control) {
         const own = defaultRequest('B');
         const cspec = materialize({ params: { ...own.params, ...(override.control.params || {}) }, query: override.control.query ? { ...override.control.query } : own.query, body: override.control.body ? { ...override.control.body } : own.body, expect: override.control.expect || 'status' }, { A, B });
@@ -209,6 +230,16 @@ async function driveRoutes({ webRoot, db, tables, supabase, A, B, log, only }) {
   }
   for (const result of results) { const note = NOTES[result.id.split(':')[1]]; if (note) result.note = note; }
   return results;
+}
+
+/** "ok", or the stable error code the gateway answered (MCP isError result or REST error body), for the verbose log. */
+function toolOutcome(text) {
+  try {
+    const body = JSON.parse(text);
+    if (body?.error?.code && typeof body.error.code === 'string') return body.error.code;
+    if (body?.result?.isError) return JSON.parse(body.result.content[0].text).code;
+    return body?.result || body?.user_id || body?.goals || body?.events || body?.priorities || body?.hits ? 'ok' : 'unknown';
+  } catch { return 'unparsed'; }
 }
 
 // Run fn inside a principal context and hand the recorded external calls to `report`.

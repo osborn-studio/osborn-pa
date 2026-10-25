@@ -56,6 +56,9 @@ export function defaultRequest(who) {
  * control expects a marker, the probe request is also sent as A (`:owner`): A must see its own data, which proves the
  * probe's filters reach the rows B is being tested against.
  */
+/** A JSON-RPC tools/call body. */
+const rpc = (name, args) => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } });
+
 export const OVERRIDES = {
   '/api/knowledge-list': { GET: { control: { query: { mode: 'all', limit: '50' }, expect: '$B.title' } } },
   // The reader list filters by date/cursor; the probe is the plain list so A's rows are reachable.
@@ -108,12 +111,40 @@ export const OVERRIDES = {
       control: { params: { id: '$B.item' }, body: { phase: 'after_read', value: 50, event_uuid: '$uuid', expected_version: 0 }, expect: 'status' } },
   },
   '/api/journal': { GET: { control: { query: { date: '$today' }, expect: '$B.journal' } } },
+  // Agent gateway (G-c). The session and legacy-credential probes (:B, :B+inbox, :inbox, :anon) must all be refused 401 (G1: only an
+  // `agent` api_token authenticates); a well-formed tools/call / tool input aimed at A's goal lets them reach the credential check
+  // rather than dying on request shape. The :B+agent probes (AGENT_PROBES below) use B's real agent token.
+  '/api/mcp': { POST: { body: rpc('pa.goals.update', { goal_id: '$A.goal', if_unmodified_since: '2026-01-01T00:00:00Z', text: 'probe text', idempotency_key: 'probe-$uuid' }) } },
+  '/api/agent/v1/[tool]': { POST: { params: { tool: 'pa.goals.update' }, body: { goal_id: '$A.goal', if_unmodified_since: '2026-01-01T00:00:00Z', text: 'probe text', idempotency_key: 'probe-$uuid' } } },
   // Brain machine (session branch): a well-formed `enqueue` aimed at A's saved_urls row, so B's request reaches the
   // tenant check in SQL instead of dying on request shape (protocol 2 validates shape before ownership).
   // Invite set-password fallback (W2): a well-formed password so the request reaches the session check.
   '/api/auth/set-password': { POST: { body: { password: 'probe-password-123' } } },
   '/api/brain-machine': { POST: { body: { action: 'enqueue', saved_id: '$A.saved', model: 'auto', authorize_external_processing: true, authorization_id: '$A.grant',
     pins: { saved_id: '$A.saved', item_id: '$A.item', revision_id: '$A.revision', body_hash: '0000000000000000000000000000000000000000000000000000000000000000', capture_epoch: 0, workspace_id: null } } } },
+};
+
+/**
+ * Agent gateway probes: B's own `agent` api_token (inserted by the HTTP layer) calls tools with A's identifiers and A's search terms.
+ * { [path]: { [METHOD]: [{ name, params?, body, control?: '$B.<field>' }] } }. Each case becomes `http:<path>:<METHOD>:B+agent:<name>`;
+ * the verdict is the layer's usual one (A's markers or unsupplied A ids in any response body = leak; any change to A's rows = mutated).
+ * `control` adds `http:<path>:<METHOD>:control:<name>`: the same call must succeed AND return the named field of B's own data, proving the
+ * probe reaches rows. Reads return B's rows only; writes aimed at A's objects must be refused as NOT_FOUND inside the tool result.
+ */
+const TOOL_PROBES = [
+  { name: 'whoami', tool: 'pa.whoami', args: {}, control: '$B.id' },
+  { name: 'goals.list', tool: 'pa.goals.list', args: { include_done: true, include_archived: true, limit: 200 }, control: '$B.goalTitle' },
+  { name: 'goals.update', tool: 'pa.goals.update', args: { goal_id: '$A.goal', if_unmodified_since: '2026-01-01T00:00:00Z', text: 'probe text', idempotency_key: 'probe-$uuid' } },
+  { name: 'goals.complete', tool: 'pa.goals.complete', args: { goal_id: '$A.goal', done: true, if_unmodified_since: '2026-01-01T00:00:00Z', idempotency_key: 'probe-$uuid' } },
+  { name: 'schedule.list', tool: 'pa.schedule.list', args: { date: '$today' }, control: '$B.eventTitle' },
+  { name: 'schedule.place', tool: 'pa.schedule.place', args: { goal_id: '$A.goal', date: '$today', time_start: '09:00', idempotency_key: 'probe-$uuid' } },
+  { name: 'schedule.move', tool: 'pa.schedule.move', args: { event_id: '$A.event', if_unmodified_since: '2026-01-01T00:00:00Z', date: '$today', idempotency_key: 'probe-$uuid' } },
+  { name: 'priorities.today', tool: 'pa.priorities.today', args: { limit: 10 }, control: '"priorities"' }, // structural: other routes' controls complete B's goal first, so B's title may be gone by now
+  { name: 'knowledge.search', tool: 'pa.knowledge.search', args: { q: '$A.needle', limit: 50 } },
+];
+export const AGENT_PROBES = {
+  '/api/mcp': { POST: TOOL_PROBES.map(({ name, tool, args, control }) => ({ name, body: rpc(tool, args), control })) },
+  '/api/agent/v1/[tool]': { POST: TOOL_PROBES.map(({ name, tool, args, control }) => ({ name, params: { tool }, body: args, control })) },
 };
 
 /** Routes whose entry point is not a user session at all (webhooks, cron, integration tokens). Still probed; the note explains the expected refusal. */
@@ -135,5 +166,9 @@ export const NOTES = {
   '/api/admin/invite': 'admin browser session only (inviteAdminGate); POST {action:temporary_password,id} sets a one-time password for the invited account (W1); begin/issued RPCs verify the admin actor and record audit without the password',
   '/api/account/password': 'session only; sets the session user\'s OWN password and clears app_metadata.password_change_required in one Auth Admin write; 409 unless the account is flagged; the target is always the verified session user',
   '/api/llm-spend-reconcile': 'CRON_SECRET scheduler route; llm_text / embedding reservation reconciliation (the retry PR #162 deferred), counts only',
+  '/api/mcp': 'agent gateway (G-c): Bearer agent api_token only; sessions, legacy bearers and the cron secret are 401',
+  '/api/agent/v1/[tool]': 'agent gateway (G-c) REST face: same credential rule as /api/mcp',
+  '/api/agent/v1/openapi.json': 'agent gateway OpenAPI document: public by design, schema only',
+  '/api/agent-gateway-prune': 'CRON_SECRET scheduler route; agent gateway retention, counts only',
   '/api/brain-policy-admin': 'admin browser session only (inviteAdminGate); target tenant from the body; the SQL §6 matrix decides and audits',
 };

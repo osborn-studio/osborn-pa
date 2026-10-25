@@ -76,7 +76,7 @@ describe('settings shell components', () => {
   });
 
   it('ships an icon for every directory row key', () => {
-    for (const key of ['profile', 'security', 'channels', 'clipper', 'llm', 'sources']) expect(SETTINGS_ICONS[key], key).toBeTruthy();
+    for (const key of ['profile', 'security', 'channels', 'clipper', 'agents', 'llm', 'sources']) expect(SETTINGS_ICONS[key], key).toBeTruthy();
     for (const icon of Object.values(SETTINGS_ICONS)) {
       const out = html(icon());
       expect(out).toMatch(/^<svg[^>]*aria-hidden="true"/);

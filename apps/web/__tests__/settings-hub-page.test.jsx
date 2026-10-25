@@ -40,14 +40,14 @@ describe('/settings hub page', () => {
     allowlist = [OWNER];
     const html = await render();
     for (const title of [zh.groupAccount, zh.groupConnect, zh.groupKnowledge]) expect(html).toContain(title);
-    expect(hrefs(html)).toEqual(expect.arrayContaining(['/settings/account#profile', '/settings/account#security', '/settings/channels', '/settings/clipper', '/settings/llm', '/settings/sources']));
+    expect(hrefs(html)).toEqual(expect.arrayContaining(['/settings/account#profile', '/settings/account#security', '/settings/channels', '/settings/clipper', '/settings/agents', '/settings/llm', '/settings/sources']));
     expect(html).toContain(zh.ownerOnly);
     expect(html).toContain('data-hub-nav="group-account,group-connect,group-knowledge"');
     expect(html).toContain(`&quot;role&quot;:&quot;${zh.roleOwner}&quot;`);
     expect(html).toContain('data-sign-out');
     expect(html).toMatch(/<h1[^>]*>设置<\/h1>/);
     expect(html).toContain('OSBORN PA');
-    for (const row of ['rowProfile', 'rowSecurity', 'rowChannels', 'rowClipper', 'rowLlm', 'rowSources']) {
+    for (const row of ['rowProfile', 'rowSecurity', 'rowChannels', 'rowClipper', 'rowAgents', 'rowLlm', 'rowSources']) {
       expect(html).toContain(zh[row]); expect(html).toContain(zh[`${row}Hint`]);
     }
   });
@@ -75,12 +75,12 @@ describe('/settings hub page', () => {
   it('never renders a link the target page would 404 (links are exactly the directory output)', async () => {
     identity = { userId: B, source: 'session' };
     const links = hrefs(await render()).filter(h => h.startsWith('/settings/'));
-    expect(links).toEqual(['/settings/account#profile', '/settings/account#security', '/settings/channels', '/settings/clipper']);
+    expect(links).toEqual(['/settings/account#profile', '/settings/account#security', '/settings/channels', '/settings/clipper', '/settings/agents']);
   });
 
   it('settings keys the hub and sub-page headers use exist in both locales', () => {
     for (const key of ['hubTitle', 'groupAccount', 'groupConnect', 'groupKnowledge', 'ownerOnly', 'backToSettings', 'roleOwner', 'roleUser', 'signOut',
-      'rowProfile', 'rowProfileHint', 'rowSecurity', 'rowSecurityHint', 'rowChannels', 'rowChannelsHint', 'rowClipper', 'rowClipperHint', 'rowLlm', 'rowLlmHint', 'rowSources', 'rowSourcesHint']) {
+      'rowProfile', 'rowProfileHint', 'rowSecurity', 'rowSecurityHint', 'rowChannels', 'rowChannelsHint', 'rowClipper', 'rowClipperHint', 'rowAgents', 'rowAgentsHint', 'rowLlm', 'rowLlmHint', 'rowSources', 'rowSourcesHint']) {
       expect(zh[key], `zh-CN.settings.${key}`).toBeTruthy(); expect(en[key], `en.settings.${key}`).toBeTruthy();
     }
     for (const gone of ['moreSettings', 'clipperSettings', 'sourceSettings', 'llmSettings']) { expect(zh[gone]).toBeUndefined(); expect(en[gone]).toBeUndefined(); }
