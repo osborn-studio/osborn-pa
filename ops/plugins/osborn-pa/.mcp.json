@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "osborn-pa": {
+      "type": "http",
+      "url": "https://osbornpa.com/api/mcp",
+      "headers": {
+        "Authorization": "Bearer ${PA_AGENT_TOKEN}"
+      }
+    }
+  }
+}

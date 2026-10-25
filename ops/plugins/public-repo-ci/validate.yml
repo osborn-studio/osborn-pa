@@ -1,0 +1,34 @@
+# Template for the PUBLIC glue repository (.github/workflows/validate.yml there).
+# Public repositories must use GitHub-hosted runners only: never self-hosted, never a repo/org
+# variable that could switch the runner (PA's private monorepo uses vars.CI_RUNS_ON; this repo must not).
+name: Validate plugin
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Plugin JSON files parse
+        run: |
+          node -e '
+            const fs = require("fs");
+            for (const f of [".claude-plugin/marketplace.json", "plugins/osborn-pa/.claude-plugin/plugin.json", "plugins/osborn-pa/.mcp.json"]) {
+              JSON.parse(fs.readFileSync(f, "utf8"));
+              console.log("ok", f);
+            }
+          '
+      - name: No token-like strings are committed
+        run: |
+          if grep -rEI --exclude-dir=.git '(^|[^A-Za-z0-9_-])[A-Za-z0-9_-]{43}([^A-Za-z0-9_-]|$)' .; then
+            echo "43-character base64url string found; refusing." >&2
+            exit 1
+          fi

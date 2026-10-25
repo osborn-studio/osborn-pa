@@ -12,7 +12,8 @@
     "packages/life-horizon",
     "packages/sdk",
     "packages/prompt-kit",
-    "packages/llm-registry"
+    "packages/llm-registry",
+    "packages/mcp-stdio"
   ],
   "scripts": {
     "bootstrap:status": "node scripts/bootstrap-status.mjs",
@@ -36,7 +37,8 @@
     "test:domain": "node packages/domain/domain.test.mjs",
     "test:sdk": "node packages/sdk/sdk.test.mjs",
     "test:prompt-kit": "node packages/prompt-kit/prompt-kit.test.mjs",
-    "test:shared": "npm run test:domain && npm run test:sdk && npm run test:prompt-kit",
+    "test:mcp-stdio": "npm test --workspace @osborn-pa/mcp",
+    "test:shared": "npm run test:domain && npm run test:sdk && npm run test:prompt-kit && npm run test:mcp-stdio",
     "test:web": "npm test --workspace human-calendar",
     "test:bot": "npm run build:contracts && bash scripts/test-bot.sh",
     "test:clipper": "npm run build:contracts && node apps/clipper-chrome/knowledge-contract.test.mjs && node apps/clipper-chrome/content-parity.test.mjs",
