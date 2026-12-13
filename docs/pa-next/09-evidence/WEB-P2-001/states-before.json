@@ -1,0 +1,67 @@
+{
+  "v2-unavailable": {
+    "schedule": "0 个事件",
+    "errorBanner": null,
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2"
+    ],
+    "intlErrors": 0
+  },
+  "v2-empty": {
+    "schedule": "0 个事件 · 可用专注 0 分钟",
+    "errorBanner": null,
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2"
+    ],
+    "intlErrors": 0
+  },
+  "v2-focus60": {
+    "schedule": "1 个事件 · 可用专注 60 分钟",
+    "errorBanner": null,
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2"
+    ],
+    "intlErrors": 0
+  },
+  "v2-partial0": {
+    "schedule": "0 个事件",
+    "errorBanner": null,
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2"
+    ],
+    "intlErrors": 0
+  },
+  "v2-events3": {
+    "schedule": "3 个事件 · 可用专注 60 分钟",
+    "errorBanner": null,
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2"
+    ],
+    "intlErrors": 0
+  },
+  "v1-fallback": {
+    "schedule": "0 个事件",
+    "errorBanner": null,
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2",
+      "/api/life-horizon/daily-decision"
+    ],
+    "intlErrors": 0
+  },
+  "error-no-data": {
+    "schedule": "暂无日程信号。",
+    "errorBanner": "简报生成失败 · daily_decision_failed\n重试",
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2",
+      "/api/life-horizon/daily-decision"
+    ],
+    "intlErrors": 0
+  }
+}

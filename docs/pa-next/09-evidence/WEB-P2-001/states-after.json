@@ -1,0 +1,94 @@
+{
+  "v2-unavailable": {
+    "schedule": "暂未取得可用的日程数据，可打开 Workspace 查看。",
+    "errorBanner": null,
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2"
+    ],
+    "intlErrors": 0
+  },
+  "v2-empty": {
+    "schedule": "今日没有已记录的日程。",
+    "errorBanner": null,
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2"
+    ],
+    "intlErrors": 0
+  },
+  "v2-focus60": {
+    "schedule": "今日 1 个事件 · 已记录专注 60 分钟",
+    "errorBanner": null,
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2"
+    ],
+    "intlErrors": 0
+  },
+  "v2-partial0": {
+    "schedule": "日程数据不完整，不能确认今天是否空闲。",
+    "errorBanner": null,
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2"
+    ],
+    "intlErrors": 0
+  },
+  "v2-events3": {
+    "schedule": "今日 3 个事件 · 已记录专注 60 分钟",
+    "errorBanner": null,
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2"
+    ],
+    "intlErrors": 0
+  },
+  "v1-fallback": {
+    "schedule": "暂未取得可用的日程数据，可打开 Workspace 查看。",
+    "errorBanner": null,
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2",
+      "/api/life-horizon/daily-decision"
+    ],
+    "intlErrors": 0
+  },
+  "error-no-data": {
+    "schedule": "暂无可用日程信息。",
+    "errorBanner": "简报生成失败 · daily_decision_failed\n重试",
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2",
+      "/api/life-horizon/daily-decision"
+    ],
+    "intlErrors": 0
+  },
+  "v2-unavailable-en": {
+    "schedule": "No usable schedule data yet. Open Workspace to check.",
+    "errorBanner": null,
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2"
+    ],
+    "intlErrors": 0
+  },
+  "v2-focus60-en": {
+    "schedule": "Events today: 1 · Focus time on record: 60 min",
+    "errorBanner": null,
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2"
+    ],
+    "intlErrors": 0
+  },
+  "v2-partial0-en": {
+    "schedule": "Schedule data is incomplete, so we can't confirm whether today is free.",
+    "errorBanner": null,
+    "workspaceLink": true,
+    "urls": [
+      "/api/life-horizon/v2"
+    ],
+    "intlErrors": 0
+  }
+}
