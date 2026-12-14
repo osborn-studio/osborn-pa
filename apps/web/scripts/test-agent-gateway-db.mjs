@@ -25,6 +25,8 @@ const repoRoot = new URL('../../../', import.meta.url).pathname;
 const MIGRATION = '20261023130000_agent_gateway.sql';
 const migration = readFileSync(new URL(`../../../supabase/migrations/${MIGRATION}`, import.meta.url), 'utf8');
 const rollback = readFileSync(new URL(`../../../supabase/rollbacks/${MIGRATION}`, import.meta.url), 'utf8');
+const meteredSQL = readFileSync(new URL('../../../supabase/migrations/20261214170000_agent_metered_call.sql', import.meta.url), 'utf8');
+const undoMetered = readFileSync(new URL('../../../supabase/rollbacks/20261214170000_agent_metered_call.sql', import.meta.url), 'utf8');
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 let passed = 0;
 const ok = (cond, message) => { assert.ok(cond, message); passed += 1; };
@@ -776,6 +778,33 @@ try {
     eq(count(`SELECT count(*) FROM public.agent_rate_bucket WHERE user_id = ${q(U)} AND tool_class IN ('read','write','search_day')`) >= 3, true, 'and the three quota classes have buckets');
   } finally { await supabase.stop(); }
 
+  // Metered MCP path: service-only, same ownership fence and atomic replay, including after a lost response.
+  const W = addUser('metered'), wToken = tokenOf(W, 'meter');
+  const metered = (op, args, limit = 120, dayLimit = 2000, user = W) =>
+    `SELECT public.agent_metered_call(${q(user)}, ${q(wToken.id)}, ${q(op)}, ${qj(args)}, now(), ${limit}, ${dayLimit})`;
+  eq(grantsOf('agent_metered_call(uuid,uuid,text,jsonb,timestamptz,integer,integer)'),
+    { public: false, anon: false, authenticated: false, service_role: true }, 'metered RPC has no browser grants');
+  fails(() => service(metered('goals', {}, 120, 2000, V)), /TOKEN_OWNER_MISMATCH/, 'metered RPC refuses a forged user');
+  fails(() => service(metered('unknown', {})), /INVALID_INPUT/, 'an unregistered operation cannot run');
+  const writeArgs = { p_text: 'Metered', p_key: 'm-1', p_hash: hashOf('m-1'), p_horizon: 'today', p_user: V };
+  const create = metered('agent_goal_create', writeArgs, 30);
+  const responses = await Promise.all([session(asService(create)), session(asService(create))]);
+  ok(responses.every(r => r.code === 0), 'both concurrent metered writes returned');
+  const first = JSON.parse(responses[0].out);
+  eq(first.result.ok, true, 'metered goal created');
+  eq(JSON.parse(responses[1].out), first, 'concurrent metered retry replays the same result');
+  eq(service(create), first, 'a late same-key retry after a lost response replays the result');
+  eq(service(metered('agent_goal_create', { ...writeArgs, p_hash: hashOf('other') })).result.code, 'IDEMPOTENCY_MISMATCH', 'same key with a different hash');
+  const listedGoals = service(metered('goals', { limit: 20, user_id: V })).result;
+  eq(listedGoals.map(g => [g.id, g.user_id]), [[first.result.goal.id, W]], 'only one owned goal materialized');
+  eq(service(metered('search', { query: 'test', limit: 5 }, 120, 1)).ok, true, 'metered search succeeds');
+  eq(service(metered('search', { query: 'test', limit: 5 }, 120, 1)).code, 'RATE_LIMITED', 'daily quota refused');
+  eq(service(metered('search', { query: 'test', limit: 5 }, 1, 2000)).code, 'RATE_LIMITED', 'read quota takes precedence');
+  eq(count(`SELECT sum(count) FROM public.agent_rate_bucket WHERE user_id = ${q(W)} AND tool_class = 'search_day'`), 2, 'read refusal skipped daily debit');
+  const deniedWrite = metered('agent_goal_create', { ...writeArgs, p_key: 'denied' }, 1);
+  eq(service(deniedWrite).code, 'RATE_LIMITED', 'quota precedes mutation');
+  eq(count(`SELECT count(*) FROM public.agent_idempotency WHERE user_id = ${q(W)}`), 1, 'no idempotency row for a refused write');
+
   // ── 5. deletion fence, idempotent re-application, rollback ────────────────────────────────────────────────────────────
   // A user with rows in all three tables: every p_user RPC is refused once the deletion record exists (the hold), and writes
   // that were in flight cannot start after it. (The full erase flow is covered in test-account-erase-db.mjs.)
@@ -787,6 +816,7 @@ try {
   db.sql(`INSERT INTO public.user_deletion(user_id, requested_by, step, brain_state) VALUES (${q(Z)}, ${q(Z)}, 'fenced', 'never_enrolled')`);
   const guarded = [
     ['agent_call_observe', `SELECT public.agent_call_observe(${q(Z)}, ${q(tZ.id)}, 'pa.late', true, NULL, 1)`],
+    ['agent_metered_call', `SELECT public.agent_metered_call(${q(Z)}, ${q(tZ.id)}, 'goals', '{}', now(), 120, 2000)`],
     ['agent_rate_take', `SELECT public.agent_rate_take(${q(Z)}, ${q(tZ.id)}, 'read', date_trunc('minute', now()), 100)`],
     ['agent_goal_create', goalCreateSql(Z, tZ.id, 'z-late', hashOf('z'), { text: 'too late' })],
     ['agent_goal_update', `SELECT public.agent_goal_update(${q(Z)}, ${q(tZ.id)}, 'z-late', ${q(hashOf('z'))}, ${q(zGoal.goal.id)}, now(), '{"text":"x"}')`],
@@ -804,12 +834,15 @@ try {
     (SELECT count(*) FROM pg_proc WHERE proname LIKE 'agent\\_%' OR proname IN ('issue_api_token', 'resolve_api_token')) || '/' || (SELECT count(*) FROM pg_policies WHERE tablename LIKE 'agent\\_%')`);
   const before = shape();
   db.sql(migration);
+  db.sql(meteredSQL);
   eq(shape(), before, 'a second application changes nothing');
   eq(db.sql(`SELECT count(*) FROM account_erase_private.wrapped w WHERE NOT account_erase_private.wrapped_pair_ok(w.public_fn)`), '0', 'every wrapper pair still validates');
   eq(goalCreate(U, tU.id, 'after-reapply', { text: 'Still works' }).ok, true, 'and the RPCs answer');
   eq(grantsOf('issue_api_token(text,text,text[],integer)'), { public: false, anon: false, authenticated: true, service_role: false }, 'grants unchanged after re-application');
 
   // Rollback: gateway objects gone, the previous signature and behaviour are back, no agent token survives.
+  db.sql(undoMetered);
+  db.sql(undoMetered);
   db.sql(rollback);
   eq(count(`SELECT count(*) FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND proname LIKE 'agent\\_%'`), 0, 'rollback removes every agent_ function');
   eq(db.sql(`SELECT to_regclass('public.agent_call_log') IS NULL AND to_regclass('public.agent_idempotency') IS NULL AND to_regclass('public.agent_rate_bucket') IS NULL AND to_regnamespace('agent_gateway_private') IS NULL`), 't', 'and the tables and the helper schema');

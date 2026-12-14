@@ -21,7 +21,7 @@ const STATUSES = new Set(['queued', 'duplicate', 'duplicate_skipped', 'duplicate
  * Returns `{ failure }` (a ready-made saveLegacyCapture error result) or `{ capture, options }`. Programming errors from
  * parseCapture / the epoch read are thrown, exactly as before; callers own the try/catch.
  */
-export async function buildLegacyCaptureInput(payload, { db, userId, now = () => new Date(), eventId = randomUUID } = {}) {
+export async function buildLegacyCaptureInput(payload, { db, userId, now = () => new Date(), eventId = randomUUID, captureEpoch } = {}) {
   if (!payload || !['url', 'text'].includes(payload.type) || typeof payload.content !== 'string' || !payload.content.trim()) {
     return { failure: { error: 'INVALID_CAPTURE', code: 'INVALID_CAPTURE', statusCode: 400 } };
   }
@@ -44,7 +44,7 @@ export async function buildLegacyCaptureInput(payload, { db, userId, now = () =>
   }
   const strategy = payload.strategy || 'auto';
   if (!['auto', 'skip', 'ask', 'overwrite'].includes(strategy)) return { failure: { error: 'INVALID_CAPTURE', statusCode: 400 } };
-  const epoch = await readCaptureEpoch(db, userId);
+  const epoch = captureEpoch ?? await readCaptureEpoch(db, userId);
   const instant = now();
   const input = { type: payload.type, content: payload.content, channel: payload.channel || 'web', capture: {
     contract_version: 2, client_event_uuid: eventId(), capture_epoch: epoch,

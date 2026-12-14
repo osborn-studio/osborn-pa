@@ -74,9 +74,10 @@ export async function listGoalsReadOnly(scope = {}, options = {}) {
   if (typeof scope?.userId !== "string" || !scope.userId) throw new Error("listGoalsReadOnly: userId required");
   const sb = getSupabaseClient();
   const cap = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : Infinity;
-  const rows = [];
+  // MCP gets this same ordered, user-scoped slice with the quota debit in one RPC.
+  const rows = options.meter ? await options.meter({ limit: cap }) : [];
   let total = null;
-  for (let from = 0; rows.length < cap; from = rows.length) {
+  for (let from = 0; !options.meter && rows.length < cap; from = rows.length) {
     const size = Math.min(READ_PAGE_SIZE, cap - rows.length);
     const { data, error, count } = await sb
       .from("goals")

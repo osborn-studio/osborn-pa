@@ -29,7 +29,7 @@ export const goalsList = {
   },
   outputSchema: OUT.wrap({ goals: { type: 'array', items: OUT.goal }, has_more: { type: 'boolean' } }, ['goals', 'has_more', 'truncated']),
   async handler(args, ctx) {
-    const rows = await ctx.deps.services.listGoalsReadOnly(scopeOf(ctx), { limit: GOAL_READ_CAP + 1 });
+    const rows = await ctx.deps.services.listGoalsReadOnly(scopeOf(ctx), { limit: GOAL_READ_CAP + 1, meter: ctx.meter ?? undefined });
     const capped = rows.length > GOAL_READ_CAP;
     const viewed = applyVirtualRollover(capped ? rows.slice(0, GOAL_READ_CAP) : rows, ctx.deps, { now: ctx.now, timezone: DEFAULT_ROLLOVER_ZONE });
     const matched = viewed.filter(({ goal, effective }) => {

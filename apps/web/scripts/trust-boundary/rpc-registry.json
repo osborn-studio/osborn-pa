@@ -47,6 +47,11 @@
     "audience": "internal",
     "reviewed": "G-a: implementation behind the deletion-hold wrapper public.agent_goal_update; no API role may execute it"
   },
+  "account_erase_inner.agent_metered_call(p_user uuid, p_token uuid, p_op text, p_args jsonb, p_at timestamp with time zone, p_limit integer, p_search_limit integer)": {
+    "audience": "service",
+    "args": { "p_op": "goals", "p_args": { "limit": 10 } },
+    "reviewed": "Invoker implementation behind public.agent_metered_call. The debit also requires an owner-bound token and deletion hold."
+  },
   "account_erase_inner.agent_rate_take(p_user uuid, p_token uuid, p_class text, p_window_start timestamp with time zone, p_limit integer)": {
     "audience": "internal",
     "reviewed": "G-a: implementation behind the deletion-hold wrapper public.agent_rate_take; no API role may execute it"
@@ -696,6 +701,10 @@
   },
   "public.agent_goal_update(p_user uuid, p_token uuid, p_key text, p_hash text, p_goal_id uuid, p_if_unmodified_since timestamp with time zone, p_patch jsonb)": {
     "audience": "service"
+  },
+  "public.agent_metered_call(p_user uuid, p_token uuid, p_op text, p_args jsonb, p_at timestamp with time zone, p_limit integer, p_search_limit integer)": {
+    "audience": "service",
+    "args": { "p_op": "goals", "p_args": { "limit": 10 } }
   },
   "public.agent_rate_take(p_user uuid, p_token uuid, p_class text, p_window_start timestamp with time zone, p_limit integer)": {
     "audience": "service"

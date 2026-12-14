@@ -53,7 +53,12 @@ export function rowToWireFormat(row) {
 // - scopeReads → true 时读/定点更新/删除追加 .eq('user_id')
 
 /** GET — list events; supports `date=YYYY-MM-DD` or `from=...&to=...` range. */
-export async function listScheduleItems({ date, from, to } = {}, scope = {}) {
+export async function listScheduleItems({ date, from, to } = {}, scope = {}, { meter, limit } = {}) {
+  if (meter) {
+    const rows = await meter({ from: date ?? from, to: date ?? to, limit });
+    return rows.filter(row => row.user_id === scope.userId)
+      .map(row => ({ ...rowToWireFormat(row), scheduledGoalId: row.scheduled_goal_id }));
+  }
   const sb = getSupabaseClient();
   let q = sb.from("calendar_events").select("*");
   if (date) {

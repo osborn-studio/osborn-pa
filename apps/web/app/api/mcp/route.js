@@ -5,7 +5,10 @@ import { handleMcp } from '../lib/agent-gateway/mcp.js';
 
 export const dynamic = 'force-dynamic';
 
-export const POST = request => handleMcp(request);
+// Only this route follows the Tokyo database. Other routes and cron keep the project default.
+export const preferredRegion = 'hnd1';
+
+export const POST = request => handleMcp(request, { invoke: { metered: true } });
 // 405 (Allow: POST): no server-to-client stream (GET) and no session to end (DELETE).
 export const GET = request => handleMcp(request);
 export const DELETE = request => handleMcp(request);

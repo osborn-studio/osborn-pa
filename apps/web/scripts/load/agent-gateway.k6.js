@@ -19,10 +19,12 @@
 //   agent_ok_latency  Trend  latency of SUCCESSFUL calls only (tags: n, op=read|write)
 //   agent_ok / agent_failed / agent_rate_limited  Counters (RATE_LIMITED is counted apart and is never a "success"); agent_storm_ok for the storm
 //   agent_isolation_violations  a goals.list response naming a goal of another synthetic user
-//   agent_idempotency_violations  a storm that produced more than one goal id (or none)
+//   agent_idempotency_violations  a storm that produced more than one goal id
+//   agent_storm_unresolved       a storm with no confirmed goal id even after same-key retries
 // Pass criteria (N = 200, steady state): success >= 99.5% of the offered rate, RATE_LIMITED == 0, read p95 < 800 ms, write p95 < 1500 ms,
 // zero isolation and zero idempotency violations. The report also records N_sat and the first saturating component (README step 5).
 import http from 'k6/http';
+import { StormEvidence } from './storm-evidence.js';
 import exec from 'k6/execution';
 import { Counter, Trend } from 'k6/metrics';
 import { SharedArray } from 'k6/data';
@@ -39,6 +41,8 @@ const WRITE_RATE_PER_USER = 0.4;
 // silently disable the isolation check (goals created in setup would carry another prefix than the one the VUs look for).
 const RUN_ID = __ENV.RUN_ID || '';
 const SUMMARY_OUT = __ENV.SUMMARY_OUT || 'agent-gateway-summary.json';
+const VU_SECONDS = Number(__ENV.VU_SECONDS || 4);
+if (!Number.isFinite(VU_SECONDS) || VU_SECONDS < 1) throw new Error('VU_SECONDS must be at least one');
 const MAX_LEVEL = Math.max.apply(null, LEVELS);
 const PASS_LEVEL = 200;
 const READ_MIX = ['pa.goals.list', 'pa.goals.list', 'pa.goals.list', 'pa.goals.list', 'pa.schedule.list', 'pa.schedule.list', 'pa.priorities.today', 'pa.priorities.today', 'pa.knowledge.search', 'pa.knowledge.search'];
@@ -53,6 +57,7 @@ export const failedCount = new Counter('agent_failed');
 export const rateLimitedCount = new Counter('agent_rate_limited');
 export const stormOkCount = new Counter('agent_storm_ok'); // storm successes are kept out of agent_ok so they do not inflate the offered-rate comparison
 export const isolationViolations = new Counter('agent_isolation_violations');
+export const unresolvedStorms = new Counter('agent_storm_unresolved');
 export const idempotencyViolations = new Counter('agent_idempotency_violations');
 
 // ── schedule: which level is running at a given moment of the test ──────────────────────────────────────────────────────
@@ -65,7 +70,7 @@ export function levelAt(elapsedSeconds) {
   if (index < 0 || index >= LEVELS.length) return { n: 0, steady: false };
   return { n: LEVELS[index], steady: elapsedSeconds - index * LEVEL_SECONDS >= RAMP_SECONDS };
 }
-const nowLevel = () => levelAt(exec.instance.currentTestRunDuration / 1000);
+const nowLevel = () => levelAt((Date.now() - exec.scenario.startTime) / 1000);
 const nTag = level => (level.steady ? String(level.n) : 'ramp');
 
 /** Arrival-rate stages: ramp RAMP_SECONDS to the level's rate, hold for the rest of the level. */
@@ -91,6 +96,8 @@ const thresholds = {
   [`agent_ok_latency{n:${PASS_LEVEL},op:write}`]: ['p(95)<1500'],
   agent_isolation_violations: ['count==0'],
   agent_idempotency_violations: ['count==0'],
+  agent_storm_unresolved: ['count==0'],
+  dropped_iterations: ['count==0'],
 };
 // k6 only keeps per-tag sub-metrics that a threshold names: declare an always-true one per level so handleSummary can tabulate every level.
 LEVELS.forEach(n => {
@@ -106,11 +113,11 @@ export const options = {
   scenarios: {
     reads: {
       executor: 'ramping-arrival-rate', exec: 'readMix', startRate: 1, timeUnit: '1s', stages: stagesFor(READ_RATE_PER_USER),
-      preAllocatedVUs: Math.ceil(MAX_LEVEL * READ_RATE_PER_USER) + 20, maxVUs: Math.ceil(MAX_LEVEL * READ_RATE_PER_USER * 4) + 40,
+      preAllocatedVUs: Math.ceil(MAX_LEVEL * READ_RATE_PER_USER) + 20, maxVUs: Math.ceil(MAX_LEVEL * READ_RATE_PER_USER * VU_SECONDS) + 40,
     },
     writes: {
       executor: 'ramping-arrival-rate', exec: 'writeMix', startRate: 1, timeUnit: '1s', stages: stagesFor(WRITE_RATE_PER_USER),
-      preAllocatedVUs: Math.ceil(MAX_LEVEL * WRITE_RATE_PER_USER) + 20, maxVUs: Math.ceil(MAX_LEVEL * WRITE_RATE_PER_USER * 4) + 40,
+      preAllocatedVUs: Math.ceil(MAX_LEVEL * WRITE_RATE_PER_USER) + 20, maxVUs: Math.ceil(MAX_LEVEL * WRITE_RATE_PER_USER * VU_SECONDS) + 40,
     },
     storm: {
       executor: 'per-vu-iterations', exec: 'retryStorm', vus: STORM_USERS, iterations: Math.max(1, Math.floor(totalSeconds / 60)), maxDuration: `${totalSeconds + 120}s`,
@@ -227,46 +234,41 @@ export function writeMix(data) {
 }
 
 /**
- * 20 concurrent calls, ONE idempotency_key, one storm user per VU, once a minute (20 < 30 writes/min). Exactly one goal may be created:
- * every successful reply must carry the same goal id. IDEMPOTENCY_PENDING (a sibling is still committing) is the documented "retry with
- * the same key"; ONE sequential retry call is made for the whole storm (not one per pending reply) so the user stays inside 30 writes/min.
+ * A timeout does not establish whether a write committed. Retry only the original key and payload,
+ * at most five calls for the whole batch (25 writes/min total). Missing evidence still fails the gate.
  */
+let stormSlot;
 export function retryStorm() {
-  const token = stormTokens[exec.vu.idInTest % stormTokens.length];
+  // Global VU ids interleave three scenarios. The first ten storm iterations each own one
+  // token and keep it across iterations (the 60s wait separates successive batches).
+  if (stormSlot === undefined) stormSlot = exec.scenario.iterationInTest % STORM_USERS;
+  const token = stormTokens[stormSlot];
   const started = Date.now();
   const key = `${RUN_ID}-storm-${exec.vu.idInTest}-${exec.vu.iterationInScenario}`;
   const args = { text: `k6u-${RUN_ID}-storm ${key}`, idempotency_key: key };
   const requests = [];
-  for (let call = 0; call < 20; call += 1) requests.push(['POST', `${BASE_URL}/api/mcp`, callBody('pa.goals.create', args), { headers: headers(token), tags: { tool: 'pa.goals.create' } }]);
-  const ids = {};
-  let rateLimited = 0;
-  let pending = 0;
+  const tool = 'pa.goals.create';
+  const url = `${BASE_URL}/api/mcp`;
+  const options = { headers: headers(token), tags: { tool }, timeout: '30s' };
+  for (let call = 0; call < 20; call += 1) requests.push(['POST', url, callBody(tool, args), options]);
   const level = nowLevel();
+  const tags = { n: nTag(level), op: 'storm' };
+  const state = new StormEvidence();
   const absorb = response => {
     const outcome = interpret(response);
-    if (outcome.ok) {
-      ids[outcome.result.goal.id] = true;
-      stormOkCount.add(1, { n: nTag(level) });
-    } else if (outcome.code === 'IDEMPOTENCY_PENDING') {
-      pending += 1;
-    } else if (outcome.code === 'RATE_LIMITED') {
-      rateLimited += 1;
-      rateLimitedCount.add(1, { n: nTag(level), op: 'storm', code: outcome.code });
-    } else {
-      failedCount.add(1, { n: nTag(level), op: 'storm', code: outcome.code });
-    }
-    return outcome;
+    const code = state.observe(outcome);
+    if (!code) stormOkCount.add(1, { n: tags.n });
+    else if (code === 'RATE_LIMITED') rateLimitedCount.add(1, { ...tags, code });
+    else if (code !== 'IDEMPOTENCY_PENDING') failedCount.add(1, { ...tags, code });
   };
   http.batch(requests).forEach(absorb);
-  for (let attempt = 0; attempt < 5 && Object.keys(ids).length === 0 && pending > 0; attempt += 1) {
+  for (let attempt = 0; state.shouldRetry(attempt); attempt += 1) {
     sleep(0.5);
-    pending = 0;
-    absorb(http.post(`${BASE_URL}/api/mcp`, callBody('pa.goals.create', args), { headers: headers(token), tags: { tool: 'pa.goals.create' } }));
+    absorb(http.post(url, callBody(tool, args), options));
   }
-  const created = Object.keys(ids).length;
-  // Exactly one effect. Zero is acceptable only if every call was refused by the quota (which is itself reported as RATE_LIMITED).
-  if (created > 1 || (created === 0 && rateLimited === 0)) idempotencyViolations.add(1);
-  check(created, { 'storm: exactly one goal for one idempotency_key': value => value === 1 });
+  if (state.ids.size > 1) idempotencyViolations.add(1, tags);
+  if (!state.ids.size) unresolvedStorms.add(1, tags);
+  check(state.ids.size, { 'storm: exactly one goal for one idempotency_key': value => value === 1 });
   const wait = 60 - (Date.now() - started) / 1000;
   if (wait > 0) sleep(wait);
 }
@@ -295,10 +297,11 @@ export function handleSummary(data) {
     run_id: RUN_ID, base_url: BASE_URL, levels, level_seconds: LEVEL_SECONDS, ramp_seconds: RAMP_SECONDS,
     isolation_violations: metricValue(data, 'agent_isolation_violations', 'count') || 0,
     idempotency_violations: metricValue(data, 'agent_idempotency_violations', 'count') || 0,
+    unresolved_storms: metricValue(data, 'agent_storm_unresolved', 'count') || 0,
     dropped_iterations: metricValue(data, 'dropped_iterations', 'count') || 0,
     storm_ok: metricValue(data, 'agent_storm_ok', 'count') || 0,
   };
   const lines = ['n | offered | ok | ok/offered | failed | rate_limited | read p95 | write p95'].concat(levels.map(level => [level.n, level.offered_calls, level.ok, level.success_vs_offered, level.failed, level.rate_limited,
     level.read_ms.p95 === null ? '-' : Math.round(level.read_ms.p95), level.write_ms.p95 === null ? '-' : Math.round(level.write_ms.p95)].join(' | ')));
-  return { stdout: `${lines.join('\n')}\nisolation=${report.isolation_violations} idempotency=${report.idempotency_violations} dropped=${report.dropped_iterations}\n`, [SUMMARY_OUT]: JSON.stringify(report, null, 2) };
+  return { stdout: `${lines.join('\n')}\nisolation=${report.isolation_violations} idempotency=${report.idempotency_violations} unresolved=${report.unresolved_storms} dropped=${report.dropped_iterations}\n`, [SUMMARY_OUT]: JSON.stringify(report, null, 2) };
 }
