@@ -27,6 +27,8 @@ const migration = readFileSync(new URL(`../../../supabase/migrations/${MIGRATION
 const rollback = readFileSync(new URL(`../../../supabase/rollbacks/${MIGRATION}`, import.meta.url), 'utf8');
 const meteredSQL = readFileSync(new URL('../../../supabase/migrations/20261214170000_agent_metered_call.sql', import.meta.url), 'utf8');
 const undoMetered = readFileSync(new URL('../../../supabase/rollbacks/20261214170000_agent_metered_call.sql', import.meta.url), 'utf8');
+const timezoneSQL = readFileSync(new URL('../../../supabase/migrations/20261215033000_gateway_timezone_checks.sql', import.meta.url), 'utf8');
+const undoTimezone = readFileSync(new URL('../../../supabase/rollbacks/20261215033000_gateway_timezone_checks.sql', import.meta.url), 'utf8');
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 let passed = 0;
 const ok = (cond, message) => { assert.ok(cond, message); passed += 1; };
@@ -574,6 +576,11 @@ try {
   const receipts = user => count(`SELECT count(*) FROM public.knowledge_capture_receipt WHERE user_id = ${q(user)}`);
   const url1 = `https://synthetic.test/agent/${tag()}?utm_source=x&id=7`;
   const env1 = envelope('url', url1);
+  eq(db.json(`SELECT jsonb_agg(agent_gateway_private.tz_valid(tz) ORDER BY n)
+    FROM unnest(ARRAY['UTC','Asia/Shanghai','America/New_York','Etc/GMT+5','Not/AZone','utc','',NULL]) WITH ORDINALITY z(tz,n)`),
+  [true, true, true, true, false, false, false, false], 'gateway defaults and catalog fallback retain exact timezone semantics');
+  fails(() => captureCall(U, tU.id, 'bad-timezone', { ...env1, effective_timezone: 'No/SuchZone' }, capHash('url', url1)),
+    /INVALID_CAPTURE: time/, 'invalid capture timezone fails before writing');
   const s1 = captureCall(U, tU.id, 'cap-1', env1, capHash('url', url1), { strategy: 'auto', title: 'Agent title', external: null });
   eq([s1.ok, s1.status, typeof s1.item_id, typeof s1.canonical_id, s1.title], [true, 'queued', 'string', 'string', 'Agent title'], 'a new URL is queued');
   eq(Object.keys(s1).sort(), ['canonical_id', 'canonical_path', 'canonical_url', 'deep_links', 'item_id', 'materialization', 'ok', 'saved_at', 'status', 'title'], 'the stored response is a bounded projection');
@@ -833,14 +840,24 @@ try {
   const shape = () => db.sql(`SELECT (SELECT count(*) FROM account_erase_private.wrapped) || '/' || (SELECT count(*) FROM account_erase_private.plan) || '/' ||
     (SELECT count(*) FROM pg_proc WHERE proname LIKE 'agent\\_%' OR proname IN ('issue_api_token', 'resolve_api_token')) || '/' || (SELECT count(*) FROM pg_policies WHERE tablename LIKE 'agent\\_%')`);
   const before = shape();
+  const zoneDefs = () => db.sql(`SELECT pg_get_functiondef('account_erase_inner.knowledge_capture(uuid,jsonb,text)'::regprocedure)
+    || pg_get_functiondef('agent_gateway_private.tz_valid(text)'::regprocedure)`);
+  const optimized = zoneDefs();
+  db.sql(undoTimezone);
+  db.sql(undoTimezone);
+  ok(zoneDefs() !== optimized, 'timezone rollback restores the catalog checks');
   db.sql(migration);
   db.sql(meteredSQL);
+  db.sql(timezoneSQL);
+  db.sql(timezoneSQL);
+  eq(zoneDefs(), optimized, 'reapplying timezone migration restores both definitions exactly');
   eq(shape(), before, 'a second application changes nothing');
   eq(db.sql(`SELECT count(*) FROM account_erase_private.wrapped w WHERE NOT account_erase_private.wrapped_pair_ok(w.public_fn)`), '0', 'every wrapper pair still validates');
   eq(goalCreate(U, tU.id, 'after-reapply', { text: 'Still works' }).ok, true, 'and the RPCs answer');
   eq(grantsOf('issue_api_token(text,text,text[],integer)'), { public: false, anon: false, authenticated: true, service_role: false }, 'grants unchanged after re-application');
 
   // Rollback: gateway objects gone, the previous signature and behaviour are back, no agent token survives.
+  db.sql(undoTimezone);
   db.sql(undoMetered);
   db.sql(undoMetered);
   db.sql(rollback);
