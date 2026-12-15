@@ -19,7 +19,7 @@
 ## 1. 前置（owner 手动，约 5 分钟）
 
 1. Telegram 里找 @BotFather → `/mybots` → 选中 bot → API Token → **Revoke current token**，得到新 token。旧 token 立即失效（GCP 栈随之停摆——这是预期，见回滚）。
-2. Vercel（项目 tidecalendar-web）确认/设置环境变量：
+2. Vercel（项目 osbornpa）确认/设置环境变量：
    - `TELEGRAM_BOT_TOKEN` = 新 token
    - `TELEGRAM_WEBHOOK_SECRET` = 新随机串（`openssl rand -hex 24`）
    - `TELEGRAM_ALLOWED_CHAT_IDS` = `<AUTHORIZED_CHAT_ID>`

@@ -1,7 +1,7 @@
 'use client';
 import React from 'react';
 import { box, danger, listFailure, minutesAgo, muted, row } from './shared.js';
-export const VERCEL_HINT = '在 Vercel 项目 tidecalendar-web 的 Production 环境添加变量';
+export const VERCEL_HINT = '在 Vercel 项目 osbornpa 的 Production 环境添加变量';
 // Design §3①: one card per provider. Configured → all buttons; unconfigured → greyed, names the exact
 // variable(s) to set, only [展开] (to see already-configured models) remains.
 // Two-level testing (TokenHub learnings design §4): the card tests the CONNECTION (GET /models: latency, model count),

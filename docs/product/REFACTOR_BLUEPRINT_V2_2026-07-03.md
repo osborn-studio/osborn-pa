@@ -32,7 +32,7 @@
 osborn-pa/  (github.com/gilosbornhello/osborn-pa, main @ 0c02319)
   apps/
     web/               # Next.js App Router 单体，414 文件，workspace 名 "human-calendar"
-                       # 生产 = Vercel 项目 tidecalendar-web → humaner.me + osbornpa.com
+                       # 生产 = Vercel 项目 osbornpa → humaner.me + osbornpa.com
     bot-telegram/      # Python GCP Cloud Functions（与 legacy tidecalendar-bot 同 token 并存！）
     clipper-chrome/    # 由 scripts/export-domain-artifacts.mjs 从 domain 契约生成
     clipper-safari/    # 同上，iOS 兼容 IIFE bundle
