@@ -801,6 +801,21 @@ try {
   eq(first.result.ok, true, 'metered goal created');
   eq(JSON.parse(responses[1].out), first, 'concurrent metered retry replays the same result');
   eq(service(create), first, 'a late same-key retry after a lost response replays the result');
+  const poolSignature = 'agent_gateway_private.pool_meter(uuid,uuid,text,jsonb,timestamptz,integer,integer)';
+  const poolRole = `gateway_test_${tag()}`;
+  const pooled = sql => db.json(`BEGIN;
+    CREATE ROLE ${poolRole} NOLOGIN NOINHERIT;
+    GRANT USAGE ON SCHEMA agent_gateway_private TO ${poolRole};
+    GRANT EXECUTE ON FUNCTION ${poolSignature} TO ${poolRole};
+    SET LOCAL ROLE ${poolRole};
+    ${sql.replace('public.agent_metered_call', 'agent_gateway_private.pool_meter')};
+    ROLLBACK`);
+  for (const role of ['anon', 'authenticated', 'service_role']) {
+    eq(db.sql(`SELECT has_function_privilege('${role}', '${poolSignature}', 'EXECUTE')`), 'f', `${role} cannot use pool bridge`);
+  }
+  fails(() => pooled('SELECT * FROM public.goals'), /permission denied/, 'pool login cannot bypass the meter to read tables');
+  eq(pooled(create), first, 'pool can replay a PostgREST write with the original ID');
+  fails(() => pooled(metered('goals', {}, 120, 2000, V)), /TOKEN_OWNER_MISMATCH/, 'pool enforces ownership');
   eq(service(metered('agent_goal_create', { ...writeArgs, p_hash: hashOf('other') })).result.code, 'IDEMPOTENCY_MISMATCH', 'same key with a different hash');
   const listedGoals = service(metered('goals', { limit: 20, user_id: V })).result;
   eq(listedGoals.map(g => [g.id, g.user_id]), [[first.result.goal.id, W]], 'only one owned goal materialized');
@@ -832,6 +847,7 @@ try {
     ['agent_event_move', `SELECT public.agent_event_move(${q(Z)}, ${q(tZ.id)}, 'z-late', ${q(hashOf('z'))}, ${q(randomUUID())}, now(), '{"date":"2026-11-01"}')`],
     ['agent_capture', `SELECT public.agent_capture(${q(Z)}, ${q(tZ.id)}, 'z-late', ${q(hashOf('z'))}, '{}', '{}')`]];
   for (const [name, sql] of guarded) fails(() => service(sql), /ACCOUNT_DELETION_PENDING/, `${name}: refused for an account being erased`);
+  fails(() => pooled(guarded.find(([name]) => name === 'agent_metered_call')[1]), /ACCOUNT_DELETION_PENDING/, 'pool enforces deletion hold');
   eq(resolve(tZ.token), { ok: false, code: 'NOT_FOUND' }, 'and the gateway cannot even resolve its tokens (no new call enters)');
   eq([count(`SELECT count(*) FROM public.agent_call_log WHERE user_id = ${q(Z)}`), count(`SELECT count(*) FROM public.agent_idempotency WHERE user_id = ${q(Z)}`), count(`SELECT count(*) FROM public.goals WHERE user_id = ${q(Z)} AND title = 'too late'`)], [1, 1, 0], 'no late write landed');
   db.sql(`DELETE FROM public.user_deletion WHERE user_id = ${q(Z)}`);
@@ -857,6 +873,7 @@ try {
   eq(grantsOf('issue_api_token(text,text,text[],integer)'), { public: false, anon: false, authenticated: true, service_role: false }, 'grants unchanged after re-application');
 
   // Rollback: gateway objects gone, the previous signature and behaviour are back, no agent token survives.
+  db.sql(readFileSync(new URL('../../../supabase/rollbacks/20261215033500_agent_pool_meter.sql', import.meta.url), 'utf8'));
   db.sql(undoTimezone);
   db.sql(undoMetered);
   db.sql(undoMetered);

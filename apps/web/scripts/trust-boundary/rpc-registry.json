@@ -430,6 +430,10 @@
     "audience": "internal",
     "reviewed": "G-a: private helper of the agent gateway RPCs (no API role has schema USAGE or EXECUTE); pure or owner-checked inside its SECURITY DEFINER caller"
   },
+  "agent_gateway_private.pool_meter(p_user uuid, p_token uuid, p_op text, p_args jsonb, p_at timestamp with time zone, p_limit integer, p_search_limit integer)": {
+    "audience": "internal",
+    "reviewed": "Dedicated pool login calls the public metered wrapper with its ownership and deletion checks. No API role can execute the bridge."
+  },
   "agent_gateway_private.refuse(p_code text)": {
     "audience": "internal",
     "reviewed": "G-a: private helper of the agent gateway RPCs (no API role has schema USAGE or EXECUTE); pure or owner-checked inside its SECURITY DEFINER caller"

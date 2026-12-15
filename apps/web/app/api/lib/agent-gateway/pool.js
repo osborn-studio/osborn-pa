@@ -2,6 +2,7 @@
 // EXECUTE on five functions and no table access. Unconfigured deployments keep
 // PostgREST. Never replay a failed or ambiguous call over another transport.
 import { Pool } from 'pg';
+import { getApiTokenLabel } from '../auth/api-token.js';
 import { getMcpSupabase } from '../knowledge/supabase.js';
 
 export function poolOptions(env) {
@@ -32,11 +33,10 @@ const statements = new Map([
 
 export function poolClient(pool) {
   return {
-    // whoami still uses its standalone quota and scoped label lookup.
-    from: table => getMcpSupabase().from(table),
     async rpc(name, params) {
+      if (name === 'agent_rate_take') return getMcpSupabase().rpc('agent_rate_take', params);
       const statement = statements.get(name);
-      if (!statement) return getMcpSupabase().rpc(name, params);
+      if (!statement) throw new Error('Unsupported MCP operation');
       const [text, keys] = statement;
       try {
         const { rows } = await pool.query(text, keys.map(key => params[key]));
@@ -58,3 +58,8 @@ export function getMcpDb() {
   }
   return client;
 }
+
+// whoami uses the existing scoped service lookup. The pool has no table access.
+export const mcpServices = {
+  getApiTokenLabel: (_db, scope) => getApiTokenLabel(getMcpSupabase(), scope),
+};

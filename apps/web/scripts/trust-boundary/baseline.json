@@ -2416,6 +2416,9 @@
   "rpc:account_erase_private.sweep(p_user uuid):probe": {
     "status": "pass"
   },
+  "rpc:agent_gateway_private.pool_meter(p_user uuid, p_token uuid, p_op text, p_args jsonb, p_at timestamp with time zone, p_limit integer, p_search_limit integer):probe": {
+    "status": "pass"
+  },
   "rpc:brain_machine_private.reader_source(p_user uuid, p_saved uuid):probe": {
     "status": "pass"
   },
@@ -2813,6 +2816,9 @@
     "status": "pass"
   },
   "rpc:grant:agent_gateway_private.parse_instant(p_text text)": {
+    "status": "pass"
+  },
+  "rpc:grant:agent_gateway_private.pool_meter(p_user uuid, p_token uuid, p_op text, p_args jsonb, p_at timestamp with time zone, p_limit integer, p_search_limit integer)": {
     "status": "pass"
   },
   "rpc:grant:agent_gateway_private.refuse(p_code text)": {
