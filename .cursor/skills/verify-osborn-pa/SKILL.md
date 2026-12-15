@@ -40,11 +40,30 @@ ordinary user B). This skill starts that stand-in, builds the real app against i
 
 `session.sh` = `setup.sh` (network, once: `npm ci`, Playwright chromium, embedded Postgres 17 from npm,
 pgvector 0.8.0 from a hash-checked Debian deb, PostgREST 13.0.4 hash-checked, a python venv with
-playwright + pytest + the bot requirements, all cached in `~/.cache/verify-osborn-pa`) then, in the
+playwright + pytest + the bot requirements, `pg_controldata` from the hash-checked Debian `postgresql-17`
+server deb extracted with `dpkg -x`, a `pgtools` bindir and a `pg_config` shim, all cached in
+`~/.cache/verify-osborn-pa`) then, in the
 namespace: `launch.sh` -> `doctor.sh` -> `drive.py <features>` -> `cleanup.sh` (always, via trap).
 `launch.sh` builds the app per run (about 1-2 min) because `NEXT_PUBLIC_*` are compile-time. Run the
-full session in the background and poll the log if your shell has a time limit. Exit 0 only if every
-check passed and nothing is BLOCKED; with cloud paths present the exit is 1 by design.
+full session in the background and poll the log if your shell has a time limit.
+
+## Exit codes
+
+| exit | meaning |
+|---|---|
+| 0 | no FAIL, and every BLOCKED item is on the known list (`KNOWN_BLOCKED` in `drive.py`). The known BLOCKED items are still printed one by one, with reason and CI coverage, in the summary at the end of the log and in `$VERIFY_ROOT/evidence/session-summary-<stamp>.json`. They are never PASS. |
+| 1 | at least one FAIL (including a crashed feature) |
+| 2 | setup, namespace, launch or doctor failed; unknown feature name; or a BLOCKED item that is **not** on the known list (unexpected BLOCKED) |
+
+If there is a FAIL and an unexpected BLOCKED, the exit is 1. A partial run (`session.sh ui-auth`) is judged
+the same way over the features it ran. The known list has the 10 items of the `blocked` feature that need
+external credentials, accounts, deployment or a docker daemon. Removing an item from the known list, or
+adding a new BLOCKED, is a deliberate edit that must be explained in the PR.
+
+CI coverage: the repo's CI (`.github/workflows/knowledge-reader.yml`, job `database-and-browser`, Node 22 and 24)
+runs the bridge postgres, revocation producer, browser-isolation and python pa harnesses, and
+`monorepo-health.yml` (job `workspace`) runs `npm run ci:all`. None of the known BLOCKED items is fully proven by CI;
+the clipper line is covered only by the contract tests, which also run here in `repo-gates`.
 
 Pieces usable on their own: `setup.sh`, `launch.sh` (idempotent), `doctor.sh` (read-only), `drive.py`
 (needs a launched instance; use `~/.cache/verify-osborn-pa/tools/bin/python`), `cleanup.sh`.
@@ -56,14 +75,14 @@ Details and expected values in `features/README.md`.
 | feature | what it does |
 |---|---|
 | `ui-auth` | anonymous -> /login gate; wrong password message; /register is invite-only; A logs in, sidebar, settings email, sign out and the gate returns; B logs in as himself |
-| `ui-nav` | every sidebar route (20) renders for A with no page error and no unexpected 5xx; known stand-in 5xx are recorded BLOCKED |
+| `ui-nav` | every sidebar route (20) renders for A with no page error and no unexpected 5xx; Notion 5xx are recorded BLOCKED; the `/api/knowledge-briefing` 500 from the missing `saved_urls.digest` is recorded FAIL |
 | `ui-goals` | add a card to 今日目标 -> 201, row in `goals`, survives reload, complete -> PATCH 200, persists; B sees none of A's goals and is told 需要管理员权限 |
 | `ui-calendar` | seeded event + task in the week view; 日 / 3日 / 月 / 周 switching; B sees none of A's |
 | `ui-knowledge` | A's article in the library and the reader, `/review` item, `/summary` counts; B sees only his own |
 | `api-auth` | 11 gated routes answer 401 anonymously; bogus bearer 401; per-user `knowledge-list`; `life/goals` 200 for admin, 403 for ordinary user |
 | `repo-gates` | `test:web` (vitest), `ci:governance`, `test:shared`, `test:clipper`, `test:safari-clipper`, `test:bot` |
 | `repo-harnesses` | every single-line step of `.github/workflows/knowledge-reader.yml` (~90 DB / browser / trust-boundary harnesses), parsed from the workflow so the list stays in sync |
-| `repo-pa-python` | the CI python pa tests on a native Postgres :55440 (3 need `pg_controldata`, BLOCKED here) |
+| `repo-pa-python` | the CI python pa tests on a native Postgres :55440 (all seven run; `pg_controldata` comes from the Debian postgresql-17 package extracted into the tool cache) |
 | `blocked` | everything needing Notion / LLM keys / bots / real Supabase / KV / deployment / docker / the registry |
 
 ## Evidence
@@ -84,7 +103,11 @@ defaults to `/tmp/verify-osborn-pa`; logs in `$VERIFY_ROOT/logs`. A claim of "ve
 - `/api/notion-goals`, `/api/notion-schedule` answer 503 without Notion; `/api/life/*` answers 503
   `canonical_disabled` unless `LOCAL_FIRST_CANONICAL=enabled`; `/api/knowledge-briefing` answers 500
   (`column saved_urls.digest does not exist`) because `saved_urls` is a production base table that the
-  repo's local baseline (`apps/web/scripts/bridge/local-schema.mjs`) models without `digest`.
+  repo's local baseline (`apps/web/scripts/bridge/local-schema.mjs:56`) models without `digest`, while the
+  route selects it (`apps/web/app/api/knowledge-briefing/route.js:111`) and the repo's production catalog
+  snapshot has it (`apps/web/scripts/fixtures/knowledge-legacy-catalog-20260920.sql:18`). No migration adds
+  the column. This is a gap in the repo's local schema, so the skill records it as FAIL (product/repo issue,
+  not fixed here).
 - There is no `/journal` route: the sidebar's 日记 is `/workspace?view=diary`.
 
 ## Maintain

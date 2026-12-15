@@ -8,7 +8,8 @@ with and without a session. `repo-*` run the repo's own gates (vitest, governanc
 harnesses, the python pa tests). Anything that needs an external credential or a host tool this box
 lacks is recorded as BLOCKED, never PASS.
 Evidence: $VERIFY_ROOT/evidence/<stamp>-<feature>/summary.json (+ screenshots, logs).
-Exit 0 only if every check passed and nothing is BLOCKED.
+Exit codes: 0 = no FAIL and every BLOCKED item is on KNOWN_BLOCKED (listed in the summary); 1 = at least one FAIL;
+2 = unknown feature or a BLOCKED item that is not on KNOWN_BLOCKED.
 """
 import glob
 import json
@@ -33,12 +34,34 @@ CACHE = Path(os.environ.get('VERIFY_CACHE') or Path(os.environ.get('XDG_CACHE_HO
 BROWSERS = Path(os.environ.get('PLAYWRIGHT_BROWSERS_PATH') or Path.home() / '.cache' / 'ms-playwright')
 STACK = json.loads((ROOT / 'run' / 'stack.json').read_text()) if (ROOT / 'run' / 'stack.json').exists() else None
 PG_NATIVE_PORT = '55440'
-# Routes that answer 5xx on the stand-in only because an external service / production-only schema is absent.
+RUNS = []
+# Routes that answer 5xx on the stand-in only because an external service is absent (known BLOCKED).
 EXPECTED_5XX = {
     '/api/notion-goals': 'Notion is not configured (NOTION_* env)',
     '/api/notion-schedule': 'Notion Schedule DB is not configured (NOTION_SCHEDULE_DATABASE_ID)',
-    '/api/knowledge-briefing': 'saved_urls.digest comes from the production base table; the repo local baseline (apps/web/scripts/bridge/local-schema.mjs) has no such column',
 }
+# /api/knowledge-briefing answers 500 on the stand-in: it selects saved_urls.digest (apps/web/app/api/knowledge-briefing/route.js:111).
+# No migration adds that column and the repo's local baseline omits it (apps/web/scripts/bridge/local-schema.mjs:56),
+# while the repo's own production catalog snapshot has it (apps/web/scripts/fixtures/knowledge-legacy-catalog-20260920.sql:18).
+# That is a gap in the repo's local schema, so it is recorded FAIL, not BLOCKED.
+PRODUCT_5XX = {
+    '/api/knowledge-briefing': 'column saved_urls.digest does not exist on the repo local baseline: route apps/web/app/api/knowledge-briefing/route.js:111 selects it, baseline apps/web/scripts/bridge/local-schema.mjs:56 lacks it (production catalog snapshot apps/web/scripts/fixtures/knowledge-legacy-catalog-20260920.sql:18 has it)',
+}
+
+# BLOCKED items that are known and expected on this box: (feature, regex on the check name, why it cannot be proven here,
+# where CI covers it). A BLOCKED item that matches none of these is unexpected and makes the run exit 2.
+KNOWN_BLOCKED = [
+    ('blocked', r'^Notion-backed goals/schedule', 'needs NOTION_* credentials and the Notion API', 'not covered by CI (needs Notion)'),
+    ('blocked', r'^LLM-backed features', 'needs LLM provider keys and their APIs', 'not covered by CI (needs provider keys)'),
+    ('blocked', r'^Telegram / Feishu / Discord / Facebook bots', 'needs bot tokens and the platforms', 'not covered by CI (needs bot tokens)'),
+    ('blocked', r'^Real Supabase project', 'the stand-in GoTrue is synthetic (no mail, no OAuth)', 'not covered by CI (needs a real Supabase project)'),
+    ('blocked', r'^Upstash Redis / Vercel KV caches', 'needs KV_/UPSTASH_ credentials', 'not covered by CI (needs KV credentials)'),
+    ('blocked', r'^IMA connector, Obsidian write', 'needs external accounts or a vault', 'not covered by CI (needs external accounts)'),
+    ('blocked', r'^Deployment: Vercel', 'needs deployment secrets and a public URL', 'not covered by CI (deployment)'),
+    ('blocked', r'^Chrome/Safari clipper installed in a real browser', 'needs the extension store / a real Safari', 'contract tests only: CI Monorepo Health job workspace (npm run ci:all) runs test:clipper / test:safari-clipper, also run here in repo-gates'),
+    ('blocked', r'^npm audit / dependency advisories', 'needs the npm registry; session.sh runs offline', 'not part of the CI workflows'),
+    ('blocked', r'^Docker-based pieces', 'needs a docker daemon; not started here', 'not covered by CI'),
+]
 
 
 class Run:
@@ -47,6 +70,7 @@ class Run:
         self.dir = ROOT / 'evidence' / f'{stamp}-{feature}'
         self.dir.mkdir(parents=True, exist_ok=True)
         self.feature, self.checks = feature, []
+        RUNS.append(self)
 
     def check(self, name, ok, detail='', blocked=False):
         status = 'BLOCKED' if blocked else ('PASS' if ok else 'FAIL')
@@ -78,7 +102,7 @@ class Run:
 
 def child_env(extra=None):
     """Clean environment for repo commands: the tools venv first (python3 with pytest), no inherited secrets."""
-    path = ':'.join([str(CACHE / 'tools/bin'), str(CACHE / 'bin'), str(CACHE / 'pg/node_modules/@embedded-postgres/linux-x64/native/bin'), str(Path(shutil.which('node')).parent), '/usr/local/bin:/usr/bin:/bin'])
+    path = ':'.join([str(CACHE / 'tools/bin'), str(CACHE / 'bin'), str(CACHE / 'pgtools'), str(CACHE / 'pg/node_modules/@embedded-postgres/linux-x64/native/bin'), str(Path(shutil.which('node')).parent), '/usr/local/bin:/usr/bin:/bin'])
     env = {'PATH': path, 'HOME': str(Path.home()), 'CI': 'true', 'NO_COLOR': '1', 'PLAYWRIGHT_BROWSERS_PATH': str(BROWSERS),
            'PGHOST': '127.0.0.1', 'PGPORT': '55439', 'PGUSER': os.environ.get('USER') or subprocess.run(['id', '-un'], capture_output=True, text=True).stdout.strip(),
            'LC_ALL': 'C.UTF-8', 'TZ': 'UTC'}   # UTC like the GitHub runners; a DST-local box shifts date-interval assertions by an hour
@@ -216,13 +240,15 @@ def f_ui_nav(r):
             pg.wait_for_timeout(1200)
             body = pg.locator('body').inner_text().strip()
             fresh = logs['bad'][before:]
-            unexpected = [x for x in fresh if x[1] not in EXPECTED_5XX]
+            unexpected = [x for x in fresh if x[1] not in EXPECTED_5XX and x[1] not in PRODUCT_5XX]   # PRODUCT_5XX is reported as its own FAIL line below
             ok = resp.status == 200 and '/login' not in pg.url and len(body) > 40 and not unexpected and len(logs['pageerror']) == errs
             r.check(f'{label} ({href}) renders for A without page errors or unexpected 5xx', ok,
                     f'status {resp.status}, url {pg.url}, 5xx {unexpected}, pageerrors {logs["pageerror"][errs:]}')
             for status, path in fresh:
                 if path in EXPECTED_5XX:
                     r.block(f'{href}: background call {path} -> {status}', EXPECTED_5XX[path])
+                elif path in PRODUCT_5XX:
+                    r.check(f'{href}: background call {path} -> {status}', False, PRODUCT_5XX[path])
         ctx.close()
     return r.finish()
 
@@ -483,7 +509,7 @@ def f_repo_pa_python(r):
 def f_blocked(r):
     """Things this skill cannot honestly prove here. Always BLOCKED, never PASS."""
     r.block('Notion-backed goals/schedule (/api/notion-goals, /api/notion-schedule) and the Notion → Supabase backfill', 'need NOTION_* credentials and the Notion API; the namespace has loopback only')
-    r.block('Knowledge briefing (/api/knowledge-briefing)', EXPECTED_5XX['/api/knowledge-briefing'])
+    r.check('Knowledge briefing (/api/knowledge-briefing)', False, PRODUCT_5XX['/api/knowledge-briefing'])
     r.block('LLM-backed features: briefing generation, translate/TTS/understand, Brain reading, LLM settings test-call', 'need DASHSCOPE/OPENAI/MINIMAX/GEMINI keys and their APIs')
     r.block('Telegram / Feishu / Discord / Facebook bots and webhooks, voice command', 'need bot tokens and the platforms; no outbound network')
     r.block('Real Supabase project: invite emails, password reset, OAuth, email change (/auth/*)', 'the stand-in GoTrue is synthetic (no mail, no OAuth)')
@@ -510,22 +536,64 @@ FEATURES = {
 }
 
 
+def verdict():
+    """Aggregate every feature of this run, print the summary, return the exit code."""
+    checks = [(run.feature, c) for run in RUNS for c in run.checks]
+    fails = [(f, c) for f, c in checks if c['status'] == 'FAIL']
+    blocked = [(f, c) for f, c in checks if c['status'] == 'BLOCKED']
+    npass = sum(c['status'] == 'PASS' for _, c in checks)
+    known, unexpected = [], []
+    for f, c in blocked:
+        hit = next((k for k in KNOWN_BLOCKED if k[0] == f and re.search(k[1], c['check'])), None)
+        (known if hit else unexpected).append((f, c, hit))
+    print()
+    print('================ verify-osborn-pa summary ================')
+    print(f'PASS {npass}   FAIL {len(fails)}   BLOCKED {len(blocked)} (known {len(known)}, unexpected {len(unexpected)})')
+    if fails:
+        print(f'---- FAIL ({len(fails)}) ----')
+        for f, c in fails:
+            print(f'  FAIL       [{f}] {c["check"]} -- {c["detail"][:300]}')
+    if known:
+        print(f'---- BLOCKED, known and expected ({len(known)}): not proven here, not counted as PASS ----')
+        for f, c, k in known:
+            print(f'  BLOCKED    [{f}] {c["check"]}')
+            print(f'             reason: {c["detail"][:300]}')
+            print(f'             CI: {k[3]}')
+    if unexpected:
+        print(f'---- BLOCKED, UNEXPECTED ({len(unexpected)}): not on the known list, counts as failure ----')
+        for f, c, _ in unexpected:
+            print(f'  BLOCKED?   [{f}] {c["check"]} -- {c["detail"][:300]}')
+    if not blocked:
+        print('---- no BLOCKED items ----')
+    code = 1 if fails else (2 if unexpected else 0)
+    print(f'exit {code}: ' + {0: 'no FAIL; only known BLOCKED items (listed above)', 1: 'at least one FAIL', 2: 'unexpected BLOCKED item(s)'}[code])
+    print('==========================================================')
+    summary = {'counts': {'PASS': npass, 'FAIL': len(fails), 'BLOCKED': len(blocked), 'BLOCKED_known': len(known), 'BLOCKED_unexpected': len(unexpected)},
+               'exit_code': code,
+               'features': [{'feature': run.feature, 'dir': str(run.dir)} for run in RUNS],
+               'fail': [{'feature': f, **c} for f, c in fails],
+               'blocked_known': [{'feature': f, **c, 'ci': k[3]} for f, c, k in known],
+               'blocked_unexpected': [{'feature': f, **c} for f, c, _ in unexpected]}
+    out = ROOT / 'evidence' / ('session-summary-' + datetime.now().strftime('%Y%m%d-%H%M%S') + '.json')
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(summary, ensure_ascii=False, indent=2))
+    print(f'session summary: {out}')
+    return code
+
+
 def main(argv):
     want = argv or list(FEATURES)
     unknown = [w for w in want if w not in FEATURES]
     if unknown:
         print('unknown feature(s):', ', '.join(unknown), '| known:', ', '.join(FEATURES))
         return 2
-    ok = True
     for name in want:
         r = Run(name)
         try:
-            ok &= bool(FEATURES[name](r))
+            FEATURES[name](r)
         except Exception as e:  # a crashed feature is a FAIL, not a skip
             r.check('feature ran to completion', False, f'{type(e).__name__}: {e}')
-            r.finish()
-            ok = False
-    return 0 if ok else 1
+    return verdict()
 
 
 if __name__ == '__main__':
