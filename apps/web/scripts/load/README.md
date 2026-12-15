@@ -10,7 +10,40 @@ Two scripts, both against `POST /api/mcp` (`tools/call`) on **staging** (its own
 
 Run `node apps/web/scripts/profile-agent-gateway.mjs` from the repository root with the disposable PostgreSQL 17 + PostgREST test fixture to trace the Supabase request sequence without cloud credentials. Use `--standalone` for the original separate quota and business calls. The trace reports foreground operations and the deferred audit separately.
 
-The MCP route uses Tokyo (`hnd1`). Apply the additive `20261214170000_agent_metered_call.sql` before enabling it. Verify the function region and the synthetic token's database against the isolated Preview before running k6. The normal project Preview environment may point to production.
+The MCP route uses Tokyo (`hnd1`). Verify the function region and the synthetic token's database against the isolated Preview before running k6. The normal project Preview environment may point to production.
+
+## Reproducing the pooled MCP path
+
+Apply the migrations in order. `20261214170000_agent_metered_call.sql` combines quota and business operations. `20261215033000_gateway_timezone_checks.sql` avoids enumerating all timezone names for the gateway defaults. `20261215033500_agent_pool_meter.sql` adds a private bridge to the same ownership and deletion checks. The migrations create no login. Without `PA_MCP_POOL_URL`, MCP uses PostgREST.
+
+On a fresh, isolated staging database, use a trusted psql session as the migration owner. Stop if the role already exists and inspect its grants. Supply a fresh random password interactively from a secret manager.
+
+```sql
+\set ON_ERROR_STOP on
+BEGIN;
+CREATE ROLE pa_mcp NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+ALTER ROLE pa_mcp SET statement_timeout = '2500ms';
+GRANT USAGE ON SCHEMA public, agent_gateway_private TO pa_mcp;
+GRANT EXECUTE ON FUNCTION
+  public.resolve_api_token(text),
+  public.has_feature(uuid,text),
+  public.agent_capture(uuid,uuid,text,text,jsonb,jsonb),
+  public.agent_call_observe(uuid,uuid,text,boolean,text,integer),
+  agent_gateway_private.pool_meter(uuid,uuid,text,jsonb,timestamptz,integer,integer)
+TO pa_mcp;
+\password pa_mcp
+ALTER ROLE pa_mcp LOGIN;
+COMMIT;
+```
+
+Keep the normal service client configured for the standalone `whoami` quota and label service. Set both additional variables only on the test deployment. Use the project's shared transaction pooler hostname and its [verified CA certificate](https://supabase.com/docs/guides/platform/ssl-enforcement).
+
+- `PA_MCP_POOL_URL` takes the form `postgresql://pa_mcp.<project-ref>:<percent-encoded-password>@<shared-host>.pooler.supabase.com:6543/postgres`. The project ref must match `SUPABASE_URL`. Do not append driver parameters.
+- `PA_MCP_POOL_CA` contains the PEM certificate with real newlines or escaped `\n`. The client verifies the certificate chain and hostname. Never use a database owner login.
+
+Check `current_user`, `SHOW statement_timeout` and a denied direct table read through the transaction pool. Verify a synthetic `pa.whoami` response and successful tool calls. Each function instance opens at most two pooled clients. Acquisition times out after 1.8 s and queries after 3 s. Authentication failures due to unavailable infrastructure return HTTP 503. After dispatch, tool failures follow the MCP error envelope. A connection failure can hide a committed write. Retry only with the original key and payload.
+
+To roll back the transport, remove the pool variables and redeploy, drain the previous instances, disable the dedicated login and revoke its grants. To roll back the PR, restore the previous application and apply the matching files in `supabase/rollbacks` in reverse order, starting with the pool bridge. Delete the disposable branch and protected deployments after reconciliation.
 
 ## What the staircase does
 
