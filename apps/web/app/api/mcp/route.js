@@ -2,7 +2,7 @@
 // lib/agent-gateway/mcp.js so it is testable without Next; this file only binds HTTP methods.
 // Bearer `agent` api_token only (never a session cookie, never a token in the URL); stateless; no CORS headers.
 import { handleMcp } from '../lib/agent-gateway/mcp.js';
-import { getMcpSupabase as getDb } from '../lib/knowledge/supabase.js';
+import { getMcpDb as getDb } from '../lib/agent-gateway/pool.js';
 
 export const dynamic = 'force-dynamic';
 
