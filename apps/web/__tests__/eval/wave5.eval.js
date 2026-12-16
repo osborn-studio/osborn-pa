@@ -5,7 +5,7 @@
 import { describe, it, expect } from "vitest";
 
 const SKIP = !process.env.OPENAI_API_KEY || process.env.SKIP_EVAL === "1";
-const API_URL = process.env.E2E_API_URL || "https://tidecalendar-web.vercel.app";
+const API_URL = process.env.E2E_API_URL || "https://osbornpa.com";
 const TOKEN = process.env.E2E_TOKEN || process.env.INBOX_TOKEN;
 if (!SKIP && !TOKEN) throw new Error("Set E2E_TOKEN or INBOX_TOKEN before running the evaluation.");
 

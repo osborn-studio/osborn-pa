@@ -42,7 +42,7 @@ const stubAuth = (user) => ({
   onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
 });
 
-let root, host, frames, observer, fetchResolvers;
+let root, host, frames, observer, fetchResolvers, goalsRequested;
 const render = () => act(async () => root.render(<TideCalendar surface="shell" queryView="board" />));
 const text = () => host.textContent;
 
@@ -57,8 +57,11 @@ beforeEach(async () => {
   localStorage.setItem('humaner_notion_goals_cache', JSON.stringify({ data: [goal('a0', `${A_GOAL} legacy`)], ts: Date.now() }));
   // The goals API answers B only; the fetch is held until the test releases it so the cache-first frame is observable.
   fetchResolvers = [];
+  goalsRequested = Promise.withResolvers();
   vi.stubGlobal('fetch', vi.fn((url) => new Promise((resolve) => {
-    fetchResolvers.push(() => resolve({ ok: true, status: 200, json: async () => (String(url).startsWith('/api/life/goals') ? [goal('b1', B_GOAL)] : []) }));
+    const isGoals = String(url).startsWith('/api/life/goals');
+    fetchResolvers.push(() => resolve({ ok: true, status: 200, json: async () => (isGoals ? [goal('b1', B_GOAL)] : []) }));
+    if (isGoals) goalsRequested.resolve();
   })));
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   frames = new Set();
@@ -78,7 +81,9 @@ const until = async (needle) => { for (let i = 0; i < 100 && !text().includes(ne
 
 it('B signing in after A never sees A\'s cached goals in any frame, online', async () => {
   _configureSessionScopeForTests({ auth: stubAuth(B) });
-  await render(); await flush();
+  await render();
+  // B reads IndexedDB first. Wait for the actual request before releasing its response.
+  await act(async () => { await goalsRequested.promise; });
   expect(text()).not.toContain(A_GOAL);
   await release(); await until(B_GOAL);
   expect(text()).toContain(B_GOAL);

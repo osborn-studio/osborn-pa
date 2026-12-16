@@ -3,7 +3,7 @@ import { actionFor, testFailure, listFailure } from '../components/settings/llm/
 
 describe('action-oriented failure text (TokenHub learnings design §6)', () => {
   it('maps HTTP status + operation to a next step; 401/403 name the exact variable, never render undefined', () => {
-    expect(actionFor('test', 401, { keyName: 'OPENAI_API_KEY' })).toBe('密钥被拒绝：到 Vercel 项目 tidecalendar-web 更换 `OPENAI_API_KEY` 后重新部署');
+    expect(actionFor('test', 401, { keyName: 'OPENAI_API_KEY' })).toBe('密钥被拒绝：到 Vercel 项目 osbornpa 更换 `OPENAI_API_KEY` 后重新部署');
     expect(actionFor('list', 403, {})).toBe('密钥被拒绝：到 Vercel 更换该供应商的密钥变量后重新部署');
     expect(actionFor('test', 402, {})).toBe('供应商账户余额不足：先充值再测');
     expect(actionFor('test', 404, {})).toBe('该账号没有这个模型：先"测试连接并刷新列表"，再从列表重新选择');
@@ -14,7 +14,7 @@ describe('action-oriented failure text (TokenHub learnings design §6)', () => {
     for (const op of ['test', 'list']) for (const st of [401, 402, 404, 429, 500]) expect(actionFor(op, st, {})).not.toContain('undefined');
   });
   it('testFailure / listFailure append the action after the class and HTTP code; timeouts and network errors get none', () => {
-    expect(testFailure({ class: 'auth', last_code: 'LLM_HTTP_401' }, { keyName: 'ZHIPU_API_KEY' })).toBe('密钥被拒绝或无权限 · HTTP 401 → 密钥被拒绝：到 Vercel 项目 tidecalendar-web 更换 `ZHIPU_API_KEY` 后重新部署');
+    expect(testFailure({ class: 'auth', last_code: 'LLM_HTTP_401' }, { keyName: 'ZHIPU_API_KEY' })).toBe('密钥被拒绝或无权限 · HTTP 401 → 密钥被拒绝：到 Vercel 项目 osbornpa 更换 `ZHIPU_API_KEY` 后重新部署');
     expect(testFailure({ class: 'timeout', last_code: 'LLM_DEADLINE' })).toBe('超时');
     expect(listFailure({ ok: false, code: 'LLM_HTTP_404', class: 'bad_request' })).toBe('该供应商不支持列表接口 · HTTP 404 → 该供应商不提供模型列表接口：用内置建议或手动输入模型名');
     // "list interface unsupported" is a 404 reading only; a 402/400 must not claim it (then tell the user to recharge)

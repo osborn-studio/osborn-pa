@@ -37,7 +37,7 @@ Both must be on together. Either alone is unsafe:
 Do these in order in a single 15-minute window; each step is independently reversible.
 
 1. **Deploy the app with `MULTI_TENANT_READS=on`.**
-   - Vercel → Project `tidecalendar-web` → Environment Variables → set `MULTI_TENANT_READS=on` for Production.
+   - Vercel → Project `osbornpa` → Environment Variables → set `MULTI_TENANT_READS=on` for Production.
    - Redeploy prod: `vercel --prod` from `apps/web`.
    - Smoke: log in as owner, check goals/schedule/knowledge/矩阵 all render.
    - At this stage the DB still permits everything; app-side filtering is enforcing isolation.
