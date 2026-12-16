@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const { createClient } = vi.hoisted(() => ({ createClient: vi.fn(() => ({ __client: true })) }));
 vi.mock("@supabase/supabase-js", () => ({ createClient }));
 
-import { _resetClient, getServiceSupabase } from "../app/api/lib/knowledge/supabase.js";
+import { _resetClient, getMcpSupabase, getServiceSupabase } from "../app/api/lib/knowledge/supabase.js";
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -16,6 +16,15 @@ afterEach(() => {
 });
 
 describe("PA Cloud service Supabase client", () => {
+  it("bounds only the dedicated MCP client and leaves other callers unchanged", () => {
+    vi.stubEnv("SUPABASE_URL", "https://example.supabase.co");
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "service-role-key");
+    expect(getMcpSupabase()).toBe(getMcpSupabase());
+    expect(getServiceSupabase()).not.toBe(getMcpSupabase());
+    expect(createClient.mock.calls[0][2].db).toEqual({ timeout: 3500 });
+    expect(createClient.mock.calls[1][2].db).toBeUndefined();
+  });
+
   it("refuses to fall back to the anonymous key for RLS-protected writes", () => {
     vi.stubEnv("SUPABASE_URL", "https://example.supabase.co");
     vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "");

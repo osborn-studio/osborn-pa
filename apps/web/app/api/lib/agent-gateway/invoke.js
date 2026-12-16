@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { getTool } from './registry.js';
 import { resolveDeps } from './deps.js';
 import { GatewayError, failure } from './errors.js';
+import { bindMeteredCall } from './metered.js';
 import { takeRate } from './rate-limit.js';
 import { validateInput } from './validate.js';
 
@@ -76,8 +77,11 @@ export async function invokeTool(principal, name, args, overrides) {
       if (!checked.ok) throw new GatewayError('INVALID_INPUT', checked.message);
       tool.check?.(checked.value, { now }); // cross-field rules JSON Schema cannot express; still before any quota or data
       const db = deps.getDb();
-      for (const rateClass of tool.rateClasses) await takeRate(db, principal, rateClass, now);
-      const ctx = { principal, db, deps, now, requestHash: null, idempotencyKey: null };
+      const meter = deps.metered ? bindMeteredCall(db, principal, tool, now) : null;
+      if (!meter) {
+        for (const rateClass of tool.rateClasses) await takeRate(db, principal, rateClass, now);
+      }
+      const ctx = { principal, db, deps, now, meter, requestHash: null, idempotencyKey: null };
       if (tool.write) {
         ctx.idempotencyKey = checked.value.idempotency_key;
         ctx.requestHash = requestHash(tool, checked.value);

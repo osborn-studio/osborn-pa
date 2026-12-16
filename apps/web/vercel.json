@@ -2,6 +2,9 @@
   "buildCommand": "npm run build",
   "outputDirectory": ".next",
   "framework": "nextjs",
+  "functions": {
+    "app/api/mcp/route.js": { "regions": ["hnd1"] }
+  },
   "crons": [
     {
       "path": "/api/auto-shift",

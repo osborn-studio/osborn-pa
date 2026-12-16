@@ -19,7 +19,7 @@ const migration = readFileSync(new URL('../../../supabase/migrations/20261012100
 const rollback = readFileSync(new URL('../../../supabase/rollbacks/20261012100000_account_deletion.sql', import.meta.url), 'utf8');
 // Later migrations that patch objects this one (re)creates (plan, account_erase_step): re-applied in chain order after
 // every re-application of the base migration so the harness keeps testing the current chain.
-const LATER = ['20261022140000_brain_reading_tenancy.sql', '20261022150000_brain_erase_channel.sql', '20261023130000_agent_gateway.sql'];
+const LATER = ['20261022140000_brain_reading_tenancy.sql', '20261022150000_brain_erase_channel.sql', '20261023130000_agent_gateway.sql', '20261214170000_agent_metered_call.sql'];
 const laterMigrations = LATER.map(f => readFileSync(new URL(`../../../supabase/migrations/${f}`, import.meta.url), 'utf8'));
 const laterRollbacks = LATER.map(f => readFileSync(new URL(`../../../supabase/rollbacks/${f}`, import.meta.url), 'utf8')).reverse();
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
