@@ -4,6 +4,7 @@ import { requireUserId } from "../auth/require-user-id.js";
 
 let _client = null;
 let _serviceClient = null;
+let _mcpClient = null;
 
 export function getSupabase() {
   if (_client) return _client;
@@ -20,20 +21,30 @@ export function getSupabase() {
 
 /** Server-only client for authenticated PA Cloud orchestration behind RLS. */
 export function getServiceSupabase() {
-  if (_serviceClient) return _serviceClient;
+  return _serviceClient ??= createServiceClient();
+}
+
+// Bound each MCP upstream request, including deferred audit, independently
+// of batch jobs and other service clients. A timeout can hide a committed
+// write, so keep retries with the caller and its original idempotency key.
+export function getMcpSupabase() {
+  return _mcpClient ??= createServiceClient({ timeout: 3500 });
+}
+
+function createServiceClient(db) {
   const url = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) {
     throw new Error("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY required for PA Cloud service operations");
   }
-  _serviceClient = createClient(url, key, {
+  return createClient(url, key, {
+    ...(db ? { db } : {}),
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
-  return _serviceClient;
 }
 
 // Reset singleton (for testing)
-export function _resetClient() { _client = null; _serviceClient = null; }
+export function _resetClient() { _client = null; _serviceClient = null; _mcpClient = null; }
 
 // Phase 3 scoping (design doc 37, blueprint v2 §16 Phase 1)：所有读写接受可选
 // scope = { userId, scopeReads }。

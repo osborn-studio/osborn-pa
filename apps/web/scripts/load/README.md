@@ -8,7 +8,42 @@ Two scripts, both against `POST /api/mcp` (`tools/call`) on **staging** (its own
 | `agent-gateway.k6.js` | Saturation staircase (the gate). In-quota rates, success-throughput and success-latency metrics, `RATE_LIMITED` counted apart. |
 | `agent-gateway-quota.k6.js` | Quota test with the production constants: proves `RATE_LIMITED` appears exactly where spec §4.3 says. |
 
-These scripts have been written and syntax/logic-checked against stubbed k6 modules only. They have **not** been run against a real deployment (no staging exists yet); the first staging run is what closes the gate.
+Run `node apps/web/scripts/profile-agent-gateway.mjs` from the repository root with the disposable PostgreSQL 17 + PostgREST test fixture to trace the Supabase request sequence without cloud credentials. Use `--standalone` for the original separate quota and business calls. The trace reports foreground operations and the deferred audit separately.
+
+The MCP route uses Tokyo (`hnd1`). Verify the function region and the synthetic token's database against the isolated Preview before running k6. The normal project Preview environment may point to production.
+
+## Reproducing the pooled MCP path
+
+Apply the migrations in order. `20261214170000_agent_metered_call.sql` combines quota and business operations. `20261215033000_gateway_timezone_checks.sql` avoids enumerating all timezone names for the gateway defaults. `20261215033500_agent_pool_meter.sql` adds a private bridge to the same ownership and deletion checks. The migrations create no login. Without `PA_MCP_POOL_URL`, MCP uses PostgREST.
+
+On a fresh, isolated staging database, use a trusted psql session as the migration owner. Stop if the role already exists and inspect its grants. Supply a fresh random password interactively from a secret manager.
+
+```sql
+\set ON_ERROR_STOP on
+BEGIN;
+CREATE ROLE pa_mcp NOLOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+ALTER ROLE pa_mcp SET statement_timeout = '2500ms';
+GRANT USAGE ON SCHEMA public, agent_gateway_private TO pa_mcp;
+GRANT EXECUTE ON FUNCTION
+  public.resolve_api_token(text),
+  public.has_feature(uuid,text),
+  public.agent_capture(uuid,uuid,text,text,jsonb,jsonb),
+  public.agent_call_observe(uuid,uuid,text,boolean,text,integer),
+  agent_gateway_private.pool_meter(uuid,uuid,text,jsonb,timestamptz,integer,integer)
+TO pa_mcp;
+\password pa_mcp
+ALTER ROLE pa_mcp LOGIN;
+COMMIT;
+```
+
+Keep the normal service client configured for the standalone `whoami` quota and label service. Set both additional variables only on the test deployment. Use the project's shared transaction pooler hostname and its [verified CA certificate](https://supabase.com/docs/guides/platform/ssl-enforcement).
+
+- `PA_MCP_POOL_URL` takes the form `postgresql://pa_mcp.<project-ref>:<percent-encoded-password>@<shared-host>.pooler.supabase.com:6543/postgres`. The project ref must match `SUPABASE_URL`. Do not append driver parameters.
+- `PA_MCP_POOL_CA` contains the PEM certificate with real newlines or escaped `\n`. The client verifies the certificate chain and hostname. Never use a database owner login.
+
+Check `current_user`, `SHOW statement_timeout` and a denied direct table read through the transaction pool. Verify a synthetic `pa.whoami` response and successful tool calls. Each function instance opens at most two pooled clients. Acquisition times out after 1.8 s and queries after 3 s. Authentication failures due to unavailable infrastructure return HTTP 503. After dispatch, tool failures follow the MCP error envelope. A connection failure can hide a committed write. Retry only with the original key and payload.
+
+To roll back the transport, remove the pool variables and redeploy, drain the previous instances, disable the dedicated login and revoke its grants. To roll back the PR, restore the previous application and apply the matching files in `supabase/rollbacks` in reverse order, starting with the pool bridge. Delete the disposable branch and protected deployments after reconciliation.
 
 ## What the staircase does
 
@@ -33,10 +68,16 @@ Every user owns its own data: each goal text contains `k6u-<RUN_ID>-<user index>
 | `RATE_LIMITED` == 0 (every scenario is inside the quotas) | threshold `agent_rate_limited{n:200}` |
 | Successful read p95 < 800 ms, successful write p95 < 1500 ms | thresholds `agent_ok_latency{n:200,op:read}` / `{n:200,op:write}` |
 | No cross-user data | `agent_isolation_violations == 0` |
-| No idempotency duplicate | `agent_idempotency_violations == 0` |
+| No duplicate goal IDs | `agent_idempotency_violations == 0` |
+| Every storm confirmed | `agent_storm_unresolved == 0` |
+| Generator sustained the planned rate | `dropped_iterations == 0` |
 | N_sat and the first saturating component recorded | by hand, step 5 below (the script cannot see Supabase or Vercel) |
 
 Latency is recorded for **successful** calls only (`agent_ok_latency`); errors and `RATE_LIMITED` never improve or worsen it. `dropped_iterations` > 0 means the load generator (or `maxVUs`) could not offer the rate: fix that before reading the result. A level's success ratio is also tabulated for every level in the summary.
+
+The stage clock starts when the scenario starts, excluding setup. Each storm VU owns a distinct token. If no goal ID comes back after a pending or ambiguous transport failure, retry the exact same key and payload up to five times, keeping the original failures visible. A batch with no confirmed ID still fails the gate. Audit committed rows by run ID before destroying staging.
+
+`VU_SECONDS` scales the maximum VUs per scenario by its peak calls per second. The default is 4. Use 32 for a 30-second timeout budget when the generator has sufficient memory, and check the actual dropped iteration count. Run a separate `LEVELS=200` trial on fresh users if the staircase saturates earlier.
 
 No quota multiplier is implemented in the gateway (rate constants are code, spec §4.3), and none is needed: the offered per-user rates above are inside the production quotas. If a later probe needs more than that per user, add a staging-only override by PR; do not raise the constants.
 

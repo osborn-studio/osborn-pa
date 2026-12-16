@@ -35,7 +35,7 @@ export const knowledgeSearch = {
   },
   async handler(args, ctx) {
     const q = args.q.trim();
-    const { hits } = await ctx.deps.services.searchGrains(q, scopeOf(ctx), { limit: args.limit });
+    const { hits } = await ctx.deps.services.searchGrains(q, scopeOf(ctx), { limit: args.limit, meter: ctx.meter ?? undefined });
     return { hits: hits.slice(0, args.limit) };
   },
   project(raw) {
@@ -77,11 +77,12 @@ export const knowledgeSave = {
     if (!args.content.trim()) throw invalid('content must not be blank');
   },
   async handler(args, ctx) {
+    const captureEpoch = ctx.meter ? await ctx.meter({}) : undefined;
     let built;
     try {
       built = await ctx.deps.services.buildLegacyCaptureInput(
         { type: args.type, content: args.content, channel: 'agent', strategy: 'auto', ...(args.title ? { extracted: { title: args.title } } : {}) },
-        { db: ctx.db, userId: ctx.principal.userId, now: () => ctx.now },
+        { db: ctx.db, userId: ctx.principal.userId, now: () => ctx.now, captureEpoch },
       );
     } catch (error) {
       if (['INVALID_CAPTURE', 'CAPTURE_TOO_LARGE', 'INVALID_LEGACY_OPTIONS'].includes(error?.code)) throw invalid('the content could not be saved as given');

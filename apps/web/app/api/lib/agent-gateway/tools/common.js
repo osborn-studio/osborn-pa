@@ -95,8 +95,13 @@ export async function callWriteRpc(ctx, rpc, params) {
   const { principal, requestHash, idempotencyKey } = ctx;
   let response;
   try {
-    response = await ctx.db.rpc(rpc, { p_user: principal.userId, p_token: principal.tokenId, p_key: idempotencyKey, p_hash: requestHash, ...params });
-  } catch {
+    const args = { p_key: idempotencyKey, p_hash: requestHash, ...params };
+    // Capture already paid its quota with the epoch lookup.
+    response = ctx.meter && rpc !== 'agent_capture'
+      ? { data: await ctx.meter(args, rpc) }
+      : await ctx.db.rpc(rpc, { p_user: principal.userId, p_token: principal.tokenId, ...args });
+  } catch (error) {
+    if (error instanceof GatewayError) throw error;
     throw new GatewayError('TEMPORARILY_UNAVAILABLE', 'temporarily unavailable');
   }
   const { data, error } = response ?? {};

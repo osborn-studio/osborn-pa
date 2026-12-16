@@ -109,7 +109,7 @@ describe('LlmSettings — providers (①)', () => {
     const kimi = $('[data-provider="kimi_cn"]');
     expect(kimi.textContent).toContain('未配置密钥');
     expect(kimi.textContent).toContain('MOONSHOT_API_KEY');
-    expect(kimi.textContent).toContain('Vercel 项目 tidecalendar-web 的 Production 环境');
+    expect(kimi.textContent).toContain('Vercel 项目 osbornpa 的 Production 环境');
     expect(kimi.textContent).toContain('重新部署后生效');
     expect(kimi.querySelector('[aria-label="kimi_cn 刷新模型列表"]')).toBeNull();
     expect(kimi.querySelector('[aria-label="kimi_cn 测试连接"]')).toBeNull();
@@ -133,7 +133,7 @@ describe('LlmSettings — providers (①)', () => {
     mockFetch(b => (b.action === 'list_models' ? Response.json({ ok: false, provider_id: 'openai', code: 'LLM_HTTP_401', class: 'auth', latency_ms: 40 }, { status: 502 }) : null));
     await click(byLabel('openai 刷新模型列表')); await flush();
     const fail = $('[data-provider="openai"] [data-connection-result]');
-    expect(fail.textContent).toContain('连接失败：密钥被拒绝或无权限 · HTTP 401 → 密钥被拒绝：到 Vercel 项目 tidecalendar-web 更换 `OPENAI_API_KEY` 后重新部署');
+    expect(fail.textContent).toContain('连接失败：密钥被拒绝或无权限 · HTTP 401 → 密钥被拒绝：到 Vercel 项目 osbornpa 更换 `OPENAI_API_KEY` 后重新部署');
     expect(fail.textContent).not.toContain('undefined');
     mockFetch(b => (b.action === 'list_models' ? Response.json({ ok: false, provider_id: 'openai', code: 'LLM_HTTP_404', class: 'bad_request', latency_ms: 40 }, { status: 502 }) : null));
     await click(byLabel('openai 刷新模型列表')); await flush();
@@ -162,7 +162,7 @@ describe('LlmSettings — providers (①)', () => {
     await click(byLabel('openai 展开')); await flush();
     const row = $('[data-model="openai:gpt-4o-mini"]');
     await click([...row.querySelectorAll('button')].find(b => b.textContent === '测试调用')); await flush();
-    expect(row.querySelector('[data-test-result]').textContent).toContain('失败：密钥被拒绝或无权限 · HTTP 401 → 密钥被拒绝：到 Vercel 项目 tidecalendar-web 更换 `OPENAI_API_KEY` 后重新部署');
+    expect(row.querySelector('[data-test-result]').textContent).toContain('失败：密钥被拒绝或无权限 · HTTP 401 → 密钥被拒绝：到 Vercel 项目 osbornpa 更换 `OPENAI_API_KEY` 后重新部署');
     mockFetch(b => (b.action === 'test' ? Response.json({ ok: false, code: 'LLM_ALL_FAILED', class: 'bad_request', last_code: 'LLM_HTTP_404', latency_ms: 50, config_version: 7 }, { status: 502 }) : null));
     await click([...row.querySelectorAll('button')].find(b => b.textContent === '测试调用')); await flush();
     expect(row.querySelector('[data-test-result]').textContent).toContain('该账号没有这个模型：先"测试连接并刷新列表"，再从列表重新选择');

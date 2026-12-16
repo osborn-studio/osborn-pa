@@ -21,7 +21,7 @@
 
 ## 启用目录里已有的一家（不改代码）
 
-1. Vercel → 项目 `tidecalendar-web` → Settings → Environment Variables → Production：添加上表里的变量名，值为供应商控制台里生成的 key。
+1. Vercel → 项目 `osbornpa` → Settings → Environment Variables → Production：添加上表里的变量名，值为供应商控制台里生成的 key。
 2. 重新部署（环境变量只在新部署里生效）。
 3. 打开 `/settings/llm`：该供应商的卡片变为"密钥：已配置"。点 **刷新模型列表** 看真实可用模型，勾选加入；**填写输入/输出价格**（元/百万 tokens；没有价格的模型会被预算准入拒绝，不能调用）；保存；点 **测试调用**。
 4. 摘要任务（`digest`）要求"返回模型名"精确匹配：先测试，用"采用返回名"按钮填入，再保存，然后才能把它分配给 digest。

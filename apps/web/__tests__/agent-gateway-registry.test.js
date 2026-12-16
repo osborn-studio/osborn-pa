@@ -63,7 +63,7 @@ describe('source guards over lib/agent-gateway', () => {
     for (const [file, text] of sources) expect(text, file).not.toMatch(/\.from\s*\(|\bfrom\s*\(\s*['"`]/);
   });
   it('G4: the only direct database verb is rpc(), against the gateway RPC allow-list', () => {
-    const allowed = new Set(['agent_rate_take', 'agent_call_observe', 'agent_goal_create', 'agent_goal_update', 'agent_goal_complete', 'agent_goal_place', 'agent_event_move', 'agent_capture']);
+    const allowed = new Set(['agent_metered_call', 'agent_rate_take', 'agent_call_observe', 'agent_goal_create', 'agent_goal_update', 'agent_goal_complete', 'agent_goal_place', 'agent_event_move', 'agent_capture']);
     const used = new Set();
     for (const [, text] of sources) for (const m of text.matchAll(/\.rpc\s*\(\s*(?:'([a-z_]+)'|([^'\s,)]+))/g)) used.add(m[1] ?? `dynamic:${m[2]}`);
     for (const m of sources.flatMap(([, text]) => [...text.matchAll(/callWriteRpc\(\s*ctx\s*,\s*'([a-z_]+)'/g)])) used.add(m[1]);

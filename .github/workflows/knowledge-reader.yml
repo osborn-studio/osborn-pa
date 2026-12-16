@@ -84,9 +84,9 @@ jobs:
         run: node --test apps/web/scripts/test-capture-delivery.mjs
       - name: Real-migration bootstrap for the local conformance harness
         run: |
-          # Match the host server used by the harness, independent of the Postgres service container.
+          # This test starts a host cluster, independent of the pg17 service container.
           pg_bin=$(pg_config --bindir)
-          pg_major=$("$pg_bin/postgres" --version | awk '{print int($3)}')
+          pg_major=$("$pg_bin/postgres" --version | awk '{print $3}' | cut -d. -f1)
           sudo apt-get install -y "postgresql-${pg_major}-pgvector"
           PG_BIN="$pg_bin" LC_ALL=C.UTF-8 node --test apps/web/scripts/test-bridge-local-schema.mjs
       - name: PostgreSQL app-state conditional writes

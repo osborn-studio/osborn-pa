@@ -38,7 +38,7 @@ export const prioritiesToday = {
   },
   async handler(args, ctx) {
     const timezone = args.timezone ?? DEFAULT_ZONE;
-    const all = await ctx.deps.services.listGoalsReadOnly(scopeOf(ctx), { limit: GOAL_READ_CAP + 1 });
+    const all = await ctx.deps.services.listGoalsReadOnly(scopeOf(ctx), { limit: GOAL_READ_CAP + 1, meter: ctx.meter ?? undefined });
     const capped = all.length > GOAL_READ_CAP;
     const rows = capped ? all.slice(0, GOAL_READ_CAP) : all;
     const view = applyVirtualRollover(rows, ctx.deps, { now: ctx.now, timezone }).map(({ goal, effective }) => ({ ...goal, column: effective }));

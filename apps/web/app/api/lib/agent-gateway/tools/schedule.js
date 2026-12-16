@@ -43,9 +43,13 @@ export const scheduleList = {
   async handler(args, ctx) {
     const range = scheduleRange(args, ctx.now);
     const scope = scopeOf(ctx);
-    const events = await ctx.deps.services.listScheduleItems(range, scope);
+    const events = ctx.meter
+      ? await ctx.deps.services.listScheduleItems(range, scope, { meter: ctx.meter, limit: EVENT_READ_CAP + 1 })
+      : await ctx.deps.services.listScheduleItems(range, scope);
     const shown = events.slice(0, EVENT_READ_CAP);
-    const goalIds = await ctx.deps.services.listGoalIdsForEvents(shown.map(event => event.id), scope);
+    const goalIds = ctx.meter
+      ? new Map(shown.map(event => [event.id, event.scheduledGoalId]))
+      : await ctx.deps.services.listGoalIdsForEvents(shown.map(event => event.id), scope);
     return { events: shown, goalIds, hasMore: events.length > EVENT_READ_CAP };
   },
   project(raw) {

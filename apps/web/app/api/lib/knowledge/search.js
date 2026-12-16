@@ -63,6 +63,7 @@ export async function searchGrains(query, scope = {}, opts = {}) {
   if (!scope.userId) return { query: q, hits: [] }; // grains are per-user; no user → no results
 
   const limit = Number.isInteger(opts.limit) ? opts.limit : 10;
+  if (opts.meter) return { query: q, hits: (await opts.meter({ query: q, limit })).map(mapRow) };
   const sb = getServiceSupabase();
   const { data, error } = await sb.rpc("search_grains", {
     p_user_id: scope.userId,

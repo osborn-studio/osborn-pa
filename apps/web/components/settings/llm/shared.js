@@ -12,7 +12,7 @@ export const explain = code => (code === 'LLM_TEST_RATE_LIMITED' ? '本小时的
 // real call, `list` = the card's connection test (GET /models). Never renders `undefined`.
 export const actionFor = (op, status, { keyName } = {}) => {
   if (!Number.isInteger(status)) return null;
-  if (status === 401 || status === 403) return keyName ? `密钥被拒绝：到 Vercel 项目 tidecalendar-web 更换 \`${keyName}\` 后重新部署` : '密钥被拒绝：到 Vercel 更换该供应商的密钥变量后重新部署';
+  if (status === 401 || status === 403) return keyName ? `密钥被拒绝：到 Vercel 项目 osbornpa 更换 \`${keyName}\` 后重新部署` : '密钥被拒绝：到 Vercel 更换该供应商的密钥变量后重新部署';
   if (status === 402) return '供应商账户余额不足：先充值再测';
   if (status === 404) return op === 'list' ? '该供应商不提供模型列表接口：用内置建议或手动输入模型名' : '该账号没有这个模型：先"测试连接并刷新列表"，再从列表重新选择';
   if (status === 429) return op === 'list' ? '触发限流：等一分钟再试' : '触发限流：等一分钟再试；持续出现就降低并发或换一档模型';

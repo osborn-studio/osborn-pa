@@ -2,6 +2,7 @@
 // exported; the behaviour is tested against the handlers in agent-gateway-{mcp,rest,transport}.test.js. These requests carry no
 // credential, so no database is configured or touched.
 import { describe, expect, it } from 'vitest';
+import vercel from '../vercel.json';
 import * as mcpRoute from '../app/api/mcp/route.js';
 import * as toolRoute from '../app/api/agent/v1/[tool]/route.js';
 import * as openapiRoute from '../app/api/agent/v1/openapi.json/route.js';
@@ -9,6 +10,10 @@ import * as openapiRoute from '../app/api/agent/v1/openapi.json/route.js';
 const ALLOWED_EXPORTS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS', 'dynamic', 'maxDuration', 'runtime', 'revalidate']);
 
 describe('route modules', () => {
+  it('pins only MCP to Tokyo', () => {
+    expect(vercel.regions).toBeUndefined();
+    expect(vercel.functions).toEqual({ 'app/api/mcp/route.js': { regions: ['hnd1'] } });
+  });
   it('export only HTTP methods and route config (Next rejects anything else at build time)', () => {
     for (const route of [mcpRoute, toolRoute, openapiRoute]) expect(Object.keys(route).filter(name => !ALLOWED_EXPORTS.has(name))).toEqual([]);
   });
