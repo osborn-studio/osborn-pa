@@ -34,6 +34,7 @@ import { createFeedbackClient } from '../../lib/life-horizon-feedback-client.js'
 import KnowledgeBriefing from '../KnowledgeBriefing';
 import DecisionCard from './DecisionCard';
 import TodayEvidencePanel from './TodayEvidencePanel';
+import { deriveScheduleSummaryState, formatScheduleSummary } from './schedule-summary.js';
 
 const INBOX_TOKEN = process.env.NEXT_PUBLIC_INBOX_TOKEN;
 
@@ -221,18 +222,6 @@ function formatKnowledgeBrief(decision) {
   return null;
 }
 
-function scheduleSummaryLine(decision) {
-  const summary = decision && decision.scheduleSummary;
-  if (!summary || typeof summary !== 'object') return '暂无日程信号。';
-  const events = typeof summary.eventCount === 'number' ? summary.eventCount : Array.isArray(summary.blocks) ? summary.blocks.length : 0;
-  const focus = typeof summary.focusMinutes === 'number' ? summary.focusMinutes : null;
-  const conflicts = typeof summary.conflicts === 'number' ? summary.conflicts : 0;
-  const parts = [`${events} 个事件`];
-  if (focus != null) parts.push(`可用专注 ${focus} 分钟`);
-  if (conflicts > 0) parts.push(`${conflicts} 处冲突`);
-  return parts.join(' · ');
-}
-
 export default function TodayCommandCenter() {
   const t = useTranslations('today');
   const today = localDateISO(getTZ());
@@ -330,7 +319,10 @@ export default function TodayCommandCenter() {
 
   const focusTitle = useMemo(() => formatFocusTitle(activeDecision), [activeDecision]);
   const knowledgeBriefLine = useMemo(() => formatKnowledgeBrief(activeDecision), [activeDecision]);
-  const scheduleLine = useMemo(() => scheduleSummaryLine(activeDecision), [activeDecision]);
+  const scheduleLine = useMemo(
+    () => formatScheduleSummary(deriveScheduleSummaryState(activeDecision), t),
+    [activeDecision, t],
+  );
 
   // Task 11 — build the goal/schedule payload from the domain decision.
   // We only send fields the canonical services already accept; the actions
